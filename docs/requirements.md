@@ -1,10 +1,15 @@
 # Requirements
 
 What Impulse must do. Each row is a behaviour of the product being matched,
-gathered from public sources only (68 YouTube videos, the founder's and
-company's public posts from 26 Aug to 25 Nov 2026, and about 100 first-hand
-user reports). Nothing here comes from that product's code, and nobody uses
-that product to build this one.
+gathered from public sources (68 YouTube videos, the founder's and company's
+public posts from 26 Aug to 25 Nov 2026, press, and about 100 first-hand user
+reports). An earlier research round also drew on a third-party mirror of that
+product's web front end and one user's blog about his own sandbox; every row
+from that round was checked against the public sources and anything traceable
+only to the mirror was dropped. Nobody uses that product to build this one.
+
+Rows describe behaviour. All wording users see is Impulse's own and still to
+be written.
 
 **Status:** `todo`, `built` (code and tests exist), `live` (proven end to end
 from a real phone). **Proof** names the test or scenario that shows it.
@@ -13,7 +18,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R1.1 | Website with one action: "Text Impulse to get started" | todo | |
+| R1.1 | Website with a single call to action: start by texting Impulse | todo | |
 | R1.2 | Country picker (auto-detected), phone number, 6-digit code by SMS or WhatsApp; no password | todo | |
 | R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
@@ -27,7 +32,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R2.1 | One thread per user; first messages: intro, example uses, invite link, "what's one thing to hand off today?", then connect email and calendar | todo | |
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | todo | |
 | R2.2 | Short replies; a reaction can be the whole reply | todo | |
 | R2.3 | A 👍 from the user on a question or draft means yes | todo | |
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
@@ -43,7 +48,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | Its own phone number per user, shown in the workspace | todo | |
+| R3.1 | An assigned Impulse number per user (from a shared pool of lines), shown in the workspace | todo | |
 | R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
@@ -54,7 +59,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R4.1 | Browser automation the user never sees | todo | |
-| R4.2 | The browser keeps the user's logins between tasks | built | spike check "Chrome survived the pause" pending |
+| R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | built | `e2b.test.ts`; spike checks pending |
 | R4.3 | Up to five browsers at once per user, sharing the same logins | built | `e2b.test.ts` fork test; spike check pending |
 | R4.4 | Creates accounts and fills forms | todo | |
 | R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
@@ -178,17 +183,17 @@ There is no shared family account. Each person has their own agent; agents link.
 | R13.2 | Private or public by asking in chat; public pages need no account | todo | |
 | R13.3 | Edited in place on the same link | todo | |
 
-## R14. Workspace and settings (Phases 1 and 5)
+## R14. Workspace and settings (Phases 1, 2 and 5)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R14.1 | Tabs: Connections, Vault, People, Files, Settings | todo | |
 | R14.2 | Shows the agent's phone number and email | todo | |
 | R14.3 | Training toggle; a change applies going forward | todo | |
-| R14.4 | Delete external data, delete account, deletion by asking in chat | todo | |
+| R14.4 | Delete external data, delete account, deletion by asking in chat (Phase 2) | todo | |
 | R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
 
-## R15. Safety layer (Phase 5)
+## R15. Safety layer (R15.1 in Phase 2, before real inboxes and money; the rest in Phase 5)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
@@ -218,6 +223,10 @@ from a real phone.
 8. Kids and school: portal checks and reminders.
 9. Research and building: a CRM, a lead list, an apartment hunt, a web page.
 10. A couple's dinner booked agent to agent with a redacted itinerary shared; ten agents settle on a time; a group chat plans a trip with one member's agent paying after its owner's yes.
+
+## Open decision
+
+- UPI. The product being matched has none; Indian users pay with saved cards after a yes. UPI is an India extra if wanted.
 
 ## Not confirmed by the research
 
