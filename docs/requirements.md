@@ -197,6 +197,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R14.2 | Settings, contact: the agent's Messages number, email address, and Telegram; each opens that channel | todo | |
 | R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
 | R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | todo | |
+| R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | todo | |
 | R14.3 | Training toggle; a change applies going forward | todo | |
 | R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | todo | |
 | R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
