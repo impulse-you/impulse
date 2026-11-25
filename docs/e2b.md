@@ -19,6 +19,12 @@ Each user has up to two long-lived sandboxes, found by metadata
 - **DevTools:** Chrome binds 127.0.0.1:9222. The backend reaches it at
   `https://9222-<id>.<domain>` with `maskRequestHost: 'localhost:${PORT}'`,
   since Chrome refuses DevTools requests for any other Host.
+- **Long tasks:** the timeout is a deadline from the last connect, not an
+  idle timer. A held lease calls `setTimeout(idleMs)` every `keepAliveMs` so
+  a 12-minute task is not paused under the agent.
+- **Duplicate creates:** one `ensure()` in flight per user and kind in a
+  process, plus an `idempotencyKey` per user, kind and 10-minute window
+  across processes.
 - **Parallel browsing:** `Sandbox.fork` copies the browser sandbox as it is,
   logins included. A fork is destroyed when its lease ends, so only the
   primary ever saves new logins. Five browsers per user at most.
@@ -26,9 +32,22 @@ Each user has up to two long-lived sandboxes, found by metadata
   credentials, so each user's sandboxes can leave from an address in their
   own country.
 
-This replaces the plan's "save the browser profile to S3 after every lease"
-with E2B's own pause and fork. The behaviour a user sees is the same; there
-is no upload and download per task.
+## Where a user's logins live
+
+- **Fast path:** the paused snapshot. The next task resumes with Chrome
+  running and logged in.
+- **Durable copy:** on release, the primary's Chrome profile (caches
+  excluded) is exported to a `ProfileStore` (S3 in production) if the last
+  copy is older than `profileEveryMs` (default 6 h). It is restored into any
+  browser sandbox that has to be made fresh: the old one was lost, or a new
+  template version is rolled out (a paused sandbox keeps its old Chrome).
+- **Unresumable snapshot:** E2B refuses to resume with memory a snapshot
+  taken while its guest agent was not answering (409
+  `sandbox_snapshot_guest_agent_unresponsive`, or `envdUnresponsiveAtPause`
+  in the listing). `ensure()` resumes it with `onResume: 'reboot'`, which
+  cold-boots from disk (the profile is on disk), and restarts Chrome.
+- The profile path is `/home/user/.config/impulse/chrome`; the start script
+  runs as E2B's default `user`.
 
 ## Spike results
 
@@ -44,6 +63,9 @@ Not run yet: it needs `E2B_API_KEY`. `npm run e2b:spike` prints this table.
 | DevTools without the token | pending (expect 403) |
 | fork 2 browsers | pending |
 | fork has the primary's cookie | pending |
+| profile export, and size on disk | pending |
+| held lease after 45 s with a 20 s timeout | pending (expect running) |
+| unheld sandbox after 35 s with a 20 s timeout | pending (expect paused) |
 
 ## If the spike disagrees
 
