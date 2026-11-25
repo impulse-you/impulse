@@ -51,7 +51,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | An assigned Impulse number per user (from a shared pool of lines), shown in the workspace | todo | |
+| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; users are identified by their own sender number | todo | |
 | R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
