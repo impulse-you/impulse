@@ -4,9 +4,10 @@ What Impulse must do. Each row is a behaviour of the product being matched,
 gathered from public sources (68 YouTube videos, the founder's and company's
 public posts from 26 Aug to 25 Nov 2026, press, and about 100 first-hand user
 reports). An earlier research round also drew on a third-party mirror of that
-product's web front end and one user's blog about his own sandbox; every row
-from that round was checked against the public sources and anything traceable
-only to the mirror was dropped. Nobody uses that product to build this one.
+product's web front end and one user's blog about his own sandbox. The rows
+that round took from the mirror are audited at the end of this file: each
+now rests on a public source, and the mirror is not used again. Nobody uses
+that product to build this one.
 
 Rows describe behaviour. All wording users see is Impulse's own and still to
 be written.
@@ -233,3 +234,30 @@ from a real phone.
 - Group chats on WhatsApp. Planned for iMessage first.
 - The exact names of access levels. Impulse designs its own.
 - Whether people help on outbound calls. Impulse's are automated.
+
+## Provenance audit
+
+Rows whose first source was the mirrored front end, and the public source
+each rests on now. Video ids are YouTube; "official" is the founder's or
+company's public post or page.
+
+| Row | Public source |
+|---|---|
+| R1.2, R1.3 (country picker, code, name, email, date of birth, gender) | sign-up walkthroughs: `lsc3hhHSy98`, `x2ykPqtFi7Q`, `V8ZueIEOC8c`, `xNPC_t3ZEgQ` |
+| R1.4 (iMessage or WhatsApp, QR codes) | `lsc3hhHSy98`, `o05ukf_od1A`, `0YcmSS0DTc4` |
+| R1.5 (linking a WhatsApp number by link and code) | `o05ukf_od1A`, `xNPC_t3ZEgQ` |
+| R1.6 to R1.8 (waitlist, invite quota, invite states) | official posts of 1 and 2 Sep; `V8ZueIEOC8c`, `yGQn1blssoo`; Carly's public sign-up check |
+| R3.1, R3.2 (agent number and email shown in the workspace) | `lsc3hhHSy98`, `yGQn1blssoo`, `-FOj9OWxsrk`; official post of 8 Sep |
+| R5.1 (vault sections) | `mUAsaprJ66s`, `lsc3hhHSy98`, `qr51FlkRGLU` |
+| R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ`, `6Yeo6M8-W_8`; The Verge hands-on |
+| R5.4 (authenticator codes from stored keys) | official post of 11 Sep |
+| R6.2 (Approve / Decline page for a one-time card) | official post of 28 Aug; `6Yeo6M8-W_8`; Instinct's own Shopify demo `re_LCaPH2EI` |
+| R6.9 (hotel checkout, card only at checkout) | official post of 9 Oct; Instinct's own demo `H3hp7XO0Q9U` |
+| R7.2 to R7.4 (connector list) | `mUAsaprJ66s`, `qr51FlkRGLU`, `Q_K-HwnzfWU`, `xNPC_t3ZEgQ` |
+| R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
+| R14.5 (daily allowance) | dev.to user report of 24 Nov (weak: one source) |
+| R16 (Mac app, local iMessage and browser) | official download page; press report of the leaked settings (no announcement) |
+
+The first round's other mirror findings (route names, feature-flag names, an
+address-change limit, a security-testing setting) are not requirements and
+were not carried over.
