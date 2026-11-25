@@ -25,7 +25,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
-| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number | todo | |
+| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
 | R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
 | R1.7 | Invites: 10 per user, in an invites popup (used / left with a progress bar, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
@@ -53,7 +53,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; users are identified by their own sender number | todo | |
+| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; WhatsApp uses a separate number assigned when WhatsApp is connected; users are identified by their own sender number | todo | |
 | R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
@@ -270,4 +270,4 @@ The first round's other mirror findings (route names, feature-flag names, an
 address-change limit, a security-testing setting) are not requirements and
 were not carried over.
 | R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
-| R1.10, R1.11 | the connect-WhatsApp page as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
+| R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
