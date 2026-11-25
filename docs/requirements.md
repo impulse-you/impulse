@@ -20,7 +20,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R1.1 | Website with a single call to action: start by texting Impulse | todo | |
-| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker; resend after a countdown or change number; no password; passkey sign-in once secure sign-in is set up | todo | |
+| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from a separate "Impulse Sign-in" WhatsApp number that only sends codes, as authentication-template messages); resend after a countdown or change number; no password; passkey sign-in once secure sign-in is set up | todo | |
 | R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
@@ -54,7 +54,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; WhatsApp uses a separate number assigned when WhatsApp is connected; users are identified by their own sender number | todo | |
-| R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 1 WhatsApp number at launch; Telegram is a bot with no number | todo | |
+| R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | todo | |
 | R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name on one mail subdomain, shown in Settings; one catch-all inbound route delivers all addresses to a webhook that routes by name | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
@@ -273,3 +273,4 @@ were not carried over.
 | R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
 | R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
 | R3.2 (random address assigned at sign-up) | the Settings page as described by Vivek from his own account, 2026-11-25 |
+| R1.2, R3.6 (separate WhatsApp sign-in number) | Vivek's own sign-up from instinct.com, 2026-11-25: the code came on WhatsApp from a number named "Instinct Sign-in" |
