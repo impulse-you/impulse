@@ -29,12 +29,12 @@ from a real phone). **Proof** names the test or scenario that shows it.
 |---|---|---|---|
 | R2.1 | One thread per user; first messages: intro, example uses, invite link, "what's one thing to hand off today?", then connect email and calendar | todo | |
 | R2.2 | Short replies; a reaction can be the whole reply | todo | |
-| R2.3 | A 👍 from the user on a question or draft means yes | todo | |
+| R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
 | R2.5 | Voice notes in, any language | todo | |
 | R2.6 | Voice notes out, in the user's language and chosen accent | todo | |
 | R2.7 | Replies in the user's language and remembers it | todo | |
-| R2.8 | `/new` and `/reset` start a fresh context | todo | |
+| R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
 | R2.10 | "What are you working on for me?" lists current tasks | todo | |
 | R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |

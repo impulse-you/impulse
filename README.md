@@ -14,6 +14,7 @@ trust.
 e2b/        the two sandbox templates and their build script
 src/        the service
   computer/ a user's machines on E2B: computer, browser, forks, DevTools
+  gateway/  one shape for every channel; what an inbound event means; a fake channel for tests
 scripts/    one-off tools (e2b-spike.ts)
 docs/       requirements and design notes
 ```
