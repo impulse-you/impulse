@@ -25,7 +25,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
-| R1.7 | Invites: 10 per user, in an invites popup (used / left, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
+| R1.7 | Invites: 10 per user, in an invites popup (used / left with a progress bar, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
 | R1.9 | Early-access list per feature, joined by asking the agent | todo | |
 
@@ -74,7 +74,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; items can be deleted | todo | |
+| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | todo | |
 | R5.2 | A missing login triggers a secure link to a web form; credentials are never typed in chat | todo | |
 | R5.3 | Secrets never enter model context or logs | todo | |
 | R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
@@ -105,10 +105,10 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R7.1 | Each connection is a link the agent sends in the thread | todo | |
-| R7.2 | Google with per-scope consent: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks | todo | |
-| R7.3 | Outlook | todo | |
-| R7.4 | Linear, Notion, GitHub, Slack, Granola | todo | |
-| R7.7 | Beta connectors: Shop Pay, Stripe Link, 1Password, bank accounts through Plaid | todo | |
+| R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | todo | |
+| R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | todo | |
+| R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | todo | |
+| R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | todo | |
 | R7.8 | Connectors are listed in Settings | todo | |
 | R7.5 | Connected data is indexed for context | todo | |
 | R7.6 | The agent notices a new connection without being told | todo | |
@@ -145,7 +145,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R10.2 | The other person is told who asked and must accept | todo | |
 | R10.3 | The same link is an invite for someone who is not a user yet | todo | |
 | R10.4 | Connections page: pending requests, the link to connect (copy; get a new link, which invalidates the old), the list of connections | todo | |
-| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on | todo | |
+| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | todo | |
 | R10.5 | Access set per person in plain language, from "everything" to "work calendar only" | todo | |
 | R10.6 | Scoped standing permissions with exclusions ("anything about the holiday, never payment details, passwords or passport") | todo | |
 | R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
@@ -194,8 +194,9 @@ There is no shared family account. Each person has their own agent; agents link.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | todo | |
-| R14.2 | Settings, contact: the agent's Messages number, email address, and Telegram | todo | |
-| R14.6 | Settings, account: name, phone, iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
+| R14.2 | Settings, contact: the agent's Messages number, email address, and Telegram; each opens that channel | todo | |
+| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
+| R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | todo | |
 | R14.3 | Training toggle; a change applies going forward | todo | |
 | R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | todo | |
 | R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
@@ -263,7 +264,7 @@ company's public post or page.
 | R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
 | R14.5 (daily allowance) | dev.to user report of 24 Nov (weak: one source) |
 | R16 (Mac app, local iMessage and browser) | official download page; press report of the leaked settings (no announcement) |
-| R2.12, R2.13, R7.7, R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by Vivek from his own account, 2026-11-25 |
+| R2.12, R2.13, R5.1, R7.2 to R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by Vivek from his own account, 2026-11-25 |
 
 The first round's other mirror findings (route names, feature-flag names, an
 address-change limit, a security-testing setting) are not requirements and
