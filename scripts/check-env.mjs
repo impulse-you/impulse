@@ -25,6 +25,7 @@ for (const line of example) {
   }
   const m = line.match(/^([A-Z0-9_]+)=/)
   if (!m) continue
-  const set = Boolean(env[m[1]] || process.env[m[1]])
+  const value = env[m[1]] || process.env[m[1]]
+  const set = Boolean(value) && value !== 'REPLACE_ME'
   console.log(`  ${set ? 'set    ' : 'missing'}  ${m[1]}`)
 }
