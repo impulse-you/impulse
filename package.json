@@ -1,0 +1,23 @@
+{
+  "name": "impulse",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'src/**/*.test.ts'",
+    "test:live": "IMPULSE_LIVE=1 node --env-file-if-exists=.env --test 'src/**/*.live.test.ts'",
+    "e2b:templates": "node --env-file-if-exists=.env e2b/build.ts",
+    "e2b:spike": "node --env-file-if-exists=.env scripts/e2b-spike.ts"
+  },
+  "dependencies": {
+    "e2b": "^2.64.0",
+    "playwright-core": "^1.65.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.10",
+    "typescript": "^7.0.2"
+  }
+}

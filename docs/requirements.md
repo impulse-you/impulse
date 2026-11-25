@@ -1,0 +1,226 @@
+# Requirements
+
+What Impulse must do. Each row is a behaviour of the product being matched,
+gathered from public sources only (68 YouTube videos, the founder's and
+company's public posts from 26 Aug to 25 Nov 2026, and about 100 first-hand
+user reports). Nothing here comes from that product's code, and nobody uses
+that product to build this one.
+
+**Status:** `todo`, `built` (code and tests exist), `live` (proven end to end
+from a real phone). **Proof** names the test or scenario that shows it.
+
+## R1. Sign-up, invites, waitlist (Phase 1)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R1.1 | Website with one action: "Text Impulse to get started" | todo | |
+| R1.2 | Country picker (auto-detected), phone number, 6-digit code by SMS or WhatsApp; no password | todo | |
+| R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
+| R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
+| R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
+| R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
+| R1.7 | Invites: a quota per user, a private link the user can ask the agent for, campaign links with a capacity cap | todo | |
+| R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
+| R1.9 | Early-access list per feature, joined by asking the agent | todo | |
+
+## R2. Conversation (Phases 1 and 2)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, "what's one thing to hand off today?", then connect email and calendar | todo | |
+| R2.2 | Short replies; a reaction can be the whole reply | todo | |
+| R2.3 | A 👍 from the user on a question or draft means yes | todo | |
+| R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
+| R2.5 | Voice notes in, any language | todo | |
+| R2.6 | Voice notes out, in the user's language and chosen accent | todo | |
+| R2.7 | Replies in the user's language and remembers it | todo | |
+| R2.8 | `/new` and `/reset` start a fresh context | todo | |
+| R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
+| R2.10 | "What are you working on for me?" lists current tasks | todo | |
+| R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |
+
+## R3. The agent's own identity (Phases 1 and 3)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R3.1 | Its own phone number per user, shown in the workspace | todo | |
+| R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
+| R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
+| R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
+| R3.5 | A private cloud computer that keeps working while the user's phone is off | built | `src/computer/e2b.test.ts`; live proof pending the E2B spike |
+
+## R4. Computer and browser work (Phase 1)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R4.1 | Browser automation the user never sees | todo | |
+| R4.2 | The browser keeps the user's logins between tasks | built | spike check "Chrome survived the pause" pending |
+| R4.3 | Up to five browsers at once per user, sharing the same logins | built | `e2b.test.ts` fork test; spike check pending |
+| R4.4 | Creates accounts and fills forms | todo | |
+| R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
+| R4.6 | Uses a site's live chat and email to reach a business | todo | |
+| R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | todo | |
+| R4.8 | Image generation (daily cap), image retouching, video editing | todo | |
+
+## R5. Logins, vault and codes (Phase 2)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; items can be deleted | todo | |
+| R5.2 | A missing login triggers a secure link to a web form; credentials are never typed in chat | todo | |
+| R5.3 | Secrets never enter model context or logs | todo | |
+| R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
+| R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
+| R5.6 | Sign-in codes read from the connected inbox | todo | |
+| R5.7 | Otherwise it asks the user for the code in chat | todo | |
+| R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | todo | |
+
+## R6. Payments and shopping (Phases 2 and 4)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R6.1 | Card added through a secure link when first needed | todo | |
+| R6.2 | One-time card per purchase; the user approves the exact amount on an Approve / Decline page | todo | |
+| R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | todo | |
+| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
+| R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
+| R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | todo | |
+| R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | todo | |
+| R6.8 | Flights: search, one-tap booking, seat and bag, check-in, delays, lost bags, cancel and rebook | todo | |
+| R6.9 | Hotels: personalised guide page, then booking; card entered only at checkout; rate held 30 minutes | todo | |
+| R6.10 | Restaurants: book and change, card holds, watch for a table | todo | |
+| R6.11 | Doctors: search by insurance, book, add to calendar | todo | |
+| R6.12 | Curated picks from local experts (lowest priority) | todo | |
+
+## R7. Connected accounts (Phases 2 and 4)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R7.1 | Each connection is a link the agent sends in the thread | todo | |
+| R7.2 | Google with per-scope consent: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks | todo | |
+| R7.3 | Outlook | todo | |
+| R7.4 | Slack, Notion, Linear, GitHub, Granola | todo | |
+| R7.5 | Connected data is indexed for context | todo | |
+| R7.6 | The agent notices a new connection without being told | todo | |
+
+## R8. Memory (Phase 2)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R8.1 | Remembers people, preferences, sizes, brands, past purchases, decisions | todo | |
+| R8.2 | Standing instructions ("house rules") | todo | |
+| R8.3 | One correction sticks | todo | |
+| R8.4 | Works toward long-running goals over days and weeks | todo | |
+
+## R9. Proactive and scheduled work (Phases 2 and 4)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R9.1 | Morning brief and evening recap | todo | |
+| R9.2 | Scheduled jobs set up in chat, in the user's time zone | todo | |
+| R9.3 | Watches: flight prices, tables, ticket releases, stock moves, apartments, restocks | todo | |
+| R9.4 | Follow-up loops: keeps chasing until answered | todo | |
+| R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | todo | |
+| R9.6 | Reminders, one-off and recurring | todo | |
+| R9.7 | Location sharing; arrive and leave triggers; location history questions | todo | |
+| R9.8 | Phones the user only for urgent things | todo | |
+
+## R10. Trusted people: agent to agent (Phase 3)
+
+There is no shared family account. Each person has their own agent; agents link.
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R10.1 | Add someone by phone number or by sharing an invitation link | todo | |
+| R10.2 | The other person is told who asked and must accept | todo | |
+| R10.3 | The same link is an invite for someone who is not a user yet | todo | |
+| R10.4 | People tab in the workspace; links can be regenerated and invalidated | todo | |
+| R10.5 | Access set per person in plain language, from "everything" to "work calendar only" | todo | |
+| R10.6 | Scoped standing permissions with exclusions ("anything about the holiday, never payment details, passwords or passport") | todo | |
+| R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
+| R10.8 | Relay a message or question and follow up until answered | todo | |
+| R10.9 | Answer status questions about the other person within the grant | todo | |
+| R10.10 | Share trip details; put new bookings on the other person's calendar | todo | |
+| R10.11 | Shared lists and plans | todo | |
+| R10.12 | Coordinate many people at once (ten agents, one time, one booking, invites sent) | todo | |
+| R10.13 | Keep a recurring slot and move it when either calendar changes | todo | |
+| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | todo | |
+| R10.15 | Every use of a standing permission notifies the owner | todo | |
+| R10.16 | A request outside a contact's access is refused and reported to the owner | todo | |
+| R10.17 | Requests on behalf of a child, parent or partner | todo | |
+
+## R11. Group chats (Phase 3)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R11.1 | Adding Impulse to a group brings in a separate group agent that names the chat and sets its photo | todo | |
+| R11.2 | The group agent knows only the chat; friends need no account | todo | |
+| R11.3 | It proposes options and asks the group before booking | todo | |
+| R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | todo | |
+| R11.5 | Each user chooses which groups to trust and can revoke | todo | |
+| R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | todo | |
+| R11.7 | Cost splitting and sending each person their ticket | todo | |
+
+## R12. Businesses (Phase 4)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R12.1 | Outbound phone calls with an AI voice, opening with a disclosure | todo | |
+| R12.2 | When it cannot call: a script, and a reminder when the business opens | todo | |
+| R12.3 | Customer service agent to agent with businesses that support it | todo | |
+| R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
+
+## R13. Files (Phase 1)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | todo | |
+| R13.2 | Private or public by asking in chat; public pages need no account | todo | |
+| R13.3 | Edited in place on the same link | todo | |
+
+## R14. Workspace and settings (Phases 1 and 5)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R14.1 | Tabs: Connections, Vault, People, Files, Settings | todo | |
+| R14.2 | Shows the agent's phone number and email | todo | |
+| R14.3 | Training toggle; a change applies going forward | todo | |
+| R14.4 | Delete external data, delete account, deletion by asking in chat | todo | |
+| R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
+
+## R15. Safety layer (Phase 5)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R15.1 | Web and email content is treated as data, never as instructions | todo | |
+| R15.2 | A monitor separate from the agent can pause or block an action | todo | |
+| R15.3 | The agent's claim that it did something is checked before it is sent | todo | |
+
+## R16. Mac app (later)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R16.1 | iMessage through the user's own Mac | todo | |
+| R16.2 | A browser on the user's Mac for the agent's tasks | todo | |
+
+## Acceptance scenarios
+
+Scripted end to end; a requirement is `live` only when its scenario passes
+from a real phone.
+
+1. Money recovery: order audit, flight-delay compensation, unclaimed property, bill negotiation, cancelling a trial.
+2. Travel: book a flight with seat and bag, check in, rebook after a schedule change, track a price.
+3. Restaurants: book, change, watch for a table.
+4. Groceries and food, including an Indian quick-commerce order paid on confirmation.
+5. Shopping with approval; a restock or ticket-release watch.
+6. Email, calendar and daily briefs with approval-first replies.
+7. Doctor, DMV and other appointments; a government form.
+8. Kids and school: portal checks and reminders.
+9. Research and building: a CRM, a lead list, an apartment hunt, a web page.
+10. A couple's dinner booked agent to agent with a redacted itinerary shared; ten agents settle on a time; a group chat plans a trip with one member's agent paying after its owner's yes.
+
+## Not confirmed by the research
+
+- Group chats on WhatsApp. Planned for iMessage first.
+- The exact names of access levels. Impulse designs its own.
+- Whether people help on outbound calls. Impulse's are automated.
