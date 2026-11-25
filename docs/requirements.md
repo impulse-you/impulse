@@ -24,6 +24,8 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
+| R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
+| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number | todo | |
 | R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
 | R1.7 | Invites: 10 per user, in an invites popup (used / left with a progress bar, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
@@ -268,3 +270,4 @@ The first round's other mirror findings (route names, feature-flag names, an
 address-change limit, a security-testing setting) are not requirements and
 were not carried over.
 | R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
+| R1.10, R1.11 | the connect-WhatsApp page as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
