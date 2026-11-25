@@ -20,7 +20,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R1.1 | Website with a single call to action: start by texting Impulse | todo | |
-| R1.2 | Country picker (auto-detected), phone number, 6-digit code by SMS or WhatsApp; no password | todo | |
+| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker; resend after a countdown or change number; no password; passkey sign-in once secure sign-in is set up | todo | |
 | R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
@@ -44,7 +44,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | R2.7 | Replies in the user's language and remembers it | todo | |
 | R2.8 | `/new` and `/reset` start a fresh context | todo | |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
-| R2.10 | "What are you working on for me?" lists current tasks | todo | |
+| R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | todo | |
 | R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |
 
 ## R3. The agent's own identity (Phases 1 and 3)
@@ -75,7 +75,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | todo | |
-| R5.2 | A missing login triggers a secure link to a web form; credentials are never typed in chat | todo | |
+| R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | todo | |
 | R5.3 | Secrets never enter model context or logs | todo | |
 | R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
 | R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
@@ -87,8 +87,8 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R6.1 | Card added through a secure link when first needed | todo | |
-| R6.2 | One-time card per purchase; the user approves the exact amount on an Approve / Decline page | todo | |
+| R6.1 | Asked to connect a card, the agent offers the vault or Stripe Link and suggests Link for one-off purchases. Vault card form via a request-scoped link: card number, expiry month and year, CVV, billing ZIP (plus a name in the workspace); saving authorises nothing; vault-card purchases are confirmed in chat | todo | |
+| R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | todo | |
 | R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | todo | |
 | R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
@@ -141,13 +141,13 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R10.1 | Add someone by phone number or by sharing an invitation link | todo | |
-| R10.2 | The other person is told who asked and must accept | todo | |
+| R10.1 | Add someone by name and phone number in chat (agent confirms the request, then the connection), or by sharing a link whose page sends that person a request | todo | |
+| R10.2 | The recipient hears from their own agent who asked, whether the number matches their contacts or history, and what accepting does, with a link card to decide | todo | |
 | R10.3 | The same link is an invite for someone who is not a user yet | todo | |
-| R10.4 | Connections page: pending requests, the link to connect (copy; get a new link, which invalidates the old), the list of connections | todo | |
+| R10.4 | Connections page: the link to connect (copy; get a new link, which invalidates the old), group chats that may connect (connect per group), pending requests, trusted people, blocked people, the connections switch | todo | |
 | R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | todo | |
-| R10.5 | Access set per person in plain language, from "everything" to "work calendar only" | todo | |
-| R10.6 | Scoped standing permissions with exclusions ("anything about the holiday, never payment details, passwords or passport") | todo | |
+| R10.5 | Access is set per person in plain language in chat, from "everything" to "work calendar only"; there are no named levels or toggles | todo | |
+| R10.6 | Standing permissions are confirmed back with scope and exclusions ("anything about the holiday, keeping payment details, passwords and passport out"); the agent still re-asks for anything sensitive | todo | |
 | R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
 | R10.8 | Relay a message or question and follow up until answered | todo | |
 | R10.9 | Answer status questions about the other person within the grant | todo | |
@@ -164,7 +164,7 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R11.1 | Adding Impulse to a group brings in a separate group agent that names the chat and sets its photo | todo | |
+| R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | todo | |
 | R11.2 | The group agent knows only the chat; friends need no account | todo | |
 | R11.3 | It proposes options and asks the group before booking | todo | |
 | R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | todo | |
@@ -176,8 +176,8 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R12.1 | Outbound phone calls with an AI voice, opening with a disclosure | todo | |
-| R12.2 | When it cannot call: a script, and a reminder when the business opens | todo | |
+| R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | todo | |
+| R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | todo | |
 | R12.3 | Customer service agent to agent with businesses that support it | todo | |
 | R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
 
@@ -233,15 +233,12 @@ from a real phone.
 9. Research and building: a CRM, a lead list, an apartment hunt, a web page.
 10. A couple's dinner booked agent to agent with a redacted itinerary shared; ten agents settle on a time; a group chat plans a trip with one member's agent paying after its owner's yes.
 
-## Open decision
+## Settled from observed behaviour
 
-- UPI. The product being matched has none; Indian users pay with saved cards after a yes. UPI is an India extra if wanted.
-
-## Not confirmed by the research
-
-- Group chats on WhatsApp. Planned for iMessage first.
-- The exact names of access levels. Impulse designs its own.
-- Whether people help on outbound calls. Impulse's are automated.
+- UPI: none; Indian users pay with a vault card (bank code given in chat) or Link.
+- Group chats: iMessage only.
+- Access levels: plain language in chat, no named levels.
+- Not shown publicly, closest behaviour used: vault links need a signed-in session (the 1Password flow signs in first); vault links expire (Link approvals do); the workspace's top-right menu holds sign-out (the older workspace's menu did).
 
 ## Provenance audit
 
@@ -257,9 +254,9 @@ company's public post or page.
 | R1.6 to R1.8 (waitlist, invite quota, invite states) | official posts of 1 and 2 Sep; `V8ZueIEOC8c`, `yGQn1blssoo`; Carly's public sign-up check |
 | R3.1, R3.2 (agent number and email shown in the workspace) | `lsc3hhHSy98`, `yGQn1blssoo`, `-FOj9OWxsrk`; official post of 8 Sep |
 | R5.1 (vault sections) | `mUAsaprJ66s`, `lsc3hhHSy98`, `qr51FlkRGLU` |
-| R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ`, `6Yeo6M8-W_8`; The Verge hands-on |
+| R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ` (11:20, request-scoped URL), `6Yeo6M8-W_8`, `8_zPVCoO1NM` (4:48 to 5:25, forms); The Verge hands-on |
 | R5.4 (authenticator codes from stored keys) | official post of 11 Sep |
-| R6.2 (Approve / Decline page for a one-time card) | official post of 28 Aug; `6Yeo6M8-W_8`; Instinct's own Shopify demo `re_LCaPH2EI` |
+| R6.2 (Link approval page) | official post of 28 Aug (demo); `8_zPVCoO1NM` (15:22 to 15:28, chat card and Link page); `6Yeo6M8-W_8` |
 | R6.9 (hotel checkout, card only at checkout) | official post of 9 Oct; Instinct's own demo `H3hp7XO0Q9U` |
 | R7.2 to R7.4 (connector list) | `mUAsaprJ66s`, `qr51FlkRGLU`, `Q_K-HwnzfWU`, `xNPC_t3ZEgQ` |
 | R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
@@ -270,3 +267,4 @@ company's public post or page.
 The first round's other mirror findings (route names, feature-flag names, an
 address-change limit, a security-testing setting) are not requirements and
 were not carried over.
+| R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
