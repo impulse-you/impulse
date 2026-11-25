@@ -13,7 +13,11 @@ export const DEVTOOLS_PORT = 9222
 
 export const SIZE = { cpuCount: 2, memoryMB: 4096 } as const
 
+/** The one place the browser profile's path is set; both scripts read it. */
+export const PROFILE_DIR = '/home/user/.config/impulse/chrome'
+
 const startScript = new URL('./browser-start.sh', import.meta.url).pathname
+const profileScript = new URL('./profile.sh', import.meta.url).pathname
 
 export function browserTemplate() {
   return Template()
@@ -24,8 +28,10 @@ export function browserTemplate() {
       'command -v google-chrome-stable || (curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && apt-get update && apt-get install -y /tmp/chrome.deb && rm /tmp/chrome.deb)',
       { user: 'root' },
     )
-    .aptInstall(['fonts-noto-cjk', 'fonts-noto-color-emoji', 'x11-utils'], { noInstallRecommends: true })
+    .aptInstall(['fonts-noto-cjk', 'fonts-noto-color-emoji', 'x11-utils', 'util-linux'], { noInstallRecommends: true })
+    .setEnvs({ IMPULSE_PROFILE: PROFILE_DIR })
     .copy(startScript, '/usr/local/bin/impulse-browser-start', { user: 'root', mode: 0o755 })
+    .copy(profileScript, '/usr/local/bin/impulse-profile', { user: 'root', mode: 0o755 })
     .setStartCmd('/usr/local/bin/impulse-browser-start', waitForPort(DEVTOOLS_PORT))
 }
 

@@ -21,8 +21,10 @@ import { type CdpEndpoint, resolveCdp } from './cdp.ts'
 
 export const DEVTOOLS_PORT = 9222
 export const MAX_BROWSER_LEASES = 5
-export const PROFILE_DIR = '/home/user/.config/impulse/chrome'
+// Both live in the browser template, which also sets the profile's path.
 const START_SCRIPT = '/usr/local/bin/impulse-browser-start'
+const PROFILE_SCRIPT = '/usr/local/bin/impulse-profile'
+const ARCHIVE = '/tmp/impulse-profile.tgz'
 const UNRESPONSIVE = 'sandbox_snapshot_guest_agent_unresponsive'
 
 export type MachineKind = 'computer' | 'browser'
@@ -59,23 +61,35 @@ export interface SandboxApi {
 }
 
 /**
- * Where traffic tokens are kept between processes. A sandbox's token is
- * handed out at create; whether a later connect returns it again is not
- * something to depend on, so it is stored. Production backs this with the
- * database.
+ * What the backend remembers about sandboxes between processes. Production
+ * backs this with the database.
+ *
+ * - The traffic token is handed out at create; a later connect need not
+ *   return it again.
+ * - The primary's id is pinned, because a fork may carry the same metadata
+ *   and a metadata search could otherwise return a fork.
  */
-export interface TokenStore {
-  get(sandboxId: string): Promise<string | undefined>
-  set(sandboxId: string, token: string): Promise<void>
+export interface SandboxRegistry {
+  token(sandboxId: string): Promise<string | undefined>
+  setToken(sandboxId: string, token: string): Promise<void>
+  primary(userId: string, kind: MachineKind): Promise<string | undefined>
+  setPrimary(userId: string, kind: MachineKind, sandboxId: string): Promise<void>
 }
 
-export class MemoryTokenStore implements TokenStore {
+export class MemorySandboxRegistry implements SandboxRegistry {
   private readonly tokens = new Map<string, string>()
-  async get(id: string) {
+  private readonly primaries = new Map<string, string>()
+  async token(id: string) {
     return this.tokens.get(id)
   }
-  async set(id: string, token: string) {
+  async setToken(id: string, token: string) {
     this.tokens.set(id, token)
+  }
+  async primary(userId: string, kind: MachineKind) {
+    return this.primaries.get(`${userId}\0${kind}`)
+  }
+  async setPrimary(userId: string, kind: MachineKind, id: string) {
+    this.primaries.set(`${userId}\0${kind}`, id)
   }
 }
 
@@ -104,11 +118,13 @@ export interface E2BMachinesOptions {
   keepAliveMs?: number
   /** Export the primary browser's profile on release if the last copy is older than this. */
   profileEveryMs?: number
-  tokens?: TokenStore
+  registry?: SandboxRegistry
   profiles?: ProfileStore
   api?: SandboxApi
   resolveCdp?: typeof resolveCdp
   now?: () => number
+  /** Failures that must not fail the task but must be seen (a profile export). */
+  warn?: (message: string, err: unknown) => void
 }
 
 export interface BrowserLease {
@@ -125,7 +141,8 @@ function e2bApi(apiKey: string): SandboxApi {
     create: (template, opts) => Sandbox.create(template, { apiKey, ...opts }) as Promise<SandboxLike>,
     connect: (id, opts) => Sandbox.connect(id, { apiKey, ...opts }) as Promise<SandboxLike>,
     async find(metadata) {
-      const page = Sandbox.list({ apiKey, query: { metadata, state: ['running', 'paused'] } })
+      // Oldest first: a primary is always older than its forks.
+      const page = Sandbox.list({ apiKey, order: 'asc', query: { metadata, state: ['running', 'paused'] } })
       return page.nextItems()
     },
     fork: (id, opts) => Sandbox.fork(id, { apiKey, ...opts }) as Promise<Array<SandboxLike | Error>>,
@@ -133,18 +150,20 @@ function e2bApi(apiKey: string): SandboxApi {
 }
 
 /**
- * An idempotency key for "make this user's sandbox of this kind". Two calls
- * racing in different processes within the same window get one sandbox.
- * Keys must be lowercase letters, digits and hyphens.
+ * An idempotency key for "make this user's sandbox of this kind, replacing
+ * `previous`". Two processes racing to create the same replacement get one
+ * sandbox. Replacing a sandbox that died inside the window gets a new key,
+ * so the create is not answered with the dead sandbox. Keys must be
+ * lowercase letters, digits and hyphens.
  */
-export function createKey(userId: string, kind: MachineKind, now: number, windowMs = 10 * 60_000): string {
-  const h = createHash('sha256').update(`${userId}\0${kind}`).digest('hex').slice(0, 32)
+export function createKey(userId: string, kind: MachineKind, now: number, previous = 'none', windowMs = 10 * 60_000): string {
+  const h = createHash('sha256').update(`${userId}\0${kind}\0${previous}`).digest('hex').slice(0, 32)
   return `impulse-${kind}-${h}-${Math.floor(now / windowMs)}`
 }
 
-const tarExcludes = ['Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'ShaderCache', 'Service Worker/CacheStorage', 'Crashpad']
-  .map((d) => `--exclude='*/${d}'`)
-  .join(' ')
+function isGone(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'SandboxNotFoundError' || err.name === 'NotFoundError' || /\bnot found\b|404/i.test(err.message))
+}
 
 export class E2BMachines {
   private readonly api: SandboxApi
@@ -152,10 +171,13 @@ export class E2BMachines {
   private readonly idleMs: number
   private readonly keepAliveMs: number
   private readonly profileEveryMs: number
-  private readonly tokens: TokenStore
+  private readonly registry: SandboxRegistry
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
   private readonly now: () => number
+  private readonly warn: (message: string, err: unknown) => void
+  /** Users whose primary browser is leased by this process right now. */
+  private readonly heldPrimaries = new Set<string>()
   /** Open fork leases per user, to hold the line at MAX_BROWSER_LEASES. */
   private readonly forks = new Map<string, number>()
   /** One ensure in flight per user and kind within this process. */
@@ -167,10 +189,11 @@ export class E2BMachines {
     this.idleMs = opts.idleMs ?? 10 * 60_000
     this.keepAliveMs = opts.keepAliveMs ?? Math.min(60_000, Math.floor(this.idleMs / 3))
     this.profileEveryMs = opts.profileEveryMs ?? 6 * 60 * 60_000
-    this.tokens = opts.tokens ?? new MemoryTokenStore()
+    this.registry = opts.registry ?? new MemorySandboxRegistry()
     this.profiles = opts.profiles ?? new MemoryProfileStore()
     this.resolve = opts.resolveCdp ?? resolveCdp
     this.now = opts.now ?? Date.now
+    this.warn = opts.warn ?? ((m, e) => console.warn(`[impulse:e2b] ${m}:`, e instanceof Error ? e.message : e))
   }
 
   /** The user's sandbox of this kind, running: resumed if paused, created if absent. */
@@ -186,13 +209,25 @@ export class E2BMachines {
 
   private async ensureNow(userId: string, kind: MachineKind): Promise<SandboxLike> {
     const metadata = { app: 'impulse', userId, kind }
-    const [existing] = await this.api.find(metadata)
-    if (existing) return this.resume(existing, kind)
+    const pinned = await this.registry.primary(userId, kind)
+    if (pinned) {
+      try {
+        return await this.resume({ sandboxId: pinned }, kind)
+      } catch (err) {
+        if (!isGone(err)) throw err
+      }
+    }
+    // Nothing pinned, or the pinned sandbox is gone: the oldest live match.
+    const [existing] = (await this.api.find(metadata)).filter((f) => f.sandboxId !== pinned)
+    if (existing) {
+      await this.registry.setPrimary(userId, kind, existing.sandboxId)
+      return this.resume(existing, kind)
+    }
 
     const sbx = await this.api.create(this.templates[kind], {
       metadata,
       timeoutMs: this.idleMs,
-      idempotencyKey: createKey(userId, kind, this.now()),
+      idempotencyKey: createKey(userId, kind, this.now(), pinned),
       lifecycle: { onTimeout: 'pause', autoResume: true },
       network: {
         allowPublicTraffic: false,
@@ -200,7 +235,8 @@ export class E2BMachines {
         ...(kind === 'browser' ? { maskRequestHost: 'localhost:${PORT}' } : {}),
       },
     })
-    if (sbx.trafficAccessToken) await this.tokens.set(sbx.sandboxId, sbx.trafficAccessToken)
+    if (sbx.trafficAccessToken) await this.registry.setToken(sbx.sandboxId, sbx.trafficAccessToken)
+    await this.registry.setPrimary(userId, kind, sbx.sandboxId)
     if (kind === 'browser') await this.restoreProfile(userId, sbx)
     return sbx
   }
@@ -226,13 +262,30 @@ export class E2BMachines {
     }
   }
 
-  /** The user's own browser, with their saved logins. One at a time per user. */
+  /**
+   * The user's own browser, with their saved logins. One lease at a time:
+   * releasing pauses the sandbox, which would freeze a second holder's task.
+   * Parallel work takes forks instead.
+   */
   async browser(userId: string): Promise<BrowserLease> {
-    const sbx = await this.ensure(userId, 'browser')
-    return this.lease(sbx, true, async () => {
-      await this.exportProfile(userId, sbx).catch(() => {})
-      await sbx.pause()
-    })
+    if (this.heldPrimaries.has(userId)) {
+      throw new Error(`the browser of ${userId} is already leased; use forkBrowsers for parallel work`)
+    }
+    this.heldPrimaries.add(userId)
+    try {
+      const sbx = await this.ensure(userId, 'browser')
+      return await this.lease(sbx, true, async () => {
+        try {
+          await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
+          await sbx.pause()
+        } finally {
+          this.heldPrimaries.delete(userId)
+        }
+      })
+    } catch (err) {
+      this.heldPrimaries.delete(userId)
+      throw err
+    }
   }
 
   /**
@@ -254,7 +307,7 @@ export class E2BMachines {
         failures.push(r)
         continue
       }
-      if (r.trafficAccessToken) await this.tokens.set(r.sandboxId, r.trafficAccessToken)
+      if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken)
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
@@ -284,40 +337,32 @@ export class E2BMachines {
       const last = await this.profiles.get(userId)
       if (last && this.now() - last.savedAt.getTime() < this.profileEveryMs) return false
     }
-    const out = '/tmp/impulse-profile.tgz'
-    const r = (await sbx.commands.run(`tar -C ${PROFILE_DIR}/.. ${tarExcludes} -czf ${out} chrome`, { timeoutMs: 120_000 })) as RunResult
-    if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`profile export failed: ${r.stderr}`) // 1 = a file changed while read
-    await this.profiles.put(userId, await sbx.files.read(out, { format: 'bytes' }), new Date(this.now()))
-    await sbx.commands.run(`rm -f ${out}`)
+    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+    if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
+    const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
+    if (data.byteLength === 0) throw new Error('profile export produced an empty archive')
+    await this.profiles.put(userId, data, new Date(this.now()))
+    await sbx.commands.run(`rm -f ${ARCHIVE}`)
     return true
   }
 
   /**
-   * Puts the last exported profile into a fresh browser sandbox. The start
-   * script's restart loop is paused while Chrome is stopped and the profile
-   * swapped, so Chrome comes back once, on the restored profile.
+   * Puts the last exported profile into a fresh browser sandbox. The
+   * template's script checks the archive, holds the start script's restart
+   * loop, stops Chrome, swaps the profile in, and lets Chrome come back once
+   * on it.
    */
   private async restoreProfile(userId: string, sbx: SandboxLike): Promise<boolean> {
     const saved = await this.profiles.get(userId)
     if (!saved) return false
-    const tgz = '/tmp/impulse-profile.tgz'
-    await sbx.files.write(tgz, new Blob([new Uint8Array(saved.data)]))
-    const r = (await sbx.commands.run(
-      [
-        `pkill -STOP -f ${START_SCRIPT}`,
-        `pkill -f -- '--user-data-dir=${PROFILE_DIR}'`,
-        `for i in $(seq 1 50); do pgrep -f -- '--user-data-dir=${PROFILE_DIR}' >/dev/null || break; sleep 0.1; done`,
-        `rm -rf ${PROFILE_DIR} && tar -C ${PROFILE_DIR}/.. -xzf ${tgz} && rm -f ${tgz}`,
-        `pkill -CONT -f ${START_SCRIPT}`,
-      ].join(' ; '),
-      { timeoutMs: 120_000 },
-    )) as RunResult
-    if (r.exitCode !== 0) throw new Error(`profile restore failed: ${r.stderr}`)
+    await sbx.files.write(ARCHIVE, new Blob([new Uint8Array(saved.data)]))
+    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+    if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
     return true
   }
 
   private async lease(sbx: SandboxLike, primary: boolean, end: () => Promise<void>): Promise<BrowserLease> {
-    const token = sbx.trafficAccessToken ?? (await this.tokens.get(sbx.sandboxId))
+    const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
     const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
     // The sandbox's timeout is a deadline, not an idle timer: a task longer
     // than idleMs would be paused under the agent. Push it back while held.

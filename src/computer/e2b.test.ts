@@ -4,10 +4,12 @@ import { E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type San
 import { trafficHeaders } from './cdp.ts'
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number } = {}) {
+function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
+  const killed = new Set<string>()
+  const warnings: string[] = []
   let n = 0
   let clock = 1_000_000
   const make = (id: string, token: string | undefined): SandboxLike => ({
@@ -15,12 +17,15 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     ...(token ? { trafficAccessToken: token } : {}),
     getHost: (port) => `${port}-${id}.e2b.app`,
     pause: async () => (log.push(`pause ${id}`), true),
-    kill: async () => (log.push(`kill ${id}`), true),
+    kill: async () => (log.push(`kill ${id}`), killed.add(id), sandboxes.delete(id), true),
     setTimeout: async (ms) => void log.push(`timeout ${id} ${ms}`),
     commands: {
       run: async (cmd, o) => {
         log.push(`run ${id}${o?.background ? ' bg' : ''} ${cmd.split(' ')[0]}`)
-        if (cmd.startsWith('tar -C')) files.set(`${id}:/tmp/impulse-profile.tgz`, new TextEncoder().encode(`profile-of-${id}`))
+        if (cmd.startsWith('/usr/local/bin/impulse-profile export')) {
+          if (opts.exportFails) return { stdout: '', stderr: 'disk full', exitCode: 2 }
+          files.set(`${id}:/tmp/impulse-profile.tgz`, new TextEncoder().encode(`profile-of-${id}`))
+        }
         return { stdout: '', stderr: '', exitCode: 0 }
       },
     },
@@ -41,7 +46,13 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     },
     // A reconnect hands back no token, the case the token store exists for.
     async connect(id, o) {
-      if (opts.connectThrows?.has(id) && o.onResume !== 'reboot') {
+      if (killed.has(id)) {
+        const e = new Error(`sandbox ${id} not found`)
+        e.name = 'SandboxNotFoundError'
+        throw e
+      }
+      // E2B answers 409 for such a snapshot whether or not the caller saw the flag.
+      if ((opts.connectThrows?.has(id) || opts.unresponsive?.has(id)) && o.onResume !== 'reboot') {
         throw new Error('409: sandbox_snapshot_guest_agent_unresponsive')
       }
       log.push(`connect ${id}${o.onResume ? ` ${o.onResume}` : ''}`)
@@ -52,8 +63,17 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
         .filter(([, s]) => Object.entries(metadata).every(([k, v]) => s.metadata[k] === v))
         .map(([sandboxId]) => ({ sandboxId, ...(opts.unresponsive?.has(sandboxId) ? { envdUnresponsiveAtPause: true } : {}) }))
     },
-    async fork(_id, o) {
-      return Array.from({ length: o.count as number }, (_, i) => (i === 1 ? new Error('no capacity') : make(`fork${++n}`, `ftok-${n}`)))
+    // A fork carries its source's metadata, and here is listed first, so a
+    // metadata search alone could mistake it for the primary.
+    async fork(id, o) {
+      return Array.from({ length: o.count as number }, (_, i) => {
+        if (i === 1) return new Error('no capacity')
+        const fid = `fork${++n}`
+        const copy = new Map([[fid, { metadata: sandboxes.get(id)!.metadata, opts: {} }], ...sandboxes])
+        sandboxes.clear()
+        for (const [k, v] of copy) sandboxes.set(k, v)
+        return make(fid, `ftok-${n}`)
+      })
     },
   }
   const cdpCalls: Array<{ host: string; token: string | undefined }> = []
@@ -68,10 +88,11 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     resolveCdp,
     profiles,
     now: () => clock,
+    warn: (m) => void warnings.push(m),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
-  return { api, log, sandboxes, cdpCalls, profiles, machines, advance: (ms: number) => (clock += ms), forget: (id: string) => sandboxes.delete(id) }
+  return { api, log, sandboxes, cdpCalls, profiles, machines, warnings, advance: (ms: number) => (clock += ms) }
 }
 
 test('the first use creates a private, auto-pausing sandbox; later uses reconnect to it', async () => {
@@ -94,13 +115,14 @@ test('two concurrent ensures for the same user make one sandbox', async () => {
   assert.equal(f.log.filter((l) => l.startsWith('create')).length, 1)
 })
 
-test('idempotency keys are valid, stable within a window, and differ by user and kind', () => {
+test('idempotency keys are valid, stable within a window, and differ by user, kind and what they replace', () => {
   const k = createKey('User_1', 'browser', 0)
   assert.match(k, /^[a-z0-9-]{1,255}$/)
   assert.equal(createKey('User_1', 'browser', 599_999), k)
   assert.notEqual(createKey('User_1', 'browser', 600_000), k)
   assert.notEqual(createKey('user_1', 'browser', 0), k)
   assert.notEqual(createKey('User_1', 'computer', 0), k)
+  assert.notEqual(createKey('User_1', 'browser', 0, 'sbx1'), k, 'replacing a dead sandbox is a different create')
 })
 
 test('users and kinds get separate sandboxes, and the computer has no host mask', async () => {
@@ -139,26 +161,59 @@ test('a held lease keeps pushing the auto-pause back, and stops when released', 
   assert.equal(f.log.filter((l) => l === 'timeout sbx1 300').length, during, 'no keep-alive after release')
 })
 
+test('only one lease on the primary browser at a time; forks are for parallel work', async () => {
+  const f = fakeE2B()
+  const first = await f.machines.browser('u1')
+  await assert.rejects(f.machines.browser('u1'), /already leased; use forkBrowsers/)
+  await first.release()
+  await (await f.machines.browser('u1')).release()
+})
+
+test('the pinned primary is used even when a fork with the same metadata is listed first', async () => {
+  const f = fakeE2B()
+  const primary = await f.machines.browser('u1')
+  const [fork] = await f.machines.forkBrowsers('u1', 1)
+  assert.equal([...f.sandboxes.keys()][0], fork!.sandboxId, 'the fork is listed first')
+  await primary.release()
+  const again = await f.machines.browser('u1')
+  assert.equal(again.sandboxId, primary.sandboxId)
+  await again.release()
+  await fork!.release()
+})
+
+test('a failed profile export is reported, and the sandbox still pauses', async () => {
+  const f = fakeE2B({ exportFails: true })
+  await (await f.machines.browser('u1')).release()
+  assert.deepEqual(f.warnings, ['profile export failed for u1'])
+  assert.ok(f.log.includes('pause sbx1'))
+  assert.equal(await f.profiles.get('u1'), undefined)
+})
+
 test('releasing the primary exports its profile, at most once per interval', async () => {
   const f = fakeE2B()
   await (await f.machines.browser('u1')).release()
   const saved = await f.profiles.get('u1')
   assert.equal(new TextDecoder().decode(saved!.data), 'profile-of-sbx1')
   await (await f.machines.browser('u1')).release()
-  assert.equal(f.log.filter((l) => l.startsWith('run sbx1 tar')).length, 1, 'not exported again within the interval')
+  const exports = () => f.log.filter((l) => l === 'run sbx1 /usr/local/bin/impulse-profile').length
+  assert.equal(exports(), 1, 'not exported again within the interval')
   f.advance(7 * 60 * 60_000)
   await (await f.machines.browser('u1')).release()
-  assert.equal(f.log.filter((l) => l.startsWith('run sbx1 tar')).length, 2)
+  assert.equal(exports(), 2)
 })
 
-test('a fresh browser sandbox gets the last exported profile back', async () => {
+test('when the primary is gone, a new one is made with a new key and the last profile restored', async () => {
   const f = fakeE2B()
-  await (await f.machines.browser('u1')).release()
-  f.forget('sbx1') // the old sandbox is gone, or replaced by a new template
+  const first = await f.machines.browser('u1')
+  await first.release()
+  const firstKey = f.sandboxes.get('sbx1')!.opts.idempotencyKey
+  const sbx1 = await f.machines.ensure('u1', 'browser')
+  await sbx1.kill()
   const lease = await f.machines.browser('u1')
   assert.equal(lease.sandboxId, 'sbx2')
+  assert.notEqual(f.sandboxes.get('sbx2')!.opts.idempotencyKey, firstKey, 'not answered with the dead sandbox')
   assert.ok(f.log.includes('write sbx2 /tmp/impulse-profile.tgz'))
-  assert.ok(f.log.some((l) => l.startsWith('run sbx2 pkill')), 'Chrome is stopped and the profile swapped')
+  assert.ok(f.log.includes('run sbx2 /usr/local/bin/impulse-profile'), 'the profile is imported by the template script')
   await lease.release()
 })
 
@@ -185,7 +240,7 @@ test('forks are throwaway copies: killed on release, capped at five browsers per
   await leases[0]!.release()
   assert.ok(f.log.includes(`kill ${leases[0]!.sandboxId}`))
   assert.ok(!f.log.some((l) => l.startsWith('pause')), 'a fork is never paused')
-  assert.ok(!f.log.some((l) => l.startsWith(`run ${leases[0]!.sandboxId} tar`)), 'a fork never exports a profile')
+  assert.ok(!f.log.some((l) => l.startsWith(`run ${leases[0]!.sandboxId} /usr/local/bin/impulse-profile`)), 'a fork never exports a profile')
   const more = await f.machines.forkBrowsers('u1', 1)
   for (const l of [...more, leases[1]!]) await l.release()
 })

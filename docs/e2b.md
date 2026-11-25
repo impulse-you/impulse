@@ -15,7 +15,13 @@ Each user has up to two long-lived sandboxes, found by metadata
   Paused sandboxes are kept indefinitely and are not billed for compute.
 - **Private:** `network.allowPublicTraffic: false`. Every request to a sandbox
   URL carries the `e2b-traffic-access-token` header. The token is stored at
-  create (`TokenStore`), because a later connect may not return it.
+  create (`SandboxRegistry`), because a later connect may not return it.
+- **Pinned primary:** the registry also records each user's primary sandbox
+  id. A fork may carry the same metadata, so a metadata search alone could
+  return a fork; it is only the fallback (oldest first).
+- **One primary lease at a time** per process: releasing pauses the sandbox,
+  which would freeze a second holder. Parallel work takes forks. Across
+  processes this needs a database lock (todo with the job queue).
 - **DevTools:** Chrome binds 127.0.0.1:9222. The backend reaches it at
   `https://9222-<id>.<domain>` with `maskRequestHost: 'localhost:${PORT}'`,
   since Chrome refuses DevTools requests for any other Host.
@@ -23,8 +29,10 @@ Each user has up to two long-lived sandboxes, found by metadata
   idle timer. A held lease calls `setTimeout(idleMs)` every `keepAliveMs` so
   a 12-minute task is not paused under the agent.
 - **Duplicate creates:** one `ensure()` in flight per user and kind in a
-  process, plus an `idempotencyKey` per user, kind and 10-minute window
-  across processes.
+  process, plus an `idempotencyKey` per user, kind, replaced sandbox and
+  10-minute window across processes. Including the replaced sandbox's id
+  means recreating a primary that died inside the window is not answered
+  with the dead one.
 - **Parallel browsing:** `Sandbox.fork` copies the browser sandbox as it is,
   logins included. A fork is destroyed when its lease ends, so only the
   primary ever saves new logins. Five browsers per user at most.
@@ -46,8 +54,15 @@ Each user has up to two long-lived sandboxes, found by metadata
   `sandbox_snapshot_guest_agent_unresponsive`, or `envdUnresponsiveAtPause`
   in the listing). `ensure()` resumes it with `onResume: 'reboot'`, which
   cold-boots from disk (the profile is on disk), and restarts Chrome.
-- The profile path is `/home/user/.config/impulse/chrome`; the start script
-  runs as E2B's default `user`.
+- The profile path is set once, as `IMPULSE_PROFILE` in the browser
+  template's environment. Export and import are done by the template's own
+  `impulse-profile` script, so no backend command matches Chrome with
+  `pkill` (a pattern on a command line also matches the shell running it).
+  Import checks the archive, holds the start script's restart loop, swaps
+  the profile and lets Chrome come back once on it.
+- The start script takes a lock, so running it again after a cold boot is
+  a no-op if Chrome is already up.
+- A failed export is reported through `warn` and does not fail the task.
 
 ## Spike results
 
@@ -63,7 +78,9 @@ Not run yet: it needs `E2B_API_KEY`. `npm run e2b:spike` prints this table.
 | DevTools without the token | pending (expect 403) |
 | fork 2 browsers | pending |
 | fork has the primary's cookie | pending |
-| profile export, and size on disk | pending |
+| profile export (time, archive size) | pending |
+| fork metadata and lifecycle | pending (if forks auto-pause, leaked forks need a reaper) |
+| new sandbox after the primary is killed; logins restored | pending |
 | held lease after 45 s with a 20 s timeout | pending (expect running) |
 | unheld sandbox after 35 s with a 20 s timeout | pending (expect paused) |
 
