@@ -6,6 +6,7 @@
 import type { Tool } from '../agent/claude.ts'
 import { e2b } from '../computer/machines.ts'
 import { getObject } from '../storage/r2.ts'
+import { messages } from '../db/repo.ts'
 import { transcribe } from '../voice/speech.ts'
 
 const MAX_TEXT = 24_000
@@ -71,6 +72,21 @@ const AUDIO = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|amr|weba)$/i
 
 export function fileTools(userId: string): Tool[] {
   return [
+    {
+      name: 'files_sent',
+      description: 'List the files the person has sent you, newest first, each with the date, the channel, who it came from (for mail) and the message it arrived with. Use it when they refer to a file from earlier ("the deck I sent last week", "that invoice from the landlord") to find its id, then open it with read_attachment.',
+      input_schema: { type: 'object', properties: { search: { type: 'string', description: 'Optional words to look for in the file name or the message.' } }, additionalProperties: false },
+      async run(i) {
+        const q = String(i.search ?? '').toLowerCase().trim()
+        const rows = (await messages.withFiles(userId, 80)).flatMap((m) => {
+          const meta = m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }>; from?: string } | null
+          return (meta?.attachments ?? []).filter((a) => a.url.startsWith('r2:')).map((a) => ({
+            line: `${m.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC | ${m.channel}${meta?.from ? ` from ${meta.from}` : ''} | ${a.name ?? a.mime} | ${a.url} | with: ${(m.body ?? '').replace(/\s+/g, ' ').slice(0, 120) || '(no text)'}`,
+          }))
+        }).filter((r) => !q || q.split(/\s+/).every((w) => r.line.toLowerCase().includes(w)))
+        return rows.length ? rows.slice(0, 30).map((r) => r.line).join('\n') : 'No files found.'
+      },
+    },
     {
       name: 'read_attachment',
       description: 'Read a file the person sent (an attachment id like r2:inbound/…) when you can\'t already see it: PowerPoint, Word, Excel, CSV and text files, large PDFs, iPhone HEIC photos, and audio files such as a recording or a song. Returns the text (slides, pages, sheets), the picture, or a transcript of the audio. Photos and small PDFs shown to you directly don\'t need this; a video needs a task (watch_video).',

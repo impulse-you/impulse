@@ -153,11 +153,11 @@ export async function receiveEmail(id: string) {
       await handleInbound(emailToInbound(mail, addr))
       continue
     }
-    await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr }, taskId: null })
     // Keep the files too (a ticket, an invoice), so the agent can open them, not only see their names.
     const files = mail.attachments.length
       ? await keepAttachments(owner.id, mail.attachments.map((a) => ({ url: `resend-att:${mail.id}:${a.id}`, mime: a.contentType, name: a.filename })), { channel: () => reader }, 'email')
       : []
+    await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr, ...(files.length ? { attachments: files } : {}) }, taskId: null })
     await events.add(owner.id, 'email', { from: mail.from, subject: mail.subject, text: mail.text.slice(0, 6000), messageId: mail.messageId, attachments: files.map((f) => `${f.name ?? f.mime} ${f.url.startsWith('r2:') ? f.url : '(could not be fetched)'}`) })
   }
 }
