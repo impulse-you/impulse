@@ -16,12 +16,12 @@ const waBody = (msg: Record<string, unknown>, contact: Record<string, unknown>) 
 test('WhatsApp: a text with phone number and BSUID; a reply carries its context (R3.1)', () => {
   const [e] = parseWhatsApp(waBody(
     { from: '917405000000', from_user_id: 'IN.123', id: 'wamid.1', timestamp: '1795669149', type: 'text', text: { body: 'hi' }, context: { id: 'wamid.0' } },
-    { profile: { name: 'Vivek' }, wa_id: '917405000000', user_id: 'IN.123' },
+    { profile: { name: 'Sam' }, wa_id: '917405000000', user_id: 'IN.123' },
   ))
   assert.equal(e!.kind, 'text')
   assert.equal(e!.from, '+917405000000')
   assert.equal(e!.bsuid, 'IN.123')
-  assert.equal(e!.profileName, 'Vivek')
+  assert.equal(e!.profileName, 'Sam')
   assert.equal(e!.threadId, '+917405000000')
   assert.equal(e!.kind === 'text' && e!.replyTo, 'wamid.0')
 })
@@ -65,7 +65,7 @@ test('WhatsApp: sends to a BSUID with `recipient`, to a number with `to`, thread
 })
 
 test('Telegram: messages, voice notes, reactions; replies use reply_parameters', async () => {
-  const [t] = parseTelegram({ update_id: 1, message: { message_id: 7, date: 1, chat: { id: 42 }, from: { first_name: 'Vivek' }, text: 'hey', reply_to_message: { message_id: 5 } } })
+  const [t] = parseTelegram({ update_id: 1, message: { message_id: 7, date: 1, chat: { id: 42 }, from: { first_name: 'Sam' }, text: 'hey', reply_to_message: { message_id: 5 } } })
   assert.deepEqual([t!.kind, t!.from, t!.threadId, t!.kind === 'text' && t!.replyTo], ['text', '42', '42', '5'])
   const [v] = parseTelegram({ update_id: 2, message: { message_id: 8, date: 1, chat: { id: 42 }, voice: { file_id: 'f1', mime_type: 'audio/ogg' } } })
   assert.equal(v!.kind, 'voice_note')
@@ -112,7 +112,7 @@ test('Linq: inbound message, group, tapback; outbound threaded reply and tapback
 })
 
 test('Email: finds the agent address among recipients, and becomes a text event', () => {
-  assert.deepEqual(agentRecipients({ to: ['Shop <orders@shop.com>', 'Vivek\'s Impulse <AB12CD@mail.impulse.you>'], cc: [] }, 'mail.impulse.you'), ['ab12cd@mail.impulse.you'])
+  assert.deepEqual(agentRecipients({ to: ['Shop <orders@shop.com>', 'Sam\'s Impulse <AB12CD@mail.impulse.you>'], cc: [] }, 'mail.impulse.you'), ['ab12cd@mail.impulse.you'])
   const e = emailToInbound({ id: 'e1', from: 'Shop <orders@shop.com>', to: [], cc: [], subject: 'Your order', text: 'Shipped', messageId: '<m1>', attachments: [] }, 'ab12cd@mail.impulse.you')
   assert.equal(e.kind === 'text' && e.text.includes('Subject: Your order'), true)
   assert.equal(e.threadId, 'orders@shop.com')

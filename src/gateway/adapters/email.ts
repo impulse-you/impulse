@@ -44,7 +44,7 @@ export class EmailChannel implements Channel {
   readonly kind = 'email' as const
   readonly capabilities = CAPABILITIES.email
   private readonly f: typeof fetch
-  /** `from` is the user's agent address with display name, e.g. "Vivek's Impulse <ab12cd@mail.impulse.you>". */
+  /** `from` is the user's agent address with display name, e.g. "Sam's Impulse <ab12cd@mail.impulse.you>". */
   private readonly key: string
   private readonly from: string
   constructor(key: string, from: string, fetchImpl?: typeof fetch) {
