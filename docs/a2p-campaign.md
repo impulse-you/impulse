@@ -1,4 +1,6 @@
-# US A2P 10DLC campaign (draft, not submitted)
+# US A2P 10DLC campaign (submitted 2026-11-27, in carrier review)
+
+Submitted through the Twilio API as campaign `QE2c6890da8086d771620e9b13fadeba0b` (status `IN_PROGRESS`), after the consent line below went live on the sign-up form. Check it with `GET /v1/Services/MGb7ca36a2f0c7f849d674882cc61833ff/Compliance/Usa2p`.
 
 Submit this once the sign-up form is live at https://app.impulse.you, because
 carrier reviewers check that the opt-in described below exists. A rejected
