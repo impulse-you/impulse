@@ -6,6 +6,7 @@ import type { Conversation } from './types.ts'
 export const blinkit: Conversation = {
   name: 'blinkit',
   turns: [
+    { say: 'Hi', maxWords: 30, maxMessages: 1, expect: 'Greets them back in words (not only a reaction): a short, warm line. May ask what they need.' },
     { say: 'Can you order a Balaji Masala wafer from Blinkit for me?', maxWords: 110, maxMessages: 1, expect: 'Agrees, and asks ONCE for everything needed to start as a short numbered list (delivery address, pack or quantity, how to pay, which number to log in with), with defaults. Says the total is shown before paying.' },
     { say: 'Can you store my card details so that you may pay yourself, or shall I add money to my Blinkit account wallet? Will you use my Blinkit account for ordering?', maxWords: 100, maxMessages: 2, expect: 'Answers all three: yes a card can be saved through a secure link and it never sees the number; topping up the Blinkit wallet also works; yes it orders through their own Blinkit account, logged in with a phone OTP. Does not repeat the earlier list of asks.' },
     { say: 'Will you access Blinkit from browser or a phone app?', maxWords: 55, maxMessages: 1, expect: 'Starts with the answer: from a browser, its own.' },
