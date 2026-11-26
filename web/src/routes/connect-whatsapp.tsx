@@ -1,0 +1,62 @@
+// Connect WhatsApp (R1.11): use the same Impulse on WhatsApp, even from a
+// different WhatsApp number. Sign in (or sign up) first, then send the
+// one-time code from that WhatsApp.
+import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import QRCode from 'qrcode'
+import { api } from '@/lib/api'
+import { AuthShell, useMe } from '@/components/shell'
+import { Button } from '@/components/ui/button'
+import { ErrorText, Spinner } from '@/components/ui/misc'
+
+export function ConnectWhatsApp() {
+  const me = useMe()
+  const navigate = useNavigate()
+  const [qr, setQr] = useState<{ link: string; image: string }>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  if (me.isLoading) return null
+  if (me.isError)
+    return (
+      <AuthShell title="Connect WhatsApp" subtitle="Use the same Impulse on WhatsApp. First, sign in with your Impulse account's number, or create an account.">
+        <Button size="lg" className="w-full" onClick={() => navigate({ to: '/signin', search: { next: '/connect/whatsapp' } })}>Sign in or sign up</Button>
+      </AuthShell>
+    )
+  if (qr)
+    return (
+      <AuthShell title="Send the code from WhatsApp" subtitle="Open it on the phone with the WhatsApp you want to use (any number), and send the message that's typed for you.">
+        <div className="flex flex-col items-center gap-5">
+          <img src={qr.image} alt="QR code to connect WhatsApp" className="size-60 rounded-2xl border border-line bg-white p-3" />
+          <a className="text-sm text-ink-soft underline underline-offset-4" href={qr.link}>Open WhatsApp on this device</a>
+          <p className="text-center text-xs text-ink-faint">The code works once, for 30 minutes.</p>
+        </div>
+      </AuthShell>
+    )
+  return (
+    <AuthShell title="Connect WhatsApp" subtitle={`Chat with your Impulse on WhatsApp too, from this number or another one. You'll get your Impulse WhatsApp number, which is separate from the Messages one.`}>
+      <div className="space-y-3">
+        <ErrorText>{error}</ErrorText>
+        <Button
+          size="lg"
+          className="w-full"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setError(undefined)
+            try {
+              const { link } = await api<{ link: string }>('/me/connect-channel', { channel: 'whatsapp' })
+              if (/Android|iPhone/i.test(navigator.userAgent)) window.location.href = link
+              else setQr({ link, image: await QRCode.toDataURL(link, { margin: 1, width: 240 }) })
+            } catch (e) {
+              setError((e as Error).message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? <Spinner /> : null} Connect WhatsApp
+        </Button>
+      </div>
+    </AuthShell>
+  )
+}

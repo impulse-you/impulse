@@ -1,0 +1,372 @@
+// Data access, typed with Drizzle over src/db/schema.ts. Rows come back in
+// camelCase with the column types the schema declares. The job claim stays
+// hand-written SQL (row locking and the one-wake-per-user rule).
+import { randomUUID } from 'node:crypto'
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm'
+import { one, orm } from './pool.ts'
+import * as t from './schema.ts'
+import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
+import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
+
+const first = <T>(rows: T[]): T | undefined => rows[0]
+
+// ---- Users -----------------------------------------------------------------
+
+export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'homeChannel' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
+
+export const users = {
+  byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
+  byPhone: async (phone: string) => first(await orm().select().from(t.users).where(eq(t.users.phone, phone))) as User | undefined,
+  byAgentEmail: async (addr: string) => first(await orm().select().from(t.users).where(sql`lower(${t.users.agentEmail}) = lower(${addr})`)) as User | undefined,
+  async create(phone: string, fields: { country?: string; timeZone?: string; status?: string; invitedBy?: string; agentEmail: string }): Promise<User> {
+    const [u] = await orm()
+      .insert(t.users)
+      .values({ phone, country: fields.country ?? null, timeZone: fields.timeZone ?? 'UTC', status: fields.status ?? 'waitlist', invitedBy: fields.invitedBy ?? null, agentEmail: fields.agentEmail })
+      .returning()
+    return u as User
+  },
+  async update(id: string, fields: UserFields) {
+    if (!Object.keys(fields).length) return
+    await orm().update(t.users).set(fields).where(eq(t.users.id, id))
+  },
+  touch: (id: string, who: 'user' | 'agent') =>
+    orm().update(t.users).set(who === 'user' ? { lastUserMsgAt: new Date() } : { lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)),
+  active: async () => (await orm().select().from(t.users).where(eq(t.users.status, 'active'))) as User[],
+}
+
+// ---- Identities ------------------------------------------------------------
+
+export type Identity = Pick<typeof t.identities.$inferSelect, 'id' | 'userId' | 'channel' | 'externalId' | 'bsuid' | 'agentAddr'>
+const ID = { id: t.identities.id, userId: t.identities.userId, channel: t.identities.channel, externalId: t.identities.externalId, bsuid: t.identities.bsuid, agentAddr: t.identities.agentAddr }
+
+export const identities = {
+  /** Finds who sent a message: by the channel's id, or by WhatsApp BSUID when the number is hidden. */
+  async find(channel: string, externalId: string | undefined, bsuid?: string): Promise<Identity | undefined> {
+    if (externalId) {
+      const byId = first(await orm().select(ID).from(t.identities).where(and(eq(t.identities.channel, channel), eq(t.identities.externalId, externalId))))
+      if (byId) return byId
+    }
+    if (bsuid) return first(await orm().select(ID).from(t.identities).where(and(eq(t.identities.channel, channel), eq(t.identities.bsuid, bsuid))))
+    return undefined
+  },
+  forUser: (userId: string) => orm().select(ID).from(t.identities).where(eq(t.identities.userId, userId)).orderBy(asc(t.identities.createdAt)),
+  async upsert(userId: string, channel: string, externalId: string, extra: { bsuid?: string | undefined; agentAddr?: string | undefined } = {}) {
+    await orm()
+      .insert(t.identities)
+      .values({ userId, channel, externalId, bsuid: extra.bsuid ?? null, agentAddr: extra.agentAddr ?? null })
+      .onConflictDoUpdate({
+        target: [t.identities.channel, t.identities.externalId],
+        set: { userId: sql`excluded.user_id`, bsuid: sql`coalesce(excluded.bsuid, ${t.identities.bsuid})`, agentAddr: sql`coalesce(excluded.agent_addr, ${t.identities.agentAddr})` },
+      })
+  },
+  /** A WhatsApp user changed number: their BSUID was regenerated; carry the account over. */
+  relinkBsuid: (channel: string, previous: string, next: string) =>
+    orm().update(t.identities).set({ bsuid: next }).where(and(eq(t.identities.channel, channel), eq(t.identities.bsuid, previous))),
+  /** A WhatsApp user's number changed: the identity found by BSUID gets the new number. */
+  renumber: (channel: string, bsuid: string, externalId: string) =>
+    orm().update(t.identities).set({ externalId }).where(and(eq(t.identities.channel, channel), eq(t.identities.bsuid, bsuid))),
+}
+
+// ---- Messages --------------------------------------------------------------
+
+export type StoredMessage = Omit<typeof t.messages.$inferSelect, 'direction' | 'meta'> & { direction: 'in' | 'out'; meta: Record<string, unknown> | null }
+
+export const messages = {
+  async add(m: Omit<StoredMessage, 'id' | 'createdAt'>): Promise<string> {
+    const [r] = await orm().insert(t.messages).values(m).returning({ id: t.messages.id })
+    return r!.id
+  },
+  recent: async (userId: string, limit = 40) =>
+    ((await orm().select().from(t.messages).where(eq(t.messages.userId, userId)).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[]).reverse(),
+  byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
+  search: async (userId: string, text: string, limit = 20) =>
+    (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
+  /** The channel of the person's last message (not email). */
+  async lastInboundChannel(userId: string): Promise<string | undefined> {
+    return first(await orm().select({ c: t.messages.channel }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))).orderBy(desc(t.messages.createdAt)).limit(1))?.c
+  },
+  /** Unprompted messages (check-ins, findings) sent to a person since a time. */
+  unpromptedSince: (userId: string, since: Date) =>
+    orm().select({ createdAt: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'origin'`, ['checkin', 'finding']), gte(t.messages.createdAt, since))),
+  async hasReplied(userId: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'origin' = 'reply'`)).limit(1))
+  },
+  /** Whether a notice of this kind went to the person in the current window (before `until`, within a day). */
+  async hasNoticeToday(userId: string, notice: string, until: Date): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`, gte(t.messages.createdAt, new Date(until.getTime() - 24 * 3600_000)))).limit(1))
+  },
+  /** The provider id of the person's last message on a channel (WhatsApp shows typing against it). */
+  async lastInboundProviderId(userId: string, channel: string): Promise<string | undefined> {
+    return first(await orm().select({ p: t.messages.providerId }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'in'))).orderBy(desc(t.messages.createdAt)).limit(1))?.p ?? undefined
+  },
+  /** Whether anything was ever sent to the person on a channel. */
+  async sentOn(userId: string, channel: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
+  },
+  /** Whether the person wrote anything after a time. */
+  async inboundAfter(userId: string, after: Date, kind?: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), sql`${t.messages.createdAt} > ${after}`, ...(kind ? [eq(t.messages.kind, kind)] : []))).limit(1))
+  },
+}
+
+// ---- Jobs ------------------------------------------------------------------
+
+export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number }
+const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
+const STALE = sql`now() - interval '2 minutes'`
+
+export const jobs = {
+  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date): Promise<string> {
+    const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date() }).returning({ id: t.jobs.id })
+    return r!.id
+  },
+  /**
+   * Claims the next due job. A job whose worker stopped heartbeating for two
+   * minutes is reclaimed. task_run jobs are never retried automatically: a
+   * task may have placed an order before it died, so the task runner checks
+   * what happened instead (R15.3). One agent turn per user at a time.
+   */
+  async claim(worker: string): Promise<Job | undefined> {
+    return one<Job>(
+      `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
+       WHERE id = (
+         SELECT j.id FROM jobs j
+         WHERE j.done_at IS NULL AND j.run_at <= now()
+           AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
+           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE 5 END
+           AND NOT (j.kind = 'agent_turn' AND EXISTS (
+             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
+               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
+         ORDER BY j.run_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1)
+       RETURNING id, kind, user_id as "userId", payload, attempts`,
+      [worker],
+    )
+  },
+  heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),
+  /** task_run jobs whose worker died mid-task (never retried; the runner reports them). */
+  orphanedTasks: async () =>
+    (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.kind, 'task_run'), isNull(t.jobs.doneAt), isNotNull(t.jobs.lockedAt), lt(t.jobs.heartbeatAt, STALE)))) as Job[],
+  done: (id: string) => orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(eq(t.jobs.id, id)),
+  failed: (id: string, error: string, retryInMs: number) =>
+    orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
+  pending: async (userId: string, kind: string) =>
+    (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
+}
+
+// ---- Tasks -----------------------------------------------------------------
+
+export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
+export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title'>>
+
+export const tasks = {
+  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null): Promise<Task> {
+    const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions }).returning()
+    return r as Task
+  },
+  byId: async (id: string) => first(await orm().select().from(t.tasks).where(eq(t.tasks.id, id))) as Task | undefined,
+  open: async (userId: string) =>
+    (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).orderBy(asc(t.tasks.createdAt))) as Task[],
+  recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(eq(t.tasks.userId, userId)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
+  /** Appends a line to the task's working notes. */
+  note: (id: string, line: string) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
+  /** Cancels an open task of this person. */
+  cancel: (userId: string, id: string) =>
+    orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
+  /** Tasks blocked on the user for over `ms`, not yet nudged (R9.10). */
+  needingNudge: async (ms: number) =>
+    (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), isNull(t.tasks.nudgedAt), lt(t.tasks.updatedAt, new Date(Date.now() - ms))))) as Task[],
+}
+
+// ---- Questions -------------------------------------------------------------
+
+export type Question = typeof t.questions.$inferSelect
+
+export const questions = {
+  async add(f: { userId: string; taskId?: string | null; messageId: string; threadKey: string; text: string; kind?: string; meta?: unknown }): Promise<string> {
+    const [r] = await orm()
+      .insert(t.questions)
+      .values({ userId: f.userId, taskId: f.taskId ?? null, messageId: f.messageId, threadKey: f.threadKey, text: f.text, kind: f.kind ?? 'confirm', meta: f.meta ?? null })
+      .returning({ id: t.questions.id })
+    return r!.id
+  },
+  answer: (id: string, yes: boolean) => orm().update(t.questions).set({ answer: yes, answeredAt: new Date() }).where(eq(t.questions.id, id)),
+  byId: async (id: string) => first(await orm().select().from(t.questions).where(eq(t.questions.id, id))),
+  /** Open yes/no questions asked of a person in the last few days. */
+  open: (userId: string) =>
+    orm().select().from(t.questions).where(and(eq(t.questions.userId, userId), isNull(t.questions.answer), gte(t.questions.createdAt, new Date(Date.now() - 3 * 86400_000)))).orderBy(asc(t.questions.createdAt)),
+  /** The latest unanswered purchase approval of a task. */
+  pendingPurchase: async (taskId: string) =>
+    first(await orm().select().from(t.questions).where(and(eq(t.questions.taskId, taskId), eq(t.questions.kind, 'purchase'), isNull(t.questions.answer))).orderBy(desc(t.questions.createdAt)).limit(1)),
+  /** Marks a purchase approval used, once; false if it already was. */
+  async useApproval(id: string): Promise<boolean> {
+    const r = await orm()
+      .update(t.questions)
+      .set({ meta: sql`jsonb_set(coalesce(${t.questions.meta}, '{}'::jsonb), '{used}', 'true')` })
+      .where(and(eq(t.questions.id, id), sql`coalesce(${t.questions.meta}->>'used', 'false') <> 'true'`))
+      .returning({ id: t.questions.id })
+    return r.length === 1
+  },
+}
+
+/** The gateway's PendingQuestions, backed by the questions table. */
+export const pendingQuestions: PendingQuestions = {
+  find: async (threadKey, messageId) =>
+    first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))),
+}
+
+/** The gateway's SeenEvents, backed by seen_events (insert wins once). */
+export const seenEvents: SeenEvents = {
+  async firstTime(id) {
+    const r = await orm().insert(t.seenEvents).values({ id }).onConflictDoNothing().returning({ id: t.seenEvents.id })
+    return r.length === 1
+  },
+}
+
+// ---- E2B sandboxes ---------------------------------------------------------
+
+/** E2B sandbox registry in Postgres (src/computer/e2b.ts SandboxRegistry). */
+export class PgSandboxRegistry implements SandboxRegistry {
+  async token(sandboxId: string) {
+    return first(await orm().select({ token: t.sandboxes.token }).from(t.sandboxes).where(eq(t.sandboxes.id, sandboxId)))?.token ?? undefined
+  }
+  async setToken(sandboxId: string, token: string) {
+    await orm().insert(t.sandboxes).values({ id: sandboxId, token }).onConflictDoUpdate({ target: t.sandboxes.id, set: { token } })
+  }
+  async primary(userId: string, kind: MachineKind) {
+    return first(await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(and(eq(t.sandboxes.userId, userId), eq(t.sandboxes.kind, kind), eq(t.sandboxes.primary, true))).orderBy(desc(t.sandboxes.createdAt)).limit(1))?.id
+  }
+  async setPrimary(userId: string, kind: MachineKind, sandboxId: string) {
+    await orm().update(t.sandboxes).set({ primary: false }).where(and(eq(t.sandboxes.userId, userId), eq(t.sandboxes.kind, kind)))
+    await orm().insert(t.sandboxes).values({ id: sandboxId, userId, kind, primary: true }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId, kind, primary: true } })
+  }
+  /** Every sandbox a person has had (to destroy them when the account is deleted). */
+  async all(userId: string) {
+    return (await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(eq(t.sandboxes.userId, userId))).map((r) => r.id)
+  }
+}
+
+// ---- Memory ----------------------------------------------------------------
+
+export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt'>
+const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt }
+const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
+
+export const memory = {
+  async add(userId: string, kind: string, text: string, subject?: string): Promise<string> {
+    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null }).returning({ id: t.memoryNotes.id })
+    return r!.id
+  },
+  update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
+  remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
+  rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
+  /** Simple relevance: notes whose words overlap the query, newest first. */
+  search(userId: string, query: string, limit = 15) {
+    const words = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.slice(0, 12) ?? []
+    const base = orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
+    if (!words.length) return base.orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
+    const hay = sql`lower(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
+    const score = sql.join(words.map((w) => sql`(case when ${hay} like ${'%' + w + '%'} then 1 else 0 end)`), sql` + `)
+    return base.orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
+  },
+  all: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId)).orderBy(asc(t.memoryNotes.kind), asc(t.memoryNotes.updatedAt)),
+  /** Observations distilled from connected accounts, newest first. */
+  observations: (userId: string, limit = 12) =>
+    orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation'))).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit),
+  /** The latest notes of any kind (for the initiative check). */
+  latest: (userId: string, limit = 25) => orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId)).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit),
+}
+
+// ---- Events (what wakes a person's agent) ----------------------------------
+
+export type AgentEvent = { id: string; kind: string; payload: Record<string, unknown>; createdAt: Date }
+const EV = { id: t.events.id, kind: t.events.kind, payload: t.events.payload, createdAt: t.events.createdAt }
+
+export const events = {
+  /**
+   * Records something the user's agent should react to and wakes it. Only
+   * one wake waits per user: events arriving while one waits join it.
+   */
+  async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
+    const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
+    await events.wake(userId, opts.at)
+    return r!.id
+  },
+  /** Records an event that needs no wake (already handled), e.g. an initiative check that found nothing. */
+  async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
+    await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })
+  },
+  async wake(userId: string, at?: Date) {
+    // Only a wake that can still run counts; one that failed 5 times never will.
+    // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
+    const waiting = first(
+      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, 5), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
+    )
+    if (!waiting) await jobs.add('agent_turn', userId, {}, at)
+  },
+  /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
+  pending: async (userId: string) =>
+    (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt))).orderBy(asc(t.events.createdAt))) as AgentEvent[],
+  /** Marks events handled, after the turn that read them succeeded. */
+  consume: (ids: string[]) => (ids.length ? orm().update(t.events).set({ consumedAt: new Date() }).where(inArray(t.events.id, ids)) : Promise.resolve()),
+  /** Takes every unconsumed event for a user, oldest first, marking them consumed. */
+  async take(userId: string): Promise<AgentEvent[]> {
+    const evs = await events.pending(userId)
+    await events.consume(evs.map((e) => e.id))
+    return evs
+  },
+  /** When the agent last checked whether to speak first. */
+  async lastInitiative(userId: string): Promise<Date | null> {
+    const r = first(await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), inArray(t.events.kind, ['initiative', 'initiative_check']))))
+    return r?.at ?? null
+  },
+}
+
+// ---- Spend -----------------------------------------------------------------
+
+export const spend = {
+  async add(f: { userId?: string | null; model: string; purpose: string; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number }) {
+    const { recordToLedger } = await import('../agent/claude.ts')
+    recordToLedger(f.usd)
+    await orm().insert(t.spend).values({ ...f, userId: f.userId ?? null })
+  },
+  total: async (since?: Date) => Number(first(await orm().select({ usd: sql<number>`coalesce(sum(${t.spend.usd}), 0)` }).from(t.spend).where(gte(t.spend.createdAt, since ?? new Date(0))))?.usd ?? 0),
+}
+
+
+// ---- Schedules -------------------------------------------------------------
+
+export type Schedule = typeof t.schedules.$inferSelect
+
+export const schedules = {
+  async add(f: { userId: string; kind: string; title: string; cron: string | null; nextRunAt: Date; instructions: string }): Promise<string> {
+    const [r] = await orm().insert(t.schedules).values({ userId: f.userId, kind: f.kind, title: f.title, cron: f.cron, nextRunAt: f.nextRunAt, payload: { instructions: f.instructions } }).returning({ id: t.schedules.id })
+    return r!.id
+  },
+  cancel: (userId: string, id: string) => orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId))),
+  /** Records a run and sets the next one (a one-off ends). */
+  advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
+  active: (userId: string, limit = 15) =>
+    orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
+  /** Schedules due now, of active people, with their time zone. */
+  due: (now: Date) =>
+    orm()
+      .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone })
+      .from(t.schedules)
+      .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
+      .where(and(eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))
+      .orderBy(asc(t.schedules.nextRunAt))
+      .limit(100),
+}
+
+/** Quiet people who may hear from their agent first (R9.9): active, nothing either way since `before`. */
+export async function quietUsers(before: Date) {
+  const rows = await orm()
+    .select({ id: t.users.id, timeZone: t.users.timeZone })
+    .from(t.users)
+    .where(and(eq(t.users.status, 'active'), isNotNull(t.users.lastUserMsgAt), lt(t.users.lastUserMsgAt, before), sql`coalesce(${t.users.lastAgentMsgAt}, ${t.users.lastUserMsgAt}) < ${before}`))
+  return Promise.all(rows.map(async (r) => ({ ...r, lastCheck: await events.lastInitiative(r.id) })))
+}

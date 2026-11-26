@@ -1,0 +1,68 @@
+// The one rule book every outbound message passes through (agent replies,
+// nudges, check-ins, briefs, reminders). Decided in code, not in a prompt.
+//
+// - Replies to something the user just said always go.
+// - Unprompted messages (check-ins, findings, briefs) respect quiet hours
+//   (22:00 to 08:00 in the user's time zone), a daily cap, and back-off when
+//   the user ignored the last ones.
+// - WhatsApp allows free-form messages only within 24 hours of the user's last
+//   message; beyond it a message needs an approved template (blocked today).
+// - Linq: no links in the first message of a new chat.
+
+export type Origin = 'reply' | 'task' | 'nudge' | 'reminder' | 'brief' | 'checkin' | 'finding'
+
+export interface PolicyInput {
+  origin: Origin
+  channel: string
+  now: Date
+  timeZone: string
+  lastUserMsgAt: Date | null
+  /** Unprompted messages already sent today (user's local day). */
+  unpromptedToday: number
+  /** Unprompted messages sent since the user last wrote. */
+  unansweredUnprompted: number
+  /** Whether a link appears in the text. */
+  hasLink: boolean
+  /** True when this is the first message into a new Linq chat. */
+  firstInChat?: boolean
+  /** Reminders and briefs the user asked for may go at night if scheduled then. */
+  userScheduled?: boolean
+}
+
+export type PolicyResult = { ok: true } | { ok: false; reason: 'quiet_hours' | 'daily_cap' | 'back_off' | 'whatsapp_window' | 'link_in_first_message' }
+
+export const DAILY_UNPROMPTED_CAP = 3
+export const BACK_OFF_AFTER = 2
+
+export function localHour(now: Date, timeZone: string): number {
+  try {
+    return Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(now))
+  } catch {
+    return now.getUTCHours()
+  }
+}
+
+export function localDay(now: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  } catch {
+    return now.toISOString().slice(0, 10)
+  }
+}
+
+export function mayDeliver(p: PolicyInput): PolicyResult {
+  if (p.channel === 'imessage' && p.firstInChat && p.hasLink) return { ok: false, reason: 'link_in_first_message' }
+  const unprompted = p.origin === 'checkin' || p.origin === 'finding' || p.origin === 'brief'
+  if (p.channel === 'whatsapp') {
+    const sinceUser = p.lastUserMsgAt ? p.now.getTime() - p.lastUserMsgAt.getTime() : Infinity
+    if (sinceUser > 24 * 3600_000) return { ok: false, reason: 'whatsapp_window' }
+  }
+  if (!unprompted) return { ok: true }
+  const h = localHour(p.now, p.timeZone)
+  if (!p.userScheduled && (h >= 22 || h < 8)) return { ok: false, reason: 'quiet_hours' }
+  if (p.origin !== 'brief') {
+    if (p.unpromptedToday >= DAILY_UNPROMPTED_CAP) return { ok: false, reason: 'daily_cap' }
+    if (p.unansweredUnprompted >= BACK_OFF_AFTER) return { ok: false, reason: 'back_off' }
+  }
+  return { ok: true }
+}

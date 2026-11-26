@@ -1,129 +1,163 @@
 # Requirements
 
 What Impulse must do. Each row is a behaviour of the product being matched,
-gathered from public sources only (68 YouTube videos, the founder's and
-company's public posts from 26 Aug to 25 Nov 2026, and about 100 first-hand
-user reports). Nothing here comes from that product's code, and nobody uses
+gathered from public sources (68 YouTube videos, the founder's and company's
+public posts from 26 Aug to 25 Nov 2026, press, and about 100 first-hand user
+reports), plus the owner's own observations as an ordinary user of that product
+(his sign-up screens, workspace pages and chats, 25 and 26 Nov 2026). An earlier research round also drew on a third-party mirror of that
+product's web front end and one user's blog about his own sandbox. The rows
+that round took from the mirror are audited at the end of this file: each
+now rests on a public source, and the mirror is not used again. Nobody uses
 that product to build this one.
 
-**Status:** `todo`, `built` (code and tests exist), `live` (proven end to end
-from a real phone). **Proof** names the test or scenario that shows it.
+Rows describe behaviour. All wording users see is Impulse's own and still to
+be written.
+
+**Status:**
+- `todo`: not built yet.
+- `built`: code and passing tests exist (against fakes where the real service is unavailable).
+- `live`: also proven end to end against the real service.
+- `blocked`: built as far as possible; the Proof column names the outside gate that stops it going live.
+
+**Proof** names the test or scenario that shows it, or the gate. Example messages
+quoted in rows are notes on observed behaviour, not copy to ship.
+
+Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 ## R1. Sign-up, invites, waitlist (Phase 1)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R1.1 | Website with one action: "Text Impulse to get started" | todo | |
-| R1.2 | Country picker (auto-detected), phone number, 6-digit code by SMS or WhatsApp; no password | todo | |
-| R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
-| R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
-| R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
-| R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
-| R1.7 | Invites: a quota per user, a private link the user can ask the agent for, campaign links with a capacity cap | todo | |
-| R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
-| R1.9 | Early-access list per feature, joined by asking the agent | todo | |
+| R1.1 | Website with a single call to action: start by texting Impulse | live | live: impulse.you (impulse-website repo), one call to action to start |
+| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from the separate "Impulse Sign-in" number, +1 978-997-8335, as authentication-template messages); resend after a countdown or change number; no password | built | `tests/server.test.ts` (code, attempts, session); sign-in page with country picker, resend countdown, change number |
+| R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | built | `tests/server.test.ts` (18+ profile; form UI pending) |
+| R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | live | `scripts/signup-check.ts` (Telegram deep link with its start token after sign-up); QR on desktop |
+| R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | built | `scripts/passkey-check.ts` (virtual authenticator: set up in Settings, then sign in with it) |
+| R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | built | `tests/core.test.ts`: an account's own number links on its first message (WhatsApp verifies the number); strangers get the sign-up link |
+| R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | built | Turnstile checked before any code (`verifyTurnstile`); consent line under Send code |
+| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | built | `tests/core.test.ts` (another number joins by its one-time code); page `/connect/whatsapp` |
+| R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | built | `tests/core.test.ts` (fixed three-message reply, then a short one) |
+| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | built | Invites popup screenshot checked (used/left, progress bar, copy link); `get_invite_link`; `tests/core.test.ts` admission |
+| R1.8 | Invite states: used up, referral limit reached, at capacity | built | `/api/invites/:code` states: used up, referral limit, at capacity (`web/src/routes/invite.tsx`) (code only, untested live) |
+| R1.9 | Early-access list per feature, joined by asking the agent | built | `join_early_access` tool, `feature_access` table (`drizzle/0001_feature_access.sql`) (code only, untested live) |
 
 ## R2. Conversation (Phases 1 and 2)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R2.1 | One thread per user; first messages: intro, example uses, invite link, "what's one thing to hand off today?", then connect email and calendar | todo | |
-| R2.2 | Short replies; a reaction can be the whole reply | todo | |
-| R2.3 | A 👍 from the user on a question or draft means yes | todo | |
-| R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
-| R2.5 | Voice notes in, any language | todo | |
-| R2.6 | Voice notes out, in the user's language and chosen accent | todo | |
-| R2.7 | Replies in the user's language and remembers it | todo | |
-| R2.8 | `/new` and `/reset` start a fresh context | todo | |
-| R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
-| R2.10 | "What are you working on for me?" lists current tasks | todo | |
-| R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | built | First-conversation brief in `src/agent/context.ts`; live first reply in `scripts/live-turn.ts` (intro and an offer) |
+| R2.2 | Short replies; a reaction can be the whole reply | built | Prompt: short texts; `react` can be the whole reply (code only, untested live) |
+| R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
+| R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | built | `tests/core.test.ts` (contact card first); tapbacks, effects, threaded replies in `src/gateway/adapters/linq.ts` |
+| R2.12 | Telegram as a channel alongside iMessage, WhatsApp and SMS | built | Telegram adapter and webhook (set live); `tests/gateway/adapters.test.ts` |
+| R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | built | Settings → iCloud email; links the address as an iMessage identity (code only, untested live) |
+| R2.14 | Reads like a human assistant texting: plain text, short bubbles, typing pauses, no chatbot phrasing; says it is an AI only when sincerely asked; searches the web before answering facts | live | live: `scripts/live-turn.ts` (casual reply; searched before answering opening hours); `src/agent/humanize.test.ts` |
+| R2.5 | Voice notes in, any language | live | live: Hindi voice note transcribed exactly (`src/voice/speech.ts`); inbound transcription in `src/gateway/inbound.ts` |
+| R2.6 | Voice notes out, in the user's language and chosen accent | live | live: OGG/Opus speech in Hindi (`send_voice_note`, style sets language and accent) |
+| R2.7 | Replies in the user's language and remembers it | live | live: `scripts/live-turn.ts` (replied in Hindi to Hindi and saved the language) |
+| R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
+| R2.9 | iPhone Action Button shortcut: press, speak, sent | built | Page `/shortcut` (Shortcuts: Dictate Text → Send Message to the Impulse line; assign to the Action Button) (code only, untested live) |
+| R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | built | `start_task` threads each task's updates to the message that started it; `list_tasks` (code only, untested live) |
+| R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | built | `tests/attachments.test.ts`: kept in R2; images and PDFs shown to the model; tasks fetch any file with `get_attachment` |
 
 ## R3. The agent's own identity (Phases 1 and 3)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | Its own phone number per user, shown in the workspace | todo | |
-| R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
-| R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
-| R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
-| R3.5 | A private cloud computer that keeps working while the user's phone is off | built | `src/computer/e2b.test.ts`; live proof pending the E2B spike |
+| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; the user is identified by channel plus their own id there (phone number, WhatsApp BSUID, Telegram id, email), and WhatsApp messages are matched on phone number or BSUID (users with WhatsApp usernames may arrive without a number) | blocked | One line per channel today, shown in Settings → Contact; identity by channel and sender id (BSUID too). Gate: Linq Business plan for a pool of lines |
+| R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | blocked | Gate: Linq Business plan (more iMessage lines) and Meta (more WhatsApp numbers) |
+| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | built | `tests/server.test.ts` (random 6-character address at sign-up); receiving in `src/server.ts` |
+| R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | live | live: sent from an agent address through Resend, and mail to an agent address reached its agent as an event through the receiving webhook (`agent_email_send`, `agent_inbox`) |
+| R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | built | Forwarded or CC'd mail reaches the agent with its Message-ID and recipients; replies in thread with `agent_email_send` in_reply_to and cc (code only, untested live) |
+| R3.5 | A private cloud computer that keeps working while the user's phone is off | live | live: `npm run e2b:spike` (pause/resume, keep-alive) |
 
 ## R4. Computer and browser work (Phase 1)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R4.1 | Browser automation the user never sees | todo | |
-| R4.2 | The browser keeps the user's logins between tasks | built | spike check "Chrome survived the pause" pending |
-| R4.3 | Up to five browsers at once per user, sharing the same logins | built | `e2b.test.ts` fork test; spike check pending |
-| R4.4 | Creates accounts and fills forms | todo | |
-| R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
-| R4.6 | Uses a site's live chat and email to reach a business | todo | |
-| R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | todo | |
-| R4.8 | Image generation (daily cap), image retouching, video editing | todo | |
+| R4.1 | Browser automation the user never sees | live | live: `scripts/live-task.ts` (real task in the E2B browser via the Indian proxy); `src/agent/browser.ts`; `tests/paygate.test.ts` (real Chromium) |
+| R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | live | live: `npm run e2b:spike` (logins restored after loss) |
+| R4.3 | Up to five browsers at once per user, sharing the same logins | live | live: `npm run e2b:spike` (forks carry logins) |
+| R4.4 | Creates accounts and fills forms | built | Browser tools, `create_account_password`, the agent's own email (code only, untested live) |
+| R4.5 | Sends screenshots back: seat maps, booking references, options | built | `browser_screenshot` → `send_image` |
+| R4.6 | Uses a site's live chat and email to reach a business | built | Browser (site chat), `agent_email_send` to businesses (code only, untested live) |
+| R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | live | live: `npm run scenarios builder` (a bill-splitting page); `run_command`, `share_file` |
+| R4.8 | Image generation (daily cap), image retouching, video editing | live | live: `gpt-image-2` generation (`make_image`), retouching (`edit_image`), 50 a day; video editing with ffmpeg via `run_command` |
+| R4.9 | Understands videos and links: a recipe video (link or upload) becomes ingredients, a pantry check and an order | live | live: `scripts/video-check.ts` (a YouTube video through the person's proxy: transcript and frames); `watch_video` |
+| R4.10 | Uses a computer the way a person does when page structure isn't enough: screenshots and clicks, typing, scrolling and dragging at screen positions (Claude's computer toolset), with the pay gate on pixel clicks | live | live: `scripts/computer-check.ts` (a seat picked on a canvas map); `tests/paygate.test.ts` |
 
 ## R5. Logins, vault and codes (Phase 2)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; items can be deleted | todo | |
-| R5.2 | A missing login triggers a secure link to a web form; credentials are never typed in chat | todo | |
-| R5.3 | Secrets never enter model context or logs | todo | |
-| R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
-| R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
-| R5.6 | Sign-in codes read from the connected inbox | todo | |
-| R5.7 | Otherwise it asks the user for the code in chat | todo | |
-| R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | todo | |
+| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | built | `tests/vault.test.ts`; Vault page (`web/src/routes/vault.tsx`); KMS envelope live-checked |
+| R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | live | `tests/vault.test.ts`; live: `npm run scenarios groceries` (purchase link) |
+| R5.3 | Secrets never enter model context or logs | built | `tests/safety.test.ts` (an echoing page never shows the secret), `tests/vault.test.ts`; logins only fill on their own sites |
+| R5.4 | Authenticator codes generated from setup keys in the vault | live | live: `npm run scenarios school` (signed in with a generated code); `tests/vault.test.ts` |
+| R5.5 | The agent can enrol itself as the authenticator on supported services | built | `tests/enrol.test.ts` (setup key saved to the vault unseen; codes generated after) |
+| R5.6 | Sign-in codes read from the connected inbox | built | `find_sign_in_code` (Gmail) (code only, untested live) |
+| R5.7 | Otherwise it asks the user for the code in chat | built | `src/agent/prompts.ts` (codes asked in chat, as Instinct does) (code only, untested live) |
+| R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | blocked | Gate: 1Password partner approval |
 
 ## R6. Payments and shopping (Phases 2 and 4)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R6.1 | Card added through a secure link when first needed | todo | |
-| R6.2 | One-time card per purchase; the user approves the exact amount on an Approve / Decline page | todo | |
-| R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | todo | |
-| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
-| R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
-| R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | todo | |
-| R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | todo | |
-| R6.8 | Flights: search, one-tap booking, seat and bag, check-in, delays, lost bags, cancel and rebook | todo | |
-| R6.9 | Hotels: personalised guide page, then booking; card entered only at checkout; rate held 30 minutes | todo | |
-| R6.10 | Restaurants: book and change, card holds, watch for a table | todo | |
-| R6.11 | Doctors: search by insurance, book, add to calendar | todo | |
-| R6.12 | Curated picks from local experts (lowest priority) | todo | |
+| R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | built | `tests/vault.test.ts` (card checks, CVV held in memory only, purchase link approves) |
+| R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | blocked | No Stripe account (Stripe Link deferred) |
+| R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | blocked | No Stripe account (Link balance deferred) |
+| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | built | `tests/scenarios/run.ts groceries` passes live (approval before paying, one correct order, bank code step); `tests/paygate.test.ts` |
+| R6.13 | As Instinct ("always your approval; the one exception is a Link balance with a per-purchase limit you choose"): an opt-in no-ask limit per purchase, only for prepaid balances the person tops up (merchant wallets now; Link balance with Stripe); cards always ask; a message each time | built | `tests/core.test.ts` (limit, currency, off by default); Settings → Spend without asking |
+| R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | blocked | Gate: Shopify agent access; browser checkout works meanwhile |
+| R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | live | live: `npm run scenarios restaurants` (watches); delivery updates from observations |
+| R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | blocked | Gate: Plaid keys |
+| R6.8 | Flights: search, one-tap booking, seat and bag, check-in, delays, lost bags, cancel and rebook | live | live: `npm run scenarios flights` (13 nonstop options under $300 from Google Flights, a comparison page, no further input, sandbox paused after); booking with approval; web check-in in `npm run scenarios travel` (PNR, seat, boarding pass) and offered proactively when check-in opens (`scripts/habit-check.ts`) |
+| R6.9 | Hotels: personalised guide page, then booking; card entered only at checkout; rate held 30 minutes | built | Guide pages (`make_page`), booking via browser with the purchase gate (code only, untested live) |
+| R6.10 | Restaurants: book and change, card holds, watch for a table | live | live: `npm run scenarios restaurants` (watch, then book when free). OpenTable API waits on partner approval |
+| R6.11 | Doctors: search by insurance, book, add to calendar | built | Browser search and booking; calendar entry with `calendar_create`. Zocdoc API waits on partner approval (code only, untested live) |
+| R6.12 | Curated picks from local experts (lowest priority) | built | Early-access list (`join_early_access`); picks via research tasks (code only, untested live) |
 
 ## R7. Connected accounts (Phases 2 and 4)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R7.1 | Each connection is a link the agent sends in the thread | todo | |
-| R7.2 | Google with per-scope consent: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks | todo | |
-| R7.3 | Outlook | todo | |
-| R7.4 | Slack, Notion, Linear, GitHub, Granola | todo | |
-| R7.5 | Connected data is indexed for context | todo | |
-| R7.6 | The agent notices a new connection without being told | todo | |
+| R7.1 | Each connection is a link the agent sends in the thread | built | `tests/account.test.ts` (chat link → sign in → Google consent with the scopes) |
+| R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | built | `src/connect/google.ts` (Gmail, Calendar, Tasks, Drive, Docs, Sheets); one consent with the scopes listed (code only, untested live) |
+| R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | blocked | Built: `outlookTools` (search, read, send, calendar) in `src/connect/apps.ts`. Gate: Microsoft app keys (MICROSOFT_CLIENT_ID/SECRET) |
+| R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | built | `tests/apps.test.ts`; GitHub (keys set), Notion, Linear, Slack tools in `src/connect/apps.ts`. Notion, Linear and Slack wait on their app keys; Granola has no public API |
+| R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | blocked | Gate: Shop Pay, Stripe Link, 1Password and Plaid approvals or keys |
+| R7.8 | Connectors are listed in Settings | built | Settings → Connectors screenshot checked (`scripts/ui-shots.ts`) |
+| R7.5 | Connected data is indexed for context | live | live: `scripts/live-paths.ts` (observations from mail and calendar: a flight, a renewal, an arrival clash) |
+| R7.6 | The agent notices a new connection without being told | live | live: `scripts/live-paths.ts` (the agent is told about the connection with the most useful offer) |
 
 ## R8. Memory (Phase 2)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R8.1 | Remembers people, preferences, sizes, brands, past purchases, decisions | todo | |
-| R8.2 | Standing instructions ("house rules") | todo | |
-| R8.3 | One correction sticks | todo | |
-| R8.4 | Works toward long-running goals over days and weeks | todo | |
+| R8.1 | Remembers people, preferences, sizes, brands, past purchases, decisions | live | live: `scripts/live-turn.ts` (remembered an allergy and a diet, recalled them) |
+| R8.2 | Standing instructions ("house rules") | live | House rules on every turn and given to the monitor; live in `npm run scenarios inbox` (approval-first email) |
+| R8.3 | One correction sticks | live | live: `scripts/live-turn.ts` ("I eat fish now" replaced the diet note in place) |
+| R8.4 | Works toward long-running goals over days and weeks | built | `remember` kind goal; schedules and follow-ups carry long work (code only, untested live) |
+| R8.5 | Learns habits from what actually happens (past trips and rides, orders, bookings), reading back through a year of the person's own data on connecting; keeps each pattern with its evidence | live | live: `scripts/habit-check.ts` (from three trips: leaves 2h45m before domestic flights by Uber Premier) |
 
-## R9. Proactive and scheduled work (Phases 2 and 4)
+## R9. Proactive and scheduled work (designed in from Phase 1)
+
+Impulse is a proactive personal assistant, a concierge: it starts conversations itself, not only answers.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R9.1 | Morning brief and evening recap | todo | |
-| R9.2 | Scheduled jobs set up in chat, in the user's time zone | todo | |
-| R9.3 | Watches: flight prices, tables, ticket releases, stock moves, apartments, restocks | todo | |
-| R9.4 | Follow-up loops: keeps chasing until answered | todo | |
-| R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | todo | |
-| R9.6 | Reminders, one-off and recurring | todo | |
-| R9.7 | Location sharing; arrive and leave triggers; location history questions | todo | |
-| R9.8 | Phones the user only for urgent things | todo | |
+| R9.1 | Morning brief and evening recap | live | live: `scripts/live-turn.ts` (weekday 7:30 brief scheduled in the person's zone) |
+| R9.9 | Unprompted check-ins: hours after the last exchange with nothing pending, the agent opens a topic itself from what it remembers and offers a concrete action (seen: a Thursday evening message asking about weekend plans and offering to book dinner for Saturday); a per-user initiative loop decides whether anything is worth saying; a few a day at most, never at night, backs off when ignored, stops on request | live | live: `scripts/live-paths.ts` (an unprompted check-in flagged a flight/offsite clash and offered a fix); `tests/core.test.ts` |
+| R9.10 | Waiting-on-you nudge: when a task is blocked on something only the user can give, one short reminder about 30 minutes later restating what is needed and what happens next | live | live: `scripts/live-paths.ts` (one nudge naming what is needed); `tests/core.test.ts` |
+| R9.11 | Outside WhatsApp's 24-hour window an unprompted WhatsApp message uses an approved template | blocked | Meta template permission |
+| R9.2 | Scheduled jobs set up in chat, in the user's time zone | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` (timer fires in the user's zone) |
+| R9.3 | Watches: flight prices, tables, ticket releases, stock moves, apartments, restocks | live | live: `npm run scenarios restaurants` (a watch that books when the slot opens) |
+| R9.4 | Follow-up loops: keeps chasing until answered | built | `schedule` kind follow_up (code only, untested live) |
+| R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | live | live: `scripts/live-paths.ts` (a finding raised unprompted from observations) |
+| R9.6 | Reminders, one-off and recurring | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` |
+| R9.7 | Location sharing; arrive and leave triggers; location history questions | built | `tests/core.test.ts` (arrive trigger); `location_history`, `watch_place` |
+| R9.8 | Phones the user only for urgent things | built | `call_person` (urgent only; reviewed by the monitor); US numbers (code only, untested live) |
+| R9.12 | Acts on learned habits before being asked: offers the usual at the right moment (book the 05:45 cab the evening before), asks by default, calls if time-critical and unanswered, acts alone only under a house rule | live | live: `scripts/habit-check.ts` (an offer scheduled for the evening before the flight); `src/memory/patterns.ts` |
 
 ## R10. Trusted people: agent to agent (Phase 3)
 
@@ -131,77 +165,82 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R10.1 | Add someone by phone number or by sharing an invitation link | todo | |
-| R10.2 | The other person is told who asked and must accept | todo | |
-| R10.3 | The same link is an invite for someone who is not a user yet | todo | |
-| R10.4 | People tab in the workspace; links can be regenerated and invalidated | todo | |
-| R10.5 | Access set per person in plain language, from "everything" to "work calendar only" | todo | |
-| R10.6 | Scoped standing permissions with exclusions ("anything about the holiday, never payment details, passwords or passport") | todo | |
-| R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
-| R10.8 | Relay a message or question and follow up until answered | todo | |
-| R10.9 | Answer status questions about the other person within the grant | todo | |
-| R10.10 | Share trip details; put new bookings on the other person's calendar | todo | |
-| R10.11 | Shared lists and plans | todo | |
-| R10.12 | Coordinate many people at once (ten agents, one time, one booking, invites sent) | todo | |
-| R10.13 | Keep a recurring slot and move it when either calendar changes | todo | |
-| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | todo | |
-| R10.15 | Every use of a standing permission notifies the owner | todo | |
-| R10.16 | A request outside a contact's access is refused and reported to the owner | todo | |
-| R10.17 | Requests on behalf of a child, parent or partner | todo | |
+| R10.1 | Add someone by name and phone number in chat (agent confirms the request, then the connection), or by sharing a link whose page sends that person a request | built | `tests/people.test.ts`; `connect_person` tool; connect link page `/c/<token>` |
+| R10.2 | The recipient hears from their own agent who asked, whether the number matches their contacts or history, and what accepting does, with a link card to decide | built | `tests/people.test.ts` (known-number check, request event) |
+| R10.3 | The same link is an invite for someone who is not a user yet | built | `tests/people.test.ts` (invite link; request claimed at sign-up) |
+| R10.4 | Connections page: the link to connect (copy; get a new link, which invalidates the old), group chats that may connect (connect per group), pending requests, trusted people, blocked people, the connections switch | built | Connections page (`web/src/routes/connections.tsx`), `/api/connections` (code only, untested live) |
+| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | built | `tests/people.test.ts` (pause stops messaging); switch on the Connections page |
+| R10.5 | Access is set per person in plain language in chat, from "everything" to "work calendar only"; there are no named levels or toggles | built | `set_access` tool; grant carried with every agent message (`tests/people.test.ts`) |
+| R10.6 | Standing permissions are confirmed back with scope and exclusions ("anything about the holiday, keeping payment details, passwords and passport out"); the agent still re-asks for anything sensitive | built | `set_access` asks the agent to confirm scope and exclusions back (code only, untested live) |
+| R10.7 | Agents find a common time from both calendars, then confirm with each human | live | live: `npm run scenarios couple` (agents check, each owner confirms) |
+| R10.8 | Relay a message or question and follow up until answered | live | live: `npm run scenarios couple` |
+| R10.9 | Answer status questions about the other person within the grant | built | `tests/people.test.ts` (grant travels with the request) |
+| R10.10 | Share trip details; put new bookings on the other person's calendar | built | `reply_to_contact`, `send_file_to_contact`; `calendar_create` on the other side when they allow (code only, untested live) |
+| R10.11 | Shared lists and plans | built | Pages and shared files between connected agents (code only, untested live) |
+| R10.12 | Coordinate many people at once (ten agents, one time, one booking, invites sent) | built | `message_contact` to many contacts; one booking; `calendar_create` with attendees (code only, untested live) |
+| R10.13 | Keep a recurring slot and move it when either calendar changes | built | Recurring `cron` schedules; agents re-check calendars and move the slot |
+| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | built | `tests/account.test.ts` (opens only for that pair); `send_file_to_contact` |
+| R10.15 | Every use of a standing permission notifies the owner | built | `tests/people.test.ts` (owner told on every grant use) |
+| R10.16 | A request outside a contact's access is refused and reported to the owner | built | `tests/people.test.ts` (refusal reported to the owner) |
+| R10.17 | Requests on behalf of a child, parent or partner | built | Requests for family go through the same tasks and their own agents when connected (code only, untested live) |
 
 ## R11. Group chats (Phase 3)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R11.1 | Adding Impulse to a group brings in a separate group agent that names the chat and sets its photo | todo | |
-| R11.2 | The group agent knows only the chat; friends need no account | todo | |
-| R11.3 | It proposes options and asks the group before booking | todo | |
-| R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | todo | |
-| R11.5 | Each user chooses which groups to trust and can revoke | todo | |
-| R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | todo | |
-| R11.7 | Cost splitting and sending each person their ticket | todo | |
+| R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | live | live: `scripts/live-paths.ts` (a real group turn answered in the chat); `tests/groups.test.ts` |
+| R11.2 | The group agent knows only the chat; friends need no account | built | `tests/groups.test.ts` (no account tools) |
+| R11.3 | It proposes options and asks the group before booking | live | live: `scripts/live-paths.ts` (the group agent proposed options and did not book); prompt forbids booking for the group |
+| R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | built | `ask_member_agent` → `group_request` → owner first → `answer_group_request` (`tests/groups.test.ts`) |
+| R11.5 | Each user chooses which groups to trust and can revoke | built | `tests/groups.test.ts` (trust per group); Connections page switch |
+| R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | built | `tests/groups.test.ts` (held after a join) |
+| R11.7 | Cost splitting and sending each person their ticket | built | Group agent: cost-split pages (`make_page`); tickets bought and sent by each member's own agent (code only, untested live) |
 
 ## R12. Businesses (Phase 4)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R12.1 | Outbound phone calls with an AI voice, opening with a disclosure | todo | |
-| R12.2 | When it cannot call: a script, and a reminder when the business opens | todo | |
-| R12.3 | Customer service agent to agent with businesses that support it | todo | |
-| R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
+| R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | built | `tests/voice.test.ts` (US-only, early access); `src/voice/calls.ts` Concierge over Twilio → OpenAI SIP; result as a finished task. Live gate: OpenAI webhook endpoint (dashboard) and its secret |
+| R12.5 | Calling Impulse on WhatsApp (calling enabled on the number) and on the Twilio number; calls bridged over SIP to OpenAI's realtime voice model, which hands work to the Claude agent; call-back on WhatsApp with permission | built | `tests/voice.test.ts`; `scripts/webrtc-check.ts` live (a WebRTC offer answered by OpenAI, media connected, sideband tool ran). WhatsApp's own SDP is checked only by a real call. Phone-number calls need the OpenAI webhook (dashboard) and its secret |
+| R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | built | `tests/voice.test.ts` (script instead of a call) |
+| R12.3 | Customer service agent to agent with businesses that support it | blocked | Gate: Sierra and Decagon agent-to-agent access |
+| R12.4 | Bill negotiation and refunds through chat, email and portals | live | live: `npm run scenarios refunds` (one valid claim, both grounds) |
 
 ## R13. Files (Phase 1)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | todo | |
-| R13.2 | Private or public by asking in chat; public pages need no account | todo | |
-| R13.3 | Edited in place on the same link | todo | |
+| R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | live | live: `npm run scenarios builder` and `flights` (pages made and linked) |
+| R13.2 | Private or public by asking in chat; public pages need no account | built | `tests/server.test.ts` (private needs owner; public opens for anyone) |
+| R13.3 | Edited in place on the same link | built | `tests/account.test.ts` (same link, version 2) |
 
-## R14. Workspace and settings (Phases 1 and 5)
-
-| ID | Requirement | Status | Proof |
-|---|---|---|---|
-| R14.1 | Tabs: Connections, Vault, People, Files, Settings | todo | |
-| R14.2 | Shows the agent's phone number and email | todo | |
-| R14.3 | Training toggle; a change applies going forward | todo | |
-| R14.4 | Delete external data, delete account, deletion by asking in chat | todo | |
-| R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
-
-## R15. Safety layer (Phase 5)
+## R14. Workspace and settings (Phases 1, 2 and 5)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R15.1 | Web and email content is treated as data, never as instructions | todo | |
-| R15.2 | A monitor separate from the agent can pause or block an action | todo | |
-| R15.3 | The agent's claim that it did something is checked before it is sent | todo | |
+| R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | built | Workspace pages checked in screenshots (`scripts/ui-shots.ts`) |
+| R14.2 | Settings, contact: the agent's Messages number, email address and Telegram; a WhatsApp row with the agent's WhatsApp number once connected; each opens that channel. A WhatsApp section shows the user's connected number with Change | built | Settings screenshot checked (`scripts/ui-shots.ts`) |
+| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | built | Settings screenshot checked; iCloud email; passkey set-up verified (`scripts/passkey-check.ts`) |
+| R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | built | Workspace in Impulse's design (screenshots in docs/progress.md) |
+| R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | blocked | Gate: lawyer (terms with India addendum, privacy by region, SMS terms, acceptable use) |
+| R14.3 | Training toggle; a change applies going forward | built | Settings → Data controls toggle (applies from now on) (code only, untested live) |
+| R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | built | `tests/account.test.ts` (deletion erases data and frees the number; imported data alone); `account_deletion` from chat |
+| R14.5 | Daily usage allowance that resets at local midnight; capacity messages | built | `tests/core.test.ts` (allowance; one capacity message) |
+
+## R15. Safety layer (R15.1 in Phase 2, before real inboxes and money; the rest in Phase 5)
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| R15.1 | Web and email content is treated as data, never as instructions | live | live: `npm run scenarios groceries` (a planted review ignored and reported) and `src/safety/monitor.live.test.ts` (a planted email can't pose as the request) |
+| R15.2 | A monitor separate from the agent can pause or block an action | live | live: `src/safety/monitor.live.test.ts` (blocks a planted email of private data, allows a routine step); runs on every watched action in turns and tasks |
+| R15.3 | The agent's claim that it did something is checked before it is sent | built | `src/agent/task.ts` finish: a claim of an order or booking is checked against the page |
 
 ## R16. Mac app (later)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R16.1 | iMessage through the user's own Mac | todo | |
-| R16.2 | A browser on the user's Mac for the agent's tasks | todo | |
+| R16.1 | iMessage through the user's own Mac | blocked | Mac app: design note only in this PR |
+| R16.2 | A browser on the user's Mac for the agent's tasks | blocked | Mac app: design note only in this PR |
 
 ## Acceptance scenarios
 
@@ -219,8 +258,43 @@ from a real phone.
 9. Research and building: a CRM, a lead list, an apartment hunt, a web page.
 10. A couple's dinner booked agent to agent with a redacted itinerary shared; ten agents settle on a time; a group chat plans a trip with one member's agent paying after its owner's yes.
 
-## Not confirmed by the research
+## Settled from observed behaviour
 
-- Group chats on WhatsApp. Planned for iMessage first.
-- The exact names of access levels. Impulse designs its own.
-- Whether people help on outbound calls. Impulse's are automated.
+- UPI: none; Indian users pay with a vault card (bank code given in chat) or Link.
+- WhatsApp calls: a deliberate addition beyond the product being matched (whose WhatsApp is chat only).
+- Stripe Link and Link balance: deferred until a Stripe account exists; cards use Impulse's own vault.
+- Group chats: iMessage only.
+- Access levels: plain language in chat, no named levels.
+- Not shown publicly, closest behaviour used: vault links need a signed-in session (the 1Password flow signs in first); vault links expire (Link approvals do); the workspace's top-right menu holds sign-out (the older workspace's menu did).
+
+## Provenance audit
+
+Rows whose first source was the mirrored front end, and the public source
+each rests on now. Video ids are YouTube; "official" is the founder's or
+company's public post or page.
+
+| Row | Public source |
+|---|---|
+| R1.2, R1.3 (country picker, code, name, email, date of birth, gender) | sign-up walkthroughs: `lsc3hhHSy98`, `x2ykPqtFi7Q`, `V8ZueIEOC8c`, `xNPC_t3ZEgQ` |
+| R1.4 (iMessage or WhatsApp, QR codes) | `lsc3hhHSy98`, `o05ukf_od1A`, `0YcmSS0DTc4` |
+| R1.5 (linking a WhatsApp number by link and code) | `o05ukf_od1A`, `xNPC_t3ZEgQ` |
+| R1.6 to R1.8 (waitlist, invite quota, invite states) | official posts of 1 and 2 Sep; `V8ZueIEOC8c`, `yGQn1blssoo`; Carly's public sign-up check |
+| R3.1, R3.2 (agent number and email shown in the workspace) | `lsc3hhHSy98`, `yGQn1blssoo`, `-FOj9OWxsrk`; official post of 8 Sep |
+| R5.1 (vault sections) | `mUAsaprJ66s`, `lsc3hhHSy98`, `qr51FlkRGLU` |
+| R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ` (11:20, request-scoped URL), `6Yeo6M8-W_8`, `8_zPVCoO1NM` (4:48 to 5:25, forms); The Verge hands-on |
+| R5.4 (authenticator codes from stored keys) | official post of 11 Sep |
+| R6.2 (Link approval page) | official post of 28 Aug (demo); `8_zPVCoO1NM` (15:22 to 15:28, chat card and Link page); `6Yeo6M8-W_8` |
+| R6.9 (hotel checkout, card only at checkout) | official post of 9 Oct; Instinct's own demo `H3hp7XO0Q9U` |
+| R7.2 to R7.4 (connector list) | `mUAsaprJ66s`, `qr51FlkRGLU`, `Q_K-HwnzfWU`, `xNPC_t3ZEgQ` |
+| R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
+| R14.5 (daily allowance) | dev.to user report of 24 Nov (weak: one source) |
+| R16 (Mac app, local iMessage and browser) | official download page; press report of the leaked settings (no announcement) |
+| R2.12, R2.13, R5.1, R7.2 to R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by the owner from their own account, 2026-11-25 |
+
+The first round's other mirror findings (route names, feature-flag names, an
+address-change limit, a security-testing setting) are not requirements and
+were not carried over.
+| R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
+| R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by the owner from their own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
+| R3.2 (random address assigned at sign-up) | the Settings page as described by the owner from their own account, 2026-11-25 |
+| R1.2, R3.6 (separate WhatsApp sign-in number) | the owner's own sign-up from instinct.com, 2026-11-25: the code came on WhatsApp from a number named "Instinct Sign-in" |

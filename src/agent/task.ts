@@ -1,0 +1,428 @@
+// A task: one piece of real work for one person, run by a task agent with
+// the person's own browser, a private computer and the vault.
+//
+// Hard rules, enforced here in code rather than in the prompt:
+// - Payment and order buttons cannot be clicked until the person has
+//   approved that purchase (item, seller, total); place_order then uses the
+//   approval once.
+// - A task that says it booked, ordered or paid is checked against the page
+//   before it reports (R15.3).
+// - A task is never retried automatically after a crash: it may have placed
+//   an order. The person is told and the agent checks first.
+import type { Tool } from './claude.ts'
+import { decide, runAgent } from './claude.ts'
+import { events, memory, messages, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
+import { guardFor } from '../safety/monitor.ts'
+import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
+import { e2b } from '../computer/machines.ts'
+import { TASK_SYSTEM } from './prompts.ts'
+import { computerFor } from './screen.ts'
+import { config } from '../config.ts'
+import { sendToUser, route, threadOf } from './outbox.ts'
+import { createLink } from './links.ts'
+import { getObject, putObject } from '../storage/r2.ts'
+import { mediaUrl } from '../storage/media.ts'
+import { pages } from '../pages/pages.ts'
+import type { BrowserLease } from '../computer/e2b.ts'
+
+/** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
+export interface TaskVault {
+  list(userId: string): Promise<string>
+  fill: (userId: string) => VaultFill
+  /** Makes and saves a password for an account the agent creates (an Agent item). */
+  newLogin(userId: string, label: string, site: string, username: string): Promise<{ id: string; password: string }>
+  /** Saves an authenticator setup key into a login (R5.5). */
+  saveTotp(userId: string, itemId: string, secret: string): Promise<void>
+  /** Forgets a CVV once its checkout is done. */
+  forgetCvv(userId: string, cardId: string): void
+}
+let vault: TaskVault | undefined
+export function setTaskVault(v: TaskVault | undefined) {
+  vault = v
+}
+
+/** Extra task tool groups (connectors, email, people). */
+type TaskToolFactory = (user: User, task: Task) => Tool[] | Promise<Tool[]>
+const extraTaskTools: TaskToolFactory[] = []
+export function addTaskTools(f: TaskToolFactory) {
+  extraTaskTools.push(f)
+}
+
+/**
+ * What a control says, as a person sees it: its text, value, aria-label and
+ * title (and, for a field, its form's submit buttons, since Enter submits).
+ */
+export async function controlLabel(el: import('playwright-core').Locator, viaSubmit: boolean): Promise<string> {
+  return el.evaluate((n: Element, submit: boolean) => {
+    const say = (x: Element) => [(x as HTMLElement).innerText, (x as HTMLInputElement).value, x.getAttribute('aria-label'), x.getAttribute('title')].filter(Boolean).join(' ')
+    const target = n.closest('button, a, [role=button], input[type=submit], input[type=button]') ?? n
+    let s = say(target)
+    const form = (n as HTMLInputElement).form ?? n.closest('form')
+    if (submit && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
+    return s
+  }, viaSubmit, { timeout: 5000 }).catch(() => '')
+}
+
+/** The amount in a total like "₹412 incl. delivery" or "$28.40", if it is in the person's own currency. */
+export function amountOf(total: string, user: Pick<User, 'country'>): number | undefined {
+  const symbol = user.country === 'IN' ? /₹|rs\.?|inr/i : /\$|usd/i
+  const other = user.country === 'IN' ? /\$|usd|€|£/i : /₹|rs\.?|inr|€|£/i
+  if (!symbol.test(total) || other.test(total)) return undefined
+  const n = Number(total.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'autopayLimit'>): boolean {
+  const n = amountOf(total, user)
+  return !!user.autopayLimit && n !== undefined && n > 0 && n <= user.autopayLimit
+}
+
+export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
+const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
+
+let browserFactory: ((userId: string) => Promise<BrowserLease>) | undefined
+/** Scenario runs drive a local Chromium instead of the person's E2B browser. */
+export function setBrowserFactory(f: ((userId: string) => Promise<BrowserLease>) | undefined) {
+  browserFactory = f
+}
+
+async function acquireBrowser(userId: string): Promise<BrowserLease> {
+  if (browserFactory) return browserFactory(userId)
+  try {
+    return await e2b().browser(userId)
+  } catch (err) {
+    if (!/already leased/.test(String(err))) throw err
+    const [fork] = await e2b().forkBrowsers(userId, 1)
+    if (!fork) throw new Error('no browser available')
+    return fork
+  }
+}
+
+interface RunState {
+  stop: boolean
+  ordered: boolean
+  finishAttempts: number
+  cancelled: boolean
+}
+
+export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
+  const base = browserTools(session, { userId: user.id, ...(vault ? { fill: vault.fill(user.id) } : {}) })
+  // Payment controls need an approval: clicks, Enter and form submits that
+  // would pay are refused and routed to place_order.
+  const refuse = () => {
+    throw new Error('This pays or places an order. Call request_purchase_approval first; once approved, use place_order with the approval id.')
+  }
+  const guard: Record<string, (i: Record<string, unknown>) => Promise<void>> = {
+    async browser_click(i) {
+      const page = await session.page()
+      const target = String(i.target)
+      if (PAY_BUTTON.test(target) || PAY_BUTTON.test(await controlLabel(locate(page, target), false))) refuse()
+    },
+    async browser_type(i) {
+      if (!i.submit) return
+      const page = await session.page()
+      if (PAY_BUTTON.test(await controlLabel(locate(page, String(i.target)), true))) refuse()
+    },
+    async browser_press(i) {
+      if (!/^(Enter|NumpadEnter|Space| )$/i.test(String(i.key))) return
+      const page = await session.page()
+      if (PAY_BUTTON.test(await controlLabel(page.locator(':focus').first(), String(i.key).toLowerCase().includes('enter')))) refuse()
+    },
+  }
+  const guarded = base.map((t): Tool => {
+    const g = guard[t.name]
+    return g ? { ...t, run: async (i) => (await g(i), t.run(i)) } : t
+  })
+  /** Writes where the task is paused, so a resumed run (maybe in a fresh browser) can pick up. */
+  const savePlace = async (waitingFor: string) => {
+    const where = session.open ? (await session.page()).url() : ''
+    await tasks.note(task.id, `[paused${where ? ` at ${where}` : ''}] waiting for: ${waitingFor}`)
+  }
+  const tools: Tool[] = [
+    ...guarded,
+    {
+      name: 'request_purchase_approval',
+      description: 'Ask the person to approve a purchase before paying: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"). No notes.' },
+          seller: { type: 'string' },
+          total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
+          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery'] },
+          card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
+        },
+        required: ['item', 'seller', 'total', 'payment'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const summary = `${i.item} from ${i.seller}, total ${i.total}`
+        // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
+        // person tops up, only within the per-purchase limit they set. Cards always ask.
+        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user)
+        if (within) {
+          const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, noAsk: true } })
+          await questions.answer(qid, true)
+          await sendToUser(user, { kind: 'text', text: `Paying ${i.total} from your ${i.seller} wallet for ${String(i.item).replace(/\.$/, '')}, within your no-ask limit.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+          return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
+        }
+        let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
+        let link: string | undefined
+        if (i.payment === 'vault_card') {
+          const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
+          link = l.url
+          text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
+        } else {
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.'
+        }
+        const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+        const id = await route(user, r.channel)
+        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null } })
+        await savePlace(`approval of ${summary}`)
+        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
+        s.stop = true
+        return `Approval ${qid} requested (${r.sent ? 'sent' : 'NOT sent: ' + JSON.stringify(r.blocked)}). Stop now; you will be resumed with the answer.`
+      },
+    },
+    {
+      name: 'place_order',
+      description: 'Click the final pay / place-order button, after the person approved. Needs the approval id you were resumed with.',
+      input_schema: { type: 'object', properties: { approval_id: { type: 'string' }, target: { type: 'string' } }, required: ['approval_id', 'target'], additionalProperties: false },
+      async run(i) {
+        const a = await questions.byId(String(i.approval_id))
+        if (!a || a.taskId !== task.id || a.kind !== 'purchase') throw new Error('No such approval for this task.')
+        if (a.answer !== true) throw new Error('The person has not approved this purchase.')
+        if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
+        const page = await session.page()
+        await locate(page, String(i.target)).click({ timeout: 20_000 })
+        await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
+        await page.waitForTimeout(2500)
+        s.ordered = true
+        const cardId = (a.meta as { cardItemId?: string } | null)?.cardItemId
+        if (cardId) vault?.forgetCvv(user.id, cardId)
+        return outline(page, session.secrets, 8000)
+      },
+    },
+    {
+      name: 'ask_person',
+      description: 'Ask the person for something only they can give (a choice, an address, a one-time code they received, a missing login). Then stop; you are resumed with their answer.',
+      input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false },
+      async run(i) {
+        await savePlace(String(i.question))
+        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: String(i.question) })
+        await events.add(user.id, 'task_waiting', { taskId: task.id, title: task.title, question: String(i.question), replyTo: task.startedBy })
+        s.stop = true
+        return 'Asked. Stop now.'
+      },
+    },
+    {
+      name: 'note',
+      description: 'Save a short progress note (what you tried, what worked, where things are) so this task can be resumed later.',
+      input_schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+      async run(i) {
+        await tasks.note(task.id, String(i.text))
+        return 'Noted.'
+      },
+    },
+    {
+      name: 'run_command',
+      description: 'Run a shell command on the person\'s private Linux computer (Python, Node, LibreOffice, ffmpeg, git available). Use it to build files: spreadsheets, documents, slides, sites, images, data work. Files in /home/user persist.',
+      input_schema: { type: 'object', properties: { command: { type: 'string' }, timeout_seconds: { type: 'number' } }, required: ['command'], additionalProperties: false },
+      async run(i) {
+        const sbx = await e2b().ensure(user.id, 'computer')
+        try {
+          const r = (await sbx.commands.run(String(i.command), { timeoutMs: Math.min(600, Number(i.timeout_seconds ?? 120)) * 1000 })) as { stdout: string; stderr: string; exitCode: number }
+          return `exit ${r.exitCode}\n${(r.stdout ?? '').slice(-8000)}${r.stderr ? `\nstderr:\n${r.stderr.slice(-4000)}` : ''}`
+        } catch (err) {
+          const e = err as { stdout?: string; stderr?: string; exitCode?: number; message?: string }
+          return `exit ${e.exitCode ?? '?'}\n${(e.stdout ?? '').slice(-6000)}\nstderr:\n${(e.stderr ?? e.message ?? '').slice(-4000)}`
+        }
+      },
+    },
+    {
+      name: 'get_attachment',
+      description: 'Copy a file the person sent (an attachment id like r2:inbound/…) onto the computer, to work with it (spreadsheet, PDF, audio, video, image). Returns its path.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+      async run(i) {
+        const key = String(i.id).replace(/^r2:/, '')
+        if (!key.startsWith(`inbound/${user.id}/`)) throw new Error('No such attachment for this person.')
+        const o = await getObject(key)
+        if (!o) throw new Error('The attachment is gone.')
+        const sbx = await e2b().ensure(user.id, 'computer')
+        const path = `/home/user/inbox/${key.split('/').pop()}`
+        await sbx.commands.run('mkdir -p /home/user/inbox')
+        await sbx.files.write(path, new Blob([Buffer.from(o.data)]))
+        return `Saved to ${path}`
+      },
+    },
+    {
+      name: 'share_file',
+      description: 'Make a file on the computer available to the person: returns a link to send (a PDF, spreadsheet, image, zip).',
+      input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+      async run(i) {
+        const sbx = await e2b().ensure(user.id, 'computer')
+        const path = String(i.path)
+        const data = await sbx.files.read(path, { format: 'bytes' })
+        const name = path.split('/').pop()!.replace(/[^\w.-]/g, '_')
+        const key = `files/${user.id}/${task.id}/${name}`
+        await putObject(key, data, 'application/octet-stream')
+        return `Link: ${mediaUrl(key)}`
+      },
+    },
+    {
+      name: 'create_account_password',
+      description: 'When signing the person up for a site, make a strong password and type it into the password field (and the confirm field) without you seeing it; the new account is saved as an Agent item in their vault.',
+      input_schema: {
+        type: 'object',
+        properties: { target: { type: 'string' }, confirm_target: { type: 'string' }, site: { type: 'string' }, username: { type: 'string', description: 'The email or username of the account (their Impulse email is a good choice).' } },
+        required: ['target', 'site', 'username'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        if (!vault) throw new Error('The vault is not available.')
+        const site = String(i.site)
+        const { id, password } = await vault.newLogin(user.id, site, site, String(i.username))
+        const page = await session.page()
+        for (const t of [i.target, i.confirm_target].filter(Boolean)) {
+          const el = locate(page, String(t))
+          await el.fill(password, { timeout: 15_000 })
+          session.secretFields.push(el)
+        }
+        session.secrets.add(password)
+        return `Password typed and saved as vault item ${id}.`
+      },
+    },
+    {
+      name: 'enrol_authenticator',
+      description: 'When a site shows a two-factor setup key ("can\'t scan the QR code? enter this key"), save it to the person\'s vault login without reading it yourself; then type the current code with fill_from_vault field "totp" to finish setup. From then on you can sign in there on your own.',
+      input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The element showing the setup key (or an otpauth:// link).' }, item_id: { type: 'string' } }, required: ['target', 'item_id'], additionalProperties: false },
+      async run(i) {
+        if (!vault) throw new Error('The vault is not available.')
+        const page = await session.page()
+        const el = locate(page, String(i.target))
+        const raw = (await el.evaluate((n: Element) => (n as HTMLInputElement).value || n.getAttribute('href') || (n as HTMLElement).innerText || '').catch(() => '')).trim()
+        const secret = raw.startsWith('otpauth://') ? raw : (raw.toUpperCase().match(/[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}/)?.[0] ?? '').replace(/[\s-]/g, '')
+        if (secret.length < 16) throw new Error('No setup key found in that element. Look for the text key under "can\'t scan".')
+        await vault.saveTotp(user.id, String(i.item_id), secret)
+        // Hide it from page reads in every form it was shown in.
+        session.secrets.add(secret)
+        session.secrets.add(raw)
+        const spaced = raw.toUpperCase().match(/[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}/)?.[0]
+        if (spaced) session.secrets.add(spaced)
+        return 'Saved to the vault. Now fill_from_vault field "totp" into the code box to confirm.'
+      },
+    },
+    {
+      name: 'make_page',
+      description: 'Make a web page for the person (options compared, an itinerary, a guide) from what you found, with full details, prices and links. Returns its link; mention it in finish.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
+      async run(i) {
+        const p = await pages.create(user.id, String(i.title), String(i.html), !!i.public)
+        return `Page ${p.id}: ${p.url}`
+      },
+    },
+    {
+      name: 'finish',
+      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why.',
+      input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
+      async run(i) {
+        const result = String(i.result)
+        s.finishAttempts++
+        // Did it happen? Check a claim of a booking or order against the page.
+        if ((s.ordered || CLAIMS_DONE.test(result)) && session.open && s.finishAttempts === 1) {
+          const page = await session.page()
+          const seen = await outline(page, session.secrets, 10_000)
+          const v = await decide<{ supported: boolean; missing: string }>({
+            userId: user.id,
+            purpose: 'did_it_happen',
+            system: 'You check an assistant\'s claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.',
+            input: `Claim:\n${result}\n\nCurrent page:\n${seen}`,
+            schema: { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
+          })
+          if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
+        }
+        await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waitingFor: null })
+        await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: session.screenshots })
+        s.stop = true
+        return 'Done.'
+      },
+    },
+  ]
+  return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task)))).flat()]
+}
+
+async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
+  const rules = await memory.rules(user.id)
+  const related = await memory.search(user.id, `${task.title} ${task.instructions ?? ''}`, 12)
+  const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date())
+  return [
+    `Task: ${task.title}`,
+    `Instructions: ${task.instructions ?? task.title}`,
+    `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups: ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
+    rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',
+    related.length ? `\nWhat is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
+    vault ? `\nVault (use fill_from_vault with these ids):\n${await vault.list(user.id)}` : '',
+    task.notes ? `\nYour notes so far:\n${task.notes}` : '',
+    resume ? `\nResumed. ${resume}` : '',
+  ].filter(Boolean).join('\n')
+}
+
+export async function runTask(job: Job, heartbeat: () => Promise<void> = async () => {}): Promise<void> {
+  const { taskId, resume } = job.payload as { taskId: string; resume?: string }
+  const task = await tasks.byId(taskId)
+  if (!task || task.status === 'cancelled' || task.status === 'done') return
+  const user = await users.byId(task.userId)
+  if (!user) return
+  const s: RunState = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
+  const session = openSession(() => acquireBrowser(user.id))
+  const beat = setInterval(() => {
+    void heartbeat()
+    void tasks.byId(task.id).then((t) => {
+      if (t?.status === 'cancelled') s.cancelled = true
+    })
+  }, 20_000)
+  try {
+    const r = await runAgent({
+      userId: user.id,
+      purpose: 'task',
+      model: config.models.main,
+      system: TASK_SYSTEM,
+      tools: await taskTools(user, task, session, s),
+      computer: computerFor(session),
+      input: await taskInput(user, task, resume),
+      effort: 'medium',
+      maxTurns: 50,
+      shouldStop: () => s.stop || s.cancelled,
+      guard: guardFor(async () => {
+        const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
+        return {
+          userId: user.id,
+          request: `${asked ? `They said: ${asked}\n` : ''}The assistant's plan for it (derived from their request, not their words): ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
+          rules: (await memory.rules(user.id)).map((r) => r.text),
+        }
+      }),
+    })
+    if (!s.stop && !s.cancelled) {
+      // Ran out of turns or refused without finishing.
+      const why = r.refused ? 'it was declined by the safety checks' : 'it ran too long without finishing'
+      await tasks.update(task.id, { status: 'failed', result: why })
+      await events.add(user.id, 'task_failed', { taskId: task.id, title: task.title, error: `${why}${s.ordered ? '. An order may have been placed; check before retrying.' : ''}`, replyTo: task.startedBy })
+    }
+  } catch (err) {
+    await tasks.update(task.id, { status: 'failed', result: String(err).slice(0, 500) })
+    await events.add(user.id, 'task_failed', { taskId: task.id, title: task.title, error: `${String(err).slice(0, 300)}${s.ordered ? ' An order may have been placed; check before retrying.' : ''}`, replyTo: task.startedBy })
+  } finally {
+    clearInterval(beat)
+    await session.close()
+  }
+}
+
+/** A task whose worker died mid-run: never re-run blindly; tell the person and check. */
+export async function reportOrphan(job: Job) {
+  const { taskId } = job.payload as { taskId: string }
+  const task = await tasks.byId(taskId)
+  if (task && (task.status === 'running' || task.status === 'waiting_on_user')) {
+    await tasks.update(task.id, { status: 'failed', result: 'interrupted' })
+    await events.add(task.userId, 'task_failed', { taskId: task.id, title: task.title, error: 'It was interrupted partway. Before starting it again, check whether anything was already ordered or booked (orders page or confirmation email).', replyTo: task.startedBy })
+  }
+}

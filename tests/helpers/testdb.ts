@@ -1,0 +1,14 @@
+process.env.IMPULSE_TYPING_DELAY ??= '0' // no typing pauses in tests
+process.env.IMPULSE_DEBOUNCE_MS ??= '0' // no wait for more messages in tests
+// Import first in any test that touches Postgres: points the app at the test
+// database (never the dev one) and gives a wipe helper.
+const url = process.env.TEST_DATABASE_URL
+export const hasDb = !!url && !url.includes('REPLACE_ME')
+if (hasDb) process.env.DATABASE_URL = url
+else delete process.env.DATABASE_URL
+
+export async function wipe() {
+  const { q } = await import('../../src/db/pool.ts')
+  const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)
+  await q(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`)
+}

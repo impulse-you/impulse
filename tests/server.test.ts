@@ -1,0 +1,82 @@
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import type { AddressInfo } from 'node:net'
+import { createServer, type Server } from 'node:http'
+import { handle } from '../src/server.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { identities, users } from '../src/db/repo.ts'
+import { saveProfile, sendCode, sessionUser, verifyCode } from '../src/web/auth.ts'
+import { config } from '../src/config.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+import { FakeChannel } from '../src/gateway/fake.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+let server: Server
+let base = ''
+const wa = new FakeChannel('whatsapp')
+
+before(async () => {
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  server = createServer((req, res) => void handle(req, res))
+  await new Promise<void>((r) => server.listen(0, r))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+beforeEach(async () => {
+  if (hasDb) await wipe()
+})
+after(async () => {
+  server.close()
+  setChannels(undefined)
+  if (hasDb) await closeDb()
+})
+
+test('sign-in: code by the chosen route, wrong codes counted, a session on success (R1.2)', opts, async () => {
+  let sent = ''
+  const fake = async (_p: string, code: string) => ((sent = code), 'sms' as const)
+  await sendCode('+15550001234', fake)
+  await assert.rejects(sendCode('+15550001234', fake), /wait/)
+  await assert.rejects(verifyCode('+15550001234', '000000'.replace(/./g, (c, i) => String((Number(sent[i]) + 1) % 10))), /isn't right/)
+  const r = await verifyCode('+15550001234', sent, { country: 'US', timeZone: 'America/New_York' })
+  assert.equal(r.isNew, true)
+  assert.match(r.user.agentEmail!, /^[a-z2-9]{6}@mail\.impulse\.you$/)
+  assert.equal((await sessionUser(r.token))!.id, r.user.id)
+  await assert.rejects(verifyCode('+15550001234', sent), /expired/, 'a code works once')
+})
+
+test('profile: 18+ only, and the email becomes a way to reach the agent (R1.4)', opts, async () => {
+  const u = await users.create('+15550001235', { agentEmail: 'abcdef@mail.impulse.you' })
+  await assert.rejects(saveProfile(u, { name: 'Kid', email: 'k@x.com', birthDate: '2015-01-01', gender: 'male' }), /18/)
+  await saveProfile(u, { name: 'Sam Lee', email: 'Sam@X.com', birthDate: '1990-05-01', gender: 'female' })
+  assert.equal((await users.byId(u.id))!.email, 'sam@x.com')
+  assert.ok(await identities.find('email', 'sam@x.com'))
+})
+
+test('WhatsApp webhook: verify handshake, refuse forged posts, accept signed ones', opts, async () => {
+  const ok = await fetch(`${base}/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${config.whatsapp.verifyToken}&hub.challenge=42`)
+  assert.equal(await ok.text(), '42')
+  const body = JSON.stringify({ entry: [{ changes: [{ field: 'messages', value: { contacts: [{ wa_id: '15550009999' }], messages: [{ from: '15550009999', id: 'wamid.T1', timestamp: '1', type: 'text', text: { body: 'hi' } }] } }] }] })
+  const forged = await fetch(`${base}/api/webhooks/whatsapp`, { method: 'POST', body, headers: { 'x-hub-signature-256': 'sha256=00' } })
+  assert.equal(forged.status, 401)
+  const sig = 'sha256=' + createHmac('sha256', config.whatsapp.appSecret!).update(body).digest('hex')
+  const good = await fetch(`${base}/api/webhooks/whatsapp`, { method: 'POST', body, headers: { 'x-hub-signature-256': sig } })
+  assert.equal(good.status, 200)
+  for (let i = 0; i < 50 && !wa.sent.length; i++) await new Promise((r) => setTimeout(r, 20))
+  assert.match(wa.transcript('+15550009999')[0] ?? '', /sign up/, 'a stranger is pointed to sign-up')
+})
+
+test('the API needs a session; cross-site writes are refused', opts, async () => {
+  assert.equal((await fetch(`${base}/api/me`)).status, 401)
+  const r = await fetch(`${base}/api/auth/code`, { method: 'POST', body: '{}', headers: { origin: 'https://evil.example' } })
+  assert.equal(r.status, 403)
+})
+
+test('private pages need their owner; public ones open for anyone (R13.2)', opts, async () => {
+  const u = await users.create('+15550001236', { agentEmail: 'pqrstu@mail.impulse.you' })
+  await q(`INSERT INTO pages (id, user_id, title, is_public, r2_key) VALUES ('pg1', $1, 'Trip', false, 'pages/pg1.html')`, [u.id])
+  const r = await fetch(`${base}/p/pg1`, { redirect: 'manual' })
+  assert.equal(r.status, 302)
+  assert.match(r.headers.get('location')!, /^\/signin\?next=/)
+  assert.equal((await fetch(`${base}/p/nope`)).status, 404)
+})

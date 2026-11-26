@@ -1,0 +1,206 @@
+// Every inbound event from every channel comes through here, after the
+// webhook route has checked its signature:
+//
+//   duplicate?  -> dropped
+//   who is it?  -> identity by channel id, or WhatsApp BSUID; a known phone
+//                  number is linked automatically; Telegram links by a
+//                  /start token from the sign-up page; anyone else gets the
+//                  sign-up link
+//   then        -> the message is stored and the user's agent is woken with
+//                  an event (a 👍 on an open question becomes an answer)
+import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
+import { applyAnswer } from '../agent/answers.ts'
+import { transcribe } from '../voice/speech.ts'
+import { putObject } from '../storage/r2.ts'
+import { randomUUID } from 'node:crypto'
+import { interpret } from './interpret.ts'
+import type { Attachment, Channel, Inbound } from './types.ts'
+import { channels } from './channels.ts'
+import { deliver } from './deliver.ts'
+import { config } from '../config.ts'
+import { findLink, useLink } from '../agent/links.ts'
+
+export interface InboundResult {
+  userId?: string
+  action: 'woke' | 'answered' | 'reset' | 'ignored' | 'stranger' | 'linked' | 'group' | 'call'
+}
+
+export interface InboundDeps {
+  channel: (kind: Inbound['channel']) => Channel | undefined
+  /** Hands group-chat events to the group agent (Phase 3). */
+  group?: (e: Inbound) => Promise<void>
+  /** Hands an arriving call to the voice bridge. */
+  call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
+}
+
+const live: InboundDeps = {
+  channel: (k) => channels().get(k),
+  group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
+  call: async (e, user) => (await import('../voice/wire.ts')).whatsappCall(e.callId, e.sdp, user),
+}
+
+function bodyOf(e: Inbound): string | null {
+  switch (e.kind) {
+    case 'text': return e.text
+    case 'reaction': return e.emoji
+    case 'voice_note': return '[voice note]'
+    case 'location': return `[location ${e.lat},${e.lon}]`
+    default: return null
+  }
+}
+
+async function findUser(e: Inbound): Promise<User | undefined> {
+  const id = await identities.find(e.channel, e.from || undefined, e.bsuid)
+  if (id) {
+    // Keep the BSUID and the line the user writes to up to date.
+    if ((e.bsuid && !id.bsuid) || (e.channel === 'imessage' && id.agentAddr !== e.threadId)) {
+      await identities.upsert(id.userId, e.channel, id.externalId, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+    }
+    return users.byId(id.userId)
+  }
+  // A phone number that is an account's number: link this channel to it.
+  if (e.from.startsWith('+') && (e.channel === 'whatsapp' || e.channel === 'sms' || e.channel === 'imessage')) {
+    const u = await users.byPhone(e.from)
+    if (u) {
+      await identities.upsert(u.id, e.channel, e.from, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+      return u
+    }
+  }
+  return undefined
+}
+
+/**
+ * Links a chat to an account with a one-time token: Telegram's "/start
+ * <token>" from the channel step, or "Connect <token>" sent from another
+ * WhatsApp number on the connect-WhatsApp page (R1.11).
+ */
+async function linkByToken(e: Inbound): Promise<User | undefined> {
+  if (e.kind !== 'text') return undefined
+  const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/^connect\s+([\w-]{20,})$/i)
+  if (!m) return undefined
+  const link = await findLink(m[1]!)
+  const ok = link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
+  if (!ok || !(await useLink(m[1]!))) return undefined
+  await identities.upsert(link!.userId, e.channel, e.from || `bsuid:${e.bsuid}`, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+  return users.byId(link!.userId)
+}
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'text/csv': 'csv' }
+
+/** Copies inbound attachments into our storage, so the agent and tasks can open them (R2.11). */
+async function keepAttachments(userId: string, list: Attachment[], deps: InboundDeps, channel: Inbound['channel']): Promise<Attachment[]> {
+  const ch = deps.channel(channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
+  const out: Attachment[] = []
+  for (const a of list.slice(0, 10)) {
+    try {
+      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? a.mime }))
+      const mime = (got.mime || a.mime).split(';')[0]!
+      const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? a.name?.split('.').pop() ?? 'bin'}`
+      await putObject(key, got.data, mime)
+      out.push({ url: `r2:${key}`, mime, ...(a.name ? { name: a.name } : {}) })
+    } catch (err) {
+      console.warn('[attachment]', String(err).slice(0, 160))
+      out.push(a)
+    }
+  }
+  return out
+}
+
+async function transcribeNote(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<string> {
+  const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
+  const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }))
+  return (await transcribe(media.data, media.mime || e.audio.mime)).text
+}
+
+export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
+  if (e.groupId) {
+    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    await deps.group?.(e)
+    return { action: 'group' }
+  }
+  if (e.kind === 'identity_changed') {
+    if (e.previousBsuid && e.bsuid) await identities.relinkBsuid('whatsapp', e.previousBsuid, e.bsuid)
+    if (e.newFrom && e.bsuid) await identities.renumber('whatsapp', e.bsuid, e.newFrom)
+    return { action: 'ignored' }
+  }
+  let user = await findUser(e)
+  let linked = false
+  if (!user) {
+    user = await linkByToken(e)
+    linked = !!user
+  }
+  if (e.kind === 'call') {
+    await deps.call?.(e, user)
+    return { ...(user ? { userId: user.id } : {}), action: 'call' }
+  }
+  if (!user) {
+    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    const ch = deps.channel(e.channel)
+    if (ch && e.kind === 'text') {
+      // A stranger: point them to sign-up (R1.5). No other reply.
+      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up here: ${config.publicUrl}/start` })
+    }
+    return { action: 'stranger' }
+  }
+  if (linked) {
+    const ch = deps.channel(e.channel)
+    if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
+    await events.add(user.id, 'connection', { channel: e.channel })
+    return { userId: user.id, action: 'linked' }
+  }
+
+  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
+  if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
+  // Voice notes are transcribed before the agent sees them (R2.5).
+  const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
+  await messages.add({
+    userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
+    replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
+    meta: {
+      ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
+      ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
+      ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+      ...(e.profileName ? { profileName: e.profileName } : {}),
+      threadId: e.threadId,
+    },
+    taskId: null,
+  })
+  await users.touch(user.id, 'user')
+  if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
+  if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
+  // Typing indicator while the agent thinks.
+  const ch = deps.channel(e.channel) as (Channel & { typing?: (id: string) => Promise<void> }) | undefined
+  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
+
+  if (intent.type === 'answer') {
+    const { resumed } = await applyAnswer(intent.questionId, intent.yes)
+    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed })
+    return { userId: user.id, action: 'answered' }
+  }
+  if (intent.type === 'reset') {
+    await events.add(user.id, 'reset', { channel: e.channel, providerId: e.id })
+    return { userId: user.id, action: 'reset' }
+  }
+  await events.add(user.id, 'message', {
+    channel: e.channel,
+    providerId: e.id,
+    kind: e.kind,
+    text: bodyOf(e),
+    ...(e.kind === 'text' && e.replyTo ? { replyTo: e.replyTo } : {}),
+    ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
+    ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
+    ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+    ...(e.kind === 'reaction' ? { target: e.target } : {}),
+  }, { at: new Date(Date.now() + debounceMs()) })
+  return { userId: user.id, action: 'woke' }
+}
+
+/**
+ * People often send a thought as two or three quick messages. The wake waits
+ * a moment so they are read and answered together, once.
+ */
+function debounceMs(): number {
+  const n = Number(process.env.IMPULSE_DEBOUNCE_MS ?? 1500)
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 10_000) : 0
+}
