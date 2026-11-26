@@ -43,6 +43,28 @@ export async function deleteObject(key: string) {
   if (!r.ok && r.status !== 404) throw new Error(`R2 delete ${key} failed: ${r.status}`)
 }
 
+/** Every key under a prefix (S3 ListObjectsV2, following continuation tokens). */
+export async function listKeys(prefix: string): Promise<string[]> {
+  const keys: string[] = []
+  let token: string | undefined
+  do {
+    const q = new URLSearchParams({ 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) })
+    const r = await r2().fetch(`https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}?${q}`)
+    if (!r.ok) throw new Error(`R2 list ${prefix} failed: ${r.status}`)
+    const xml = await r.text()
+    for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) keys.push(m[1]!.replace(/&amp;/g, '&'))
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xml.match(/<NextContinuationToken>([^<]+)</)?.[1] : undefined
+  } while (token)
+  return keys
+}
+
+/** Deletes everything under a prefix; returns how many objects went. */
+export async function deletePrefix(prefix: string): Promise<number> {
+  const keys = await listKeys(prefix)
+  for (const k of keys) await deleteObject(k)
+  return keys.length
+}
+
 /** Chrome profiles of each user's primary browser, kept in R2. */
 export class R2ProfileStore implements ProfileStore {
   async get(userId: string) {
