@@ -82,8 +82,8 @@ gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault
 |---|---|---|
 | `OPENAI_API_KEY`, `OPENAI_PROJECT_ID` | platform.openai.com: project **impulse-app** → API keys; project ID under Settings → Project → General. Used for voice notes and live calls (WhatsApp calls and the Twilio number route over SIP to the realtime voice model) | No |
 | WhatsApp calling | Done: calling enabled on the WhatsApp number through the Graph API (`POST /{phone-number-id}/settings`, `calling.status: ENABLED`) | No |
-| `RESEND_API_KEY` | resend.com → API Keys; verify the domain `mail.impulse.you` (free up to 3,000 emails a month) | No |
-| `EMAIL_INBOUND_SECRET`, `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET` | random strings, already generated in `.env` | No |
+| `RESEND_API_KEY` | Done: `mail.impulse.you` verified in Resend (us-east-1) with sending **and catch-all receiving**; DNS (DKIM, return path, receiving MX, DMARC `p=none`) added in Cloudflare. App key `impulse-app-server` (full access, needed to read received mail) | No |
+| `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET` | random strings, already generated in `.env`. `RESEND_WEBHOOK_SECRET` is issued when the `email.received` webhook is created | No |
 | `WHATSAPP_SIGNIN_*` | the separate "Impulse Sign-in" WhatsApp number and its approved authentication template | Meta business verification |
 | `SLACK_*` | api.slack.com/apps → Create New App → OAuth & Permissions; Basic Information has the signing secret | No |
 | `NOTION_*` | notion.so/my-integrations → New integration → Public | No |
