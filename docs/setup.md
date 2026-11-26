@@ -55,24 +55,25 @@ Production lines need the Business plan and a Linq rep (see the plan, Phase 0).
 | `STRIPE_*` | [dashboard.stripe.com](https://dashboard.stripe.com) → test mode keys are available immediately; join the Link agent-wallet waitlist | Test mode: no. Live: yes |
 | `GOOGLE_*` | Google Cloud console → new project "Impulse" → OAuth consent screen (external, testing; up to 100 test users) → OAuth client ID (web) | No for testing; verification and CASA before launch |
 | `MICROSOFT_*` | Microsoft Entra admin centre → App registrations → new registration, multi-tenant + personal accounts | No for testing; publisher verification before launch |
-| `GCP_KMS_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` | Done: Cloud KMS key `vault-kek` (key ring `impulse-vault`, us-east1, rotates every 90 days) in project `impulse-you-app`; only the `impulse-vault` service account may use it. See "Vault key credentials" below | No |
+| `GCP_KMS_KEY`, `GCP_SERVICE_ACCOUNT_KEY` | Done: Cloud KMS key `vault-kek` (key ring `impulse-vault`, us-east1, rotates every 90 days) in project `impulse-you-app`; only the `impulse-vault` service account may use it. See "Vault key credentials" below | No |
 | `EGRESS_PROXY_URL` | A residential/ISP SOCKS5 proxy provider with US and India exits | Usually KYC, takes days |
 
 ## Vault key credentials
 
-The organisation forbids service-account key files (Google's default), so no
-long-lived key exists. For development, sign in once as yourself, acting as the
-vault service account, into a git-ignored folder next to `.env`:
+`GCP_SERVICE_ACCOUNT_KEY` is the `impulse-vault` service account's key file,
+base64-encoded, so the app needs nothing but `.env` on any machine. The account
+can only encrypt and decrypt with `vault-kek`; it cannot list or read anything
+else. Key files are forbidden organisation-wide (Google's default) and allowed
+for the `impulse-you-app` project only.
+
+Rotate it (and paste the new value into `.env`):
 
 ```bash
-CLOUDSDK_CONFIG=$PWD/.env.gcloud gcloud auth application-default login \
-  --impersonate-service-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
+gcloud iam service-accounts keys create /tmp/k.json --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
+base64 -w0 /tmp/k.json; shred -u /tmp/k.json
+gcloud iam service-accounts keys list --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
+gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
 ```
-
-`GOOGLE_APPLICATION_CREDENTIALS` points at
-`.env.gcloud/application_default_credentials.json`. In production the app runs
-as the service account through its host's identity (an attached service account
-on Google Cloud, or workload identity federation elsewhere), chosen with hosting.
 
 ## Later: partner programmes
 
