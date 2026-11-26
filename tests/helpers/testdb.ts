@@ -1,4 +1,5 @@
 process.env.IMPULSE_TYPING_DELAY ??= '0' // no typing pauses in tests
+process.env.IMPULSE_DEBOUNCE_MS ??= '0' // no wait for more messages in tests
 // Import first in any test that touches Postgres: points the app at the test
 // database (never the dev one) and gives a wipe helper.
 const url = process.env.TEST_DATABASE_URL

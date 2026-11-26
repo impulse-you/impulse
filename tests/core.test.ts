@@ -279,3 +279,27 @@ test('spend without asking: only prepaid balances, only within the person\'s lim
   assert.equal(withinNoAskLimit('₹1,250', inr), false)
   assert.equal(withinNoAskLimit('₹100', { country: 'IN', autopayLimit: 0 }), false, 'off by default')
 })
+
+test('a burst of messages wakes the agent once, and the context marks what is new', async () => {
+  await wipe()
+  const { handleInbound } = await import('../src/gateway/inbound.ts')
+  const { buildContext } = await import('../src/agent/context.ts')
+  const u0 = await users.create('+12025550177', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'burst1@mail.impulse.you' })
+  await identities.upsert(u0.id, 'telegram', '777')
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, provider_id, meta, created_at) VALUES (gen_random_uuid(), $1, 'telegram', 'in', 'text', 'Old question', '777:1', NULL, now() - interval '10 minutes'), (gen_random_uuid(), $1, 'telegram', 'out', 'text', 'Old answer', '2', '{"origin":"reply"}', now() - interval '9 minutes')`, [u0.id])
+  process.env.IMPULSE_DEBOUNCE_MS = '1500'
+  try {
+    for (const [n, text] of [[3, 'Does Swiggy have a wallet?'], [4, 'And will you stay logged in?']] as const) {
+      await handleInbound({ id: `777:${n}`, channel: 'telegram', from: '777', threadId: '777', at: new Date(), kind: 'text', text })
+    }
+  } finally {
+    process.env.IMPULSE_DEBOUNCE_MS = '0'
+  }
+  const waiting = (await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL`, [u0.id]))
+  assert.equal(waiting.length, 1)
+  assert.ok(new Date(waiting[0]!.run_at).getTime() > Date.now() + 500, 'the wake waits for more messages')
+  const ctx = await buildContext((await users.byId(u0.id))!, await events.pending(u0.id))
+  assert.match(ctx, /\[NEW, not answered yet\]: Does Swiggy/)
+  assert.match(ctx, /\[NEW, not answered yet\]: And will you stay/)
+  assert.doesNotMatch(ctx, /\[NEW, not answered yet\]: Old question/)
+})

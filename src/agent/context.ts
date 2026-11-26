@@ -91,10 +91,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map((m) => `- [${m.kind}${m.subject ? `: ${m.subject}` : ''}] ${m.text} (id ${m.id})`).join('\n')}`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
-    lines.push(`\n## Recent conversation (oldest first)`)
+    // Everything up to your last message has been dealt with; what came after is what to answer now.
+    const chat = recent.filter((m) => m.channel !== 'email')
+    const lastOut = chat.map((m) => m.direction).lastIndexOf('out')
+    const unanswered = new Set(chat.slice(lastOut + 1).filter((m) => m.direction === 'in'))
+    lines.push(`\n## Recent conversation (oldest first). Everything up to your last message is already answered: don't answer it again or repeat what you said.`)
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''}): ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}`)
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}`)
     }
   }
   if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)
@@ -103,6 +107,12 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   if (!recent.some((m) => m.direction === 'out') && !reset) {
     lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) so friends skip the waitlist; then ask what they'd like to hand off first. After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.`)
+  }
+  // Unprompted wakes see what was already offered, so the same thing isn't raised twice.
+  if (evs.some((e) => e.kind === 'initiative' || (e.kind === 'timer' && (e.payload as { kind?: string }).kind === 'anticipate'))) {
+    const mine = (await messages.recent(user.id, 120)).filter((m) => m.direction === 'out' && ['checkin', 'reminder', 'nudge'].includes(String((m.meta as { origin?: string } | null)?.origin))).slice(-6)
+    if (mine.length) lines.push(`\n## What you already raised on your own (don't raise the same thing again unless something changed)\n${mine.map((m) => `- [${localTime(m.createdAt, tz)}] ${(m.body ?? '').slice(0, 200)}`).join('\n')}`)
+    lines.push(`Don't bring back requests from earlier conversations that are finished or that they dropped.`)
   }
   const happened: string[] = []
   for (const e of evs) {
@@ -114,6 +124,6 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     }
     happened.push(line)
   }
-  lines.push(`\n## What just happened\n${happened.join('\n\n')}`)
+  lines.push(`\n## What just happened (respond to this)\n${happened.join('\n\n')}`)
   return lines.join('\n')
 }

@@ -171,7 +171,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'remember',
-      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call.',
+      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save only what they said or what happened in this conversation, written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
       input_schema: {
         type: 'object',
         properties: { kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] }, subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' }, text: { type: 'string' } },

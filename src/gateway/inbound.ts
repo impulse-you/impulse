@@ -192,6 +192,15 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
     ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
     ...(e.kind === 'reaction' ? { target: e.target } : {}),
-  })
+  }, { at: new Date(Date.now() + debounceMs()) })
   return { userId: user.id, action: 'woke' }
+}
+
+/**
+ * People often send a thought as two or three quick messages. The wake waits
+ * a moment so they are read and answered together, once.
+ */
+function debounceMs(): number {
+  const n = Number(process.env.IMPULSE_DEBOUNCE_MS ?? 1500)
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 10_000) : 0
 }
