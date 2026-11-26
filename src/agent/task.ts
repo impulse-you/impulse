@@ -370,7 +370,11 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       shouldStop: () => s.stop || s.cancelled,
       guard: guardFor(async () => {
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
-        return { userId: user.id, request: `${asked ? `They said: ${asked}\n` : ''}Task: ${task.title}\n${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`, rules: (await memory.rules(user.id)).map((r) => r.text) }
+        return {
+          userId: user.id,
+          request: `${asked ? `They said: ${asked}\n` : ''}The assistant's plan for it (derived from their request, not their words): ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
+          rules: (await memory.rules(user.id)).map((r) => r.text),
+        }
       }),
     })
     if (!s.stop && !s.cancelled) {
