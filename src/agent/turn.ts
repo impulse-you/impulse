@@ -33,6 +33,7 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   const timer = evs.find((e) => e.kind === 'timer')
   if (timer) return { origin: (timer.payload as { kind?: string }).kind === 'brief' ? 'brief' : 'reminder', userScheduled: true }
   if (kinds.has('connection')) return { origin: 'finding', userScheduled: false }
+  if (kinds.has('admitted')) return { origin: 'task', userScheduled: false }
   return { origin: 'checkin', userScheduled: false }
 }
 

@@ -287,12 +287,31 @@ async function restaurants(shop: Shop): Promise<Result> {
   return finish('restaurants', u, checks)
 }
 
+/** Scenario 9 (building): a bill-splitting page with the right numbers. */
+async function builder(): Promise<Result> {
+  const u = await person()
+  await converse(u, 'Make me a page that splits our dinner bill: ₹4,800 total for Raj, Asha, Meera and me, but ₹600 of it was drinks and Raj didn\'t drink. Show who owes what.', async () => false, 3)
+  const said = wa.transcript(PHONE).join('\n')
+  const [p] = await q<{ id: string }>(`SELECT id FROM pages WHERE user_id = $1`, [u.id])
+  const pagesMod = await import('../../src/pages/pages.ts')
+  const html = p ? ((await pagesMod.pages.html((await pagesMod.pages.byId(p.id))!)) ?? '') : ''
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|,/g, '')
+  // Food ₹4200 split 4 ways = ₹1050; drinks ₹600 split 3 ways = ₹200. Raj ₹1050, others ₹1250.
+  const checks: Array<[string, boolean]> = [
+    ['a page was made and linked', !!p && said.includes(`/p/${p!.id}`)],
+    ["Raj owes ₹1,050", /1050/.test(text)],
+    ['the others owe ₹1,250 each', (text.match(/1250/g) ?? []).length >= 1],
+    ['the total adds up to ₹4,800', /4800/.test(text)],
+  ]
+  return finish('builder', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder }
 
 // ---- Runner ---------------------------------------------------------------
 

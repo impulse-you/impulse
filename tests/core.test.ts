@@ -231,3 +231,12 @@ test('the first iMessage to someone starts with Impulse\'s contact card (R2.4)',
     setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : undefined) })
   }
 })
+
+test('when a waitlist spot opens, the agent is woken to tell them (R1.6)', opts, async () => {
+  const { admit } = await import('../src/web/admit.ts')
+  const u = await activeUser('+919800000077', 'waitlist')
+  assert.equal(await admit(u.id), true)
+  assert.equal((await users.byId(u.id))!.status, 'active')
+  assert.deepEqual((await events.take(u.id)).map((e) => e.kind), ['admitted'])
+  assert.equal(await admit(u.id), false, 'only once')
+})

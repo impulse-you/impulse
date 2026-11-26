@@ -55,6 +55,8 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return `[${at}] Connection request from ${p.fromName} (${p.fromPhone}). ${p.known ? 'This number is in their history.' : 'This number is not in their contacts or history.'} Request id ${p.connectionId}.`
     case 'group_request':
       return `[${at}] The group chat "${p.groupName}" (group ${p.groupId}, asked at ${p.askedAt}) asks for: ${p.request}\nAsk the person first what to share; then answer_group_request with exactly that.`
+    case 'admitted':
+      return `[${at}] Their spot on the waitlist just opened: they can use Impulse now. Send one short, warm message saying so, then introduce yourself as in a first conversation.`
     case 'connection_accepted':
       return `[${at}] ${p.byName} accepted the connection. Tell the person, and ask what ${p.byName} may see (set_access) if they haven't said.`
     case 'grant_used':
