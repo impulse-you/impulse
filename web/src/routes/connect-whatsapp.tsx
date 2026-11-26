@@ -14,6 +14,7 @@ export function ConnectWhatsApp() {
   const navigate = useNavigate()
   const [qr, setQr] = useState<{ link: string; image: string }>()
   const [busy, setBusy] = useState(false)
+  const [otherNumber, setOtherNumber] = useState(false)
   const [error, setError] = useState<string>()
   if (me.isLoading) return null
   if (me.isError)
@@ -28,7 +29,7 @@ export function ConnectWhatsApp() {
         <div className="flex flex-col items-center gap-5">
           <img src={qr.image} alt="QR code to connect WhatsApp" className="size-60 rounded-2xl border border-line bg-white p-3" />
           <a className="text-sm text-ink-soft underline underline-offset-4" href={qr.link}>Open WhatsApp on this device</a>
-          <p className="text-center text-xs text-ink-faint">The code works once, for 30 minutes.</p>
+          {otherNumber ? <p className="text-center text-xs text-ink-faint">The code in the message works once, for 30 minutes.</p> : null}
         </div>
       </AuthShell>
     )
@@ -44,7 +45,7 @@ export function ConnectWhatsApp() {
             setBusy(true)
             setError(undefined)
             try {
-              const { link } = await api<{ link: string }>('/me/connect-channel', { channel: 'whatsapp' })
+              const { link } = await api<{ link: string }>('/me/connect-channel', { channel: 'whatsapp', otherNumber })
               if (/Android|iPhone/i.test(navigator.userAgent)) window.location.href = link
               else setQr({ link, image: await QRCode.toDataURL(link, { margin: 1, width: 240 }) })
             } catch (e) {
@@ -56,6 +57,10 @@ export function ConnectWhatsApp() {
         >
           {busy ? <Spinner /> : null} Connect WhatsApp
         </Button>
+        <label className="flex items-center justify-center gap-2 text-sm text-ink-soft">
+          <input type="checkbox" checked={otherNumber} onChange={(e) => setOtherNumber(e.target.checked)} />
+          My WhatsApp is on a different number than my Impulse account
+        </label>
       </div>
     </AuthShell>
   )
