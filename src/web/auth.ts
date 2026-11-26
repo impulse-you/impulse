@@ -52,6 +52,8 @@ export const liveSender: Sender = async (phone, code) => {
     await ch.sms.sms(phone, text)
     return true
   }
+  // In development the code is also written to the server log, in case the SMS never arrives.
+  if (config.devCodes) console.log(`[auth] DEV sign-in code for ${phone}: ${code}`)
   const northAmerica = phone.startsWith('+1')
   const order = northAmerica ? [trySms, tryWhatsApp] : [tryWhatsApp, trySms]
   for (const f of order) {
@@ -61,10 +63,7 @@ export const liveSender: Sender = async (phone, code) => {
       console.warn('[auth] code delivery failed:', String(err).slice(0, 200))
     }
   }
-  if (config.devCodes) {
-    console.log(`[auth] DEV sign-in code for ${phone}: ${code}`)
-    return 'dev'
-  }
+  if (config.devCodes) return 'dev'
   throw new AuthError("We couldn't send a code to that number. Check it and try again.", 502)
 }
 

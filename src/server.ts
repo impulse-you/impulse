@@ -149,9 +149,10 @@ export async function receiveEmail(id: string) {
 
 // ---- Sign-in and profile (R1) --------------------------------------------
 
-route('GET', '/api/config', async (_req, res) => {
+route('GET', '/api/config', async (req, res) => {
   const n = await numbers().catch(() => ({}))
-  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n })
+  // Cloudflare tells us the visitor's country, for the sign-in country picker.
+  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl })
 })
 
 route('POST', '/api/auth/code', async (req, res, ctx) => {
@@ -325,4 +326,7 @@ export async function start(port = config.port) {
 }
 
 
-if (import.meta.main) await start()
+if (import.meta.main) void start().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

@@ -4,3 +4,4 @@ node_modules/
 !.env.example
 *.png
 .DS_Store
+web/dist
