@@ -5,7 +5,7 @@ import { users } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { videoTools } from '../src/media/video.ts'
 
-const u = (await users.byPhone('+15550009777')) ?? (await users.create('+15550009777', { status: 'active', agentEmail: 'video1@mail.impulse.you', country: 'US' }))
+const u = (await users.byPhone('+12025550144')) ?? (await users.create('+12025550144', { status: 'active', agentEmail: 'video1@mail.impulse.you', country: 'US' }))
 const t0 = Date.now()
 const out = (await videoTools(u.id)[0]!.run({ source: process.argv[2]! })) as unknown as Array<{ type: string; text?: string }>
 console.log(`${Date.now() - t0} ms; ${out.filter((b) => b.type === 'image').length} frames`)

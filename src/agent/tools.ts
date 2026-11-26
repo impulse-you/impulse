@@ -24,6 +24,8 @@ export interface TurnState {
   channel?: string | undefined
   /** A reminder or brief the person asked for may go out at night. */
   userScheduled?: boolean
+  /** Links in what woke the agent (messages, group requests): passed to any task it starts. */
+  links?: string[]
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v))
@@ -109,7 +111,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'start_task',
-      description: 'Start a background task for anything needing the web, the person\'s accounts, a computer, or more than a few seconds. Give complete instructions: what to do, the person\'s preferences that matter, limits (budget, times), and what to report back. Several tasks may run at once.',
+      description: 'Start a background task for anything needing the web, the person\'s accounts, a computer, or more than a few seconds. Give complete instructions: what to do (the exact item, listing or seller chosen), every link given, the person\'s preferences that matter, limits (budget, times), and what to report back. Several tasks may run at once.',
       input_schema: {
         type: 'object',
         properties: {
@@ -121,7 +123,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
-        const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, String(i.instructions))
+        const given = (state.links ?? []).filter((l) => !String(i.instructions).includes(l))
+        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}`
+        const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions)
         await jobs.add('task_run', user.id, { taskId: t.id })
         return `Task ${t.id} started.`
       },

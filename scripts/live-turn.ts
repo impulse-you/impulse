@@ -12,7 +12,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 const wa = new FakeChannel('whatsapp')
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
 await wipe()
-const phone = '+919800000042'
+const phone = '+12025550140'
 const u = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'live42@mail.impulse.you' })
 await users.update(u.id, { name: 'Test User' })
 await identities.upsert(u.id, 'whatsapp', phone)

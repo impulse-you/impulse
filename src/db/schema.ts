@@ -184,6 +184,8 @@ export const vaultItems = pgTable("vault_items", {
 	label: text().notNull(),
 	hint: text(),
 	sites: text().array().default(sql`ARRAY[]::text[]`),
+	/** Which fields hold a value (names only, never values), so tasks know what they can fill. */
+	filled: text().array().default(sql`ARRAY[]::text[]`),
 	sealed: bytea("sealed").notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [

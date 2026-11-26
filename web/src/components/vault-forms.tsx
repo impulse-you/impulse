@@ -71,6 +71,7 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
         <>
           <Field label="Label"><Input {...bind('label')} placeholder="Home" required /></Field>
           <Field label="Full name"><Input autoComplete="name" {...bind('name')} /></Field>
+          <Field label="Date of birth"><Input type="date" autoComplete="bday" {...bind('date_of_birth')} /></Field>
           <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
           <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" />
           <div className="grid grid-cols-2 gap-3">

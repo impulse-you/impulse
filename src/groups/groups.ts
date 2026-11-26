@@ -22,7 +22,7 @@ export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assis
 
 - Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose a few concrete options (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
 - Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
-- When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
+- When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
 - Be brief and friendly. Only speak when it helps: a reply to someone, a summary, a nudge to decide. Use end_turn without sending when nothing is needed.`
 
 export async function groupByExternal(channel: string, externalId: string) {
@@ -122,7 +122,10 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.externalId, String(i.member))))
         if (!m?.userId) return 'They don\'t use Impulse: ask them directly in the chat.'
         if (!m.trusted) return 'They haven\'t allowed this group to reach their Impulse: ask them directly in the chat.'
-        await events.add(m.userId, 'group_request', { groupId: g.id, groupName: g.name ?? 'a group chat', request: String(i.request), askedAt: new Date().toISOString() })
+        // Hand over the links the group shared, so the member's agent works from the same pages.
+        const recent = await orm().select({ body: t.messages.body }).from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(40)
+        const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []))].slice(0, 10)
+        await events.add(m.userId, 'group_request', { groupId: g.id, groupName: g.name ?? 'a group chat', request: String(i.request), links, askedAt: new Date().toISOString() })
         return 'Asked; their Impulse will check with them and answer here.'
       },
     },

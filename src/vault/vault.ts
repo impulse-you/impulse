@@ -27,7 +27,7 @@ export interface VaultEntry {
 const FIELDS: Record<Section, string[]> = {
   login: ['username', 'password', 'totp_secret'],
   card: ['name', 'number', 'exp_month', 'exp_year', 'zip'],
-  personal: ['name', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'phone', 'email', 'id_number', 'notes'],
+  personal: ['name', 'date_of_birth', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'phone', 'email', 'id_number', 'notes'],
   agent: ['username', 'password', 'totp_secret', 'notes'],
 }
 
@@ -86,12 +86,16 @@ export function clean(section: Section, input: Record<string, unknown>): Record<
 
 const aad = (userId: string, id: string) => `vault:${userId}:${id}`
 const mine = (userId: string, id: string) => and(eq(vaultItems.id, id), eq(vaultItems.userId, userId))
-const ENTRY = { id: vaultItems.id, section: vaultItems.section, label: vaultItems.label, hint: vaultItems.hint, sites: vaultItems.sites, createdAt: vaultItems.createdAt }
-const entry = (r: { id: string; section: string; label: string; hint: string | null; sites: string[] | null; createdAt: Date }): VaultEntry => ({
-  ...r,
+const ENTRY = { id: vaultItems.id, section: vaultItems.section, label: vaultItems.label, hint: vaultItems.hint, sites: vaultItems.sites, filled: vaultItems.filled, createdAt: vaultItems.createdAt }
+const entry = (r: { id: string; section: string; label: string; hint: string | null; sites: string[] | null; filled: string[] | null; createdAt: Date }): VaultEntry => ({
+  id: r.id,
+  label: r.label,
+  hint: r.hint,
+  createdAt: r.createdAt,
   section: r.section as Section,
   sites: r.sites ?? [],
-  fields: FIELDS[r.section as Section],
+  // The fields that hold a value (older items without the list show every field).
+  fields: r.filled?.length ? r.filled : FIELDS[r.section as Section],
 })
 
 export const vault = {
@@ -100,7 +104,7 @@ export const vault = {
     const id = randomUUID()
     const cleanSites = sites.map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean)
     const name = label.trim() || (section === 'card' ? cardBrand(fields.number!) : cleanSites[0] ?? 'Item')
-    await orm().insert(vaultItems).values({ id, userId, section, label: name, hint: hintFor(section, fields, cleanSites), sites: cleanSites, sealed: Buffer.from(await seal(fields, aad(userId, id))) })
+    await orm().insert(vaultItems).values({ id, userId, section, label: name, hint: hintFor(section, fields, cleanSites), sites: cleanSites, filled: Object.keys(fields), sealed: Buffer.from(await seal(fields, aad(userId, id))) })
     return (await vault.get(userId, id))!
   },
 
@@ -149,7 +153,7 @@ export const vault = {
     if (!row) throw new VaultError('No such vault item.')
     const fields = { ...(await unseal<Record<string, string>>(row.sealed, aad(userId, id))), ...extra }
     if (fields.totp_secret) totp(fields.totp_secret)
-    await orm().update(vaultItems).set({ sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
+    await orm().update(vaultItems).set({ filled: Object.keys(fields), sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
   },
 
   /** A strong password for an account the agent creates; saved as an Agent item. */

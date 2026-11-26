@@ -12,7 +12,7 @@ const wa = new FakeChannel('whatsapp')
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
 await wipe()
 const country = process.argv[3] ?? 'IN'
-const phone = '+919800000043'
+const phone = '+12025550141'
 const u = await users.create(phone, { country, timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'live43@mail.impulse.you' })
 await users.update(u.id, { name: 'Test User' })
 await identities.upsert(u.id, 'whatsapp', phone)

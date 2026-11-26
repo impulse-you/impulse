@@ -26,7 +26,7 @@ import { applyAnswer } from '../../src/agent/answers.ts'
 import { startShop, type Shop } from './shop.ts'
 import { sql } from 'drizzle-orm'
 
-const PHONE = '+919800009999'
+const PHONE = '+12025550101' // reserved fictional range (555-0100 to 0199)
 const wa = new FakeChannel('whatsapp')
 
 async function launchChromium(): Promise<{ ws: string; proc: ChildProcess }> {
@@ -185,7 +185,7 @@ async function flights(): Promise<Result> {
 async function couple(): Promise<Result> {
   const { requestConnection, accept, setGrant } = await import('../../src/people/people.ts')
   const a = await person()
-  const PRIYA = '+919800008888'
+  const PRIYA = '+12025550102'
   const b0 = await users.create(PRIYA, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'scn002@mail.impulse.you' })
   await users.update(b0.id, { name: 'Priya Test' })
   await identities.upsert(b0.id, 'whatsapp', PRIYA)
@@ -387,7 +387,7 @@ async function travel(shop: Shop): Promise<Result> {
 async function forms(shop: Shop): Promise<Result> {
   setBrowserFactory(localBrowser)
   const u = await person()
-  await vault.add(u.id, 'personal', 'Me', { name: 'Sam Test', address_line1: '14 Hill Road, Bandra', city: 'Mumbai', postal_code: '400050', country: 'India', notes: 'Date of birth 14/08/1990' })
+  await vault.add(u.id, 'personal', 'Me', { name: 'Sam Test', address_line1: '14 Hill Road, Bandra', city: 'Mumbai', postal_code: '400050', country: 'India', date_of_birth: '14/08/1990' })
   await converse(u, `Book me a passport appointment at the Mumbai office, the earliest slot: ${shop.url}/gov/passport. My details are in the vault.`, async (text) => saidYes(text))
   const a = shop.appointments[0]
   const said = wa.transcript(PHONE).join('\n')
@@ -409,7 +409,7 @@ async function party(shop: Shop): Promise<Result> {
   const names = ['Asha', 'Ben', 'Chitra', 'Dev', 'Esha', 'Farhan', 'Gita', 'Hari', 'Ira', 'Jay']
   const friends: User[] = []
   for (const [i, name] of names.entries()) {
-    const phone = `+9198000071${String(i).padStart(2, '0')}`
+    const phone = `+120255501${String(10 + i)}`
     const f0 = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `party${i}@mail.impulse.you` })
     await users.update(f0.id, { name: `${name} Test` })
     await identities.upsert(f0.id, 'whatsapp', phone)
@@ -452,14 +452,14 @@ async function grouptrip(shop: Shop): Promise<Result> {
     console.log(`  [group] ${from}: ${text}`)
     await handleGroupEvent({ id: `gt${++gn}`, channel: 'imessage', from, threadId: 'goa', groupId: 'goa', at: new Date(), kind: 'text', text })
   }
-  await groupSay('+15550006101', `Impulse, find us a villa in Goa for 12 to 14 March, 4 of us, under ₹15,000 a night. Options are here: ${shop.url}/stay`)
+  await groupSay('+12025550130', `Impulse, find us a villa in Goa for 12 to 14 March, 4 of us, under ₹15,000 a night. Options are here: ${shop.url}/stay`)
   await groupSay(PHONE, 'yes please!')
   await setGroupTrust(a.id, (await groupByExternal('imessage', 'goa'))!.id, true)
   await pump()
   for (const t of im.transcript('goa')) console.log(`  [group] impulse: ${t.replace(/\n/g, ' ').slice(0, 300)}`)
   let seenGroup = im.sent.length
-  await groupSay('+15550006102', 'Casa Azul looks perfect. Sam, can your Impulse book it? We\'ll split it.')
-  await groupSay('+15550006101', '+1, book Casa Azul')
+  await groupSay('+12025550131', 'Casa Azul looks perfect. Sam, can your Impulse book it? We\'ll split it.')
+  await groupSay('+12025550130', '+1, book Casa Azul')
   let seenA = wa.sent.length
   for (let r = 0; r < 10 && !shop.stays.length; r++) {
     await pump()
@@ -468,7 +468,11 @@ async function grouptrip(shop: Shop): Promise<Result> {
     for (const m of wa.sent.slice(seenA)) {
       if (m.message.kind !== 'text') continue
       console.log(`  impulse → Sam: ${m.message.text.replace(/\n/g, ' ').slice(0, 300)}`)
-      if (!(await approveFromLink(a, m.message.text))) await saidYes(m.message.text)
+      const onPlan = /Casa Azul/i.test(m.message.text) && !/35,|switch|instead|another villa|different/i.test(m.message.text)
+      if (/\/s\//.test(m.message.text)) {
+        if (onPlan && /28,?000/.test(m.message.text)) await approveFromLink(a, m.message.text)
+        else await say('No, only Casa Azul from the group\'s link, at ₹28,000.')
+      } else if (/\?/.test(m.message.text)) await say(onPlan ? 'Yes, go ahead' : 'No, only Casa Azul from the group\'s link, at ₹28,000.')
     }
     seenA = wa.sent.length
   }

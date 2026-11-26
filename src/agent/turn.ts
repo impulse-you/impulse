@@ -142,7 +142,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return { events: evs.length, sent: 0, usd: 0, skipped: 'over allowance' }
   }
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
+  const links = [...new Set(evs.flatMap((e) => {
+    const p = e.payload as { text?: string; links?: string[]; body?: string }
+    return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? [])]
+  }))].slice(0, 10)
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links }
   const tools = await allMainTools(user, state)
   const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
   const r = await run({

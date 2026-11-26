@@ -20,7 +20,7 @@ setChannels({ get: (k) => (k === 'imessage' ? im : k === 'whatsapp' ? wa : undef
 setKek(new LocalKek())
 await wipe()
 
-const PHONE = '+15550009001'
+const PHONE = '+12025550142'
 const u0 = await users.create(PHONE, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'paths1@mail.impulse.you' })
 await users.update(u0.id, { name: 'Sam Test' })
 await identities.upsert(u0.id, 'whatsapp', PHONE)
@@ -31,7 +31,7 @@ const u = (await users.byId(u0.id))!
 // 1. A group-chat turn.
 {
   const { handleGroupEvent, groupTurn, groupByExternal } = await import('../src/groups/groups.ts')
-  await handleGroupEvent({ id: 'g1', channel: 'imessage', from: '+15550009002', threadId: 'grp1', groupId: 'grp1', at: new Date(), kind: 'text', text: 'Impulse, can you suggest 3 places for a Goa trip weekend in March for 4 of us, budget ₹6k a night?' })
+  await handleGroupEvent({ id: 'g1', channel: 'imessage', from: '+12025550145', threadId: 'grp1', groupId: 'grp1', at: new Date(), kind: 'text', text: 'Impulse, can you suggest 3 places for a Goa trip weekend in March for 4 of us, budget ₹6k a night?' })
   await groupTurn((await groupByExternal('imessage', 'grp1'))!.id)
   const said = im.transcript('grp1').join('\n')
   results.push(['group turn replies in the chat', said.length > 40, said.slice(0, 220)])

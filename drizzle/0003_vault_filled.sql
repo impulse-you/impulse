@@ -1,0 +1,1 @@
+ALTER TABLE "vault_items" ADD COLUMN "filled" text[] DEFAULT ARRAY[]::text[];

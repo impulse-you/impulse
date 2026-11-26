@@ -9,7 +9,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { anticipate, learnPatterns } from '../src/memory/patterns.ts'
 
 await wipe()
-const u = await users.create('+919800005555', { status: 'active', country: 'IN', timeZone: 'Asia/Kolkata', agentEmail: 'habit1@mail.impulse.you' })
+const u = await users.create('+12025550143', { status: 'active', country: 'IN', timeZone: 'Asia/Kolkata', agentEmail: 'habit1@mail.impulse.you' })
 await users.update(u.id, { name: 'Sam Test' })
 for (const [date, flight, dep, ride] of [
   ['12 Sep 2026', '6E 512 Pune→Goa', '07:40', '04:55'],
