@@ -76,6 +76,20 @@ gcloud iam service-accounts keys list --iam-account=impulse-vault@impulse-you-ap
 gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
 ```
 
+## Phase 3 and 4 keys
+
+| Key | Where | Needs the company? |
+|---|---|---|
+| `OPENAI_API_KEY` | platform.openai.com → API keys (speech: voice notes in and out, later live calls) | No |
+| `RESEND_API_KEY` | resend.com → API Keys; verify the domain `mail.impulse.you` (free up to 3,000 emails a month) | No |
+| `EMAIL_INBOUND_SECRET`, `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET` | random strings, already generated in `.env` | No |
+| `WHATSAPP_SIGNIN_*` | the separate "Impulse Sign-in" WhatsApp number and its approved authentication template | Meta business verification |
+| `SLACK_*` | api.slack.com/apps → Create New App → OAuth & Permissions; Basic Information has the signing secret | No |
+| `NOTION_*` | notion.so/my-integrations → New integration → Public | No |
+| `LINEAR_*` | linear.app → Settings → API → OAuth applications | No |
+| `GRANOLA_*` | developer access to be confirmed | — |
+| `PLAID_*` | dashboard.plaid.com (sandbox keys instantly; production after review) | Production: yes |
+
 ## Later: partner programmes
 
 Plaid, Shopify, OpenTable, Zocdoc, 1Password, Sierra and Decagon each need an
