@@ -11,7 +11,7 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
-import { AuthShell } from '@/components/shell'
+import { AuthShell, useMe } from '@/components/shell'
 import { CountryPicker } from '@/components/country-picker'
 
 interface AppConfig {
@@ -60,9 +60,22 @@ function countryFromTimeZone(): string | undefined {
   return map[tz] ?? (tz.startsWith('America/') ? 'US' : undefined)
 }
 
+/** Where to go once signed in: a same-site path asked for in ?next=, else Settings. */
+function afterSignIn(next: string | undefined): string {
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings'
+}
+
 export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { next?: string }
+  // Already signed in: skip the form and go where they were headed.
+  const me = useMe()
+  const signedIn = me.data?.user
+  useEffect(() => {
+    if (!signedIn) return
+    if (!signedIn.name || !signedIn.email) navigate({ to: '/profile' })
+    else window.location.replace(afterSignIn(search.next))
+  }, [signedIn, navigate, search.next])
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') })
   const countries = useMemo(
     () => getCountries().map((c) => ({ code: c, name: names.of(c) ?? c, dial: getCountryCallingCode(c) })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -85,7 +98,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   useEffect(() => {
     if (wait <= 0) return
     const t = setTimeout(() => setWait(wait - 1), 1000)
-    return () => clearTimeout(t)
+  return () => clearTimeout(t)
   }, [wait])
 
   const phone = parsePhoneNumberFromString(number, country)
@@ -120,8 +133,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       })
       sessionStorage.removeItem('impulse-invite')
       if (r.needsProfile) navigate({ to: '/profile' })
-      else if (search.next?.startsWith('/')) window.location.href = search.next
-      else navigate({ to: '/settings' })
+      else window.location.href = afterSignIn(search.next)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Something went wrong.')
       setCode('')
@@ -131,6 +143,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   }
 
   const site = cfg.data?.siteUrl ?? 'https://impulse.you'
+  if (me.isLoading || signedIn) return null
   return (
     <AuthShell title={step === 'code' ? 'Enter your code' : mode === 'signin' ? 'Sign in to Impulse' : 'Get started with Impulse'} subtitle={step === 'code' ? `We sent a 6-digit code to ${phone?.formatInternational() ?? e164}.` : "Enter your phone number and we'll send you a code."}>
       {step === 'phone' ? (
@@ -163,8 +176,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
                   const response = await startAuthentication({ optionsJSON: options })
                   const r = await api<{ needsProfile: boolean }>('/auth/passkey/verify', { key, response })
                   if (r.needsProfile) navigate({ to: '/profile' })
-                  else if (search.next?.startsWith('/')) window.location.href = search.next
-                  else navigate({ to: '/settings' })
+                  else window.location.href = afterSignIn(search.next)
                 } catch (e) {
                   setError(e instanceof ApiError ? e.message : 'No passkey was used. Sign in with a code, then set one up in Settings.')
                 }
