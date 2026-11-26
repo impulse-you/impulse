@@ -351,3 +351,20 @@ test('a connect code is found after a greeting, and a plain greeting from the ac
   assert.equal(b.action, 'linked')
   assert.equal(b.userId, u.id)
 })
+
+test('which message brought which file is kept, shown in the conversation, and searchable', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { fileTools } = await import('../src/media/files.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550183', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'files1@mail.impulse.you' })
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'w1', replyTo: null, kind: 'text', body: 'Here is the Q1 deck', meta: { attachments: [{ url: `r2:inbound/${u.id}/a.pptx`, mime: 'application/vnd.ms-powerpoint', name: 'Q1 plan.pptx' }] }, taskId: null })
+  await messages.add({ userId: u.id, groupId: null, channel: 'email', direction: 'in', providerId: 'email:1', replyTo: null, kind: 'email', body: 'From landlord@example.com: November invoice', meta: { from: 'landlord@example.com', attachments: [{ url: `r2:inbound/${u.id}/b.pdf`, mime: 'application/pdf', name: 'invoice-nov.pdf' }] }, taskId: null })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w2', kind: 'text', text: 'Summarise the deck I sent' })
+  assert.match(await buildContext((await users.byId(u.id))!, await events.pending(u.id)), /Here is the Q1 deck \(files sent with this message: Q1 plan\.pptx r2:inbound/)
+  const tool = fileTools(u.id).find((t) => t.name === 'files_sent')!
+  const all = String(await tool.run({}))
+  assert.match(all, /email from landlord@example\.com \| invoice-nov\.pdf/)
+  assert.match(all, /whatsapp \| Q1 plan\.pptx .* with: Here is the Q1 deck/)
+  assert.doesNotMatch(String(await tool.run({ search: 'invoice' })), /Q1 plan/)
+})

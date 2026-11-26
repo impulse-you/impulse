@@ -100,7 +100,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     lines.push(`\n## Recent conversation (oldest first). Everything up to your last message is already answered: don't answer it again or repeat what you said.`)
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}`)
+      const sent = ((m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
   }
   if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)

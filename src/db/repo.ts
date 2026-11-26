@@ -86,6 +86,9 @@ export const messages = {
   async lastInboundChannel(userId: string): Promise<string | undefined> {
     return first(await orm().select({ c: t.messages.channel }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))).orderBy(desc(t.messages.createdAt)).limit(1))?.c
   },
+  /** Messages that carried files, newest first: which message or mail brought which document. */
+  withFiles: (userId: string, limit = 40) =>
+    orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), sql`jsonb_array_length(coalesce(${t.messages.meta}->'attachments', '[]'::jsonb)) > 0`)).orderBy(desc(t.messages.createdAt)).limit(limit),
   /** Unprompted messages (check-ins, findings) sent to a person since a time. */
   unpromptedSince: (userId: string, since: Date) =>
     orm().select({ createdAt: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'origin'`, ['checkin', 'finding']), gte(t.messages.createdAt, since))),
