@@ -1,0 +1,156 @@
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { FakeChannel } from '../src/gateway/fake.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+import { handleInbound } from '../src/gateway/inbound.ts'
+import { events, identities, jobs, questions, tasks, users } from '../src/db/repo.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { agentTurn, originOf, waitlistReplies } from '../src/agent/turn.ts'
+import { fireSchedules, initiative, sendNudges } from '../src/worker.ts'
+import { mayDeliver } from '../src/agent/policy.ts'
+import { PAY_BUTTON } from '../src/agent/task.ts'
+import { localToDate } from '../src/agent/tools.ts'
+import type { Inbound } from '../src/gateway/types.ts'
+
+const wa = new FakeChannel('whatsapp')
+const tg = new FakeChannel('telegram')
+const deps = { channel: (k: string) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : undefined) }
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+
+let n = 0
+const text = (from: string, body: string, extra: Partial<Inbound> = {}): Inbound => ({ id: `m${++n}`, channel: 'whatsapp', from, threadId: from, at: new Date(), kind: 'text', text: body, ...extra } as Inbound)
+
+before(() => setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : undefined) }))
+beforeEach(async () => {
+  if (!hasDb) return
+  await wipe()
+  wa.sent.length = 0
+  tg.sent.length = 0
+})
+after(async () => {
+  setChannels(undefined)
+  if (hasDb) await closeDb()
+})
+
+async function activeUser(phone = '+919800000001', status = 'active') {
+  const u = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status, agentEmail: `t${phone.slice(-4)}@mail.impulse.you` })
+  await identities.upsert(u.id, 'whatsapp', phone, { bsuid: `IN.${phone.slice(-4)}` })
+  return u
+}
+
+test('a known number wakes its agent once; a duplicate webhook is dropped (R2)', opts, async () => {
+  const u = await activeUser()
+  const e = text('+919800000001', 'order wafers')
+  assert.deepEqual(await handleInbound(e, deps), { userId: u.id, action: 'woke' })
+  assert.equal((await handleInbound(e, deps)).action, 'ignored')
+  await handleInbound(text('+919800000001', 'the cream ones'), deps)
+  assert.equal((await jobs.pending(u.id, 'agent_turn')).length, 1, 'one wake for both messages')
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((x) => (x.payload as { text: string }).text), ['order wafers', 'the cream ones'])
+})
+
+test('a WhatsApp username user (no phone) is found by BSUID (R3.1)', opts, async () => {
+  const u = await activeUser()
+  const r = await handleInbound({ ...text('', 'hi'), bsuid: 'IN.0001', threadId: 'bsuid:IN.0001' }, deps)
+  assert.equal(r.userId, u.id)
+})
+
+test('a stranger gets only the sign-up link (R1.5)', opts, async () => {
+  const r = await handleInbound(text('+15550009999', 'hello?'), deps)
+  assert.equal(r.action, 'stranger')
+  assert.match(wa.transcript('+15550009999').join('\n'), /sign up here: https:\/\/.+\/start/)
+})
+
+test('waitlisted users get the fixed three-message reply, then a short one (R1.9)', opts, async () => {
+  const u = await activeUser('+919800000002', 'waitlist')
+  await handleInbound(text('+919800000002', 'hey'), deps)
+  await agentTurn(u.id)
+  assert.deepEqual(wa.transcript('+919800000002'), waitlistReplies(null))
+  await handleInbound(text('+919800000002', 'when?'), deps)
+  await agentTurn(u.id)
+  assert.equal(wa.transcript('+919800000002').length, 4)
+})
+
+test('a 👍 on a purchase question resumes the waiting task with the approval (R6)', opts, async () => {
+  const u = await activeUser()
+  const t = await tasks.create(u.id, 'Order wafers', 'm0', 'whatsapp', 'order wafers on Blinkit')
+  await tasks.update(t.id, { status: 'waiting_on_user', waiting_for: 'approval' })
+  const qid = await questions.add({ userId: u.id, taskId: t.id, messageId: 'out1', threadKey: '+919800000001', text: 'Wafers from Blinkit, ₹40', kind: 'purchase' })
+  await q(`UPDATE jobs SET done_at = now()`)
+  const r = await handleInbound({ id: 'r1', channel: 'whatsapp', from: '+919800000001', threadId: '+919800000001', at: new Date(), kind: 'reaction', emoji: '👍', target: 'out1' }, deps)
+  assert.equal(r.action, 'answered')
+  assert.equal((await tasks.byId(t.id))!.status, 'running')
+  const run = (await jobs.pending(u.id, 'task_run'))[0]!
+  assert.match(String(run.payload.resume), new RegExp(`APPROVED.*${qid}`))
+  assert.equal((await questions.byId(qid))!.answer, true)
+})
+
+test('one waiting-on-you nudge after 30 minutes, never two (R9.10)', opts, async () => {
+  const u = await activeUser()
+  const t = await tasks.create(u.id, 'Order wafers', 'm0', 'whatsapp')
+  await tasks.update(t.id, { status: 'waiting_on_user', waiting_for: 'delivery address and how to pay' })
+  await q(`UPDATE tasks SET updated_at = now() - interval '31 minutes' WHERE id = $1`, [t.id])
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes' WHERE id = $1`, [u.id])
+  await sendNudges()
+  await sendNudges()
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((e) => e.kind), ['nudge'])
+})
+
+test('a due schedule becomes a timer event and moves to its next run (R9.2)', opts, async () => {
+  const u = await activeUser()
+  await q(`INSERT INTO schedules (id, user_id, kind, title, cron, next_run_at, payload) VALUES (gen_random_uuid(), $1, 'cron', 'Market recap', '15 19 * * *', now() - interval '1 minute', '{"instructions":"send a recap"}')`, [u.id])
+  assert.equal(await fireSchedules(), 1)
+  assert.equal(await fireSchedules(), 0)
+  const [ev] = await events.take(u.id)
+  assert.equal(ev!.kind, 'timer')
+  const [s] = await q<{ next_run_at: Date }>(`SELECT next_run_at FROM schedules`)
+  assert.ok(s!.next_run_at > new Date())
+})
+
+test('initiative: quiet daytime users are checked at most every 4 hours; only "worth it" wakes the agent (R9.1)', opts, async () => {
+  const u = await activeUser()
+  const noon = new Date('2026-11-26T06:30:00Z') // 12:00 in India
+  await q(`UPDATE users SET last_user_msg_at = $2::timestamptz - interval '7 hours', last_agent_msg_at = $2::timestamptz - interval '7 hours' WHERE id = $1`, [u.id, noon])
+  let checks = 0
+  assert.equal(await initiative(noon, async () => (checks++, { worth: false, reason: 'nothing' })), 0)
+  assert.equal(await initiative(noon, async () => (checks++, { worth: true, reason: 'x' })), 0, 'checked recently')
+  assert.equal(checks, 1)
+  await q(`UPDATE events SET created_at = $1::timestamptz - interval '5 hours'`, [noon])
+  assert.equal(await initiative(noon, async () => ({ worth: true, reason: 'weekend dinner?' })), 1)
+  const night = new Date('2026-11-26T18:30:00Z') // 00:00 in India
+  await q(`UPDATE events SET created_at = $1::timestamptz - interval '5 hours'`, [night])
+  assert.equal(await initiative(night, async () => ({ worth: true, reason: 'x' })), 0, 'never at night')
+})
+
+test('send policy: replies always go; unprompted ones respect night, caps, back-off and the WhatsApp window', () => {
+  const base = { channel: 'whatsapp', timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T05:00:00Z'), unpromptedToday: 0, unansweredUnprompted: 0, hasLink: false }
+  const noon = new Date('2026-11-26T06:30:00Z')
+  assert.equal(mayDeliver({ ...base, origin: 'reply', now: noon }).ok, true)
+  assert.equal(mayDeliver({ ...base, origin: 'checkin', now: noon }).ok, true)
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: new Date('2026-11-26T18:30:00Z') }), { ok: false, reason: 'quiet_hours' })
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: noon, unpromptedToday: 3 }), { ok: false, reason: 'daily_cap' })
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: noon, unansweredUnprompted: 2 }), { ok: false, reason: 'back_off' })
+  assert.deepEqual(mayDeliver({ ...base, origin: 'reminder', now: new Date('2026-11-28T06:30:00Z') }), { ok: false, reason: 'whatsapp_window' })
+  assert.equal(mayDeliver({ ...base, channel: 'telegram', origin: 'reminder', now: new Date('2026-11-28T06:30:00Z') }).ok, true)
+  assert.deepEqual(mayDeliver({ ...base, channel: 'imessage', origin: 'reply', now: noon, hasLink: true, firstInChat: true }), { ok: false, reason: 'link_in_first_message' })
+})
+
+test('which wakes count as replies, task updates, reminders or check-ins', () => {
+  const ev = (kind: string, payload = {}) => ({ id: kind, kind, payload, createdAt: new Date() })
+  assert.equal(originOf([ev('task_done'), ev('message')]).origin, 'reply')
+  assert.equal(originOf([ev('task_done')]).origin, 'task')
+  assert.deepEqual(originOf([ev('timer', { kind: 'brief' })]), { origin: 'brief', userScheduled: true })
+  assert.equal(originOf([ev('initiative')]).origin, 'checkin')
+})
+
+test('pay and order buttons are recognised and gated', () => {
+  for (const b of ['Place order', 'Pay ₹412', 'Buy now', 'Complete booking', 'Confirm and pay', 'Proceed to pay']) assert.ok(PAY_BUTTON.test(b), b)
+  for (const b of ['Add to cart', 'Search flights', 'Continue', 'Sign in']) assert.ok(!PAY_BUTTON.test(b), b)
+})
+
+test('local times are read in the person\'s zone', () => {
+  assert.equal(localToDate('2026-11-27 09:30', 'Asia/Kolkata').toISOString(), '2026-11-27T04:00:00.000Z')
+  assert.equal(localToDate('2026-11-27 09:30', 'America/New_York').toISOString(), '2026-11-27T14:30:00.000Z')
+})

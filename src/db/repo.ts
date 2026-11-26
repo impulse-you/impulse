@@ -179,6 +179,7 @@ export interface Task {
   id: string
   userId: string
   title: string
+  instructions: string | null
   status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled'
   startedBy: string | null
   channel: string | null
@@ -189,13 +190,13 @@ export interface Task {
   createdAt: Date
   updatedAt: Date
 }
-const TASK_COLS = `id, user_id as "userId", title, status, started_by as "startedBy", channel, notes, result, waiting_for as "waitingFor",
+const TASK_COLS = `id, user_id as "userId", title, instructions, status, started_by as "startedBy", channel, notes, result, waiting_for as "waitingFor",
   nudged_at as "nudgedAt", created_at as "createdAt", updated_at as "updatedAt"`
 
 export const tasks = {
-  async create(userId: string, title: string, startedBy: string | null, channel: string | null): Promise<Task> {
+  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null): Promise<Task> {
     const id = randomUUID()
-    await q(`INSERT INTO tasks (id, user_id, title, started_by, channel) VALUES ($1,$2,$3,$4,$5)`, [id, userId, title, startedBy, channel])
+    await q(`INSERT INTO tasks (id, user_id, title, started_by, channel, instructions) VALUES ($1,$2,$3,$4,$5,$6)`, [id, userId, title, startedBy, channel, instructions])
     return (await tasks.byId(id))!
   },
   byId: (id: string) => one<Task>(`SELECT ${TASK_COLS} FROM tasks WHERE id = $1`, [id]),

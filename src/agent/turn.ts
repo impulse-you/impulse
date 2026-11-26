@@ -1,0 +1,89 @@
+// One wake of a user's main agent: take every new event, build the context,
+// let the agent reply (or stay silent), done. Waitlisted users get the fixed
+// waitlist replies from code, without a model call.
+import { events, users, type AgentEvent, type User } from '../db/repo.ts'
+import { runAgent, type Tool } from './claude.ts'
+import { buildContext } from './context.ts'
+import { MAIN_SYSTEM } from './prompts.ts'
+import { mainTools, type TurnState } from './tools.ts'
+import { sendToUser } from './outbox.ts'
+import type { Origin } from './policy.ts'
+import { config } from '../config.ts'
+import { q } from '../db/pool.ts'
+
+/** Extra tool groups other modules add (vault, connectors, people, groups). */
+const extraTools: Array<(user: User, state: TurnState) => Tool[]> = []
+export function addMainTools(f: (user: User, state: TurnState) => Tool[]) {
+  extraTools.push(f)
+}
+
+export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean } {
+  const kinds = new Set(evs.map((e) => e.kind))
+  if (kinds.has('message') || kinds.has('answer') || kinds.has('reset')) return { origin: 'reply', userScheduled: false }
+  if (kinds.has('nudge')) return { origin: 'nudge', userScheduled: false }
+  if (kinds.has('task_done') || kinds.has('task_waiting') || kinds.has('task_failed') || kinds.has('agent_message') || kinds.has('connection_request') || kinds.has('grant_used') || kinds.has('probe')) return { origin: 'task', userScheduled: false }
+  const timer = evs.find((e) => e.kind === 'timer')
+  if (timer) return { origin: (timer.payload as { kind?: string }).kind === 'brief' ? 'brief' : 'reminder', userScheduled: true }
+  if (kinds.has('connection')) return { origin: 'finding', userScheduled: false }
+  return { origin: 'checkin', userScheduled: false }
+}
+
+export function waitlistReplies(name: string | null): string[] {
+  const first = name?.split(' ')[0]
+  return [
+    `Hey${first ? ` ${first}` : ''}, welcome to Impulse!`,
+    "We're letting people in a few at a time while we add capacity, so you're on the waitlist. Nothing to do: I'll text you right here the moment your spot opens.",
+    'Know someone who already uses Impulse? They can ask their Impulse for an invite link. Open it and sign in with this same number to get in now.',
+  ]
+}
+
+async function waitlistTurn(user: User, evs: AgentEvent[]) {
+  const msg = evs.find((e) => e.kind === 'message')
+  if (!msg) return
+  const channel = String((msg.payload as { channel?: string }).channel ?? '')
+  const already = await q(`SELECT 1 FROM messages WHERE user_id = $1 AND direction = 'out' AND meta->>'origin' = 'reply' LIMIT 1`, [user.id])
+  const texts = already.length ? ["You're still on the waitlist. I'll text you here as soon as a spot opens."] : waitlistReplies(user.name)
+  for (const text of texts) await sendToUser(user, { kind: 'text', text }, { origin: 'reply', channel })
+}
+
+export interface TurnResult {
+  events: number
+  sent: number
+  usd: number
+  skipped?: string
+}
+
+export async function agentTurn(userId: string, now = new Date()): Promise<TurnResult> {
+  const user = await users.byId(userId)
+  if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
+  const evs = await events.take(userId)
+  if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: 'no events' }
+  if (user.status === 'waitlist') {
+    await waitlistTurn(user, evs)
+    return { events: evs.length, sent: 1, usd: 0 }
+  }
+  if (user.status !== 'active') return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
+
+  const { origin, userScheduled } = originOf(evs)
+  const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
+  const tools = [...mainTools(user, state), ...extraTools.flatMap((f) => f(user, state))]
+  const context = await buildContext(user, evs, now)
+  const r = await runAgent({
+    userId,
+    purpose: `main:${origin}`,
+    model: config.models.main,
+    system: MAIN_SYSTEM,
+    tools,
+    input: context,
+    effort: origin === 'reply' ? 'medium' : 'low',
+    maxTurns: 20,
+    shouldStop: () => state.ended,
+  })
+  // A reply wake that sent nothing would leave the person hanging; say so plainly.
+  if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
+    await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
+  }
+  return { events: evs.length, sent: state.sent, usd: r.usd }
+}
+

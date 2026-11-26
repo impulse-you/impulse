@@ -29,7 +29,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return s
     }
     case 'answer':
-      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId}.`
+      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId} (message id ${p.providerId}).${p.taskResumed ? ' The waiting task was resumed automatically; a short acknowledgement (or a 👍 reaction) is enough.' : ''}`
     case 'reset':
       return `[${at}] The person sent /new: start fresh. Ignore the earlier conversation for this reply (memory stays). Greet them briefly and ask what's next.`
     case 'task_done':
@@ -73,6 +73,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const schedules = await q<{ id: string; kind: string; title: string; cron: string | null; next_run_at: Date | null }>(
     `SELECT id, kind, title, cron, next_run_at FROM schedules WHERE user_id = $1 AND active ORDER BY next_run_at NULLS LAST LIMIT 15`, [user.id])
 
+  const openQs = await q<{ id: string; text: string; kind: string; task_id: string | null }>(
+    `SELECT id, text, kind, task_id FROM questions WHERE user_id = $1 AND answer IS NULL AND created_at > now() - interval '3 days' ORDER BY created_at`, [user.id])
   const lines: string[] = []
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.`)
@@ -88,6 +90,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
+  if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.task_id ? `, task ${x.task_id}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (schedules.length) lines.push(`\n## Schedules\n${schedules.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.next_run_at ? localTime(s.next_run_at, tz) : '-'}`).join('\n')}`)
   lines.push(`\n## What just happened\n${evs.map((e) => describeEvent(e, tz)).join('\n\n')}`)
   return lines.join('\n')

@@ -19,9 +19,13 @@ export interface BrowserSession {
   secretFields: Locator[]
   screenshots: string[]
   close(): Promise<void>
+  /** True once the browser has been opened in this run. */
+  readonly open: boolean
 }
 
-export async function openSession(lease: BrowserLease): Promise<BrowserSession> {
+/** A browser session; the lease (a sandbox) is taken on first use and released on close. */
+export function openSession(getLease: () => Promise<BrowserLease>): BrowserSession {
+  let lease: BrowserLease | undefined
   let browser: Browser | undefined
   let ctx: BrowserContext | undefined
   let current: Page | undefined
@@ -31,6 +35,7 @@ export async function openSession(lease: BrowserLease): Promise<BrowserSession> 
     screenshots: [],
     async page() {
       if (current && !current.isClosed()) return current
+      lease ??= await getLease()
       browser ??= await chromium.connectOverCDP(lease.cdp.wsEndpoint, { headers: lease.cdp.headers })
       ctx ??= browser.contexts()[0] ?? (await browser.newContext())
       current = ctx.pages().at(-1) ?? (await ctx.newPage())
@@ -39,6 +44,11 @@ export async function openSession(lease: BrowserLease): Promise<BrowserSession> 
     async close() {
       await browser?.close().catch(() => {})
       browser = undefined
+      await lease?.release().catch(() => {})
+      lease = undefined
+    },
+    get open() {
+      return !!browser
     },
   }
   return s
@@ -61,7 +71,7 @@ export function locate(page: Page, target: string): Locator {
   return page.locator(t).first()
 }
 
-async function outline(page: Page, secrets: Set<string>, max = 14000): Promise<string> {
+export async function outline(page: Page, secrets: Set<string>, max = 14000): Promise<string> {
   let tree = ''
   try {
     tree = await page.locator('body').ariaSnapshot({ timeout: 10_000 })

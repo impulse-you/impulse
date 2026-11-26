@@ -164,6 +164,8 @@ model Task {
   userId      String    @map("user_id")
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   title       String
+  /// What the main agent asked the task to do
+  instructions String?
   /// running | waiting_on_user | done | failed | cancelled
   status      String    @default("running")
   /// The user's message this task answers (provider id), for threaded replies

@@ -8,7 +8,8 @@
 //                  sign-up link
 //   then        -> the message is stored and the user's agent is woken with
 //                  an event (a 👍 on an open question becomes an answer)
-import { events, identities, messages, pendingQuestions, questions, seenEvents, users, type User } from '../db/repo.ts'
+import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
+import { applyAnswer } from '../agent/answers.ts'
 import { one, q } from '../db/pool.ts'
 import { interpret } from './interpret.ts'
 import type { Channel, Inbound } from './types.ts'
@@ -134,8 +135,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
 
   if (intent.type === 'answer') {
-    await questions.answer(intent.questionId, intent.yes)
-    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id })
+    const { resumed } = await applyAnswer(intent.questionId, intent.yes)
+    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed })
     return { userId: user.id, action: 'answered' }
   }
   if (intent.type === 'reset') {
