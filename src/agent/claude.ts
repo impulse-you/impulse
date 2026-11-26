@@ -58,6 +58,8 @@ export interface RunOptions {
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   maxTurns?: number
+  /** Anthropic-run tools (web search), passed as-is; their results come back inside the response. */
+  serverTools?: Array<Record<string, unknown>>
   /** Stop the loop early, after the tool calls of the current turn (e.g. the agent ended its turn). */
   shouldStop?: () => boolean
 }
@@ -96,7 +98,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       max_tokens: 16000,
       betas: BETAS,
       system,
-      tools: toolDefs,
+      tools: [...(o.serverTools ?? []), ...toolDefs],
       messages,
       thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
       output_config: { effort: o.effort ?? 'medium' },
@@ -138,6 +140,9 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   const text = (last?.content ?? []).filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n').trim()
   return { text, stopReason: last?.stop_reason ?? 'none', turns, usd }
 }
+
+/** Anthropic's web search, for quick lookups by agents without a browser at hand. */
+export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max_uses: 5 }
 
 /** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
 export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {

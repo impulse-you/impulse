@@ -27,6 +27,11 @@ async function lookup(): Promise<Numbers> {
     if (me?.username) out.telegram = me.username
   }
   out.imessage = process.env.LINQ_NUMBER
+  if (!out.imessage && channels().linq) {
+    const d = await channels().linq!.call('GET', '/phone_numbers').catch(() => undefined)
+    const line = (d?.phone_numbers as Array<{ phone_number: string; line_status: string; line_type: string }> | undefined)?.find((n) => n.line_status === 'ACTIVE' && n.line_type === 'iMessage')
+    if (line) out.imessage = line.phone_number
+  }
   return out
 }
 

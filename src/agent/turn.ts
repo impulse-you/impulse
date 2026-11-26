@@ -2,7 +2,7 @@
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
 import { events, messages, users, type AgentEvent, type User } from '../db/repo.ts'
-import { runAgent, type Tool } from './claude.ts'
+import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
 import { buildContext } from './context.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
@@ -81,6 +81,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     model: config.models.main,
     system: MAIN_SYSTEM,
     tools,
+    serverTools: [WEB_SEARCH],
     input: context,
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,
