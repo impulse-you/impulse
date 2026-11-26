@@ -160,6 +160,7 @@ export function stopWorker() {
 if (import.meta.main) {
   process.on('SIGTERM', stopWorker)
   process.on('SIGINT', stopWorker)
+  await import('./routes.ts') // the vault, connectors and others wire themselves in
   console.log(`[worker] ${WORKER} started`)
   await workLoop()
 }

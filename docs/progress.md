@@ -24,6 +24,10 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 
 - Live: two real main-agent turns (`scripts/live-turn.ts`): greeting, a reminder stored for 09:00 in the user's zone, a preference remembered; about $0.04. A real task in the user's E2B browser (`scripts/live-task.ts`) read ipinfo.io through the egress proxy: a residential Indian IP (Airtel, Mangaluru), 25 s, $0.02.
 
+- Workspace SPA: sign-in, profile, channel step, settings, invites (screenshots checked in headless Chromium).
+- Live wiring: Telegram webhook set; the Impulse Meta app subscribed (messages, calls) to the chat number's account; the app server and worker run behind the tunnel.
+- Vault: per-item AES-256-GCM keys wrapped by Google Cloud KMS (live round trip passed), authenticator codes, secure links for logins, cards and personal info, purchase confirmation with a CVV held in memory for that checkout only; Vault page.
+
 ## Next
 1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).

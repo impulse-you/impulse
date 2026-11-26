@@ -28,6 +28,10 @@ import type { BrowserLease } from '../computer/e2b.ts'
 export interface TaskVault {
   list(userId: string): Promise<string>
   fill: (userId: string) => VaultFill
+  /** Makes and saves a password for an account the agent creates (an Agent item). */
+  newLogin(userId: string, label: string, site: string, username: string): Promise<{ id: string; password: string }>
+  /** Forgets a CVV once its checkout is done. */
+  forgetCvv(userId: string, cardId: string): void
 }
 let vault: TaskVault | undefined
 export function setTaskVault(v: TaskVault | undefined) {
@@ -161,6 +165,8 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
         await page.waitForTimeout(2500)
         s.ordered = true
+        const cardId = (a.meta as { cardItemId?: string } | null)?.cardItemId
+        if (cardId) vault?.forgetCvv(user.id, cardId)
         return outline(page, session.secrets, 8000)
       },
     },
@@ -212,6 +218,29 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
         const key = `files/${user.id}/${task.id}/${name}`
         await putObject(key, data, 'application/octet-stream')
         return `Link: ${mediaUrl(key)}`
+      },
+    },
+    {
+      name: 'create_account_password',
+      description: 'When signing the person up for a site, make a strong password and type it into the password field (and the confirm field) without you seeing it; the new account is saved as an Agent item in their vault.',
+      input_schema: {
+        type: 'object',
+        properties: { target: { type: 'string' }, confirm_target: { type: 'string' }, site: { type: 'string' }, username: { type: 'string', description: 'The email or username of the account (their Impulse email is a good choice).' } },
+        required: ['target', 'site', 'username'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        if (!vault) throw new Error('The vault is not available.')
+        const site = String(i.site)
+        const { id, password } = await vault.newLogin(user.id, site, site, String(i.username))
+        const page = await session.page()
+        for (const t of [i.target, i.confirm_target].filter(Boolean)) {
+          const el = locate(page, String(t))
+          await el.fill(password, { timeout: 15_000 })
+          session.secretFields.push(el)
+        }
+        session.secrets.add(password)
+        return `Password typed and saved as vault item ${id}.`
       },
     },
     {

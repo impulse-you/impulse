@@ -1,0 +1,96 @@
+// The vault's endpoints: the workspace Vault page, and the secure links the
+// agent sends (save a login, a card, personal info; confirm a purchase with
+// the card's CVV). Also connects the vault to tasks.
+import { route, json, type Ctx } from '../server.ts'
+import { AuthError } from '../web/auth.ts'
+import { describeVault, dropCvv, holdCvv, vault, VaultError, type Section } from './vault.ts'
+import { findLink, useLink } from '../agent/links.ts'
+import { setTaskVault } from '../agent/task.ts'
+import { applyAnswer } from '../agent/answers.ts'
+import { events, jobs, tasks, type User } from '../db/repo.ts'
+import { one } from '../db/pool.ts'
+
+function me(ctx: Ctx): User {
+  if (!ctx.user) throw new AuthError('Please sign in.', 401)
+  return ctx.user
+}
+
+function parse(ctx: Ctx): Record<string, any> {
+  try {
+    return JSON.parse(ctx.raw || '{}')
+  } catch {
+    throw new AuthError('Bad request.')
+  }
+}
+
+async function guarded<T>(f: () => Promise<T>): Promise<T> {
+  try {
+    return await f()
+  } catch (e) {
+    if (e instanceof VaultError) throw new AuthError(e.message)
+    throw e
+  }
+}
+
+route('GET', '/api/vault', async (_req, res, ctx) => {
+  json(res, 200, { items: await vault.list(me(ctx).id) })
+})
+
+route('POST', '/api/vault', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = parse(ctx)
+  const section = String(b.section) as Section
+  if (!['login', 'card', 'personal'].includes(section)) throw new AuthError('Pick Logins, Cards or Personal info.')
+  const item = await guarded(() => vault.add(u.id, section, String(b.label ?? ''), b.fields ?? {}, Array.isArray(b.sites) ? b.sites.map(String) : []))
+  json(res, 200, { item })
+})
+
+route('DELETE', '/api/vault/:id', async (_req, res, ctx) => {
+  await vault.remove(me(ctx).id, ctx.params.id!)
+  json(res, 200, { ok: true })
+})
+
+/** After the person saves something a task was waiting for, the task carries on. */
+async function continueAfterSave(userId: string, taskId: string | null, what: string, channel: string | null) {
+  const t = taskId ? await tasks.byId(taskId) : undefined
+  if (t && t.userId === userId && t.status === 'waiting_on_user') {
+    await tasks.update(t.id, { status: 'running', waiting_for: null })
+    await jobs.add('task_run', userId, { taskId: t.id, resume: `The person saved ${what} in the vault. Use it with fill_from_vault.` })
+    return
+  }
+  await events.add(userId, 'vault_saved', { what, channel })
+}
+
+route('POST', '/api/links/:token', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const token = ctx.params.token!
+  const l = await findLink(token)
+  if (!l || l.usedAt || l.expiresAt < new Date()) throw new AuthError('This link has expired or was already used. Ask Impulse for a new one.', 410)
+  if (l.userId !== u.id) throw new AuthError('This link belongs to another account.', 403)
+  const b = parse(ctx)
+  if (l.purpose === 'purchase_confirm') {
+    const meta = l.meta as { cardItemId?: string; taskId?: string }
+    if (!meta.cardItemId) throw new AuthError('No card on this purchase.')
+    await guarded(async () => holdCvv(u.id, meta.cardItemId!, String(b.cvv ?? '').trim()))
+    if (!(await useLink(token))) throw new AuthError('This link was already used.', 410)
+    const qn = await one<{ id: string }>(`SELECT id FROM questions WHERE task_id = $1 AND kind = 'purchase' AND answer IS NULL ORDER BY created_at DESC LIMIT 1`, [meta.taskId ?? l.taskId])
+    if (qn) await applyAnswer(qn.id, true)
+    return json(res, 200, { ok: true })
+  }
+  const section = ({ login: 'login', card: 'card', personal: 'personal' } as const)[l.purpose as 'login' | 'card' | 'personal']
+  if (!section) throw new AuthError('This link cannot save anything.')
+  const sites = Array.isArray(b.sites) ? b.sites.map(String) : (l.meta as { site?: string }).site ? [String((l.meta as { site?: string }).site)] : []
+  const item = await guarded(() => vault.add(u.id, section, String(b.label ?? ''), b.fields ?? {}, sites))
+  await useLink(token)
+  await continueAfterSave(u.id, l.taskId, `${item.label} (${section}, vault id ${item.id})`, l.channel)
+  json(res, 200, { ok: true })
+})
+
+// ---- Tasks use the vault without seeing it -----------------------------------
+
+setTaskVault({
+  list: describeVault,
+  fill: (userId) => (itemId, field) => vault.reveal(userId, itemId, field),
+  newLogin: (userId, label, site, username) => vault.newAgentLogin(userId, label, site, username),
+  forgetCvv: dropCvv,
+})

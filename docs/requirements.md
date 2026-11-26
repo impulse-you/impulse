@@ -87,20 +87,20 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | todo | |
-| R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | todo | |
-| R5.3 | Secrets never enter model context or logs | todo | |
-| R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
+| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | built | `tests/vault.test.ts`; Vault page (`web/src/routes/vault.tsx`); KMS envelope live-checked |
+| R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | built | `tests/vault.test.ts` (sign-in required, works once, resumes the task) |
+| R5.3 | Secrets never enter model context or logs | built | `tests/vault.test.ts` (task list has no values), `src/agent/browser.ts` scrub and screenshot masking |
+| R5.4 | Authenticator codes generated from setup keys in the vault | built | `tests/vault.test.ts` (RFC 6238 vector) |
 | R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
 | R5.6 | Sign-in codes read from the connected inbox | todo | |
-| R5.7 | Otherwise it asks the user for the code in chat | todo | |
+| R5.7 | Otherwise it asks the user for the code in chat | built | `src/agent/prompts.ts` (codes asked in chat, as Instinct does) |
 | R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | todo | |
 
 ## R6. Payments and shopping (Phases 2 and 4)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | todo | |
+| R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | built | `tests/vault.test.ts` (card checks, CVV held in memory only, purchase link approves) |
 | R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | blocked | No Stripe account (Stripe Link deferred) |
 | R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | blocked | No Stripe account (Link balance deferred) |
 | R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | built | `tests/core.test.ts` (👍 resumes with the approval), `tests/paygate.test.ts` (pay controls refused without one) |
