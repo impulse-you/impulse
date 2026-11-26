@@ -41,4 +41,6 @@ export function computerTemplate() {
     .aptInstall(['ffmpeg', 'imagemagick', 'poppler-utils', 'jq', 'zip', 'unzip', 'git', 'python3-pip', 'python3-venv'], {
       noInstallRecommends: true,
     })
+    // yt-dlp, for watch_video (also installed on first use if missing)
+    .runCmd('python3 -m pip install --break-system-packages -U yt-dlp || true')
 }

@@ -127,6 +127,14 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       },
     },
     {
+      name: 'read_web_page',
+      description: 'Read a public web page someone shared (listings, menus, prices) as text.',
+      input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'], additionalProperties: false },
+      async run(i) {
+        return readPublicPage(String(i.url))
+      },
+    },
+    {
       name: 'make_page',
       description: 'Make a public page for the group (options compared, an itinerary, a cost split) and get its link.',
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' } }, required: ['title', 'html'], additionalProperties: false },
@@ -147,6 +155,18 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       },
     },
   ]
+}
+
+/** Fetches a public page's text. Private and local addresses are refused (scenarios may allow them). */
+export async function readPublicPage(url: string): Promise<string> {
+  const u = new URL(url)
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Only web pages.')
+  const privateHost = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|0\.)/i.test(u.hostname) || u.hostname.endsWith('.internal')
+  if (privateHost && process.env.IMPULSE_ALLOW_PRIVATE_FETCH !== '1') throw new Error('That address is not public.')
+  const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })
+  const html = (await r.text()).slice(0, 400_000)
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<a [^>]*href="([^"]+)"[^>]*>/gi, ' [$1] ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+  return `<page url="${url}">\n${text.slice(0, 12_000)}\n</page>`
 }
 
 export async function groupContext(g: Group): Promise<string> {

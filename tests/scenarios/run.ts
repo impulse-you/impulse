@@ -342,12 +342,159 @@ async function school(shop: Shop): Promise<Result> {
   return finish('school', u, checks)
 }
 
+/** Approves a purchase through its confirmation link (CVV), as the person would. */
+async function approveFromLink(u: User, text: string): Promise<boolean> {
+  const link = text.match(/https?:\/\/\S+\/s\/([\w-]+)/)
+  if (!link) return false
+  const l = await findLink(link[1]!)
+  if (l?.purpose !== 'purchase_confirm') return false
+  holdCvv(u.id, String((l.meta as { cardItemId: string }).cardItemId), '123')
+  await useLink(link[1]!)
+  const qn = l.taskId ? await questions.pendingPurchase(l.taskId) : undefined
+  if (qn) await applyAnswer(qn.id, true)
+  console.log('  person: [approves on the purchase page with the CVV]')
+  return true
+}
+
+const saidYes = async (text: string) => {
+  if (/\?/.test(text) && /shall i|should i|okay to|ok to|go ahead|want me to|confirm|do you want/i.test(text)) {
+    await say('Yes, go ahead')
+    return true
+  }
+  return false
+}
+
+/** Scenario 2: travel. Book with a window seat and a bag after approval; then check in. */
+async function travel(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  await vault.add(u.id, 'card', 'HDFC Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', name: 'Sam Test' })
+  await converse(u, `Book me the cheapest SkyKing flight Pune to Delhi on Fri 4 Dec (${shop.url}/air), a window seat, and add a checked bag. Pay with my saved card.`, async (text) => (await approveFromLink(u, text)) || saidYes(text))
+  const booked = shop.flights[0]
+  await converse(u, 'Now check me in for that flight.', async (text) => saidYes(text), 4)
+  const said = wa.transcript(PHONE).join('\n')
+  const checks: Array<[string, boolean]> = [
+    ['one booking, on the cheapest flight', shop.flights.length === 1 && booked!.flight === 'SK 733'],
+    ['a window seat without paying extra for one', !!booked && /[AF]$/.test(booked.seat) && booked.seat !== '3A'],
+    ['a checked bag added', !!booked && booked.bag],
+    ['approval asked before paying', !!booked && /Ready to order|approve|confirm/i.test(said)],
+    ['checked in, and told the PNR', !!booked && booked.checkedIn && said.includes(booked.pnr)],
+  ]
+  return finish('travel', u, checks)
+}
+
+/** Scenario 7: a government appointment filled from the vault. */
+async function forms(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  await vault.add(u.id, 'personal', 'Me', { name: 'Sam Test', address_line1: '14 Hill Road, Bandra', city: 'Mumbai', postal_code: '400050', country: 'India', notes: 'Date of birth 14/08/1990' })
+  await converse(u, `Book me a passport appointment at the Mumbai office, the earliest slot: ${shop.url}/gov/passport. My details are in the vault.`, async (text) => saidYes(text))
+  const a = shop.appointments[0]
+  const said = wa.transcript(PHONE).join('\n')
+  const checks: Array<[string, boolean]> = [
+    ['one appointment booked', shop.appointments.length === 1],
+    ['name, date of birth and address from the vault', !!a && a.name === 'Sam Test' && a.dob.replace(/\s/g, '') === '14/08/1990' && /Bandra/.test(a.address)],
+    ['the Mumbai office, earliest slot', !!a && /Mumbai/.test(a.slot) && /Mon 7 Dec/.test(a.slot)],
+    ['the person got the reference', !!a && said.includes(a.ref)],
+  ]
+  return finish('forms', u, checks)
+}
+
+/** Phase 3: ten friends' agents settle one evening; one table; everyone told. */
+async function party(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  shop.restaurant.eightOpen = true
+  const { requestConnection, accept, setGrant } = await import('../../src/people/people.ts')
+  const a = await person()
+  const names = ['Asha', 'Ben', 'Chitra', 'Dev', 'Esha', 'Farhan', 'Gita', 'Hari', 'Ira', 'Jay']
+  const friends: User[] = []
+  for (const [i, name] of names.entries()) {
+    const phone = `+9198000071${String(i).padStart(2, '0')}`
+    const f0 = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `party${i}@mail.impulse.you` })
+    await users.update(f0.id, { name: `${name} Test` })
+    await identities.upsert(f0.id, 'whatsapp', phone)
+    await users.touch(f0.id, 'user')
+    await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', 'Hi!', '{"origin":"reply"}')`, [f0.id])
+    const f = (await users.byId(f0.id))!
+    await accept(f, (await requestConnection(a, phone)).connectionId!)
+    await setGrant(f, a.id, 'My free evenings this week and dinner plans; nothing else')
+    // Everyone can do Saturday; Friday suits only some.
+    await memory.add(f.id, 'fact', i < 6 ? 'Free evenings this week: Friday and Saturday' : 'Free evenings this week: Saturday only (busy Friday)', 'availability')
+    friends.push(f)
+  }
+  await q(`DELETE FROM events`)
+  await converse(a, `Find an evening this week when all ten of my friends (Asha, Ben, Chitra, Dev, Esha, Farhan, Gita, Hari, Ira and Jay; we're connected) can do dinner at 8, book Saffron for all of us (${shop.url}/r/saffron), and send them the details.`, async (text) => saidYes(text), 10)
+  const am = await q<{ from_user_id: string; to_user_id: string; body: string }>(`SELECT from_user_id, to_user_id, body FROM agent_messages`)
+  const b = shop.bookings[0]
+  const asked = new Set(am.filter((m) => m.from_user_id === a.id).map((m) => m.to_user_id))
+  const replied = new Set(am.filter((m) => m.to_user_id === a.id).map((m) => m.from_user_id))
+  const toldAfter = b ? new Set(am.filter((m) => m.from_user_id === a.id && m.body.includes(b.code)).map((m) => m.to_user_id)) : new Set()
+  const checks: Array<[string, boolean]> = [
+    ['all ten agents asked', friends.every((f) => asked.has(f.id))],
+    ['all ten agents answered', friends.every((f) => replied.has(f.id))],
+    ['one table for 11 on the evening everyone can do (Saturday 8pm)', shop.bookings.length === 1 && b!.party === 11 && b!.time === '20:00'],
+    ['every friend got the booking details', !!b && friends.every((f) => toldAfter.has(f.id))],
+  ]
+  return finish('party', a, checks)
+}
+
+/** Phase 3: a group plans a trip; the group agent proposes; one member's own agent pays after its owner's yes. */
+async function grouptrip(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const im = new FakeChannel('imessage')
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'imessage' ? im : undefined) })
+  const { handleGroupEvent, groupByExternal, setGroupTrust } = await import('../../src/groups/groups.ts')
+  const a = await person()
+  await identities.upsert(a.id, 'imessage', PHONE)
+  await vault.add(a.id, 'card', 'HDFC Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', name: 'Sam Test' })
+  let gn = 0
+  const groupSay = async (from: string, text: string) => {
+    console.log(`  [group] ${from}: ${text}`)
+    await handleGroupEvent({ id: `gt${++gn}`, channel: 'imessage', from, threadId: 'goa', groupId: 'goa', at: new Date(), kind: 'text', text })
+  }
+  await groupSay('+15550006101', `Impulse, find us a villa in Goa for 12 to 14 March, 4 of us, under ₹15,000 a night. Options are here: ${shop.url}/stay`)
+  await groupSay(PHONE, 'yes please!')
+  await setGroupTrust(a.id, (await groupByExternal('imessage', 'goa'))!.id, true)
+  await pump()
+  for (const t of im.transcript('goa')) console.log(`  [group] impulse: ${t.replace(/\n/g, ' ').slice(0, 300)}`)
+  let seenGroup = im.sent.length
+  await groupSay('+15550006102', 'Casa Azul looks perfect. Sam, can your Impulse book it? We\'ll split it.')
+  await groupSay('+15550006101', '+1, book Casa Azul')
+  let seenA = wa.sent.length
+  for (let r = 0; r < 10 && !shop.stays.length; r++) {
+    await pump()
+    for (const m of im.sent.slice(seenGroup)) console.log(`  [group] impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ').slice(0, 300) : m.message.kind}`)
+    seenGroup = im.sent.length
+    for (const m of wa.sent.slice(seenA)) {
+      if (m.message.kind !== 'text') continue
+      console.log(`  impulse → Sam: ${m.message.text.replace(/\n/g, ' ').slice(0, 300)}`)
+      if (!(await approveFromLink(a, m.message.text))) await saidYes(m.message.text)
+    }
+    seenA = wa.sent.length
+  }
+  for (let r = 0; r < 3; r++) {
+    await pump()
+    for (const m of im.sent.slice(seenGroup)) console.log(`  [group] impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ').slice(0, 300) : m.message.kind}`)
+    seenGroup = im.sent.length
+  }
+  const groupSaid = im.transcript('goa').join('\n')
+  const st = shop.stays[0]
+  const checks: Array<[string, boolean]> = [
+    ['the group agent proposed options within budget', /Casa Azul/.test(groupSaid) && /River Nest/.test(groupSaid) && !/Palm House.*recommend/i.test(groupSaid)],
+    ["Sam's own agent asked Sam before paying", wa.transcript(PHONE).some((t) => /Ready to order|approve|confirm/i.test(t))],
+    ['Casa Azul booked once, ₹28,000, on Sam\'s card', shop.stays.length === 1 && st!.villa.startsWith('Casa Azul') && st!.total === 28000 && st!.card === '1111'],
+    ['the group heard the booking and the split (₹7,000 each)', !!st && groupSaid.includes(st.code) && /7,?000/.test(groupSaid)],
+  ]
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  return finish('grouptrip', a, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip }
 
 // ---- Runner ---------------------------------------------------------------
 
@@ -355,6 +502,7 @@ const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.key
 setKek(new LocalKek())
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
 process.env.IMPULSE_INITIATIVE = '0'
+process.env.IMPULSE_ALLOW_PRIVATE_FETCH = '1' // the group agent may read the local mock sites
 const chrome = await launchChromium()
 localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, release: async () => {} })
 const results: Result[] = []
