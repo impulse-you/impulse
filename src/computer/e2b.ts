@@ -18,6 +18,7 @@
 import { createHash } from 'node:crypto'
 import { Sandbox } from 'e2b'
 import { type CdpEndpoint, resolveCdp } from './cdp.ts'
+import { chromium } from 'playwright-core'
 
 export const DEVTOOLS_PORT = 9222
 export const MAX_BROWSER_LEASES = 5
@@ -25,6 +26,37 @@ export const MAX_BROWSER_LEASES = 5
 const START_SCRIPT = '/usr/local/bin/impulse-browser-start'
 const PROFILE_SCRIPT = '/usr/local/bin/impulse-profile'
 const ARCHIVE = '/tmp/impulse-profile.tgz'
+// Chrome writes cookies to disk only every ~30 s, so a profile copied soon
+// after a sign-in can miss it. Each export also saves the live cookies, read
+// over DevTools, into the profile; a restore writes them back into Chrome.
+const PROFILE_DIR = '/home/user/.config/impulse/chrome'
+const COOKIE_FILE = `${PROFILE_DIR}/impulse-cookies.json`
+
+/** Reads and writes the live cookies of the Chrome behind a DevTools endpoint. */
+export interface CookieJar {
+  read(cdp: CdpEndpoint): Promise<unknown[]>
+  write(cdp: CdpEndpoint, cookies: unknown[]): Promise<void>
+}
+
+export const devtoolsCookies: CookieJar = {
+  async read(cdp) {
+    const b = await chromium.connectOverCDP(cdp.wsEndpoint, { headers: cdp.headers })
+    try {
+      return await b.contexts()[0]!.cookies()
+    } finally {
+      await b.close()
+    }
+  },
+  async write(cdp, cookies) {
+    if (!cookies.length) return
+    const b = await chromium.connectOverCDP(cdp.wsEndpoint, { headers: cdp.headers })
+    try {
+      await b.contexts()[0]!.addCookies(cookies as Parameters<ReturnType<typeof b.contexts>[0]['addCookies']>[0])
+    } finally {
+      await b.close()
+    }
+  },
+}
 const UNRESPONSIVE = 'sandbox_snapshot_guest_agent_unresponsive'
 
 export type MachineKind = 'computer' | 'browser'
@@ -123,6 +155,8 @@ export interface E2BMachinesOptions {
   api?: SandboxApi
   resolveCdp?: typeof resolveCdp
   now?: () => number
+  /** Live cookie access over DevTools (replaced in tests). */
+  cookies?: CookieJar
   /** Failures that must not fail the task but must be seen (a profile export). */
   warn?: (message: string, err: unknown) => void
 }
@@ -174,6 +208,7 @@ export class E2BMachines {
   private readonly registry: SandboxRegistry
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
+  private readonly cookies: CookieJar
   private readonly now: () => number
   private readonly warn: (message: string, err: unknown) => void
   /** Users whose primary browser is leased by this process right now. */
@@ -192,6 +227,7 @@ export class E2BMachines {
     this.registry = opts.registry ?? new MemorySandboxRegistry()
     this.profiles = opts.profiles ?? new MemoryProfileStore()
     this.resolve = opts.resolveCdp ?? resolveCdp
+    this.cookies = opts.cookies ?? devtoolsCookies
     this.now = opts.now ?? Date.now
     this.warn = opts.warn ?? ((m, e) => console.warn(`[impulse:e2b] ${m}:`, e instanceof Error ? e.message : e))
   }
@@ -337,6 +373,15 @@ export class E2BMachines {
       const last = await this.profiles.get(userId)
       if (last && this.now() - last.savedAt.getTime() < this.profileEveryMs) return false
     }
+    try {
+      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 10 })
+      const live = await this.cookies.read(cdp)
+      await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
+    } catch (err) {
+      // The on-disk copy is still exported; only cookies set in the last ~30 s are at risk.
+      this.warn('could not save live cookies with the profile', err)
+    }
     const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
     if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
     const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
@@ -358,6 +403,14 @@ export class E2BMachines {
     await sbx.files.write(ARCHIVE, new Blob([new Uint8Array(saved.data)]))
     const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
     if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
+    try {
+      const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
+      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+      await this.cookies.write(cdp, JSON.parse(raw))
+    } catch (err) {
+      this.warn('could not put saved cookies back into Chrome', err)
+    }
     return true
   }
 

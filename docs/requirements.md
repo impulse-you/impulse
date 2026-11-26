@@ -68,15 +68,15 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
-| R3.5 | A private cloud computer that keeps working while the user's phone is off | built | `src/computer/e2b.test.ts`; live proof pending the E2B spike |
+| R3.5 | A private cloud computer that keeps working while the user's phone is off | live | live: `npm run e2b:spike` (pause/resume, keep-alive) |
 
 ## R4. Computer and browser work (Phase 1)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R4.1 | Browser automation the user never sees | todo | |
-| R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | built | `e2b.test.ts`; spike checks pending |
-| R4.3 | Up to five browsers at once per user, sharing the same logins | built | `e2b.test.ts` fork test; spike check pending |
+| R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | live | live: `npm run e2b:spike` (logins restored after loss) |
+| R4.3 | Up to five browsers at once per user, sharing the same logins | live | live: `npm run e2b:spike` (forks carry logins) |
 | R4.4 | Creates accounts and fills forms | todo | |
 | R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
 | R4.6 | Uses a site's live chat and email to reach a business | todo | |

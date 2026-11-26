@@ -15,11 +15,16 @@
     "tunnel": "node --env-file-if-exists=.env -e \"require('child_process').spawn('cloudflared',['tunnel','--no-autoupdate','run','--token',process.env.CLOUDFLARE_TUNNEL_TOKEN],{stdio:'inherit'})\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "aws4fetch": "^1.0.20",
     "e2b": "^2.64.0",
+    "pg": "^8.23.1",
     "playwright-core": "^1.65.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",
+    "@types/pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "typescript": "^7.0.2"
   }
 }

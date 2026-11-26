@@ -89,6 +89,7 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     profiles,
     now: () => clock,
     warn: (m) => void warnings.push(m),
+    cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async () => {} },
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -146,7 +147,8 @@ test('a browser lease carries the traffic token, also after a reconnect, and pau
   assert.equal(f.log.filter((l) => l === 'pause sbx1').length, 1, 'release is idempotent')
   const second = await f.machines.browser('u1')
   assert.equal(second.sandboxId, 'sbx1')
-  assert.deepEqual(f.cdpCalls.map((c) => c.token), ['tok-sbx1', 'tok-sbx1'], 'the stored token is used when connect returns none')
+  // Two leases plus the cookie snapshot taken with the profile export.
+  assert.deepEqual(f.cdpCalls.map((c) => c.token), ['tok-sbx1', 'tok-sbx1', 'tok-sbx1'], 'the stored token is used when connect returns none')
   await second.release()
 })
 

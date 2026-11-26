@@ -11,7 +11,9 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
   today's decisions applied (own card vault, Stripe Link deferred, Resend mail,
   BSUID, WhatsApp calling, proactive check-ins, sign-up details).
 
+- E2B templates built; live spike passes every check (results in docs/e2b.md). Fixed: relative template paths, profile path fallback, live-cookie snapshot so logins survive a lost sandbox.
+- Named Cloudflare tunnel `impulse-dev`: app.impulse.you -> localhost:3100 (`npm run tunnel`).
+- Prisma schema for the whole product (prisma/schema.prisma); queries via `pg`.
+
 ## Next
-1. Live E2B spike (`npm run e2b:templates`, `npm run e2b:spike`).
-2. Named Cloudflare tunnel: app.impulse.you -> localhost:3100.
-3. Phase 1 vertical slice.
+1. Phase 1 vertical slice.

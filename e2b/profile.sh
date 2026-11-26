@@ -7,7 +7,10 @@
 #   impulse-profile export <out.tgz>   copy the profile out, caches left behind
 #   impulse-profile import <in.tgz>    replace the profile; Chrome restarts on it
 set -euo pipefail
-PROFILE=${IMPULSE_PROFILE:?IMPULSE_PROFILE is set by the template}
+# The template sets IMPULSE_PROFILE for its start command, but E2B does not
+# pass template variables to later commands, so fall back to the same path
+# (PROFILE_DIR in e2b/templates.ts).
+PROFILE=${IMPULSE_PROFILE:-/home/user/.config/impulse/chrome}
 cmd=${1:?export or import}; file=${2:?archive path}
 
 chrome_running() { pgrep -f -- "--user-data-dir=$PROFILE" >/dev/null; }

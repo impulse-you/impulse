@@ -1,0 +1,424 @@
+// Impulse's database. Prisma owns the schema and the migrations
+// (`npx prisma migrate dev`); the app queries it with plain `pg`
+// (src/db), because Prisma's generated TypeScript client cannot run under
+// Node's built-in type stripping, which this repo uses. Keep column names
+// snake_case here (via @map) so the SQL in src/db stays readable.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../node_modules/.prisma-unused"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A person who signed up. Phone number is the account key (E.164).
+model User {
+  id             String    @id @default(uuid())
+  phone          String    @unique
+  name           String?
+  email          String?
+  birthDate      DateTime? @map("birth_date") @db.Date
+  gender         String?
+  country        String? // ISO 3166 alpha-2, from the phone number
+  timeZone       String    @default("UTC") @map("time_zone")
+  language       String? // BCP 47, remembered from how the user writes
+  /// waitlist | active | deleted
+  status         String    @default("waitlist")
+  /// The channel the user chose at "Let's get started": imessage | whatsapp | telegram | sms
+  homeChannel    String?   @map("home_channel")
+  agentEmail     String?   @unique @map("agent_email") // ab12cd@mail.impulse.you
+  trainingOptIn  Boolean   @default(true) @map("training_opt_in")
+  connectionsOn  Boolean   @default(true) @map("connections_on") // agent-to-agent switch
+  invitesLeft    Int       @default(10) @map("invites_left")
+  invitedBy      String?   @map("invited_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  lastUserMsgAt  DateTime? @map("last_user_msg_at")
+  lastAgentMsgAt DateTime? @map("last_agent_msg_at")
+
+  identities  Identity[]
+  sessions    Session[]
+  vaultItems  VaultItem[]
+  tasks       Task[]
+  schedules   Schedule[]
+  pages       Page[]
+  memories    MemoryNote[]
+  connectors  Connector[]
+
+  @@map("users")
+}
+
+/// How a user is reached on a channel. A user has one per channel they use;
+/// WhatsApp users also carry a BSUID, matched as well as the phone number.
+model Identity {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// imessage | whatsapp | sms | telegram | email
+  channel    String
+  /// The user's id on that channel: E.164 number, Telegram chat id, email address
+  externalId String   @map("external_id")
+  /// WhatsApp business-scoped user id, when Meta sends one
+  bsuid      String?
+  /// The pool line / bot / address the user talks to, for replies
+  agentAddr  String?  @map("agent_addr")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([channel, externalId])
+  @@unique([channel, bsuid])
+  @@index([userId])
+  @@map("identities")
+}
+
+model Session {
+  id        String   @id // random token, stored hashed? kept as an opaque random id
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+
+  @@map("sessions")
+}
+
+model SignInCode {
+  phone     String   @id
+  codeHash  String   @map("code_hash")
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now()) @map("sent_at")
+  expiresAt DateTime @map("expires_at")
+  via       String // sms | whatsapp | dev
+
+  @@map("sign_in_codes")
+}
+
+model Passkey {
+  id         String   @id // credential id, base64url
+  userId     String   @map("user_id")
+  publicKey  Bytes    @map("public_key")
+  counter    Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("passkeys")
+}
+
+/// Every message in or out, per user thread (one thread per user per channel,
+/// or one per group chat).
+model Message {
+  id          String   @id @default(uuid())
+  userId      String?  @map("user_id")
+  groupId     String?  @map("group_id")
+  channel     String
+  direction   String // in | out
+  /// The provider's message id, for threading, reactions and de-duplication
+  providerId  String?  @map("provider_id")
+  replyTo     String?  @map("reply_to")
+  kind        String // text | reaction | voice_note | location | attachment | system
+  body        String?
+  meta        Json?
+  taskId      String?  @map("task_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([groupId, createdAt])
+  @@index([providerId])
+  @@map("messages")
+}
+
+/// Webhook events already processed (provider + id), so a retried webhook is nothing.
+model SeenEvent {
+  id     String   @id
+  seenAt DateTime @default(now()) @map("seen_at")
+
+  @@map("seen_events")
+}
+
+/// The job queue. Every agent run starts from a job: a user message, a timer,
+/// a finished task, a new connection, an initiative check. Workers claim with
+/// FOR UPDATE SKIP LOCKED.
+model Job {
+  id        String    @id @default(uuid())
+  /// agent_turn | task_run | schedule_fire | initiative | send | export_profile
+  kind      String
+  userId    String?   @map("user_id")
+  payload   Json
+  runAt     DateTime  @default(now()) @map("run_at")
+  attempts  Int       @default(0)
+  lockedAt  DateTime? @map("locked_at")
+  lockedBy  String?   @map("locked_by")
+  doneAt    DateTime? @map("done_at")
+  error     String?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([doneAt, runAt])
+  @@map("jobs")
+}
+
+/// A piece of work the agent took on. Replies are threaded to the message
+/// that started it.
+model Task {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  /// running | waiting_on_user | done | failed | cancelled
+  status      String    @default("running")
+  /// The user's message this task answers (provider id), for threaded replies
+  startedBy   String?   @map("started_by")
+  channel     String?
+  notes       String? // working notes the task agent keeps
+  result      String?
+  waitingFor  String?   @map("waiting_for") // what the user must give, for the nudge
+  nudgedAt    DateTime? @map("nudged_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([userId, status])
+  @@map("tasks")
+}
+
+/// A yes/no question the agent asked, so a 👍 on it is an answer (R2.3), and
+/// purchase approvals with their amount.
+model Question {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  taskId      String?   @map("task_id")
+  /// The outbound message that asked it
+  messageId   String    @map("message_id")
+  threadKey   String    @map("thread_key")
+  text        String
+  /// confirm | purchase
+  kind        String    @default("confirm")
+  meta        Json?
+  answer      Boolean?
+  answeredAt  DateTime? @map("answered_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([threadKey, messageId])
+  @@map("questions")
+}
+
+/// Vault: logins, cards, personal info and agent items. `sealed` is the
+/// envelope-encrypted payload (data key wrapped by Cloud KMS); only `label`
+/// and `hint` are stored in the clear, for listing.
+model VaultItem {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// login | card | personal | agent
+  section   String
+  label     String
+  hint      String? // e.g. "•••• 4242", "amazon.in", "vivek@…"
+  sites     String[] @default([])
+  sealed    Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, section])
+  @@map("vault_items")
+}
+
+/// A one-time, request-scoped secure link (save a login, add a card, give a
+/// CVV and OTP, connect an account).
+model SecureLink {
+  id         String    @id // random token
+  userId     String    @map("user_id")
+  /// login | card | purchase_confirm | connect
+  purpose    String
+  meta       Json?
+  channel    String?
+  taskId     String?   @map("task_id")
+  usedAt     DateTime? @map("used_at")
+  expiresAt  DateTime  @map("expires_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@map("secure_links")
+}
+
+/// A connected account (Google, GitHub, Outlook, Slack, Notion, Linear,
+/// Granola, Plaid, 1Password, Shop Pay, Link). Tokens are sealed like vault items.
+model Connector {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String
+  account   String? // e.g. the Google email
+  scopes    String[] @default([])
+  sealed    Bytes
+  indexedAt DateTime? @map("indexed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, provider])
+  @@map("connectors")
+}
+
+model Invite {
+  code       String    @id
+  /// user | campaign
+  kind       String    @default("user")
+  ownerId    String?   @map("owner_id")
+  capacity   Int       @default(1)
+  used       Int       @default(0)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@map("invites")
+}
+
+/// Trusted people: a link between two users' agents, with a plain-language grant each way.
+model Connection {
+  id          String    @id @default(uuid())
+  fromUserId  String    @map("from_user_id")
+  toUserId    String?   @map("to_user_id")
+  toPhone     String?   @map("to_phone")
+  /// pending | accepted | declined | revoked | blocked
+  status      String    @default("pending")
+  /// What the from-user's agent may share with the to-user's agent, in plain language
+  grantText   String?   @map("grant_text")
+  /// Structured form of the grant: {allow: [...], deny: [...]}
+  grant       Json?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([fromUserId])
+  @@index([toUserId])
+  @@map("connections")
+}
+
+model ConnectLink {
+  token     String   @id
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  @@map("connect_links")
+}
+
+/// Agent-to-agent messages between connected users' agents.
+model AgentMessage {
+  id          String   @id @default(uuid())
+  fromUserId  String   @map("from_user_id")
+  toUserId    String   @map("to_user_id")
+  body        String
+  fileKey     String?  @map("file_key") // R2 key of an encrypted file
+  inReplyTo   String?  @map("in_reply_to")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([toUserId, createdAt])
+  @@map("agent_messages")
+}
+
+/// Group chats (iMessage only) with their own group agent.
+model Group {
+  id          String   @id @default(uuid())
+  channel     String
+  externalId  String   @map("external_id")
+  name        String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([channel, externalId])
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId    String   @map("group_id")
+  externalId String   @map("external_id")
+  userId     String?  @map("user_id")
+  trusted    Boolean  @default(false)
+  joinedAt   DateTime @default(now()) @map("joined_at")
+
+  @@id([groupId, externalId])
+  @@map("group_members")
+}
+
+/// Cron jobs, watches, reminders, briefs, follow-ups and the initiative loop.
+model Schedule {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// reminder | cron | watch | follow_up | brief | initiative
+  kind      String
+  title     String
+  /// Five-field cron in the user's time zone, or null for one-off
+  cron      String?
+  nextRunAt DateTime? @map("next_run_at")
+  payload   Json?
+  active    Boolean   @default(true)
+  lastRunAt DateTime? @map("last_run_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([active, nextRunAt])
+  @@map("schedules")
+}
+
+/// Generated pages (itineraries, comparisons, guides). HTML lives in R2.
+model Page {
+  id        String   @id // short slug
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  isPublic  Boolean  @default(false) @map("is_public")
+  r2Key     String   @map("r2_key")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("pages")
+}
+
+/// Memory: one row per remembered fact, preference, person, house rule or goal.
+model MemoryNote {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// person | preference | rule | goal | fact | procedure | timeline
+  kind      String
+  subject   String?
+  text      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([userId, kind])
+  @@map("memory_notes")
+}
+
+/// E2B sandbox registry: the traffic token handed out at create, and each
+/// user's pinned primary sandbox per kind (SandboxRegistry in src/computer).
+model Sandbox {
+  id        String   @id
+  token     String?
+  userId    String?  @map("user_id")
+  kind      String?
+  primary   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, kind, primary])
+  @@map("sandboxes")
+}
+
+/// Calls: Concierge and inbound calls, with their outcome.
+model Call {
+  id         String    @id @default(uuid())
+  userId     String?   @map("user_id")
+  taskId     String?   @map("task_id")
+  /// whatsapp | phone
+  medium     String
+  direction  String // in | out
+  peer       String // number or BSUID
+  purpose    String?
+  status     String    @default("started")
+  summary    String?
+  startedAt  DateTime  @default(now()) @map("started_at")
+  endedAt    DateTime? @map("ended_at")
+
+  @@map("calls")
+}
+
+/// Usage per user per local day (R14.5 daily allowance).
+model Usage {
+  userId    String   @map("user_id")
+  day       String // YYYY-MM-DD in the user's time zone
+  units     Int      @default(0)
+
+  @@id([userId, day])
+  @@map("usage")
+}

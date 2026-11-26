@@ -92,3 +92,31 @@ Not run yet: it needs `E2B_API_KEY`. `npm run e2b:spike` prints this table.
   user and queue parallel tasks.
 - **Pause of a 4 GiB sandbox is too slow** (docs say about 4 s per GiB): drop
   the browser template to 2 GiB.
+
+## Live spike results (2026-11-26, E2B, templates at 2 vCPU / 4 GB)
+
+| What | Result |
+|---|---|
+| Create a browser sandbox, DevTools reachable | 8.8 s |
+| Playwright connects over DevTools through the private host | 2.0 s |
+| `navigator.webdriver` | false |
+| DevTools without the traffic token | 403 (refused) |
+| Traffic token returned by connect | yes |
+| Profile export (with live-cookie snapshot) | 11.4 s, 1.7 MB archive |
+| Pause with memory | 0.7 s |
+| Resume, DevTools reachable | 1.2 s |
+| Chrome survives pause with its tab | yes |
+| Fork 2 browsers | 6.6 s; forks carry the primary's cookies, metadata and auto-pause |
+| Replace a lost primary and restore the profile | 12.8 s |
+| Logins restored after the primary is lost | yes |
+| Held lease past a 20 s timeout | stays running (keep-alive works) |
+| Unheld sandbox past a 20 s timeout | paused |
+
+**Fixes the spike forced:**
+- E2B's `Template.copy` refuses absolute paths: the browser template copies its
+  scripts relative to `e2b/`.
+- Template environment variables reach the start command but not later
+  `commands.run` calls: `impulse-profile` falls back to the profile path.
+- Chrome writes cookies to disk only every ~30 s, so a profile copied soon after
+  a sign-in lost it. Each export now also saves the live cookies (read over
+  DevTools) into the profile, and a restore writes them back into Chrome.
