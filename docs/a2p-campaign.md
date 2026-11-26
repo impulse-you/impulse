@@ -1,6 +1,6 @@
-# US A2P 10DLC campaign (submitted 2026-11-27, in carrier review)
+# US A2P 10DLC campaign (resubmitted 2026-11-27, in carrier review)
 
-Submitted through the Twilio API as campaign `QE2c6890da8086d771620e9b13fadeba0b` (status `IN_PROGRESS`), after the consent line below went live on the sign-up form. Check it with `GET /v1/Services/MGb7ca36a2f0c7f849d674882cc61833ff/Compliance/Usa2p`.
+Campaign `QE2c6890da8086d771620e9b13fadeba0b`. First submission rejected (errors 30908 and 30882): the request left the `PrivacyPolicyUrl` and `TermsAndConditionsUrl` fields empty (they are required since 30 June 2026, and only read back with the header `X-Twilio-Api-Version: v1.2`). Resubmitted the same day with both fields, `AgeGated=false` and `DirectLending=false`, after the website's privacy policy, SMS terms and terms gained the carrier no-sharing statement and named HIRE WIN (the registered brand) as the operator.
 
 Submit this once the sign-up form is live at https://app.impulse.you, because
 carrier reviewers check that the opt-in described below exists. A rejected
