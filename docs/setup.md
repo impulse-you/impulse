@@ -54,6 +54,7 @@ Production lines need the Business plan and a Linq rep (see the plan, Phase 0).
 |---|---|---|
 | `STRIPE_*` | [dashboard.stripe.com](https://dashboard.stripe.com) → test mode keys are available immediately; join the Link agent-wallet waitlist | Test mode: no. Live: yes |
 | `GOOGLE_*` | Google Cloud console → new project "Impulse" → OAuth consent screen (external, testing; up to 100 test users) → OAuth client ID (web) | No for testing; verification and CASA before launch |
+| `GITHUB_*` | Done: GitHub App **Impulse You** (https://github.com/apps/impulse-you), owned by the impulse-you org, created with GitHub's app-manifest flow. Permissions: contents, issues and pull requests (write), administration (to create repos), metadata. Users install it on the repos they choose. Settings: https://github.com/organizations/impulse-you/settings/apps/impulse-you | No |
 | `MICROSOFT_*` | Microsoft Entra admin centre → App registrations → new registration, multi-tenant + personal accounts | No for testing; publisher verification before launch |
 | `GCP_KMS_KEY`, `GCP_SERVICE_ACCOUNT_KEY` | Done: Cloud KMS key `vault-kek` (key ring `impulse-vault`, us-east1, rotates every 90 days) in project `impulse-you-app`; only the `impulse-vault` service account may use it. See "Vault key credentials" below | No |
 | `EGRESS_PROXY_URL` | A residential/ISP SOCKS5 proxy provider with US and India exits | Usually KYC, takes days |
