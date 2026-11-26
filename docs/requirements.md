@@ -194,11 +194,11 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | todo | |
-| R12.5 | Calling Impulse on WhatsApp (calling enabled on the number) and on the Twilio number; calls bridged over SIP to OpenAI's realtime voice model, which hands work to the Claude agent; call-back on WhatsApp with permission | todo | |
-| R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | todo | |
+| R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | built | `tests/voice.test.ts` (US-only, early access); `src/voice/calls.ts` Concierge over Twilio → OpenAI SIP; result as a finished task. Live gate: OpenAI webhook endpoint (dashboard) and its secret |
+| R12.5 | Calling Impulse on WhatsApp (calling enabled on the number) and on the Twilio number; calls bridged over SIP to OpenAI's realtime voice model, which hands work to the Claude agent; call-back on WhatsApp with permission | built | `tests/voice.test.ts` (Twilio → SIP with caller); WhatsApp WebRTC offer passed to OpenAI and its answer back (`onWhatsAppCall`). Live gate: OpenAI webhook endpoint (dashboard) and its secret |
+| R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | built | `tests/voice.test.ts` (script instead of a call) |
 | R12.3 | Customer service agent to agent with businesses that support it | todo | |
-| R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
+| R12.4 | Bill negotiation and refunds through chat, email and portals | built | Tasks use the browser, the agent's email and Gmail; `follow_up` schedules keep chasing |
 
 ## R13. Files (Phase 1)
 

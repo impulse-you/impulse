@@ -34,6 +34,7 @@ export interface InboundDeps {
 const live: InboundDeps = {
   channel: (k) => channels().get(k),
   group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
+  call: async (e, user) => (await import('../voice/wire.ts')).whatsappCall(e.callId, e.sdp, user),
 }
 
 function bodyOf(e: Inbound): string | null {

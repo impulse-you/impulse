@@ -17,6 +17,11 @@ export function addMainTools(f: MainToolFactory) {
   extraTools.push(f)
 }
 
+/** Every tool the main agent has for this person: the core set plus each module's. */
+export async function allMainTools(user: User, state: TurnState): Promise<Tool[]> {
+  return [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
+}
+
 export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean } {
   const kinds = new Set(evs.map((e) => e.kind))
   if (kinds.has('message') || kinds.has('answer') || kinds.has('reset')) return { origin: 'reply', userScheduled: false }
@@ -73,7 +78,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   const { origin, userScheduled } = originOf(evs)
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
-  const tools = [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
+  const tools = await allMainTools(user, state)
   const context = await buildContext(user, evs, now)
   const r = await run({
     userId,

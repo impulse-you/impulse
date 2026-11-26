@@ -160,6 +160,17 @@ export class WhatsAppChannel implements Channel {
     return { data: new Uint8Array(await r.arrayBuffer()), mime: meta.mime_type ?? 'application/octet-stream' }
   }
 
+  /** Answers a WhatsApp call with an SDP answer: pre-accept (start media), then accept. */
+  async acceptCall(callId: string, sdp: string) {
+    for (const action of ['pre_accept', 'accept']) {
+      await this.post(`${this.cfg.phoneNumberId}/calls`, { messaging_product: 'whatsapp', call_id: callId, action, session: { sdp_type: 'answer', sdp } })
+    }
+  }
+
+  async rejectCall(callId: string) {
+    await this.post(`${this.cfg.phoneNumberId}/calls`, { messaging_product: 'whatsapp', call_id: callId, action: 'reject' }).catch(() => {})
+  }
+
   /** Sends a sign-in code with an approved authentication template (copy-code button). */
   async sendCode(phone: string, code: string, template: string, language = 'en_US'): Promise<string> {
     const data = await this.post(`${this.cfg.phoneNumberId}/messages`, {
