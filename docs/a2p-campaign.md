@@ -21,9 +21,8 @@ submission still costs the $15 review fee.
   and task updates in response to requests the user sent. No marketing.
 - **Message flow (opt-in):** On the sign-up page at https://app.impulse.you, users
   enter their mobile number and tap "Send code". Directly under the button the form
-  says: "By continuing, you agree to receive texts from Impulse, including sign-in
-  codes, a welcome message and replies to your requests. Message frequency varies.
-  Msg & data rates may apply. Reply STOP to opt out, HELP for help." with links to
+  says: "By continuing you agree to our Terms of Service, SMS Terms and Privacy Policy, and to receive texts from Impulse, including sign-in codes, a welcome message and replies to your requests. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help."
+  with links to
   the SMS Terms, Terms and Privacy Policy. Users can also opt in by texting the
   Impulse number first. Consent is not a condition of any purchase. Mobile numbers
   and opt-in data are never shared with third parties for marketing.

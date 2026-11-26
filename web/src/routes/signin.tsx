@@ -175,7 +175,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
           ) : null}
           <p className="text-center text-xs leading-relaxed text-ink-faint">
             By continuing you agree to our <a className="underline" href={`${site}/terms`}>Terms of Service</a>, <a className="underline" href={`${site}/sms-terms`}>SMS Terms</a> and{' '}
-            <a className="underline" href={`${site}/privacy`}>Privacy Policy</a>. Message and data rates may apply.
+            <a className="underline" href={`${site}/privacy`}>Privacy Policy</a>, and to receive texts from Impulse, including sign-in codes, a welcome message and replies to your requests. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.
           </p>
         </form>
       ) : (
