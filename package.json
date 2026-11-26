@@ -11,7 +11,8 @@
     "test:live": "IMPULSE_LIVE=1 node --env-file-if-exists=.env --test 'src/**/*.live.test.ts'",
     "e2b:templates": "node --env-file-if-exists=.env e2b/build.ts",
     "e2b:spike": "node --env-file-if-exists=.env scripts/e2b-spike.ts",
-    "check:env": "node scripts/check-env.mjs"
+    "check:env": "node scripts/check-env.mjs",
+    "tunnel": "node --env-file-if-exists=.env -e \"require('child_process').spawn('cloudflared',['tunnel','--no-autoupdate','run','--token',process.env.CLOUDFLARE_TUNNEL_TOKEN],{stdio:'inherit'})\""
   },
   "dependencies": {
     "e2b": "^2.64.0",
