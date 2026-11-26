@@ -23,7 +23,7 @@ function me(ctx: Ctx): User {
 
 route('POST', '/api/me', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string }
+  const b = JSON.parse(ctx.raw || '{}') as { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }
   try {
     await updateAccount(u.id, b)
   } catch (e) {

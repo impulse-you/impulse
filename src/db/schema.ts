@@ -122,6 +122,8 @@ export const users = pgTable("users", {
 	trainingOptIn: boolean("training_opt_in").default(true).notNull(),
 	connectionsOn: boolean("connections_on").default(true).notNull(),
 	invitesLeft: integer("invites_left").default(10).notNull(),
+	/** Spend without asking (R6.13): the per-purchase limit, in the person's currency, for prepaid balances they top up (0 = always ask). */
+	autopayLimit: integer("autopay_limit").default(0).notNull(),
 	invitedBy: text("invited_by"),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),

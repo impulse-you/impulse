@@ -37,11 +37,13 @@ export function Settings() {
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editName, setEditName] = useState<string>()
   const [editIcloud, setEditIcloud] = useState<string>()
+  const [editLimit, setEditLimit] = useState<string>()
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string>()
   if (!me.data) return null
   const { user, numbers, channels } = me.data
   const wa = channels.find((c) => c.channel === 'whatsapp')
+  const cur = user.country === 'IN' ? '₹' : '$'
   const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
   const save = async (b: Record<string, unknown>) => {
     await api('/me', b)
@@ -137,6 +139,20 @@ export function Settings() {
             )}
           </Row>
         ))}
+      </Section>
+
+      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. Optionally, let it pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
+        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off: always ask'} detail="You'll still get a message each time it pays.">
+          {editLimit === undefined ? (
+            <Button size="sm" variant="outline" onClick={() => setEditLimit(String(user.autopayLimit || ''))}>{user.autopayLimit ? 'Change' : 'Set a limit'}</Button>
+          ) : (
+            <form className="flex items-center gap-2" onSubmit={async (e) => (e.preventDefault(), await save({ autopayLimit: Number(editLimit || 0) }), setEditLimit(undefined))}>
+              <span className="text-sm text-ink-soft">{cur}</span>
+              <Input className="h-9 w-28" inputMode="numeric" value={editLimit} onChange={(e) => setEditLimit(e.target.value.replace(/\D/g, ''))} placeholder="0 = off" autoFocus />
+              <Button size="sm" type="submit">Save</Button>
+            </form>
+          )}
+        </Row>
       </Section>
 
       <Section title="Usage" description="A daily allowance that resets at your midnight.">

@@ -178,7 +178,7 @@ route('POST', '/api/auth/signout', async (_req, res, ctx) => {
 })
 
 function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit }
 }
 
 route('GET', '/api/me', async (_req, res, ctx) => {

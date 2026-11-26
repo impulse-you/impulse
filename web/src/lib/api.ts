@@ -35,6 +35,7 @@ export interface Me {
     invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean
+    autopayLimit: number
   }
   channels: Array<{ channel: string; address: string }>
   numbers: { whatsapp?: string; telegram?: string; imessage?: string }

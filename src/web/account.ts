@@ -46,7 +46,7 @@ export async function deleteAccount(userId: string) {
     .where(eq(t.users.id, userId))
 }
 
-export async function updateAccount(userId: string, f: { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string }) {
+export async function updateAccount(userId: string, f: { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }) {
   const set: UserFields = {}
   if (f.name !== undefined) {
     if (!f.name.trim()) throw new Error('Name cannot be empty.')
@@ -55,5 +55,10 @@ export async function updateAccount(userId: string, f: { name?: string; training
   if (f.trainingOptIn !== undefined) set.trainingOptIn = !!f.trainingOptIn
   if (f.connectionsOn !== undefined) set.connectionsOn = !!f.connectionsOn
   if (f.timeZone) set.timeZone = f.timeZone
+  if (f.autopayLimit !== undefined) {
+    const n = Math.floor(Number(f.autopayLimit))
+    if (!(n >= 0 && n <= 100_000)) throw new Error('Enter a limit between 0 and 100,000.')
+    set.autopayLimit = n
+  }
   if (Object.keys(set).length) await users.update(userId, set)
 }

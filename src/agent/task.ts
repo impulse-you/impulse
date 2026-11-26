@@ -62,6 +62,20 @@ export async function controlLabel(el: import('playwright-core').Locator, viaSub
   }, viaSubmit, { timeout: 5000 }).catch(() => '')
 }
 
+/** The amount in a total like "₹412 incl. delivery" or "$28.40", if it is in the person's own currency. */
+export function amountOf(total: string, user: Pick<User, 'country'>): number | undefined {
+  const symbol = user.country === 'IN' ? /₹|rs\.?|inr/i : /\$|usd/i
+  const other = user.country === 'IN' ? /\$|usd|€|£/i : /₹|rs\.?|inr|€|£/i
+  if (!symbol.test(total) || other.test(total)) return undefined
+  const n = Number(total.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'autopayLimit'>): boolean {
+  const n = amountOf(total, user)
+  return !!user.autopayLimit && n !== undefined && n > 0 && n <= user.autopayLimit
+}
+
 export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
@@ -142,6 +156,15 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
       async run(i) {
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
+        // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
+        // person tops up, only within the per-purchase limit they set. Cards always ask.
+        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user)
+        if (within) {
+          const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, noAsk: true } })
+          await questions.answer(qid, true)
+          await sendToUser(user, { kind: 'text', text: `Paying ${i.total} from your ${i.seller} wallet for ${String(i.item).replace(/\.$/, '')}, within your no-ask limit.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+          return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
+        }
         let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {

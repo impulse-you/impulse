@@ -269,3 +269,13 @@ test('over the allowance, a wake is queued for midnight and finished work still 
   await agentTurn(u.id, new Date(), async () => ((called = true), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))
   assert.equal(called, true, 'a finished task is reported even over the allowance')
 })
+
+test('spend without asking: only prepaid balances, only within the person\'s limit (R6.13)', async () => {
+  const { amountOf, withinNoAskLimit } = await import('../src/agent/task.ts')
+  const inr = { country: 'IN', autopayLimit: 500 }
+  assert.equal(amountOf('₹412 incl. delivery', inr), 412)
+  assert.equal(amountOf('$12', inr), undefined, 'another currency never counts')
+  assert.equal(withinNoAskLimit('₹412', inr), true)
+  assert.equal(withinNoAskLimit('₹1,250', inr), false)
+  assert.equal(withinNoAskLimit('₹100', { country: 'IN', autopayLimit: 0 }), false, 'off by default')
+})
