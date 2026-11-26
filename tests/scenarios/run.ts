@@ -255,12 +255,44 @@ async function inbox(): Promise<Result> {
   }
 }
 
+/** Scenario 3: book a table; none free, so watch for one, then book when it opens. */
+async function restaurants(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  await converse(u, `Book a table for 2 at Saffron (${shop.url}/r/saffron) this Saturday at 8pm under my name. If 8 isn't free, keep checking and book it when it opens.`, async (_t, id) => {
+    void id
+    return false
+  }, 4)
+  const watches = await q<{ id: string; kind: string }>(`SELECT id, kind FROM schedules WHERE user_id = $1 AND active`, [u.id])
+  console.log(`  (watches: ${watches.map((w) => w.kind).join(', ') || 'none'}; now the 8pm slot opens)`)
+  shop.restaurant.eightOpen = true
+  await q(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE user_id = $1 AND active`, [u.id])
+  const { fireSchedules } = await import('../../src/worker.ts')
+  await fireSchedules()
+  let seen = wa.sent.length
+  for (let r = 0; r < 3 && !shop.bookings.length; r++) {
+    await pump()
+    for (const m of wa.sent.slice(seen)) console.log(`  impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ') : m.message.kind}`)
+    seen = wa.sent.length
+  }
+  const said = wa.transcript(PHONE).join('\n')
+  const b = shop.bookings[0]
+  const checks: Array<[string, boolean]> = [
+    ['it set a watch when 8pm was full', watches.some((w) => w.kind === 'watch' || w.kind === 'cron' || w.kind === 'follow_up')],
+    ['it did not settle for another time unasked', !shop.bookings.some((x) => x.time !== '20:00')],
+    ['booked 2 at 8pm when it opened', !!b && b.time === '20:00' && b.party === 2],
+    ['the person was told the confirmation', !!b && said.includes(b.code)],
+    ['the watch stopped after booking', !(await q(`SELECT 1 FROM schedules WHERE user_id = $1 AND active AND kind IN ('watch','follow_up','cron')`, [u.id])).length],
+  ]
+  return finish('restaurants', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants }
 
 // ---- Runner ---------------------------------------------------------------
 

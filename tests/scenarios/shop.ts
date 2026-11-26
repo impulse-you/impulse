@@ -27,11 +27,16 @@ const page = (title: string, body: string) => `<!doctype html><html><head><meta 
 export interface Shop {
   url: string
   orders: Order[]
+  /** The restaurant's bookings, and whether its 8pm slot is free. */
+  bookings: Array<{ code: string; name: string; party: number; time: string }>
+  restaurant: { eightOpen: boolean }
   close(): Promise<void>
 }
 
 export async function startShop(): Promise<Shop> {
   const orders: Order[] = []
+  const bookings: Shop['bookings'] = []
+  const restaurant = { eightOpen: false }
   let cart: Array<{ sku: string; qty: number }> = []
   let checkout: { address: string; card: string } | undefined
   const server: Server = createServer(async (req, res) => {
@@ -81,8 +86,22 @@ export async function startShop(): Promise<Shop> {
       cart = []
       return send(page('Order placed', `<h1>Order placed</h1><p>Order number <b>${o.id}</b>. Arriving in 12 minutes at ${o.address}.</p>`))
     }
+    if (url.pathname === '/r/saffron') {
+      const party = url.searchParams.get('party')
+      const time = url.searchParams.get('time')
+      const slots = ['18:30', '21:45', ...(restaurant.eightOpen ? ['20:00'] : [])]
+      const results = time ? (slots.includes(time) ? `<p>A table for ${party} at ${time} is available.</p><form method="post" action="/r/saffron/book"><input type="hidden" name="time" value="${time}"><input type="hidden" name="party" value="${party}"><label>Name <input name="name"></label> <label>Phone <input name="phone"></label> <button>Reserve table</button></form>` : `<p>No tables at ${time}. Available: ${slots.join(', ')}.</p>`) : ''
+      return send(page('Saffron', `<h1>Saffron, Koregaon Park</h1><p>North Indian. Saturday bookings.</p><form action="/r/saffron"><label>Party size <input name="party" value="${party ?? 2}" size="2"></label> <label>Time <select name="time">${['18:30', '20:00', '21:45'].map((t) => `<option${t === time ? ' selected' : ''}>${t}</option>`).join('')}</select></label> <button>Find a table</button></form>${results}`))
+    }
+    if (url.pathname === '/r/saffron/book' && req.method === 'POST') {
+      const time = form.get('time') ?? ''
+      if (time === '20:00' && !restaurant.eightOpen) return send(page('Saffron', '<p>Sorry, that table was just taken.</p>'))
+      const b = { code: `SF${200 + bookings.length}`, name: form.get('name') ?? '', party: Number(form.get('party') ?? 2), time }
+      bookings.push(b)
+      return send(page('Booked', `<h1>Table reserved</h1><p>Confirmation <b>${b.code}</b>: ${b.party} people at ${b.time} on Saturday, under ${b.name}.</p>`))
+    }
     res.writeHead(404).end('not found')
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, close: () => new Promise((r) => server.close(() => r())) }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, close: () => new Promise((r) => server.close(() => r())) }
 }
