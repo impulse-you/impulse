@@ -366,7 +366,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       tools: await taskTools(user, task, session, s),
       input: await taskInput(user, task, resume),
       effort: 'medium',
-      maxTurns: 80,
+      maxTurns: 50,
       shouldStop: () => s.stop || s.cancelled,
       guard: guardFor(async () => {
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined

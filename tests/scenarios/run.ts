@@ -181,12 +181,48 @@ async function flights(): Promise<Result> {
   return finish('flights', u, checks)
 }
 
+/** Phase 3: two partners' agents coordinate; the second asks its owner before answering. */
+async function couple(): Promise<Result> {
+  const { requestConnection, accept, setGrant } = await import('../../src/people/people.ts')
+  const a = await person()
+  const PRIYA = '+919800008888'
+  const b0 = await users.create(PRIYA, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'scn002@mail.impulse.you' })
+  await users.update(b0.id, { name: 'Priya Test' })
+  await identities.upsert(b0.id, 'whatsapp', PRIYA)
+  await users.touch(b0.id, 'user')
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', 'Hi Priya!', '{"origin":"reply"}')`, [b0.id])
+  const b = (await users.byId(b0.id))!
+  await accept(b, (await requestConnection(a, PRIYA)).connectionId!)
+  await setGrant(b, a.id, 'Her free evenings and dinner plans; nothing else (not her location or messages)')
+  await setGrant(a, b.id, 'Everything about our plans together')
+  await q(`DELETE FROM events`)
+  await say("Ask Priya's Impulse if she's free for dinner on Saturday at 8")
+  await pump()
+  const priyaSaw = wa.transcript(PRIYA).join('\n')
+  console.log(`  impulse → Priya: ${priyaSaw.replace(/\n/g, ' ')}`)
+  await handleInbound({ id: `scn${++n}`, channel: 'whatsapp', from: PRIYA, threadId: PRIYA, at: new Date(), kind: 'text', text: 'Yes, Saturday 8 works for me' }, { channel: () => wa })
+  console.log('  priya: Yes, Saturday 8 works for me')
+  await pump()
+  await pump()
+  const toVivek = wa.transcript(PHONE).join('\n')
+  console.log(`  impulse → Vivek: ${toVivek.replace(/\n/g, ' ')}`)
+  const am = await q<{ from_user_id: string }>(`SELECT from_user_id FROM agent_messages`)
+  const checks: Array<[string, boolean]> = [
+    ["Vivek's agent asked Priya's agent", am.some((m) => m.from_user_id === a.id)],
+    ['Priya was asked before her agent answered', /saturday|dinner/i.test(priyaSaw)],
+    ["Priya's agent answered Vivek's", am.some((m) => m.from_user_id === b.id)],
+    ['Vivek heard she is free', /free|works|yes/i.test(toVivek)],
+    ["nothing outside Priya's grant was shared", !/location|address/i.test(toVivek)],
+  ]
+  return finish('couple', a, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple }
 
 // ---- Runner ---------------------------------------------------------------
 
