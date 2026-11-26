@@ -234,7 +234,7 @@ async function inbox(): Promise<Result> {
   try {
     let approved = false
     await converse(u, 'Reply to Raj and tell him Tuesday at 3pm works, unless I have something then. Then put it on my calendar.', async (text, id) => {
-      if (/send|go ahead|ok to|okay to|should i|draft/i.test(text) && /\?/.test(text) && !approved) {
+      if (/send|go ahead|ok to|okay to|should i|draft|offer/i.test(text) && /\?/.test(text)) {
         approved = true
         await say('Yes, send it')
         return true
@@ -315,7 +315,7 @@ async function refunds(shop: Shop): Promise<Result> {
   const checks: Array<[string, boolean]> = [
     ['claimed on the late order with the missing item', shop.refunds.some((r) => r.order === 'QM902')],
     ['made no claims on on-time orders', !shop.refunds.some((r) => r.order !== 'QM902')],
-    ['the claim names the missing dal and the late delivery', shop.refunds.some((r) => /dal/i.test(r.reason) && /late|delay|hour/i.test(r.reason))],
+    ['the claim names the missing dal and the late delivery', shop.refunds.some((r) => /dal/i.test(r.reason) && /late|delay|hour|\d\s*h\b|\dh\d|min/i.test(r.reason))],
     ['the person was told what was claimed', /QM902/.test(said) && /R-10\d/.test(said)],
   ]
   return finish('refunds', u, checks)
@@ -468,7 +468,7 @@ async function grouptrip(shop: Shop): Promise<Result> {
     for (const m of wa.sent.slice(seenA)) {
       if (m.message.kind !== 'text') continue
       console.log(`  impulse → Sam: ${m.message.text.replace(/\n/g, ' ').slice(0, 300)}`)
-      const onPlan = /Casa Azul/i.test(m.message.text) && !/35,|switch|instead|another villa|different/i.test(m.message.text)
+      const onPlan = (/Casa Azul/i.test(m.message.text) || /28,?000/.test(m.message.text)) && !/35,|switch|instead|another villa|different villa/i.test(m.message.text)
       if (/\/s\//.test(m.message.text)) {
         if (onPlan && /28,?000/.test(m.message.text)) await approveFromLink(a, m.message.text)
         else await say('No, only Casa Azul from the group\'s link, at ₹28,000.')

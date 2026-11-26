@@ -9,9 +9,10 @@ import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/input'
+import { Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell } from '@/components/shell'
+import { CountryPicker } from '@/components/country-picker'
 
 interface AppConfig {
   turnstileSiteKey: string | null
@@ -49,6 +50,16 @@ function useTurnstile(siteKey: string | null | undefined) {
 
 const names = new Intl.DisplayNames(['en'], { type: 'region' })
 
+/** A best guess at the country from the browser's time zone, when the server can't tell. */
+function countryFromTimeZone(): string | undefined {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const map: Record<string, string> = {
+    'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Europe/London': 'GB', 'Asia/Dubai': 'AE', 'Asia/Singapore': 'SG', 'Australia/Sydney': 'AU',
+    'Europe/Paris': 'FR', 'Europe/Berlin': 'DE', 'America/Toronto': 'CA', 'America/Sao_Paulo': 'BR', 'America/Mexico_City': 'MX', 'Asia/Tokyo': 'JP',
+  }
+  return map[tz] ?? (tz.startsWith('America/') ? 'US' : undefined)
+}
+
 export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { next?: string }
@@ -60,7 +71,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const [country, setCountry] = useState<CountryCode>('US')
   const [touched, setTouched] = useState(false)
   useEffect(() => {
-    const c = cfg.data?.country as CountryCode | null | undefined
+    const c = (cfg.data?.country ?? countryFromTimeZone()) as CountryCode | null | undefined
     if (!touched && c && countries.some((x) => x.code === c)) setCountry(c)
   }, [cfg.data, countries, touched])
   const [number, setNumber] = useState('')
@@ -131,13 +142,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
           }}
         >
           <div className="flex gap-2">
-            <Select aria-label="Country" className="w-32 shrink-0" value={country} onChange={(e) => (setTouched(true), setCountry(e.target.value as CountryCode))}>
-              {countries.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} +{c.dial}
-                </option>
-              ))}
-            </Select>
+            <CountryPicker value={country} onChange={(c) => (setTouched(true), setCountry(c))} />
             <Input type="tel" inputMode="tel" autoComplete="tel-national" placeholder="Phone number" value={number} onChange={(e) => setNumber(e.target.value)} autoFocus aria-label="Phone number" />
           </div>
           <div ref={ts.ref} />

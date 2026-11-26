@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
@@ -10,8 +11,12 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 ))
 Input.displayName = 'Input'
 
+/** A native select (good on phones) styled to match: custom chevron, consistent padding. */
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
-  <select ref={ref} className={cn('h-11 rounded-xl border border-line bg-white px-3 text-[15px] outline-none focus:border-ink/40 focus:ring-2 focus:ring-ink/10', className)} {...props} />
+  <span className={cn('relative inline-flex', className)}>
+    <select ref={ref} className="h-11 w-full appearance-none rounded-xl border border-line bg-white pl-3.5 pr-9 text-[15px] outline-none focus:border-ink/40 focus:ring-2 focus:ring-ink/10" {...props} />
+    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />
+  </span>
 ))
 Select.displayName = 'Select'
 
