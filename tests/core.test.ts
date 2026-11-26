@@ -154,3 +154,24 @@ test('local times are read in the person\'s zone', () => {
   assert.equal(localToDate('2026-11-27 09:30', 'Asia/Kolkata').toISOString(), '2026-11-27T04:00:00.000Z')
   assert.equal(localToDate('2026-11-27 09:30', 'America/New_York').toISOString(), '2026-11-27T14:30:00.000Z')
 })
+
+test('a turn that fails keeps its events for the retry; a later one handles them', opts, async () => {
+  const u = await activeUser()
+  await handleInbound(text('+919800000001', 'book dinner'), deps)
+  await assert.rejects(agentTurn(u.id, new Date(), async () => {
+    throw new Error('API down')
+  }))
+  assert.equal((await events.pending(u.id)).length, 1, 'the message survived the failure')
+  const r = await agentTurn(u.id, new Date(), async () => ({ text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))
+  assert.equal(r.events, 1)
+  assert.equal((await events.pending(u.id)).length, 0)
+})
+
+test('a wake that failed 5 times does not block new wakes', opts, async () => {
+  const u = await activeUser()
+  await events.add(u.id, 'message', { text: 'a' })
+  await q(`UPDATE jobs SET attempts = 5`)
+  await events.add(u.id, 'message', { text: 'b' })
+  const runnable = await q(`SELECT id FROM jobs WHERE kind = 'agent_turn' AND done_at IS NULL AND attempts < 5`)
+  assert.equal(runnable.length, 1)
+})

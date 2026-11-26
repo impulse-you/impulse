@@ -53,23 +53,30 @@ export interface TurnResult {
   skipped?: string
 }
 
-export async function agentTurn(userId: string, now = new Date()): Promise<TurnResult> {
+export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
-  const evs = await events.take(userId)
+  // Events are marked handled only after the turn succeeds: if it throws, the
+  // job is retried and sees them again.
+  const evs = await events.pending(userId)
   if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: 'no events' }
+  const consume = () => events.consume(evs.map((e) => e.id))
   if (user.status === 'waitlist') {
     await waitlistTurn(user, evs)
+    await consume()
     return { events: evs.length, sent: 1, usd: 0 }
   }
-  if (user.status !== 'active') return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
+  if (user.status !== 'active') {
+    await consume()
+    return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
+  }
 
   const { origin, userScheduled } = originOf(evs)
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
   const tools = [...mainTools(user, state), ...extraTools.flatMap((f) => f(user, state))]
   const context = await buildContext(user, evs, now)
-  const r = await runAgent({
+  const r = await run({
     userId,
     purpose: `main:${origin}`,
     model: config.models.main,
@@ -84,6 +91,7 @@ export async function agentTurn(userId: string, now = new Date()): Promise<TurnR
   if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
+  await consume()
   return { events: evs.length, sent: state.sent, usd: r.usd }
 }
 

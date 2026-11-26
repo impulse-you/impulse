@@ -307,9 +307,15 @@ export const events = {
     return id
   },
   async wake(userId: string, at?: Date) {
-    const waiting = await one(`SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at IS NULL`, [userId])
+    // Only a wake that can still run counts; one that failed 5 times never will.
+    const waiting = await one(`SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at IS NULL AND attempts < 5`, [userId])
     if (!waiting) await jobs.add('agent_turn', userId, {}, at)
   },
+  /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
+  pending: (userId: string) =>
+    q<AgentEvent>(`SELECT id, kind, payload, created_at as "createdAt" FROM events WHERE user_id = $1 AND consumed_at IS NULL ORDER BY created_at`, [userId]),
+  /** Marks events handled, after the turn that read them succeeded. */
+  consume: (ids: string[]) => (ids.length ? q(`UPDATE events SET consumed_at = now() WHERE id = ANY($1::text[])`, [ids]) : Promise.resolve([])),
   /** Takes every unconsumed event for a user, oldest first, marking them consumed. */
   take: (userId: string) =>
     q<AgentEvent>(`UPDATE events SET consumed_at = now() WHERE id IN (SELECT id FROM events WHERE user_id = $1 AND consumed_at IS NULL ORDER BY created_at FOR UPDATE SKIP LOCKED)

@@ -21,6 +21,7 @@ import { sendToUser, route, threadOf } from './outbox.ts'
 import { createLink } from './links.ts'
 import { putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
+import { pages } from '../pages/pages.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
@@ -37,6 +38,21 @@ export function setTaskVault(v: TaskVault | undefined) {
 const extraTaskTools: Array<(user: User, task: Task) => Tool[]> = []
 export function addTaskTools(f: (user: User, task: Task) => Tool[]) {
   extraTaskTools.push(f)
+}
+
+/**
+ * What a control says, as a person sees it: its text, value, aria-label and
+ * title (and, for a field, its form's submit buttons, since Enter submits).
+ */
+export async function controlLabel(el: import('playwright-core').Locator, viaSubmit: boolean): Promise<string> {
+  return el.evaluate((n: Element, submit: boolean) => {
+    const say = (x: Element) => [(x as HTMLElement).innerText, (x as HTMLInputElement).value, x.getAttribute('aria-label'), x.getAttribute('title')].filter(Boolean).join(' ')
+    const target = n.closest('button, a, [role=button], input[type=submit], input[type=button]') ?? n
+    let s = say(target)
+    const form = (n as HTMLInputElement).form ?? n.closest('form')
+    if (submit && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
+    return s
+  }, viaSubmit, { timeout: 5000 }).catch(() => '')
 }
 
 export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
@@ -62,22 +78,39 @@ interface RunState {
 
 export function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Tool[] {
   const base = browserTools(session, { userId: user.id, ...(vault ? { fill: vault.fill(user.id) } : {}) })
-  // Payment buttons need an approval: route them to place_order.
-  const click = base.find((t) => t.name === 'browser_click')!
-  const guardedClick: Tool = {
-    ...click,
-    async run(i) {
+  // Payment controls need an approval: clicks, Enter and form submits that
+  // would pay are refused and routed to place_order.
+  const refuse = () => {
+    throw new Error('This pays or places an order. Call request_purchase_approval first; once approved, use place_order with the approval id.')
+  }
+  const guard: Record<string, (i: Record<string, unknown>) => Promise<void>> = {
+    async browser_click(i) {
       const page = await session.page()
       const target = String(i.target)
-      const label = await locate(page, target).innerText({ timeout: 5000 }).catch(() => '')
-      if (PAY_BUTTON.test(target) || PAY_BUTTON.test(label)) {
-        throw new Error('This button pays or places an order. Call request_purchase_approval first; once approved, use place_order with the approval id.')
-      }
-      return click.run(i)
+      if (PAY_BUTTON.test(target) || PAY_BUTTON.test(await controlLabel(locate(page, target), false))) refuse()
+    },
+    async browser_type(i) {
+      if (!i.submit) return
+      const page = await session.page()
+      if (PAY_BUTTON.test(await controlLabel(locate(page, String(i.target)), true))) refuse()
+    },
+    async browser_press(i) {
+      if (!/^(Enter|NumpadEnter|Space| )$/i.test(String(i.key))) return
+      const page = await session.page()
+      if (PAY_BUTTON.test(await controlLabel(page.locator(':focus').first(), String(i.key).toLowerCase().includes('enter')))) refuse()
     },
   }
+  const guarded = base.map((t): Tool => {
+    const g = guard[t.name]
+    return g ? { ...t, run: async (i) => (await g(i), t.run(i)) } : t
+  })
+  /** Writes where the task is paused, so a resumed run (maybe in a fresh browser) can pick up. */
+  const savePlace = async (waitingFor: string) => {
+    const where = session.open ? (await session.page()).url() : ''
+    await q(`UPDATE tasks SET notes = coalesce(notes || E'\n', '') || $2, updated_at = now() WHERE id = $1`, [task.id, `[paused${where ? ` at ${where}` : ''}] waiting for: ${waitingFor}`])
+  }
   const tools: Tool[] = [
-    ...base.map((t) => (t.name === 'browser_click' ? guardedClick : t)),
+    ...guarded,
     {
       name: 'request_purchase_approval',
       description: 'Ask the person to approve a purchase before paying: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
@@ -102,11 +135,12 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
           link = l.url
           text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Cash on delivery. Reply 👍 to place it.' : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.'
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.'
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)
         const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null } })
+        await savePlace(`approval of ${summary}`)
         await tasks.update(task.id, { status: 'waiting_on_user', waiting_for: `approval of ${summary}` })
         s.stop = true
         return `Approval ${qid} requested (${r.sent ? 'sent' : 'NOT sent: ' + JSON.stringify(r.blocked)}). Stop now; you will be resumed with the answer.`
@@ -135,6 +169,7 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
       description: 'Ask the person for something only they can give (a choice, an address, a one-time code they received, a missing login). Then stop; you are resumed with their answer.',
       input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false },
       async run(i) {
+        await savePlace(String(i.question))
         await tasks.update(task.id, { status: 'waiting_on_user', waiting_for: String(i.question) })
         await events.add(user.id, 'task_waiting', { taskId: task.id, title: task.title, question: String(i.question), replyTo: task.startedBy })
         s.stop = true
@@ -177,6 +212,15 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
         const key = `files/${user.id}/${task.id}/${name}`
         await putObject(key, data, 'application/octet-stream')
         return `Link: ${mediaUrl(key)}`
+      },
+    },
+    {
+      name: 'make_page',
+      description: 'Make a web page for the person (options compared, an itinerary, a guide) from what you found, with full details, prices and links. Returns its link; mention it in finish.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
+      async run(i) {
+        const p = await pages.create(user.id, String(i.title), String(i.html), !!i.public)
+        return `Page ${p.id}: ${p.url}`
       },
     },
     {

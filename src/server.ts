@@ -226,7 +226,7 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   }
   const html = await pages.html(page)
   if (!html) return send(res, 404, 'Not found', 'text/plain')
-  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "default-src 'self' https: data: 'unsafe-inline'; frame-ancestors 'none'" })
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'" })
 })
 
 route('GET', '/m/*', async (_req, res, ctx) => {
@@ -235,7 +235,9 @@ route('GET', '/m/*', async (_req, res, ctx) => {
   const o = await getObject(key)
   if (!o) return send(res, 404, 'Not found', 'text/plain')
   const type = o.contentType && o.contentType !== 'application/octet-stream' ? o.contentType : MIME[extname(key)] ?? 'application/octet-stream'
-  send(res, 200, o.data, type, { 'cache-control': 'private, max-age=3600', 'content-disposition': `inline; filename="${key.split('/').pop()}"` })
+  // Agent-made files are not trusted as pages on our origin: images and PDFs show inline, the rest download.
+  const inline = /^image\/(png|jpeg|gif|webp)$|^application\/pdf$|^audio\//.test(type)
+  send(res, 200, o.data, type, { 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`, 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' })
 })
 
 route('GET', '/health', async (_req, res) => {
