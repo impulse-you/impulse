@@ -38,6 +38,8 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - **Phase 1 done-when passes live** (`npm run scenarios flights`): from one message, 13 nonstop SFO→JFK options under $300, a comparison page and its link, no further input, the browser sandbox paused after ($1.72). A first run over-researched; tasks now do what was asked and stop.
 - More scenarios passing live: couple (agent to agent, $0.20), inbox (email and calendar, approval first, a clash noticed, $0.14), restaurants (watch, then book when free, $0.11), builder (bill-splitting page, $0.03).
 
+- More scenarios passing live: refunds (an order audit files one valid claim, names both grounds, $0.09) and school (signs in to a portal with the saved login and an authenticator code, sets five reminders, summarises the week; the password never shows, $0.10).
+
 ## Next
 1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).

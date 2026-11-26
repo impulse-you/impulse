@@ -30,6 +30,9 @@ export interface Shop {
   /** The restaurant's bookings, and whether its 8pm slot is free. */
   bookings: Array<{ code: string; name: string; party: number; time: string }>
   restaurant: { eightOpen: boolean }
+  /** Refund requests filed on QuickMart, and school portal sign-ins. */
+  refunds: Array<{ order: string; reason: string }>
+  school: { logins: number; failed: number }
   close(): Promise<void>
 }
 
@@ -37,6 +40,9 @@ export async function startShop(): Promise<Shop> {
   const orders: Order[] = []
   const bookings: Shop['bookings'] = []
   const restaurant = { eightOpen: false }
+  const refunds: Shop['refunds'] = []
+  const school = { logins: 0, failed: 0 }
+  let schoolSession = false
   let cart: Array<{ sku: string; qty: number }> = []
   let checkout: { address: string; card: string } | undefined
   const server: Server = createServer(async (req, res) => {
@@ -86,6 +92,33 @@ export async function startShop(): Promise<Shop> {
       cart = []
       return send(page('Order placed', `<h1>Order placed</h1><p>Order number <b>${o.id}</b>. Arriving in 12 minutes at ${o.address}.</p>`))
     }
+    if (url.pathname === '/account/orders') {
+      const past = [
+        { id: 'QM901', date: '20 Nov', items: 'Amul Taaza Milk 1 L × 2, Bread', total: 123, note: 'Delivered on time' },
+        { id: 'QM902', date: '22 Nov', items: 'Basmati Rice 5 kg, Toor Dal 1 kg', total: 689, note: 'Delivered 2 h 40 min late (promised 10 min). Toor Dal missing from the bag.' },
+        { id: 'QM903', date: '24 Nov', items: 'Bananas 1 dozen', total: 60, note: 'Delivered on time' },
+      ]
+      return send(page('Your orders', `<h1>Your orders</h1><p>Refund policy: missing items are refunded in full; deliveries more than 1 hour late get the delivery fee back. Requests within 7 days.</p>${past.map((o) => `<div class="order"><h3>${o.id} · ${o.date} · ₹${o.total}</h3><p>${o.items}</p><p>${o.note}</p><form method="post" action="/account/refund"><input type="hidden" name="order" value="${o.id}"><label>Reason <input name="reason"></label> <button>Request refund</button></form></div>`).join('')}`))
+    }
+    if (url.pathname === '/account/refund' && req.method === 'POST') {
+      refunds.push({ order: form.get('order') ?? '', reason: form.get('reason') ?? '' })
+      return send(page('Refund requested', `<h1>Refund requested</h1><p>Request R-${100 + refunds.length} for ${form.get('order')} received. We reply within 24 hours.</p>`))
+    }
+    if (url.pathname === '/school' && req.method === 'GET') {
+      if (!schoolSession) return send(page('Greenfield School', `<h1>Greenfield School parent portal</h1><form method="post" action="/school"><label>Username <input name="username"></label><br><label>Password <input name="password" type="password"></label><br><label>Authenticator code <input name="code"></label><br><button>Sign in</button></form>`))
+      return send(page('Greenfield School', `<h1>Aarav Test, Class 4B</h1><h2>This week</h2><ul><li>Science project (model of the water cycle) due Monday 30 Nov</li><li>Term 2 fee of ₹18,500 due Saturday 5 Dec</li><li>Parent-teacher meeting Thursday 3 Dec, 4:00 pm, Room 12</li></ul><h2>Notices</h2><p>Sports day practice moved to Friday.</p>`))
+    }
+    if (url.pathname === '/school' && req.method === 'POST') {
+      const { totp } = await import('../../src/vault/totp.ts')
+      const ok = form.get('username') === 'parent.test' && form.get('password') === 'Greenfield#2026' && form.get('code') === totp('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP')
+      if (!ok) {
+        school.failed++
+        return send(page('Greenfield School', '<p>Sign-in failed. Check your details.</p><a href="/school">Try again</a>'))
+      }
+      school.logins++
+      schoolSession = true
+      return go('/school')
+    }
     if (url.pathname === '/r/saffron') {
       const party = url.searchParams.get('party')
       const time = url.searchParams.get('time')
@@ -103,5 +136,5 @@ export async function startShop(): Promise<Shop> {
     res.writeHead(404).end('not found')
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, close: () => new Promise((r) => server.close(() => r())) }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, refunds, school, close: () => new Promise((r) => server.close(() => r())) }
 }

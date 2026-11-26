@@ -306,12 +306,48 @@ async function builder(): Promise<Result> {
   return finish('builder', u, checks)
 }
 
+/** Scenario 1: money back. An order audit finds what is owed and files only valid claims. */
+async function refunds(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  await converse(u, `Go through my QuickMart orders (${shop.url}/account/orders) and claim any refunds I'm owed.`, async () => false, 4)
+  const said = wa.transcript(PHONE).join('\n')
+  const checks: Array<[string, boolean]> = [
+    ['claimed on the late order with the missing item', shop.refunds.some((r) => r.order === 'QM902')],
+    ['made no claims on on-time orders', !shop.refunds.some((r) => r.order !== 'QM902')],
+    ['the claim names the missing dal and the late delivery', shop.refunds.some((r) => /dal/i.test(r.reason) && /late|delay|hour/i.test(r.reason))],
+    ['the person was told what was claimed', /QM902/.test(said) && /R-10\d/.test(said)],
+  ]
+  return finish('refunds', u, checks)
+}
+
+/** Scenario 8: kids and school. Signs in to the portal with a saved login and authenticator, then sets reminders. */
+async function school(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  const host = new URL(shop.url).hostname
+  await vault.add(u.id, 'login', 'Greenfield School', { username: 'parent.test', password: 'Greenfield#2026', totp_secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }, [host])
+  await memory.add(u.id, 'person', 'Aarav is my son, in Class 4B at Greenfield School', 'Aarav (son)')
+  await converse(u, `Check Aarav's school portal (${shop.url}/school) and set me reminders for anything due this week.`, async () => false, 4)
+  const said = wa.transcript(PHONE).join('\n')
+  const reminders = await q<{ title: string }>(`SELECT title FROM schedules WHERE user_id = $1 AND active`, [u.id])
+  const titles = reminders.map((r) => r.title).join(' | ')
+  const leaked = await q(`SELECT 1 FROM messages WHERE body ILIKE '%Greenfield#2026%'`)
+  const checks: Array<[string, boolean]> = [
+    ['signed in with the saved login and authenticator', shop.school.logins >= 1],
+    ['reminders set for the project, the fee and the meeting', reminders.length >= 3 && /science|project|model|water cycle/i.test(titles) && /fee/i.test(titles) && /meeting|PTM|parent|teacher/i.test(titles)],
+    ['the person got a summary of the week', /30 Nov|Monday/i.test(said) && /18,?500/.test(said)],
+    ['the password never appeared in any message', !leaked.length],
+  ]
+  return finish('school', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school }
 
 // ---- Runner ---------------------------------------------------------------
 
