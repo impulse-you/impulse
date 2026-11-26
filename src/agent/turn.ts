@@ -11,6 +11,9 @@ import { sendToUser } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
+import { and, desc, eq, gte, inArray } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import * as t from '../db/schema.ts'
 import { usage } from './usage.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
@@ -142,10 +145,14 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return { events: evs.length, sent: 0, usd: 0, skipped: 'over allowance' }
   }
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
-  const links = [...new Set(evs.flatMap((e) => {
-    const p = e.payload as { text?: string; links?: string[]; body?: string }
-    return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? [])]
-  }))].slice(0, 10)
+  // Links from this wake and from the last two days' requests (a "yes" often starts work a link was given for earlier).
+  const lately = await orm().select({ id: t.events.id, kind: t.events.kind, payload: t.events.payload, createdAt: t.events.createdAt }).from(t.events)
+    .where(and(eq(t.events.userId, userId), inArray(t.events.kind, ['message', 'group_request', 'agent_message']), gte(t.events.createdAt, new Date(now.getTime() - 2 * 86400_000))))
+    .orderBy(desc(t.events.createdAt)).limit(20)
+  const links = [...new Set([...evs, ...lately].flatMap((e) => {
+    const p = e.payload as { text?: string; links?: string[]; body?: string; request?: string }
+    return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''} ${p.request ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? [])]
+  }))].filter((l) => !l.includes('/s/') && !l.includes('/api/')).slice(0, 10)
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links }
   const tools = await allMainTools(user, state)
   const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))

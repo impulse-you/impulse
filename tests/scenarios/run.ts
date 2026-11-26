@@ -506,6 +506,11 @@ const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.key
 setKek(new LocalKek())
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
 process.env.IMPULSE_INITIATIVE = '0'
+// Nothing in a scenario may reach the real world: no real email or calls.
+const { config: liveConfig } = await import('../../src/config.ts')
+liveConfig.resend.key = undefined
+liveConfig.twilio.sid = undefined
+liveConfig.twilio.token = undefined
 process.env.IMPULSE_ALLOW_PRIVATE_FETCH = '1' // the group agent may read the local mock sites
 const chrome = await launchChromium()
 localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, release: async () => {} })
