@@ -63,7 +63,14 @@ export async function controlLabel(el: import('playwright-core').Locator, viaSub
 export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
+let browserFactory: ((userId: string) => Promise<BrowserLease>) | undefined
+/** Scenario runs drive a local Chromium instead of the person's E2B browser. */
+export function setBrowserFactory(f: ((userId: string) => Promise<BrowserLease>) | undefined) {
+  browserFactory = f
+}
+
 async function acquireBrowser(userId: string): Promise<BrowserLease> {
+  if (browserFactory) return browserFactory(userId)
   try {
     return await e2b().browser(userId)
   } catch (err) {

@@ -185,6 +185,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
     ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
     ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+    ...(e.kind === 'reaction' ? { target: e.target } : {}),
   })
   return { userId: user.id, action: 'woke' }
 }

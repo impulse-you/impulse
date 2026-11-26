@@ -24,6 +24,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       let s = bits.join(' ') + ':\n'
       if (p.kind === 'voice_note') s += p.transcript ? `(voice note) ${p.transcript}` : '(voice note; transcript unavailable)'
       else if (p.kind === 'location') s += `(shared location ${p.lat}, ${p.lon})`
+      else if (p.kind === 'reaction') s += `(reacted ${p.text} to your message ${p.target}: read it as their answer to that message; a reaction is never approval of a purchase, which needs the purchase confirmation)`
       else s += p.text ?? ''
       if (p.attachments?.length) s += `\n(attachments: ${p.attachments.map((a: any) => `${a.name ?? a.mime} ${a.url}`).join('; ')})`
       return s

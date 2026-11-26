@@ -22,13 +22,13 @@ test('a thumbs-up on an open question is a yes; a thumbs-down is a no (R2.3)', a
   assert.equal(down.type === 'answer' && down.yes, false)
 })
 
-test('a reaction on anything else is never consent', async () => {
+test('a reaction on anything else is a reply for the agent, never recorded consent', async () => {
   const ch = new FakeChannel()
   const d = deps({ [`${THREAD}|out-7`]: 'q1' })
-  assert.deepEqual(await interpret(ch.reaction(ME, '👍', 'out-8'), d), { type: 'ignore', reason: 'reaction_without_question' })
-  assert.deepEqual(await interpret(ch.reaction(ME, '😂', 'out-7'), d), { type: 'ignore', reason: 'reaction_without_question' })
+  assert.equal((await interpret(ch.reaction(ME, '👍', 'out-8'), d)).type, 'message')
+  assert.equal((await interpret(ch.reaction(ME, '😂', 'out-7'), d)).type, 'message')
   // The same message id in someone else's thread is not this question.
-  assert.equal((await interpret(ch.reaction('+14155550199', '👍', 'out-7'), d)).type, 'ignore')
+  assert.equal((await interpret(ch.reaction('+14155550199', '👍', 'out-7'), d)).type, 'message')
 })
 
 test('/new and /reset start over; ordinary text is a message (R2.8)', async () => {

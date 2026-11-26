@@ -37,11 +37,11 @@ export async function interpret(event: Inbound, deps: { questions: PendingQuesti
   switch (event.kind) {
     case 'reaction': {
       const yes = YES.has(event.emoji)
-      if (!yes && !NO.has(event.emoji)) return { type: 'ignore', reason: 'reaction_without_question' }
-      const q = await deps.questions.find(event.threadId, event.target)
-      // A reaction on anything that is not an open question is just a
-      // reaction. It must never be read as consent to something else.
-      if (!q) return { type: 'ignore', reason: 'reaction_without_question' }
+      const q = yes || NO.has(event.emoji) ? await deps.questions.find(event.threadId, event.target) : undefined
+      // A 👍/👎 on an open question answers it, in code. Any other reaction is
+      // a reply like a text (as on Instinct): the agent reads it in context,
+      // but it is never recorded as consent to something else.
+      if (!q) return { type: 'message', event }
       return { type: 'answer', questionId: q.id, yes, event }
     }
     case 'member_joined':
