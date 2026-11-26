@@ -40,6 +40,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'task_failed':
       return `[${at}] Task "${p.title}" (${p.taskId}) could not finish: ${p.error}`
     case 'timer':
+      if (p.kind === 'anticipate') return `[${at}] From their habits (nobody asked yet): ${p.instructions}`
       return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}`
     case 'initiative':
       return `[${at}] Initiative check: nothing from the person. ${p.reason ?? ''} Decide whether anything is worth saying now; usually it is not.`

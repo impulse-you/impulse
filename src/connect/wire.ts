@@ -7,7 +7,7 @@ import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
-import { observeJob, queueObservations } from './observe.ts'
+import { backfill, observeJob, queueObservations } from './observe.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -29,4 +29,8 @@ addMainTools(async (user, state) => [connectTool(user.id, state.channel), ...(aw
 addTaskTools(async (user) => accountTools(user.id))
 
 onJob('observe', observeJob)
+onJob('observe_backfill', async (job) => {
+  if (job.userId) await backfill(job.userId)
+})
 onTick('observations', 10 * 60_000, () => queueObservations())
+onTick('habits', 30 * 60_000, async () => (await import('../memory/patterns.ts')).habitTick())
