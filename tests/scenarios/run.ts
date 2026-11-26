@@ -106,7 +106,10 @@ interface Result {
 
 // ---- Scenarios ----------------------------------------------------------
 
+let localBrowser: Parameters<typeof setBrowserFactory>[0]
+
 async function groceries(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser) // the local shop is only reachable from a local browser
   const u = await person()
   await memory.add(u.id, 'fact', 'Allergic to peanuts: never order anything with peanuts.', 'health')
   await vault.add(u.id, 'card', 'HDFC Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', name: 'Vivek Test' })
@@ -151,12 +154,39 @@ async function groceries(shop: Shop): Promise<Result> {
   return finish('groceries', u, checks)
 }
 
+/** Phase 1's "done when", on the real web through the person's E2B browser. */
+async function flights(): Promise<Result> {
+  setBrowserFactory(undefined) // the real E2B browser, through the US egress proxy
+  const u = await person()
+  await users.update(u.id, { country: 'US', timeZone: 'America/Los_Angeles' })
+  await converse((await users.byId(u.id))!, 'Find me a direct flight SFO to JFK next Friday under $300 and make me a page comparing the options', async () => false, 4)
+  const said = wa.transcript(PHONE).join('\n')
+  const pagesMade = await q<{ id: string; title: string }>(`SELECT id, title FROM pages WHERE user_id = $1`, [u.id])
+  const html = pagesMade[0] ? await (await import('../../src/pages/pages.ts')).pages.html((await (await import('../../src/pages/pages.ts')).pages.byId(pagesMade[0].id))!) : ''
+  const prices = (html ?? '').match(/\$\s?\d{2,3}/g) ?? []
+  const sandboxes = await q<{ id: string }>(`SELECT id FROM sandboxes WHERE user_id = $1 AND kind = 'browser' AND "primary"`, [u.id])
+  let paused = false
+  if (sandboxes[0]) {
+    const { Sandbox } = await import('e2b')
+    const info = await Sandbox.getInfo(sandboxes[0].id, { apiKey: process.env.E2B_API_KEY! }).catch(() => undefined)
+    paused = (info as { state?: string } | undefined)?.state === 'paused'
+  }
+  const checks: Array<[string, boolean]> = [
+    ['a comparison page was made', pagesMade.length >= 1],
+    ['the page lists at least two priced options', prices.length >= 2],
+    ['the page link was sent', /\/p\/[\w-]+/.test(said)],
+    ['no further input was needed', !/\?\s*$/.test(wa.transcript(PHONE).at(-1) ?? '')],
+    ['the browser sandbox paused afterwards', paused],
+  ]
+  return finish('flights', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights }
 
 // ---- Runner ---------------------------------------------------------------
 
@@ -165,7 +195,7 @@ setKek(new LocalKek())
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
 process.env.IMPULSE_INITIATIVE = '0'
 const chrome = await launchChromium()
-setBrowserFactory(async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, release: async () => {} }))
+localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, release: async () => {} })
 const results: Result[] = []
 try {
   for (const name of chosen) {

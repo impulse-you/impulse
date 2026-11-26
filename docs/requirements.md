@@ -66,8 +66,8 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; the user is identified by channel plus their own id there (phone number, WhatsApp BSUID, Telegram id, email), and WhatsApp messages are matched on phone number or BSUID (users with WhatsApp usernames may arrive without a number) | todo | |
 | R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | todo | |
 | R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | built | `tests/server.test.ts` (random 6-character address at sign-up); receiving in `src/server.ts` |
-| R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
-| R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
+| R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | live | live: sent from an agent address through Resend and received back (`agent_email_send`, `agent_inbox`); the received-mail webhook is registered |
+| R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | built | Forwarded or CC'd mail reaches the agent with its Message-ID and recipients; replies in thread with `agent_email_send` in_reply_to and cc |
 | R3.5 | A private cloud computer that keeps working while the user's phone is off | live | live: `npm run e2b:spike` (pause/resume, keep-alive) |
 
 ## R4. Computer and browser work (Phase 1)
@@ -81,7 +81,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
 | R4.6 | Uses a site's live chat and email to reach a business | todo | |
 | R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | todo | |
-| R4.8 | Image generation (daily cap), image retouching, video editing | todo | |
+| R4.8 | Image generation (daily cap), image retouching, video editing | live | live: `gpt-image-2` generation (`make_image`), retouching (`edit_image`), 50 a day; video editing with ffmpeg via `run_command` |
 
 ## R5. Logins, vault and codes (Phase 2)
 

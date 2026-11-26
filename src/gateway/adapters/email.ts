@@ -35,7 +35,7 @@ export function emailToInbound(e: ReceivedEmail, owner: string): Inbound {
     threadId: bareAddress(e.from),
     at: new Date(),
     kind: 'text',
-    text: `Email from ${e.from}\nSubject: ${e.subject}\n\n${e.text}`.trim(),
+    text: `Email from ${e.from}${e.to.length ? `\nTo: ${e.to.join(', ')}` : ''}${e.cc.length ? `\nCc: ${e.cc.join(', ')}` : ''}\nSubject: ${e.subject}${e.messageId ? `\nMessage-ID: ${e.messageId} (to reply in this thread, use agent_email_send with in_reply_to and the other people on cc)` : ''}\n\n${e.text}`.trim(),
     ...(e.attachments.length ? { attachments: e.attachments.map((a) => ({ url: `resend-att:${e.id}:${a.id}`, mime: a.contentType, name: a.filename })) } : {}),
   }
 }
