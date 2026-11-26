@@ -2,7 +2,7 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import type { Tool } from './claude.ts'
 import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
-import { sendToUser, route, threadOf, type SendResult } from './outbox.ts'
+import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
@@ -296,6 +296,14 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run(i) {
         await users.update(user.id, { language: String(i.language) })
         return 'Saved.'
+      },
+    },
+    {
+      name: 'account_deletion',
+      description: 'When the person asks to delete their account or their data: give them the link to confirm it in Settings (you never delete it yourself). Deleting imported data only removes what came from connected accounts.',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        return `Send them: ${appLink('/settings')} → Account management (Delete imported data, or Delete account, which asks them to type DELETE).`
       },
     },
     {
