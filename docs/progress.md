@@ -44,7 +44,11 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - `scripts/live-paths.ts` passes live: a group turn, observations from mail and calendar (it spotted a flight landing 5 minutes before an offsite), the nudge, an unprompted check-in that flagged that clash, and the call socket's auth (503 for an unknown call with our key, 401 with a bad one).
 - Every requirement row now names its evidence; rows with only code behind them say "code only, untested live".
 
+- Sign-up checked end to end in Chromium (`scripts/signup-check.ts`); found and fixed unlinked form labels. On the public site Turnstile correctly refuses headless browsers.
+- Tests for account deletion, page edits, connect links and shared files. 91 tests; 35 requirement rows proven live, 26 built rows still code only, 14 blocked on outside gates.
+
 ## Next
-1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
+1. The owner's phone checks (PR #10 description): sign up, WhatsApp and Telegram, the flight request, Google, voice notes, photos.
+2. The OpenAI call webhook (dashboard) for calls; rotate the tunnel token.
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).
 3. Phases 2 to 5.
