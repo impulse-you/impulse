@@ -47,6 +47,10 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Sign-up checked end to end in Chromium (`scripts/signup-check.ts`); found and fixed unlinked form labels. On the public site Turnstile correctly refuses headless browsers.
 - Tests for account deletion, page edits, connect links and shared files. 91 tests; 35 requirement rows proven live, 26 built rows still code only, 14 blocked on outside gates.
 
+- From the owner's examples: habit learning and anticipation (cab before flights, web check-in when it opens), recipe videos (watch_video), a one-year backfill on connecting Google, Instinct's payment exception (an opt-in no-ask limit for prepaid balances), a human texting voice with web search first, and computer use as a fallback. All checked live.
+- All eleven local scenarios pass on the final code after fixes they surfaced (the monitor now sees both sides of the exchange; saved logins and authenticator codes are used without asking; one yes per decision; links carry across wakes).
+- The owner signed up locally and linked Telegram.
+
 ## Next
 1. The owner's phone checks (PR #10 description): sign up, WhatsApp and Telegram, the flight request, Google, voice notes, photos.
 2. The OpenAI call webhook (dashboard) for calls; rotate the tunnel token.

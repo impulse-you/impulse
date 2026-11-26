@@ -51,6 +51,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | built | `tests/core.test.ts` (contact card first); tapbacks, effects, threaded replies in `src/gateway/adapters/linq.ts` |
 | R2.12 | Telegram as a channel alongside iMessage, WhatsApp and SMS | built | Telegram adapter and webhook (set live); `tests/gateway/adapters.test.ts` |
 | R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | built | Settings → iCloud email; links the address as an iMessage identity (code only, untested live) |
+| R2.14 | Reads like a human assistant texting: plain text, short bubbles, typing pauses, no chatbot phrasing; says it is an AI only when sincerely asked; searches the web before answering facts | live | live: `scripts/live-turn.ts` (casual reply; searched before answering opening hours); `src/agent/humanize.test.ts` |
 | R2.5 | Voice notes in, any language | live | live: Hindi voice note transcribed exactly (`src/voice/speech.ts`); inbound transcription in `src/gateway/inbound.ts` |
 | R2.6 | Voice notes out, in the user's language and chosen accent | live | live: OGG/Opus speech in Hindi (`send_voice_note`, style sets language and accent) |
 | R2.7 | Replies in the user's language and remembers it | live | live: `scripts/live-turn.ts` (replied in Hindi to Hindi and saved the language) |
@@ -83,6 +84,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | live | live: `npm run scenarios builder` (a bill-splitting page); `run_command`, `share_file` |
 | R4.8 | Image generation (daily cap), image retouching, video editing | live | live: `gpt-image-2` generation (`make_image`), retouching (`edit_image`), 50 a day; video editing with ffmpeg via `run_command` |
 | R4.9 | Understands videos and links: a recipe video (link or upload) becomes ingredients, a pantry check and an order | live | live: `scripts/video-check.ts` (a YouTube video through the person's proxy: transcript and frames); `watch_video` |
+| R4.10 | Uses a computer the way a person does when page structure isn't enough: screenshots and clicks, typing, scrolling and dragging at screen positions (Claude's computer toolset), with the pay gate on pixel clicks | live | live: `scripts/computer-check.ts` (a seat picked on a canvas map); `tests/paygate.test.ts` |
 
 ## R5. Logins, vault and codes (Phase 2)
 
