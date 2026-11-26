@@ -58,6 +58,8 @@ export interface RunOptions {
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   maxTurns?: number
+  /** Checks a tool call before it runs; a returned reason blocks it (the agent sees the reason). */
+  guard?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>
   /** Anthropic-run tools (web search), passed as-is; their results come back inside the response. */
   serverTools?: Array<Record<string, unknown>>
   /** Stop the loop early, after the tool calls of the current turn (e.g. the agent ended its turn). */
@@ -128,6 +130,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       const tool = o.tools.find((t) => t.name === block.name)
       try {
         if (!tool) throw new Error(`unknown tool ${block.name}`)
+        const blocked = await o.guard?.(block.name, block.input as Record<string, unknown>)
+        if (blocked) throw new Error(`Blocked by the safety monitor: ${blocked}. Ask the person if this is really what they want.`)
         const out = await tool.run(block.input as Record<string, unknown>)
         results.push({ type: 'tool_result', tool_use_id: block.id, content: out })
       } catch (err) {

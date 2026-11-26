@@ -90,7 +90,7 @@ route('POST', '/api/links/:token', async (_req, res, ctx) => {
 
 setTaskVault({
   list: describeVault,
-  fill: (userId) => (itemId, field) => vault.reveal(userId, itemId, field),
+  fill: (userId) => (itemId, field, pageUrl) => vault.reveal(userId, itemId, field, pageUrl),
   newLogin: (userId, label, site, username) => vault.newAgentLogin(userId, label, site, username),
   forgetCvv: dropCvv,
 })

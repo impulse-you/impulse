@@ -89,7 +89,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 |---|---|---|---|
 | R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | built | `tests/vault.test.ts`; Vault page (`web/src/routes/vault.tsx`); KMS envelope live-checked |
 | R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | built | `tests/vault.test.ts` (sign-in required, works once, resumes the task) |
-| R5.3 | Secrets never enter model context or logs | built | `tests/vault.test.ts` (task list has no values), `src/agent/browser.ts` scrub and screenshot masking |
+| R5.3 | Secrets never enter model context or logs | built | `tests/safety.test.ts` (an echoing page never shows the secret), `tests/vault.test.ts`; logins only fill on their own sites |
 | R5.4 | Authenticator codes generated from setup keys in the vault | built | `tests/vault.test.ts` (RFC 6238 vector) |
 | R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
 | R5.6 | Sign-in codes read from the connected inbox | built | `find_sign_in_code` (Gmail) |
@@ -225,8 +225,8 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R15.1 | Web and email content is treated as data, never as instructions | built | `src/agent/context.ts` (email wrapped as data), task prompt; injection test set pending |
-| R15.2 | A monitor separate from the agent can pause or block an action | todo | |
+| R15.1 | Web and email content is treated as data, never as instructions | built | Email and agent messages wrapped as data in context; task prompt; monitor sees only the person's request, not pages (`src/safety/monitor.ts`) |
+| R15.2 | A monitor separate from the agent can pause or block an action | live | live: `src/safety/monitor.live.test.ts` (blocks a planted email of private data, allows a routine step); runs on every watched action in turns and tasks |
 | R15.3 | The agent's claim that it did something is checked before it is sent | built | `src/agent/task.ts` finish: a claim of an order or booking is checked against the page |
 
 ## R16. Mac app (later)

@@ -1,9 +1,10 @@
 // One wake of a user's main agent: take every new event, build the context,
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
-import { events, messages, users, type AgentEvent, type User } from '../db/repo.ts'
+import { events, memory, messages, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
-import { buildContext } from './context.ts'
+import { buildContext, describeEvent } from './context.ts'
+import { guardFor } from '../safety/monitor.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
 import { sendToUser } from './outbox.ts'
@@ -103,6 +104,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     system: MAIN_SYSTEM,
     tools,
     serverTools: [WEB_SEARCH],
+    guard: guardFor(async () => ({
+      userId,
+      request: evs.map((e) => describeEvent(e, user.timeZone)).join('\n'),
+      rules: (await memory.rules(userId)).map((r) => r.text),
+    })),
     input: (await withAttachments(context, evs)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,

@@ -83,7 +83,7 @@ export async function outline(page: Page, secrets: Set<string>, max = 14000): Pr
   return head + (body.length > max ? body.slice(0, max) + '\n… (truncated; use browser_find to look for something specific)' : body)
 }
 
-export type VaultFill = (itemId: string, field: string) => Promise<string>
+export type VaultFill = (itemId: string, field: string, pageUrl: string) => Promise<string>
 
 /** The browser tools a task agent gets. `fill` resolves a vault field server-side. */
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
@@ -157,8 +157,8 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
       input_schema: { type: 'object', properties: { target: { type: 'string' }, item_id: { type: 'string' }, field: { type: 'string' } }, required: ['target', 'item_id', 'field'], additionalProperties: false },
       async run(i) {
         if (!opts.fill) throw new Error('The vault is not available in this task.')
-        const value = await opts.fill(String(i.item_id), String(i.field))
         const page = await session.page()
+        const value = await opts.fill(String(i.item_id), String(i.field), page.url())
         const el = locate(page, String(i.target))
         await el.fill(value, { timeout: 15_000 })
         if (i.field !== 'username') session.secrets.add(value)

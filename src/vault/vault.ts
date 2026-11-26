@@ -10,6 +10,7 @@ import { orm } from '../db/pool.ts'
 import { vaultItems } from '../db/schema.ts'
 import { seal, unseal } from './kms.ts'
 import { totp } from './totp.ts'
+import { siteMatches } from '../safety/monitor.ts'
 
 export type Section = 'login' | 'card' | 'personal' | 'agent'
 
@@ -118,9 +119,13 @@ export const vault = {
   },
 
   /** A field's value, for the server to type into a page. 'totp' gives the current code; 'cvv' the one held for this checkout. */
-  async reveal(userId: string, id: string, field: string): Promise<string> {
-    const [row] = await orm().select({ sealed: vaultItems.sealed }).from(vaultItems).where(mine(userId, id))
+  async reveal(userId: string, id: string, field: string, pageUrl?: string): Promise<string> {
+    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section, sites: vaultItems.sites, label: vaultItems.label }).from(vaultItems).where(mine(userId, id))
     if (!row) throw new VaultError('No such vault item.')
+    // A login goes only into its own sites: a look-alike page gets nothing (R15).
+    if (pageUrl && (row.section === 'login' || row.section === 'agent') && !siteMatches(pageUrl, row.sites ?? [])) {
+      throw new VaultError(`Not filling: this login is for ${(row.sites ?? []).join(', ')}, but the page is ${new URL(pageUrl).hostname}. It may be a fake sign-in page.`)
+    }
     if (field === 'cvv') {
       const cvv = heldCvv(userId, id)
       if (!cvv) throw new VaultError('No CVV for this purchase: the person gives it on the purchase confirmation link.')

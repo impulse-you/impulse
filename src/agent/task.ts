@@ -11,7 +11,8 @@
 //   an order. The person is told and the agent checks first.
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
-import { events, memory, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
+import { events, memory, messages, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
+import { guardFor } from '../safety/monitor.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -338,6 +339,10 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       effort: 'medium',
       maxTurns: 80,
       shouldStop: () => s.stop || s.cancelled,
+      guard: guardFor(async () => {
+        const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
+        return { userId: user.id, request: `${asked ? `They said: ${asked}\n` : ''}Task: ${task.title}\n${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`, rules: (await memory.rules(user.id)).map((r) => r.text) }
+      }),
     })
     if (!s.stop && !s.cancelled) {
       // Ran out of turns or refused without finishing.
