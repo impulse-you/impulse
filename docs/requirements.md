@@ -3,7 +3,8 @@
 What Impulse must do. Each row is a behaviour of the product being matched,
 gathered from public sources (68 YouTube videos, the founder's and company's
 public posts from 26 Aug to 25 Nov 2026, press, and about 100 first-hand user
-reports). An earlier research round also drew on a third-party mirror of that
+reports), plus the owner's own observations as an ordinary user of that product
+(his sign-up screens, workspace pages and chats, 25 and 26 Nov 2026). An earlier research round also drew on a third-party mirror of that
 product's web front end and one user's blog about his own sandbox. The rows
 that round took from the mirror are audited at the end of this file: each
 now rests on a public source, and the mirror is not used again. Nobody uses
@@ -12,22 +13,31 @@ that product to build this one.
 Rows describe behaviour. All wording users see is Impulse's own and still to
 be written.
 
-**Status:** `todo`, `built` (code and tests exist), `live` (proven end to end
-from a real phone). **Proof** names the test or scenario that shows it.
+**Status:**
+- `todo`: not built yet.
+- `built`: code and passing tests exist (against fakes where the real service is unavailable).
+- `live`: also proven end to end against the real service.
+- `blocked`: built as far as possible; the Proof column names the outside gate that stops it going live.
+
+**Proof** names the test or scenario that shows it, or the gate. Example messages
+quoted in rows are notes on observed behaviour, not copy to ship.
+
+Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 ## R1. Sign-up, invites, waitlist (Phase 1)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R1.1 | Website with a single call to action: start by texting Impulse | todo | |
-| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from a separate "Impulse Sign-in" WhatsApp number that only sends codes, as authentication-template messages); resend after a countdown or change number; no password; passkey sign-in once secure sign-in is set up | todo | |
-| R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
-| R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
+| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from the separate "Impulse Sign-in" number, +1 978-997-8335, as authentication-template messages); resend after a countdown or change number; no password | todo | |
+| R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | todo | |
+| R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | todo | |
+| R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
 | R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
-| R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
-| R1.7 | Invites: 10 per user, in an invites popup (used / left with a progress bar, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
+| R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | todo | |
+| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
 | R1.9 | Early-access list per feature, joined by asking the agent | todo | |
 
@@ -53,9 +63,9 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; WhatsApp uses a separate number assigned when WhatsApp is connected; users are identified by their own sender number | todo | |
+| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; the user is identified by channel plus their own id there (phone number, WhatsApp BSUID, Telegram id, email), and WhatsApp messages are matched on phone number or BSUID (users with WhatsApp usernames may arrive without a number) | todo | |
 | R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | todo | |
-| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name on one mail subdomain, shown in Settings; one catch-all inbound route delivers all addresses to a webhook that routes by name | todo | |
+| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
 | R3.5 | A private cloud computer that keeps working while the user's phone is off | built | `src/computer/e2b.test.ts`; live proof pending the E2B spike |
@@ -90,9 +100,9 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R6.1 | Asked to connect a card, the agent offers the vault or Stripe Link and suggests Link for one-off purchases. Vault card form via a request-scoped link: card number, expiry month and year, CVV, billing ZIP (plus a name in the workspace); saving authorises nothing; vault-card purchases are confirmed in chat | todo | |
-| R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | todo | |
-| R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | todo | |
+| R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | todo | |
+| R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | blocked | No Stripe account (Stripe Link deferred) |
+| R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | blocked | No Stripe account (Link balance deferred) |
 | R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
 | R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | todo | |
@@ -125,11 +135,16 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | R8.3 | One correction sticks | todo | |
 | R8.4 | Works toward long-running goals over days and weeks | todo | |
 
-## R9. Proactive and scheduled work (Phases 2 and 4)
+## R9. Proactive and scheduled work (designed in from Phase 1)
+
+Impulse is a proactive personal assistant, a concierge: it starts conversations itself, not only answers.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R9.1 | Morning brief and evening recap | todo | |
+| R9.9 | Unprompted check-ins: hours after the last exchange with nothing pending, the agent opens a topic itself from what it remembers and offers a concrete action (seen: a Thursday evening message asking about weekend plans and offering to book dinner for Saturday); a per-user initiative loop decides whether anything is worth saying; a few a day at most, never at night, backs off when ignored, stops on request | todo | |
+| R9.10 | Waiting-on-you nudge: when a task is blocked on something only the user can give, one short reminder about 30 minutes later restating what is needed and what happens next | todo | |
+| R9.11 | Outside WhatsApp's 24-hour window an unprompted WhatsApp message uses an approved template | blocked | Meta template permission |
 | R9.2 | Scheduled jobs set up in chat, in the user's time zone | todo | |
 | R9.3 | Watches: flight prices, tables, ticket releases, stock moves, apartments, restocks | todo | |
 | R9.4 | Follow-up loops: keeps chasing until answered | todo | |
@@ -180,6 +195,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | todo | |
+| R12.5 | Calling Impulse on WhatsApp (calling enabled on the number) and on the Twilio number; calls bridged over SIP to OpenAI's realtime voice model, which hands work to the Claude agent; call-back on WhatsApp with permission | todo | |
 | R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | todo | |
 | R12.3 | Customer service agent to agent with businesses that support it | todo | |
 | R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
@@ -197,7 +213,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | todo | |
-| R14.2 | Settings, contact: the agent's Messages number, email address, and Telegram; each opens that channel | todo | |
+| R14.2 | Settings, contact: the agent's Messages number, email address and Telegram; a WhatsApp row with the agent's WhatsApp number once connected; each opens that channel. A WhatsApp section shows the user's connected number with Change | todo | |
 | R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
 | R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | todo | |
 | R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | todo | |
@@ -217,8 +233,8 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R16.1 | iMessage through the user's own Mac | todo | |
-| R16.2 | A browser on the user's Mac for the agent's tasks | todo | |
+| R16.1 | iMessage through the user's own Mac | blocked | Mac app: design note only in this PR |
+| R16.2 | A browser on the user's Mac for the agent's tasks | blocked | Mac app: design note only in this PR |
 
 ## Acceptance scenarios
 
@@ -239,6 +255,8 @@ from a real phone.
 ## Settled from observed behaviour
 
 - UPI: none; Indian users pay with a vault card (bank code given in chat) or Link.
+- WhatsApp calls: a deliberate addition beyond the product being matched (whose WhatsApp is chat only).
+- Stripe Link and Link balance: deferred until a Stripe account exists; cards use Impulse's own vault.
 - Group chats: iMessage only.
 - Access levels: plain language in chat, no named levels.
 - Not shown publicly, closest behaviour used: vault links need a signed-in session (the 1Password flow signs in first); vault links expire (Link approvals do); the workspace's top-right menu holds sign-out (the older workspace's menu did).
