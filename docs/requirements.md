@@ -1,10 +1,16 @@
 # Requirements
 
 What Impulse must do. Each row is a behaviour of the product being matched,
-gathered from public sources only (68 YouTube videos, the founder's and
-company's public posts from 26 Aug to 25 Nov 2026, and about 100 first-hand
-user reports). Nothing here comes from that product's code, and nobody uses
+gathered from public sources (68 YouTube videos, the founder's and company's
+public posts from 26 Aug to 25 Nov 2026, press, and about 100 first-hand user
+reports). An earlier research round also drew on a third-party mirror of that
+product's web front end and one user's blog about his own sandbox. The rows
+that round took from the mirror are audited at the end of this file: each
+now rests on a public source, and the mirror is not used again. Nobody uses
 that product to build this one.
+
+Rows describe behaviour. All wording users see is Impulse's own and still to
+be written.
 
 **Status:** `todo`, `built` (code and tests exist), `live` (proven end to end
 from a real phone). **Proof** names the test or scenario that shows it.
@@ -13,13 +19,15 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R1.1 | Website with one action: "Text Impulse to get started" | todo | |
-| R1.2 | Country picker (auto-detected), phone number, 6-digit code by SMS or WhatsApp; no password | todo | |
+| R1.1 | Website with a single call to action: start by texting Impulse | todo | |
+| R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from a separate "Impulse Sign-in" WhatsApp number that only sends codes, as authentication-template messages); resend after a countdown or change number; no password; passkey sign-in once secure sign-in is set up | todo | |
 | R1.3 | Then name, email, date of birth, gender; 18+ only | todo | |
 | R1.4 | Choose iMessage, WhatsApp or both; QR codes on desktop; optional Google connect | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
+| R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
+| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
 | R1.6 | Waitlist: one text when the spot opens; the bot answers queue questions | todo | |
-| R1.7 | Invites: a quota per user, a private link the user can ask the agent for, campaign links with a capacity cap | todo | |
+| R1.7 | Invites: 10 per user, in an invites popup (used / left with a progress bar, copy link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
 | R1.9 | Early-access list per feature, joined by asking the agent | todo | |
 
@@ -27,24 +35,27 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R2.1 | One thread per user; first messages: intro, example uses, invite link, "what's one thing to hand off today?", then connect email and calendar | todo | |
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | todo | |
 | R2.2 | Short replies; a reaction can be the whole reply | todo | |
 | R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
+| R2.12 | Telegram as a channel alongside iMessage, WhatsApp and SMS | todo | |
+| R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | todo | |
 | R2.5 | Voice notes in, any language | todo | |
 | R2.6 | Voice notes out, in the user's language and chosen accent | todo | |
 | R2.7 | Replies in the user's language and remembers it | todo | |
 | R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
-| R2.10 | "What are you working on for me?" lists current tasks | todo | |
+| R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | todo | |
 | R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |
 
 ## R3. The agent's own identity (Phases 1 and 3)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R3.1 | Its own phone number per user, shown in the workspace | todo | |
-| R3.2 | Its own email address, claimed by the user at a mail subdomain | todo | |
+| R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; assigned at sign-up, sends the welcome text, never changes; carries iMessage and SMS; WhatsApp uses a separate number assigned when WhatsApp is connected; users are identified by their own sender number | todo | |
+| R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | todo | |
+| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name on one mail subdomain, shown in Settings; one catch-all inbound route delivers all addresses to a webhook that routes by name | todo | |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
 | R3.5 | A private cloud computer that keeps working while the user's phone is off | built | `src/computer/e2b.test.ts`; live proof pending the E2B spike |
@@ -54,7 +65,7 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R4.1 | Browser automation the user never sees | todo | |
-| R4.2 | The browser keeps the user's logins between tasks | built | spike check "Chrome survived the pause" pending |
+| R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | built | `e2b.test.ts`; spike checks pending |
 | R4.3 | Up to five browsers at once per user, sharing the same logins | built | `e2b.test.ts` fork test; spike check pending |
 | R4.4 | Creates accounts and fills forms | todo | |
 | R4.5 | Sends screenshots back: seat maps, booking references, options | todo | |
@@ -66,8 +77,8 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; items can be deleted | todo | |
-| R5.2 | A missing login triggers a secure link to a web form; credentials are never typed in chat | todo | |
+| R5.1 | Vault sections: Logins (name, username, password, 2FA setup), Cards, Personal info, Agent items; the user adds the first three, only the agent adds Agent items; items can be deleted | todo | |
+| R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | todo | |
 | R5.3 | Secrets never enter model context or logs | todo | |
 | R5.4 | Authenticator codes generated from setup keys in the vault | todo | |
 | R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
@@ -79,8 +90,8 @@ from a real phone). **Proof** names the test or scenario that shows it.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R6.1 | Card added through a secure link when first needed | todo | |
-| R6.2 | One-time card per purchase; the user approves the exact amount on an Approve / Decline page | todo | |
+| R6.1 | Asked to connect a card, the agent offers the vault or Stripe Link and suggests Link for one-off purchases. Vault card form via a request-scoped link: card number, expiry month and year, CVV, billing ZIP (plus a name in the workspace); saving authorises nothing; vault-card purchases are confirmed in chat | todo | |
+| R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | todo | |
 | R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | todo | |
 | R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
@@ -97,9 +108,11 @@ from a real phone). **Proof** names the test or scenario that shows it.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R7.1 | Each connection is a link the agent sends in the thread | todo | |
-| R7.2 | Google with per-scope consent: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks | todo | |
-| R7.3 | Outlook | todo | |
-| R7.4 | Slack, Notion, Linear, GitHub, Granola | todo | |
+| R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | todo | |
+| R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | todo | |
+| R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | todo | |
+| R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | todo | |
+| R7.8 | Connectors are listed in Settings | todo | |
 | R7.5 | Connected data is indexed for context | todo | |
 | R7.6 | The agent notices a new connection without being told | todo | |
 
@@ -131,12 +144,13 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R10.1 | Add someone by phone number or by sharing an invitation link | todo | |
-| R10.2 | The other person is told who asked and must accept | todo | |
+| R10.1 | Add someone by name and phone number in chat (agent confirms the request, then the connection), or by sharing a link whose page sends that person a request | todo | |
+| R10.2 | The recipient hears from their own agent who asked, whether the number matches their contacts or history, and what accepting does, with a link card to decide | todo | |
 | R10.3 | The same link is an invite for someone who is not a user yet | todo | |
-| R10.4 | People tab in the workspace; links can be regenerated and invalidated | todo | |
-| R10.5 | Access set per person in plain language, from "everything" to "work calendar only" | todo | |
-| R10.6 | Scoped standing permissions with exclusions ("anything about the holiday, never payment details, passwords or passport") | todo | |
+| R10.4 | Connections page: the link to connect (copy; get a new link, which invalidates the old), group chats that may connect (connect per group), pending requests, trusted people, blocked people, the connections switch | todo | |
+| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | todo | |
+| R10.5 | Access is set per person in plain language in chat, from "everything" to "work calendar only"; there are no named levels or toggles | todo | |
+| R10.6 | Standing permissions are confirmed back with scope and exclusions ("anything about the holiday, keeping payment details, passwords and passport out"); the agent still re-asks for anything sensitive | todo | |
 | R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
 | R10.8 | Relay a message or question and follow up until answered | todo | |
 | R10.9 | Answer status questions about the other person within the grant | todo | |
@@ -153,7 +167,7 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R11.1 | Adding Impulse to a group brings in a separate group agent that names the chat and sets its photo | todo | |
+| R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | todo | |
 | R11.2 | The group agent knows only the chat; friends need no account | todo | |
 | R11.3 | It proposes options and asks the group before booking | todo | |
 | R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | todo | |
@@ -165,8 +179,8 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R12.1 | Outbound phone calls with an AI voice, opening with a disclosure | todo | |
-| R12.2 | When it cannot call: a script, and a reminder when the business opens | todo | |
+| R12.1 | Concierge calling, early access and US only: the agent says a concierge will call, marks the user's message with a 📞 reaction during the call, reports the result in the thread; AI-generated voice; calls may be recorded | todo | |
+| R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | todo | |
 | R12.3 | Customer service agent to agent with businesses that support it | todo | |
 | R12.4 | Bill negotiation and refunds through chat, email and portals | todo | |
 
@@ -178,17 +192,20 @@ There is no shared family account. Each person has their own agent; agents link.
 | R13.2 | Private or public by asking in chat; public pages need no account | todo | |
 | R13.3 | Edited in place on the same link | todo | |
 
-## R14. Workspace and settings (Phases 1 and 5)
+## R14. Workspace and settings (Phases 1, 2 and 5)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R14.1 | Tabs: Connections, Vault, People, Files, Settings | todo | |
-| R14.2 | Shows the agent's phone number and email | todo | |
+| R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | todo | |
+| R14.2 | Settings, contact: the agent's Messages number, email address, and Telegram; each opens that channel | todo | |
+| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
+| R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | todo | |
+| R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | todo | |
 | R14.3 | Training toggle; a change applies going forward | todo | |
-| R14.4 | Delete external data, delete account, deletion by asking in chat | todo | |
+| R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | todo | |
 | R14.5 | Daily usage allowance that resets at local midnight; capacity messages | todo | |
 
-## R15. Safety layer (Phase 5)
+## R15. Safety layer (R15.1 in Phase 2, before real inboxes and money; the rest in Phase 5)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
@@ -219,8 +236,41 @@ from a real phone.
 9. Research and building: a CRM, a lead list, an apartment hunt, a web page.
 10. A couple's dinner booked agent to agent with a redacted itinerary shared; ten agents settle on a time; a group chat plans a trip with one member's agent paying after its owner's yes.
 
-## Not confirmed by the research
+## Settled from observed behaviour
 
-- Group chats on WhatsApp. Planned for iMessage first.
-- The exact names of access levels. Impulse designs its own.
-- Whether people help on outbound calls. Impulse's are automated.
+- UPI: none; Indian users pay with a vault card (bank code given in chat) or Link.
+- Group chats: iMessage only.
+- Access levels: plain language in chat, no named levels.
+- Not shown publicly, closest behaviour used: vault links need a signed-in session (the 1Password flow signs in first); vault links expire (Link approvals do); the workspace's top-right menu holds sign-out (the older workspace's menu did).
+
+## Provenance audit
+
+Rows whose first source was the mirrored front end, and the public source
+each rests on now. Video ids are YouTube; "official" is the founder's or
+company's public post or page.
+
+| Row | Public source |
+|---|---|
+| R1.2, R1.3 (country picker, code, name, email, date of birth, gender) | sign-up walkthroughs: `lsc3hhHSy98`, `x2ykPqtFi7Q`, `V8ZueIEOC8c`, `xNPC_t3ZEgQ` |
+| R1.4 (iMessage or WhatsApp, QR codes) | `lsc3hhHSy98`, `o05ukf_od1A`, `0YcmSS0DTc4` |
+| R1.5 (linking a WhatsApp number by link and code) | `o05ukf_od1A`, `xNPC_t3ZEgQ` |
+| R1.6 to R1.8 (waitlist, invite quota, invite states) | official posts of 1 and 2 Sep; `V8ZueIEOC8c`, `yGQn1blssoo`; Carly's public sign-up check |
+| R3.1, R3.2 (agent number and email shown in the workspace) | `lsc3hhHSy98`, `yGQn1blssoo`, `-FOj9OWxsrk`; official post of 8 Sep |
+| R5.1 (vault sections) | `mUAsaprJ66s`, `lsc3hhHSy98`, `qr51FlkRGLU` |
+| R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ` (11:20, request-scoped URL), `6Yeo6M8-W_8`, `8_zPVCoO1NM` (4:48 to 5:25, forms); The Verge hands-on |
+| R5.4 (authenticator codes from stored keys) | official post of 11 Sep |
+| R6.2 (Link approval page) | official post of 28 Aug (demo); `8_zPVCoO1NM` (15:22 to 15:28, chat card and Link page); `6Yeo6M8-W_8` |
+| R6.9 (hotel checkout, card only at checkout) | official post of 9 Oct; Instinct's own demo `H3hp7XO0Q9U` |
+| R7.2 to R7.4 (connector list) | `mUAsaprJ66s`, `qr51FlkRGLU`, `Q_K-HwnzfWU`, `xNPC_t3ZEgQ` |
+| R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
+| R14.5 (daily allowance) | dev.to user report of 24 Nov (weak: one source) |
+| R16 (Mac app, local iMessage and browser) | official download page; press report of the leaked settings (no announcement) |
+| R2.12, R2.13, R5.1, R7.2 to R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by Vivek from his own account, 2026-11-25 |
+
+The first round's other mirror findings (route names, feature-flag names, an
+address-change limit, a security-testing setting) are not requirements and
+were not carried over.
+| R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
+| R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
+| R3.2 (random address assigned at sign-up) | the Settings page as described by Vivek from his own account, 2026-11-25 |
+| R1.2, R3.6 (separate WhatsApp sign-in number) | Vivek's own sign-up from instinct.com, 2026-11-25: the code came on WhatsApp from a number named "Instinct Sign-in" |
