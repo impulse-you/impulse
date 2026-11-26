@@ -53,6 +53,7 @@ export async function observe(userId: string, provider: string, announce = false
   })
   const seen = new Set((await memory.observations(userId, 200)).map((o) => o.text.toLowerCase()))
   for (const o of out.observations.slice(0, 20)) if (!seen.has(o.text.toLowerCase())) await memory.add(userId, 'observation', o.text, provider)
+  await memory.prune(userId, 'observation', 600)
   await orm().update(connectors).set({ indexedAt: new Date() }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
   if (announce) {
     await events.add(userId, 'connection', {
