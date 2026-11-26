@@ -1,6 +1,6 @@
 # Setting up the keys
 
-Every key goes in `impulse/.env` (git-ignored), which you fill in yourself from
+Every key goes in `impulse-app/.env` (git-ignored), which you fill in yourself from
 `.env.example`. Never paste a key into a chat, an issue or a commit. Sign up for
 vendor accounts with `ops@impulse.you`, so they belong to the company, not a
 person.
@@ -54,6 +54,7 @@ Production lines need the Business plan and a Linq rep (see the plan, Phase 0).
 |---|---|---|
 | `STRIPE_*` | [dashboard.stripe.com](https://dashboard.stripe.com) → test mode keys are available immediately; join the Link agent-wallet waitlist | Test mode: no. Live: yes |
 | `GOOGLE_*` | Google Cloud console → new project "Impulse" → OAuth consent screen (external, testing; up to 100 test users) → OAuth client ID (web) | No for testing; verification and CASA before launch |
+| `GITHUB_*` | Done: GitHub App **Impulse You** (https://github.com/apps/impulse-you), owned by the impulse-you org, created with GitHub's app-manifest flow. Permissions: contents, issues and pull requests (write), administration (to create repos), metadata. Users install it on the repos they choose. Settings: https://github.com/organizations/impulse-you/settings/apps/impulse-you | No |
 | `MICROSOFT_*` | Microsoft Entra admin centre → App registrations → new registration, multi-tenant + personal accounts | No for testing; publisher verification before launch |
 | `GCP_KMS_KEY`, `GCP_SERVICE_ACCOUNT_KEY` | Done: Cloud KMS key `vault-kek` (key ring `impulse-vault`, us-east1, rotates every 90 days) in project `impulse-you-app`; only the `impulse-vault` service account may use it. See "Vault key credentials" below | No |
 | `EGRESS_PROXY_URL` | A residential/ISP SOCKS5 proxy provider with US and India exits | Usually KYC, takes days |
@@ -74,6 +75,20 @@ base64 -w0 /tmp/k.json; shred -u /tmp/k.json
 gcloud iam service-accounts keys list --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
 gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
 ```
+
+## Phase 3 and 4 keys
+
+| Key | Where | Needs the company? |
+|---|---|---|
+| `OPENAI_API_KEY` | platform.openai.com → API keys (speech: voice notes in and out, later live calls) | No |
+| `RESEND_API_KEY` | resend.com → API Keys; verify the domain `mail.impulse.you` (free up to 3,000 emails a month) | No |
+| `EMAIL_INBOUND_SECRET`, `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET` | random strings, already generated in `.env` | No |
+| `WHATSAPP_SIGNIN_*` | the separate "Impulse Sign-in" WhatsApp number and its approved authentication template | Meta business verification |
+| `SLACK_*` | api.slack.com/apps → Create New App → OAuth & Permissions; Basic Information has the signing secret | No |
+| `NOTION_*` | notion.so/my-integrations → New integration → Public | No |
+| `LINEAR_*` | linear.app → Settings → API → OAuth applications | No |
+| `GRANOLA_*` | developer access to be confirmed | — |
+| `PLAID_*` | dashboard.plaid.com (sandbox keys instantly; production after review) | Production: yes |
 
 ## Later: partner programmes
 
