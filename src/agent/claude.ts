@@ -122,6 +122,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   let usd = 0
   let turns = 0
   let last: Anthropic.Beta.BetaMessage | undefined
+  let lastCall = ''
+  let repeats = 0
   const max = o.maxTurns ?? 30
   while (turns < max) {
     await checkCap()
@@ -176,12 +178,18 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         continue
       }
       const tool = o.tools.find((t) => t.name === block.name)
+      // A model stuck repeating the same call gets told on the 3rd, and stopped from the 6th.
+      const key = `${block.name}:${JSON.stringify(block.input)}`
+      repeats = key === lastCall ? repeats + 1 : 1
+      lastCall = key
       try {
         if (!tool) throw new Error(`unknown tool ${block.name}`)
+        if (repeats >= 6) throw new Error(`Not run: you have called ${block.name} with the same input ${repeats} times in a row. Do something different, or finish and say what is blocking you.`)
         const blocked = await o.guard?.(block.name, block.input as Record<string, unknown>)
         if (blocked) throw new Error(`Blocked by the safety monitor: ${blocked}. Ask the person if this is really what they want.`)
         const out = await tool.run(block.input as Record<string, unknown>)
-        results.push({ type: 'tool_result', tool_use_id: block.id, content: out })
+        const note = repeats >= 3 && typeof out === 'string' ? `\n\n(Note: this is the same ${block.name} call ${repeats} times in a row. It will not give a different result. Change your approach.)` : ''
+        results.push({ type: 'tool_result', tool_use_id: block.id, content: note ? out + note : out })
       } catch (err) {
         results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err) })
       }
