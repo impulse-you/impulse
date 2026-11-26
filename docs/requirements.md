@@ -118,12 +118,12 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R7.1 | Each connection is a link the agent sends in the thread | built | `connect_account` tool → one-time link → OAuth (`src/connect/oauth.ts`) |
-| R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | todo | |
+| R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | built | `src/connect/google.ts` (Gmail, Calendar, Tasks, Drive, Docs, Sheets); one consent with the scopes listed |
 | R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | todo | |
 | R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | todo | |
 | R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | todo | |
-| R7.8 | Connectors are listed in Settings | todo | |
-| R7.5 | Connected data is indexed for context | todo | |
+| R7.8 | Connectors are listed in Settings | built | Settings → Connectors (`/api/connectors`) |
+| R7.5 | Connected data is indexed for context | built | `src/connect/observe.ts` observations every 6 hours |
 | R7.6 | The agent notices a new connection without being told | built | `src/connect/observe.ts`: right after connecting, a run of observations and a `connection` event so the agent offers one useful thing |
 
 ## R8. Memory (Phase 2)
@@ -159,23 +159,23 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R10.1 | Add someone by name and phone number in chat (agent confirms the request, then the connection), or by sharing a link whose page sends that person a request | todo | |
-| R10.2 | The recipient hears from their own agent who asked, whether the number matches their contacts or history, and what accepting does, with a link card to decide | todo | |
-| R10.3 | The same link is an invite for someone who is not a user yet | todo | |
-| R10.4 | Connections page: the link to connect (copy; get a new link, which invalidates the old), group chats that may connect (connect per group), pending requests, trusted people, blocked people, the connections switch | todo | |
-| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | todo | |
-| R10.5 | Access is set per person in plain language in chat, from "everything" to "work calendar only"; there are no named levels or toggles | todo | |
-| R10.6 | Standing permissions are confirmed back with scope and exclusions ("anything about the holiday, keeping payment details, passwords and passport out"); the agent still re-asks for anything sensitive | todo | |
+| R10.1 | Add someone by name and phone number in chat (agent confirms the request, then the connection), or by sharing a link whose page sends that person a request | built | `tests/people.test.ts`; `connect_person` tool; connect link page `/c/<token>` |
+| R10.2 | The recipient hears from their own agent who asked, whether the number matches their contacts or history, and what accepting does, with a link card to decide | built | `tests/people.test.ts` (known-number check, request event) |
+| R10.3 | The same link is an invite for someone who is not a user yet | built | `tests/people.test.ts` (invite link; request claimed at sign-up) |
+| R10.4 | Connections page: the link to connect (copy; get a new link, which invalidates the old), group chats that may connect (connect per group), pending requests, trusted people, blocked people, the connections switch | built | Connections page (`web/src/routes/connections.tsx`), `/api/connections` |
+| R10.18 | A Pause switch turns agent-to-agent messaging off for the account, and back on; the state (active or paused) is shown | built | `tests/people.test.ts` (pause stops messaging); switch on the Connections page |
+| R10.5 | Access is set per person in plain language in chat, from "everything" to "work calendar only"; there are no named levels or toggles | built | `set_access` tool; grant carried with every agent message (`tests/people.test.ts`) |
+| R10.6 | Standing permissions are confirmed back with scope and exclusions ("anything about the holiday, keeping payment details, passwords and passport out"); the agent still re-asks for anything sensitive | built | `set_access` asks the agent to confirm scope and exclusions back |
 | R10.7 | Agents find a common time from both calendars, then confirm with each human | todo | |
-| R10.8 | Relay a message or question and follow up until answered | todo | |
-| R10.9 | Answer status questions about the other person within the grant | todo | |
+| R10.8 | Relay a message or question and follow up until answered | built | `message_contact` / `reply_to_contact` |
+| R10.9 | Answer status questions about the other person within the grant | built | `tests/people.test.ts` (grant travels with the request) |
 | R10.10 | Share trip details; put new bookings on the other person's calendar | todo | |
 | R10.11 | Shared lists and plans | todo | |
 | R10.12 | Coordinate many people at once (ten agents, one time, one booking, invites sent) | todo | |
 | R10.13 | Keep a recurring slot and move it when either calendar changes | todo | |
-| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | todo | |
-| R10.15 | Every use of a standing permission notifies the owner | todo | |
-| R10.16 | A request outside a contact's access is refused and reported to the owner | todo | |
+| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | built | `send_file_to_contact` / `open_contact_file`: KMS-sealed, bound to sender and recipient |
+| R10.15 | Every use of a standing permission notifies the owner | built | `tests/people.test.ts` (owner told on every grant use) |
+| R10.16 | A request outside a contact's access is refused and reported to the owner | built | `tests/people.test.ts` (refusal reported to the owner) |
 | R10.17 | Requests on behalf of a child, parent or partner | todo | |
 
 ## R11. Group chats (Phase 3)

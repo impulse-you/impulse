@@ -11,6 +11,7 @@ import { Settings } from './routes/settings'
 import { Vault } from './routes/vault'
 import { Connections } from './routes/connections'
 import { Secure } from './routes/secure'
+import { ConnectLink } from './routes/connect-link'
 import { WorkspaceShell } from './components/shell'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
@@ -21,6 +22,7 @@ const start = createRoute({ getParentRoute: () => root, path: '/start', componen
 const profile = createRoute({ getParentRoute: () => root, path: '/profile', component: Profile })
 const getStarted = createRoute({ getParentRoute: () => root, path: '/get-started', component: GetStarted })
 const secure = createRoute({ getParentRoute: () => root, path: '/s/$token', component: Secure })
+const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$token', component: ConnectLink })
 const invite = createRoute({ getParentRoute: () => root, path: '/invite/$code', component: Invite })
 const workspace = createRoute({
   getParentRoute: () => root,
@@ -36,7 +38,7 @@ const settings = createRoute({ getParentRoute: () => workspace, path: '/settings
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 
-const routeTree = root.addChildren([signin, start, secure, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections])])
 export const router = createRouter({ routeTree, defaultPreload: 'intent' })
 
 declare module '@tanstack/react-router' {

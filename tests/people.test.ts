@@ -1,0 +1,101 @@
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { closeDb } from '../src/db/pool.ts'
+import { events, identities, users, type User } from '../src/db/repo.ts'
+import { accept, canTalk, claimPendingRequests, contacts, messageAgent, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from '../src/people/people.ts'
+import { FakeChannel } from '../src/gateway/fake.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+import { memory } from '../src/db/repo.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+const wa = new FakeChannel('whatsapp')
+before(() => setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) }))
+beforeEach(async () => {
+  if (!hasDb) return
+  await wipe()
+  wa.sent.length = 0
+})
+after(async () => {
+  setChannels(undefined)
+  if (hasDb) await closeDb()
+})
+
+let n = 0
+async function person(name: string): Promise<User> {
+  const phone = `+9198000001${String(++n).padStart(2, '0')}`
+  const u = await users.create(phone, { status: 'active', agentEmail: `p${n}xxxx@mail.impulse.you` })
+  await users.update(u.id, { name })
+  await identities.upsert(u.id, 'whatsapp', phone)
+  return (await users.byId(u.id))!
+}
+const kinds = async (u: User) => (await events.take(u.id)).map((e) => e.kind)
+
+test('a request reaches the other person\'s agent, says whether they know the number, and links both ways on accept (R10.1, R10.2)', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  await memory.add(b.id, 'person', 'Asha is my wife', 'Asha (wife)')
+  const r = await requestConnection(a, b.phone)
+  assert.equal(r.status, 'sent')
+  const [ev] = await events.take(b.id)
+  assert.equal(ev!.kind, 'connection_request')
+  assert.equal((ev!.payload as { known: boolean }).known, true)
+  assert.equal(await canTalk(a, b), false, 'no talking before acceptance')
+  await assert.rejects(messageAgent(a, b, 'hi'), /not connected/)
+  await accept(b, r.connectionId!)
+  assert.equal(await canTalk(a, b), true)
+  assert.deepEqual(await kinds(a), ['connection_accepted'])
+  const [cb] = await contacts(b)
+  assert.equal(cb!.status, 'active')
+  assert.equal(cb!.myGrant, null, 'accepting grants nothing')
+})
+
+test('agent messages carry the grant the recipient gave the sender (R10.5, R10.9)', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  await accept(b, (await requestConnection(a, b.phone)).connectionId!)
+  await events.take(a.id)
+  await events.take(b.id)
+  await setGrant(b, a.id, 'Work calendar only, no personal events')
+  await messageAgent(a, b, 'Is Vikram free Saturday 7pm?')
+  const [ev] = await events.take(b.id)
+  assert.equal(ev!.kind, 'agent_message')
+  assert.equal((ev!.payload as { grant: string }).grant, 'Work calendar only, no personal events')
+})
+
+test('pause, block and remove stop agents talking; a blocked person learns nothing (R10.4, R10.18)', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  await accept(b, (await requestConnection(a, b.phone)).connectionId!)
+  await users.update(b.id, { connectionsOn: false })
+  assert.equal(await canTalk(a, (await users.byId(b.id))!), false, 'paused')
+  await users.update(b.id, { connectionsOn: true })
+  await setStatus(b, a.id, 'blocked')
+  assert.equal(await canTalk(a, (await users.byId(b.id))!), false, 'blocked')
+  await events.take(b.id)
+  const c = await person('Stranger')
+  await setStatus(b, c.id, 'blocked')
+  assert.equal((await requestConnection(c, b.phone)).status, 'sent', 'a blocked requester is not told about the block')
+  assert.deepEqual(await kinds(b), [], 'and the blocker is not bothered')
+})
+
+test('asking for someone not on Impulse gives an invite link; their request waits for them to join (R10.3)', opts, async () => {
+  const a = await person('Asha Rao')
+  const r = await requestConnection(a, '+15550009876')
+  assert.equal(r.status, 'invite')
+  assert.match(r.inviteLink!, /\/c\/[\w-]+$/)
+  const c = await users.create('+15550009876', { status: 'active', agentEmail: 'newbie@mail.impulse.you' })
+  await claimPendingRequests(c)
+  assert.deepEqual(await kinds(c), ['connection_request'])
+})
+
+test('owners hear about every use of a grant and every refused request (R10.15, R10.16)', opts, async () => {
+  const fresh = await person('Vikram Rao')
+  await users.touch(fresh.id, 'user') // inside WhatsApp's 24-hour window
+  const b = (await users.byId(fresh.id))!
+  await noticeGrantUse(b, 'Asha', 'your free times on Saturday')
+  await reportProbe(b, 'Asha', 'your passport number')
+  const said = wa.transcript(b.phone).join('\n')
+  assert.match(said, /shared your free times on Saturday with Asha's Impulse/)
+  assert.match(said, /Asha's Impulse asked for your passport number.*said no/)
+})

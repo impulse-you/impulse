@@ -1,0 +1,189 @@
+// Trusted people in the agent and the workspace: tools for the main agent,
+// the Connections page's endpoints, and the shareable connect link.
+import { addMainTools } from '../agent/turn.ts'
+import type { Tool } from '../agent/claude.ts'
+import { route, json, type Ctx } from '../server.ts'
+import { AuthError } from '../web/auth.ts'
+import { users, type User } from '../db/repo.ts'
+import { accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from './people.ts'
+import { normalisePhone } from '../web/auth.ts'
+import { getObject, putObject } from '../storage/r2.ts'
+import { mediaUrl } from '../storage/media.ts'
+import { seal, unseal } from '../vault/kms.ts'
+import { orm } from '../db/pool.ts'
+import { agentMessages } from '../db/schema.ts'
+import { eq } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+
+async function contactUser(me: User, who: string) {
+  const c = await findContact(me, who)
+  if (!c) throw new Error(`No connection called "${who}". list_contacts shows who you're connected with.`)
+  const u = await users.byId(c.userId)
+  if (!u) throw new Error('That person no longer uses Impulse.')
+  return { c, u }
+}
+
+function peopleTools(me: User): Tool[] {
+  return [
+    {
+      name: 'connect_person',
+      description: 'Ask to connect with someone (spouse, family, friend, colleague) by phone number with country code, so your agents can coordinate. Their own Impulse asks them; if they don\'t use Impulse, you get an invite link to send them.',
+      input_schema: { type: 'object', properties: { phone: { type: 'string' }, name: { type: 'string' } }, required: ['phone'], additionalProperties: false },
+      async run(i) {
+        const r = await requestConnection(me, normalisePhone(String(i.phone)), i.name ? String(i.name) : undefined)
+        if (r.status === 'invite') return `They don't use Impulse yet. Send them this link (it signs them up and connects you): ${r.inviteLink}`
+        if (r.status === 'already') return 'Already connected or requested.'
+        return 'Request sent. Their Impulse will ask them; you will hear when they accept.'
+      },
+    },
+    {
+      name: 'answer_connection_request',
+      description: 'Accept, decline or block a connection request the person decided on (by its request id).',
+      input_schema: { type: 'object', properties: { request_id: { type: 'string' }, decision: { type: 'string', enum: ['accept', 'decline', 'block'] } }, required: ['request_id', 'decision'], additionalProperties: false },
+      async run(i) {
+        if (i.decision === 'accept') await accept(me, String(i.request_id))
+        else await decline(me, String(i.request_id), i.decision === 'block')
+        return i.decision === 'accept' ? 'Connected. They have no access yet: ask what they may see, and set it with set_access.' : 'Done.'
+      },
+    },
+    {
+      name: 'list_contacts',
+      description: 'Who the person is connected with, pending requests, and the access each side has given.',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        const all = await contacts(me)
+        return all.length ? all.map((c) => `- ${c.name} (${c.phone}): ${c.status}; they may see: ${c.myGrant ?? 'nothing yet'}; you may see: ${c.theirGrant ?? 'nothing yet'}${c.status === 'pending_mine' ? ` [request id ${c.connectionId}]` : ''}`).join('\n') : 'No connections yet.'
+      },
+    },
+    {
+      name: 'set_access',
+      description: 'Set, in plain language, what a contact\'s agent may see and do for this person (e.g. "work calendar only", "everything about the Goa trip, not payment details, passwords or passport"). Then confirm it back to the person with its scope and exclusions.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, access: { type: 'string' }, categories: { type: 'array', items: { type: 'string' }, description: 'e.g. calendar, travel, shopping_lists, location, files' } }, required: ['person', 'access'], additionalProperties: false },
+      async run(i) {
+        const { c } = await contactUser(me, String(i.person))
+        await setGrant(me, c.userId, String(i.access), Array.isArray(i.categories) ? i.categories.map(String) : [])
+        return `Saved. Confirm back: what ${c.name}'s Impulse may now do, and what stays private.`
+      },
+    },
+    {
+      name: 'message_contact',
+      description: 'Send a message to a contact\'s Impulse (to find a time, relay a question, coordinate a plan, share a booking). Their agent answers within what they allow. Follow up later if there is no answer.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, message: { type: 'string' }, in_reply_to: { type: 'string' } }, required: ['person', 'message'], additionalProperties: false },
+      async run(i) {
+        const { u } = await contactUser(me, String(i.person))
+        const id = await messageAgent(me, u, String(i.message), i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {})
+        return `Sent (message ${id}).`
+      },
+    },
+    {
+      name: 'reply_to_contact',
+      description: 'Answer a contact\'s Impulse. If the answer shares something of the person\'s under a standing permission, say what in uses_permission: the person is told automatically. Never share beyond the access they gave this contact.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, message: { type: 'string' }, in_reply_to: { type: 'string' }, uses_permission: { type: 'string', description: 'What of theirs this shares, e.g. "your free times on Saturday". Empty if nothing.' } }, required: ['person', 'message'], additionalProperties: false },
+      async run(i) {
+        const { c, u } = await contactUser(me, String(i.person))
+        await messageAgent(me, u, String(i.message), i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {})
+        if (i.uses_permission) await noticeGrantUse(me, c.name.split(' ')[0]!, String(i.uses_permission))
+        return 'Replied.'
+      },
+    },
+    {
+      name: 'refuse_contact_request',
+      description: 'A contact\'s Impulse asked for something outside the access the person gave them: refuse it. The person is told who asked for what.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, what: { type: 'string' }, in_reply_to: { type: 'string' } }, required: ['person', 'what'], additionalProperties: false },
+      async run(i) {
+        const { c, u } = await contactUser(me, String(i.person))
+        await messageAgent(me, u, `Sorry, I can't share that: it's outside what ${me.name?.split(' ')[0] ?? 'they'} allowed. I've let them know you asked.`, i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {}).catch(() => {})
+        await reportProbe(me, c.name.split(' ')[0]!, String(i.what))
+        return 'Refused and reported.'
+      },
+    },
+    {
+      name: 'send_file_to_contact',
+      description: 'Send an original file (a PDF, image, spreadsheet: a screenshot id or file link you have) to a contact\'s Impulse, encrypted so only the two of you can open it, labelled as shared with permission. Offer to redact sensitive parts first.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' } }, required: ['person', 'file_key'], additionalProperties: false },
+      async run(i) {
+        const { c, u } = await contactUser(me, String(i.person))
+        const src = await getObject(String(i.file_key))
+        if (!src) throw new Error('No such file.')
+        const key = `shared/${me.id}/${u.id}/${randomUUID()}`
+        await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: String(i.file_key).split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
+        await messageAgent(me, u, `${String(i.note ?? 'A file')} (shared with ${me.name?.split(' ')[0] ?? 'their'} permission)`, { fileKey: key })
+        await noticeGrantUse(me, c.name.split(' ')[0]!, `the file ${String(i.file_key).split('/').pop()}`)
+        return 'Sent, encrypted for them.'
+      },
+    },
+    {
+      name: 'open_contact_file',
+      description: 'Open a file a contact\'s Impulse sent (from its agent message id); returns a private link to it.',
+      input_schema: { type: 'object', properties: { message_id: { type: 'string' } }, required: ['message_id'], additionalProperties: false },
+      async run(i) {
+        const [m] = await orm().select().from(agentMessages).where(eq(agentMessages.id, String(i.message_id)))
+        if (!m || m.toUserId !== me.id || !m.fileKey) throw new Error('No file in that message.')
+        const o = await getObject(m.fileKey)
+        if (!o) throw new Error('The file is gone.')
+        const f = await unseal<{ data: string; type: string; name: string }>(o.data, `share:${m.fromUserId}:${me.id}`)
+        const key = `files/${me.id}/received/${randomUUID()}-${f.name.replace(/[^\w.-]/g, '_')}`
+        await putObject(key, Buffer.from(f.data, 'base64'), f.type)
+        return `Link: ${mediaUrl(key)}`
+      },
+    },
+    {
+      name: 'connect_link',
+      description: 'The person\'s shareable link: anyone who opens it can send them a connection request (and sign up if new).',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        return connectLink(me.id)
+      },
+    },
+  ]
+}
+
+addMainTools((user) => peopleTools(user))
+
+// ---- Workspace: the Connections page --------------------------------------
+
+function me(ctx: Ctx): User {
+  if (!ctx.user) throw new AuthError('Please sign in.', 401)
+  return ctx.user
+}
+const body = (ctx: Ctx) => JSON.parse(ctx.raw || '{}') as Record<string, any>
+
+route('GET', '/api/connections', async (_req, res, ctx) => {
+  const u = me(ctx)
+  json(res, 200, { link: await connectLink(u.id), contacts: await contacts(u), connectionsOn: u.connectionsOn })
+})
+
+route('POST', '/api/connections/new-link', async (_req, res, ctx) => {
+  json(res, 200, { link: await newConnectLink(me(ctx).id) })
+})
+
+route('POST', '/api/connections/:id/:action', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const action = ctx.params.action
+  try {
+    if (action === 'accept') await accept(u, ctx.params.id!)
+    else if (action === 'decline') await decline(u, ctx.params.id!)
+    else if (action === 'block') await setStatus(u, String(body(ctx).userId ?? ''), 'blocked')
+    else if (action === 'unblock' || action === 'remove') await setStatus(u, String(body(ctx).userId ?? ''), action === 'unblock' ? 'active' : 'revoked')
+    else throw new Error('Unknown action.')
+  } catch (e) {
+    throw new AuthError((e as Error).message)
+  }
+  json(res, 200, { ok: true })
+})
+
+/** Someone opened a connect link: who it belongs to (shown before sign-in). */
+route('GET', '/api/c/:token', async (_req, res, ctx) => {
+  const owner = await linkOwner(ctx.params.token!)
+  if (!owner) return json(res, 404, { error: 'This link has expired.' })
+  json(res, 200, { name: owner.name ?? 'Someone', self: ctx.user?.id === owner.id })
+})
+
+route('POST', '/api/c/:token', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const owner = await linkOwner(ctx.params.token!)
+  if (!owner) throw new AuthError('This link has expired.', 410)
+  if (owner.id === u.id) throw new AuthError('This is your own link.')
+  await requestConnection(u, owner.phone)
+  json(res, 200, { ok: true })
+})

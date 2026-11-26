@@ -109,6 +109,9 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
       agentEmail: await uniqueMailbox(),
     })
     isNew = true
+    // Connection requests sent to this number before they joined reach them now (R10.3).
+    const { claimPendingRequests } = await import('../people/people.ts')
+    await claimPendingRequests(user)
   } else if (user.status === 'waitlist' && o.invite && (await useInvite(o.invite))) {
     await users.update(user.id, { status: 'active' })
     user = (await users.byId(user.id))!
