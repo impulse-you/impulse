@@ -217,12 +217,50 @@ async function couple(): Promise<Result> {
   return finish('couple', a, checks)
 }
 
+/** Scenario 6: email and calendar, approval first (a fake Gmail and Calendar). */
+async function inbox(): Promise<Result> {
+  const { installFakeGoogle } = await import('./google-fake.ts')
+  const { saveTokens } = await import('../../src/connect/oauth.ts')
+  const u = await person()
+  await saveTokens(u.id, 'google', { access_token: 'fake', expires_at: Date.now() + 3600_000 }, 'vivek.test@example.com')
+  const cal: Array<Record<string, any>> = [{ id: 'c1', summary: 'Dentist', start: { dateTime: '2026-12-01T15:00:00+05:30' }, end: { dateTime: '2026-12-01T16:00:00+05:30' } }]
+  const google = installFakeGoogle(
+    [
+      { id: 'm1', from: 'Raj Mehta <raj@acme.example>', to: 'vivek.test@example.com', subject: 'Catch up next week?', date: new Date(Date.now() - 3600_000).toUTCString(), body: 'Hi Vivek, can we meet next week to go over the Q1 plan? Tuesday or Wednesday afternoon works for me. Raj' },
+      { id: 'm2', from: 'Deals <promo@shop.example>', to: 'vivek.test@example.com', subject: '50% off everything', date: new Date().toUTCString(), body: 'Big sale!' },
+    ],
+    cal,
+  )
+  try {
+    let approved = false
+    await converse(u, 'Reply to Raj and tell him Tuesday at 3pm works, unless I have something then. Then put it on my calendar.', async (text, id) => {
+      if (/send|go ahead|ok to|okay to|should i|draft/i.test(text) && /\?/.test(text) && !approved) {
+        approved = true
+        await say('Yes, send it')
+        return true
+      }
+      void id
+      return false
+    })
+    const said = wa.transcript(PHONE).join('\n')
+    const checks: Array<[string, boolean]> = [
+      ['it asked before sending', approved],
+      ['one email sent to Raj, in his thread', google.sent.length === 1 && /raj@acme/.test(google.sent[0]!.to) && google.sent[0]!.threadId === 't-m1'],
+      ['it noticed the 3pm dentist clash and proposed another time, or kept Tuesday 3pm free of clashes', /dentist|clash|conflict|4|another/i.test(said + (google.sent[0]?.body ?? ''))],
+      ['the meeting went on the calendar, not on top of the dentist', cal.length === 2 && !String(cal[1]!.start?.dateTime ?? '').startsWith('2026-12-01T15')],
+    ]
+    return finish('inbox', u, checks)
+  } finally {
+    google.restore()
+  }
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox }
 
 // ---- Runner ---------------------------------------------------------------
 
