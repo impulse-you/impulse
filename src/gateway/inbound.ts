@@ -76,7 +76,7 @@ async function findUser(e: Inbound): Promise<User | undefined> {
  */
 async function linkByToken(e: Inbound): Promise<User | undefined> {
   if (e.kind !== 'text') return undefined
-  const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/^connect\s+([\w-]{20,})$/i)
+  const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/\bconnect(?:\s+me)?:?\s+([\w-]{20,})\s*$/i)
   if (!m) return undefined
   const link = await findLink(m[1]!)
   const ok = link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))

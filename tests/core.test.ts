@@ -336,3 +336,18 @@ test('the person\'s own email is answered by email without a safety review', asy
   }) as never)
   assert.equal(verdict, undefined)
 })
+
+test('a connect code is found after a greeting, and a plain greeting from the account\'s number links it', async () => {
+  await wipe()
+  const { handleInbound } = await import('../src/gateway/inbound.ts')
+  const { createLink } = await import('../src/agent/links.ts')
+  const u = await users.create('+12025550181', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'wa1@mail.impulse.you' })
+  const sent: string[] = []
+  const deps = { channel: () => ({ kind: 'whatsapp', send: async (_t: string, m: { text?: string }) => (sent.push(m.text ?? ''), { messageId: 'x' }) }) } as never
+  const a = await handleInbound({ id: 'w1', channel: 'whatsapp', from: '+12025550181', threadId: '+12025550181', at: new Date(), kind: 'text', text: 'Hey Impulse!' }, deps)
+  assert.equal(a.userId, u.id)
+  const token = (await createLink(u.id, 'connect_channel', { channel: 'whatsapp' }, { ttlMs: 60_000 })).token
+  const b = await handleInbound({ id: 'w2', channel: 'whatsapp', from: '+12025550182', threadId: '+12025550182', at: new Date(), kind: 'text', text: `Hey Impulse! Connect me: ${token}` }, deps)
+  assert.equal(b.action, 'linked')
+  assert.equal(b.userId, u.id)
+})

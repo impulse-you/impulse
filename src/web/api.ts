@@ -78,15 +78,22 @@ route('POST', '/api/me/icloud', async (_req, res, ctx) => {
   json(res, 200, { ok: true })
 })
 
-/** "Connect WhatsApp" from another number: a chat link with a one-time code (R1.11). */
+/**
+ * "Connect WhatsApp" (R1.11). From the account's own number a plain greeting
+ * is enough, because WhatsApp tells us the sender's number. Only a different
+ * number needs a one-time code in the first message.
+ */
 route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
   const u = me(ctx)
-  const channel = String(JSON.parse(ctx.raw || '{}').channel ?? '')
+  const body = JSON.parse(ctx.raw || '{}') as { channel?: string; otherNumber?: boolean }
+  const channel = String(body.channel ?? '')
   if (channel !== 'whatsapp') throw new AuthError('Only WhatsApp can be connected this way.')
   const n = await numbers()
   if (!n.whatsapp) throw new AuthError('WhatsApp is not available yet.', 503)
+  const to = `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=`
+  if (!body.otherNumber) return json(res, 200, { link: to + encodeURIComponent('Hey Impulse!') })
   const token = (await createLink(u.id, 'connect_channel', { channel }, { ttlMs: 30 * 60_000 })).token
-  json(res, 200, { link: `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Connect ${token}`)}` })
+  json(res, 200, { link: to + encodeURIComponent(`Hey Impulse! Connect me: ${token}`) })
 })
 
 route('GET', '/api/usage', async (_req, res, ctx) => {
