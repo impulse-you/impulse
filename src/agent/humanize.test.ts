@@ -1,0 +1,24 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { bubbles, plain, typingPause } from './humanize.ts'
+
+test('chat text loses markdown and em dashes', () => {
+  assert.equal(plain('## Options\n**Casa Azul** — ₹14,000 a night\n- pool\n- 6 beds'), 'Options\nCasa Azul, ₹14,000 a night\n• pool\n• 6 beds')
+})
+
+test('a long reply becomes a few short bubbles; a list stays with its lead-in', () => {
+  const b = bubbles('Booked! Table for 2 at 8.\n\nHere are the options:\n\n1. Saffron\n2. Toit\n\nWant me to add it to your calendar?\n\nAlso, it might rain.')
+  assert.deepEqual(b, ['Booked! Table for 2 at 8.', 'Here are the options:\n\n1. Saffron\n2. Toit', 'Want me to add it to your calendar?\n\nAlso, it might rain.'])
+  assert.deepEqual(bubbles('Just one line.'), ['Just one line.'])
+})
+
+test('typing pauses grow with length, capped, and switch off for tests', () => {
+  const before = process.env.IMPULSE_TYPING_DELAY
+  process.env.IMPULSE_TYPING_DELAY = '1'
+  assert.ok(typingPause('ok') < typingPause('a much longer message about the booking details'))
+  assert.equal(typingPause('x'.repeat(5000)), 4000)
+  process.env.IMPULSE_TYPING_DELAY = '0'
+  assert.equal(typingPause('hello'), 0)
+  if (before === undefined) delete process.env.IMPULSE_TYPING_DELAY
+  else process.env.IMPULSE_TYPING_DELAY = before
+})

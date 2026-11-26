@@ -4,8 +4,9 @@
 import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver } from '../gateway/deliver.ts'
-import type { ChannelKind, Outbound } from '../gateway/types.ts'
+import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
+import { bubbles, plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
 
 /** The identity to reach a user on: the channel of their last message, else their chosen channel. */
@@ -66,13 +67,30 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   if (!verdict.ok) return { sent: false, channel: kind, blocked: verdict }
   // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
   if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
-  const { messageId } = await deliver(ch, threadOf(id), message)
-  await messages.add({
-    userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
-    replyTo: message.kind === 'text' ? (message.replyTo ?? null) : null,
-    kind: message.kind, body: message.kind === 'text' ? message.text : message.kind === 'reaction' ? message.emoji : message.kind === 'voice_note' ? message.transcript : null,
-    meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}) }, taskId: o.taskId ?? null,
-  })
+  // A chat reply goes out like a person texting: plain text, a few short bubbles,
+  // a typing indicator and a pause before each one.
+  const parts: Outbound[] = message.kind === 'text' && !message.attachments?.length
+    ? bubbles(message.text).map((text, n) => ({ ...message, text, ...(n > 0 ? { replyTo: undefined } : {}) }))
+    : message.kind === 'text' ? [{ ...message, text: plain(message.text) }] : [message]
+  const typer = ch as Channel & { typing?: (id: string) => Promise<void> }
+  let messageId = ''
+  for (const part of parts) {
+    if (part.kind === 'text' && typer.typing) {
+      const pause = typingPause(part.text)
+      if (pause) {
+        const target = kind === 'whatsapp' ? (await messages.lastInboundProviderId(user.id, 'whatsapp')) : threadOf(id)
+        if (target) await typer.typing(target)
+        await new Promise((r) => setTimeout(r, pause))
+      }
+    }
+    messageId = (await deliver(ch, threadOf(id), part)).messageId
+    await messages.add({
+      userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
+      replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
+      kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
+      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}) }, taskId: o.taskId ?? null,
+    })
+  }
   await users.touch(user.id, 'agent')
   return { sent: true, messageId, channel: kind }
 }

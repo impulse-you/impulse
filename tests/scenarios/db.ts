@@ -1,3 +1,4 @@
+process.env.IMPULSE_TYPING_DELAY ??= '0' // no typing pauses in tests
 // Scenarios run in their own database (SCENARIO_DATABASE_URL, default
 // impulse_scenarios), so unit tests running at the same
 // time cannot wipe it. Import before anything that touches the database.

@@ -96,6 +96,10 @@ export const messages = {
   async hasNoticeToday(userId: string, notice: string, until: Date): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`, gte(t.messages.createdAt, new Date(until.getTime() - 24 * 3600_000)))).limit(1))
   },
+  /** The provider id of the person's last message on a channel (WhatsApp shows typing against it). */
+  async lastInboundProviderId(userId: string, channel: string): Promise<string | undefined> {
+    return first(await orm().select({ p: t.messages.providerId }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'in'))).orderBy(desc(t.messages.createdAt)).limit(1))?.p ?? undefined
+  },
   /** Whether anything was ever sent to the person on a channel. */
   async sentOn(userId: string, channel: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
