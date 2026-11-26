@@ -72,7 +72,15 @@ function requireUser(ctx: Ctx): User {
 }
 
 /** Runs inbound handling after the webhook has been acknowledged. */
+/** A webhook that failed its signature check: say so in the log (path and which headers came, never the body). */
+function refuse(req: IncomingMessage, res: ServerResponse) {
+  const seen = Object.keys(req.headers).filter((h) => /signature|webhook|svix|timestamp/i.test(h)).join(', ')
+  console.warn(`[webhook] refused ${req.url?.split('?')[0]}: bad signature (headers: ${seen || 'none'})`)
+  return json(res, 401, { error: 'bad signature' })
+}
+
 function later(list: Inbound[]) {
+  if (list.length) console.log(`[webhook] ${list[0]!.channel}: ${list.map((e) => e.kind).join(', ')}`)
   for (const e of list) void handleInbound(e).catch((err) => console.error('[inbound]', e.channel, e.id, err))
 }
 
@@ -86,7 +94,7 @@ route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
 })
 
 route('POST', '/api/webhooks/whatsapp', async (req, res, { raw }) => {
-  if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return json(res, 401, { error: 'bad signature' })
+  if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return refuse(req, res)
   json(res, 200, { ok: true })
   later(parseWhatsApp(JSON.parse(raw)))
 })
@@ -110,13 +118,16 @@ function standardHeaders(req: IncomingMessage) {
 }
 
 route('POST', '/api/webhooks/linq', async (req, res, { raw }) => {
-  if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return json(res, 401, { error: 'bad signature' })
+  if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return refuse(req, res)
   json(res, 200, { ok: true })
-  later(parseLinq(JSON.parse(raw)))
+  const body = JSON.parse(raw) as { event_type?: string; type?: string }
+  const parsed = parseLinq(body)
+  if (!parsed.length) console.log(`[webhook] linq: ${body.event_type ?? body.type ?? 'unknown event'} (nothing to act on)`)
+  later(parsed)
 })
 
 route('POST', '/api/webhooks/resend', async (req, res, { raw }) => {
-  if (!config.resend.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.resend.secret)) return json(res, 401, { error: 'bad signature' })
+  if (!config.resend.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.resend.secret)) return refuse(req, res)
   json(res, 200, { ok: true })
   const ev = JSON.parse(raw) as { type: string; data: { email_id: string; to?: string[]; cc?: string[] } }
   if (ev.type !== 'email.received') return
