@@ -147,6 +147,8 @@ model Job {
   attempts  Int       @default(0)
   lockedAt  DateTime? @map("locked_at")
   lockedBy  String?   @map("locked_by")
+  /// Refreshed every 30 s by the worker holding the job; a stale heartbeat means the worker died
+  heartbeatAt DateTime? @map("heartbeat_at")
   doneAt    DateTime? @map("done_at")
   error     String?
   createdAt DateTime  @default(now()) @map("created_at")
@@ -421,4 +423,38 @@ model Usage {
 
   @@id([userId, day])
   @@map("usage")
+}
+
+/// Everything that should wake a user's agent: an inbound message, a timer,
+/// a finished task, a new connection, an initiative check. A wake (agent_turn
+/// job) consumes all of a user's unconsumed events at once, so three quick
+/// texts get one considered reply.
+model Event {
+  id         String    @id
+  userId     String    @map("user_id")
+  /// message | reaction_answer | timer | task_done | task_update | connection | initiative | nudge | agent_message | system
+  kind       String
+  payload    Json
+  createdAt  DateTime  @default(now()) @map("created_at")
+  consumedAt DateTime? @map("consumed_at")
+
+  @@index([userId, consumedAt])
+  @@map("events")
+}
+
+/// Every model call's cost, for the build's spend cap and per-user usage.
+model Spend {
+  id           String   @id
+  userId       String?  @map("user_id")
+  model        String
+  purpose      String
+  inputTokens  Int      @map("input_tokens")
+  outputTokens Int      @map("output_tokens")
+  cacheRead    Int      @default(0) @map("cache_read")
+  cacheWrite   Int      @default(0) @map("cache_write")
+  usd          Float
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("spend")
 }

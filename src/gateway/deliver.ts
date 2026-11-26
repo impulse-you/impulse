@@ -10,6 +10,8 @@ export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): 
       return c.reactions ? message : { kind: 'text', text: message.emoji }
     case 'voice_note':
       return c.voiceNotes ? message : { kind: 'text', text: message.transcript }
+    case 'contact_card':
+      return message
     case 'text': {
       const out: Outbound = { kind: 'text', text: message.text }
       if (message.replyTo && c.threadedReplies) out.replyTo = message.replyTo

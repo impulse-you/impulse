@@ -1,0 +1,180 @@
+// WhatsApp Cloud API. Inbound: the messages webhook (text, media, voice
+// notes, location, reactions, button replies, system messages). Outbound:
+// text, threaded replies (context.message_id), reactions, media by link, and
+// authentication templates for sign-in codes.
+//
+// Users are matched by phone number and by BSUID (`user_id`): Meta withholds
+// the number for users with WhatsApp usernames. A threadId is the user's
+// number, or "bsuid:<BSUID>" when no number was shared.
+import { CAPABILITIES, type Attachment, type Channel, type Inbound, type Outbound } from '../types.ts'
+
+const GRAPH = 'https://graph.facebook.com/v23.0'
+
+export interface WhatsAppConfig {
+  token: string
+  phoneNumberId: string
+  fetch?: typeof fetch
+}
+
+type Json = Record<string, any>
+
+/** Turns one webhook body into inbound events (statuses are ignored). */
+export function parseWhatsApp(body: Json): Inbound[] {
+  const out: Inbound[] = []
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field === 'calls') {
+        for (const c of change.value?.calls ?? []) {
+          if (c.event !== 'connect' || c.direction !== 'USER_INITIATED') continue
+          const from = c.from ?? ''
+          out.push({ id: `call:${c.id}`, channel: 'whatsapp', from, ...(c.from_user_id ? { bsuid: c.from_user_id } : {}), threadId: from || `bsuid:${c.from_user_id}`, at: new Date(Number(c.timestamp) * 1000), kind: 'call', callId: c.id, ...(c.session?.sdp ? { sdp: c.session.sdp } : {}) })
+        }
+        continue
+      }
+      if (change.field !== 'messages') continue
+      const v = change.value ?? {}
+      const to = v.metadata?.phone_number_id as string | undefined
+      const contacts: Json[] = v.contacts ?? []
+      for (const m of v.messages ?? []) {
+        const contact = contacts.find((c) => (m.from && c.wa_id === m.from) || (m.from_user_id && c.user_id === m.from_user_id)) ?? contacts[0] ?? {}
+        const from: string = m.from ? `+${String(m.from).replace(/^\+/, '')}` : ''
+        const bsuid: string | undefined = m.from_user_id ?? contact.user_id
+        const base = {
+          id: m.id as string,
+          channel: 'whatsapp' as const,
+          from,
+          ...(bsuid ? { bsuid } : {}),
+          ...(contact.profile?.name ? { profileName: contact.profile.name as string } : {}),
+          ...(to ? { to } : {}),
+          threadId: from || `bsuid:${bsuid}`,
+          at: new Date(Number(m.timestamp) * 1000),
+        }
+        const replyTo: string | undefined = m.context?.id
+        const media = (kind: string): Attachment => ({ url: `wa-media:${m[kind].id}`, mime: m[kind].mime_type ?? 'application/octet-stream', ...(m[kind].filename ? { name: m[kind].filename } : {}) })
+        switch (m.type) {
+          case 'text':
+            out.push({ ...base, kind: 'text', text: m.text.body, ...(replyTo ? { replyTo } : {}) })
+            break
+          case 'button':
+            out.push({ ...base, kind: 'text', text: m.button.text, ...(replyTo ? { replyTo } : {}) })
+            break
+          case 'interactive': {
+            const r = m.interactive?.button_reply ?? m.interactive?.list_reply
+            if (r) out.push({ ...base, kind: 'text', text: r.title, ...(replyTo ? { replyTo } : {}) })
+            break
+          }
+          case 'reaction':
+            if (m.reaction?.emoji) out.push({ ...base, kind: 'reaction', emoji: m.reaction.emoji, target: m.reaction.message_id })
+            break
+          case 'audio':
+            if (m.audio?.voice) out.push({ ...base, kind: 'voice_note', audio: media('audio') })
+            else out.push({ ...base, kind: 'text', text: '', attachments: [media('audio')] })
+            break
+          case 'image':
+          case 'video':
+          case 'document':
+          case 'sticker':
+            out.push({ ...base, kind: 'text', text: m[m.type].caption ?? '', attachments: [media(m.type)], ...(replyTo ? { replyTo } : {}) })
+            break
+          case 'location':
+            out.push({ ...base, kind: 'location', lat: m.location.latitude, lon: m.location.longitude })
+            break
+          case 'system':
+            if (m.system?.type === 'user_changed_number' || m.system?.type === 'user_changed_user_id') {
+              out.push({
+                ...base,
+                ...(m.system.user_id ? { bsuid: m.system.user_id } : {}),
+                kind: 'identity_changed',
+                ...(m.system.previous_user_id ? { previousBsuid: m.system.previous_user_id } : {}),
+                ...(m.system.wa_id ? { newFrom: `+${m.system.wa_id}` } : {}),
+              })
+            }
+            break
+        }
+      }
+    }
+  }
+  return out
+}
+
+function recipient(threadId: string): Json {
+  return threadId.startsWith('bsuid:') ? { recipient: threadId.slice(6) } : { to: threadId.replace(/^\+/, '') }
+}
+
+export class WhatsAppChannel implements Channel {
+  readonly kind = 'whatsapp' as const
+  readonly capabilities = CAPABILITIES.whatsapp
+  private readonly f: typeof fetch
+  private readonly cfg: WhatsAppConfig
+  constructor(cfg: WhatsAppConfig) {
+    this.cfg = cfg
+    this.f = cfg.fetch ?? fetch
+  }
+
+  private async post(path: string, body: Json): Promise<Json> {
+    const r = await this.f(`${GRAPH}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.cfg.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const data = (await r.json()) as Json
+    if (!r.ok) throw new Error(`WhatsApp ${path} ${r.status}: ${data.error?.message ?? JSON.stringify(data)}`)
+    return data
+  }
+
+  async send(threadId: string, m: Outbound): Promise<{ messageId: string }> {
+    const base = { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient(threadId) }
+    let body: Json
+    switch (m.kind) {
+      case 'text':
+        if (m.attachments?.length) {
+          const a = m.attachments[0]!
+          const type = a.mime.startsWith('image/') ? 'image' : a.mime.startsWith('video/') ? 'video' : a.mime.startsWith('audio/') ? 'audio' : 'document'
+          body = { ...base, type, [type]: { link: a.url, ...(type !== 'audio' && m.text ? { caption: m.text } : {}), ...(type === 'document' && a.name ? { filename: a.name } : {}) } }
+        } else body = { ...base, type: 'text', text: { body: m.text, preview_url: true } }
+        if (m.replyTo) body.context = { message_id: m.replyTo }
+        break
+      case 'reaction':
+        body = { ...base, type: 'reaction', reaction: { message_id: m.target, emoji: m.emoji } }
+        break
+      case 'voice_note':
+        body = { ...base, type: 'audio', audio: { link: m.audio.url } }
+        break
+      case 'contact_card':
+        return { messageId: '' }
+    }
+    const data = await this.post(`${this.cfg.phoneNumberId}/messages`, body)
+    return { messageId: data.messages?.[0]?.id ?? '' }
+  }
+
+  /** Marks a message read and shows the typing indicator while the agent works. */
+  async typing(messageId: string): Promise<void> {
+    await this.post(`${this.cfg.phoneNumberId}/messages`, { messaging_product: 'whatsapp', status: 'read', message_id: messageId, typing_indicator: { type: 'text' } }).catch(() => {})
+  }
+
+  /** Downloads inbound media (wa-media:<id>) with the access token. */
+  async media(ref: string): Promise<{ data: Uint8Array; mime: string }> {
+    const id = ref.replace(/^wa-media:/, '')
+    const meta = (await (await this.f(`${GRAPH}/${id}`, { headers: { authorization: `Bearer ${this.cfg.token}` } })).json()) as Json
+    const r = await this.f(meta.url, { headers: { authorization: `Bearer ${this.cfg.token}` } })
+    return { data: new Uint8Array(await r.arrayBuffer()), mime: meta.mime_type ?? 'application/octet-stream' }
+  }
+
+  /** Sends a sign-in code with an approved authentication template (copy-code button). */
+  async sendCode(phone: string, code: string, template: string, language = 'en_US'): Promise<string> {
+    const data = await this.post(`${this.cfg.phoneNumberId}/messages`, {
+      messaging_product: 'whatsapp',
+      to: phone.replace(/^\+/, ''),
+      type: 'template',
+      template: {
+        name: template,
+        language: { code: language },
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: code }] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] },
+        ],
+      },
+    })
+    return data.messages?.[0]?.id ?? ''
+  }
+}

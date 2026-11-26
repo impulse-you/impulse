@@ -24,7 +24,13 @@ export class FakeChannel implements Channel {
   transcript(threadId: string): string[] {
     return this.sent
       .filter((s) => s.threadId === threadId)
-      .map((s) => (s.message.kind === 'text' ? s.message.text : s.message.kind === 'reaction' ? s.message.emoji : `[voice] ${s.message.transcript}`))
+      .map((s) => {
+        const m = s.message
+        if (m.kind === 'text') return m.text
+        if (m.kind === 'reaction') return m.emoji
+        if (m.kind === 'voice_note') return `[voice] ${m.transcript}`
+        return '[contact card]'
+      })
   }
 
   private base(from: string, threadId?: string) {

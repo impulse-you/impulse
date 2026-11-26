@@ -1,0 +1,158 @@
+// The one place Impulse calls Claude.
+//
+// - One run is an append-only conversation: each response's content goes back
+//   verbatim, thinking blocks included (Claude Opus 5.5 binds its reasoning to
+//   the exact prefix; editing earlier turns would invalidate it). A new job
+//   starts a new conversation from stored text, never a replay of old
+//   reasoning, so nothing earlier is ever edited.
+// - Every call's cost is written to the spend ledger, and calls stop at the
+//   spend cap (IMPULSE_SPEND_CAP_USD, default 40).
+// - Refusals fall back server-side to the model Anthropic recommends; a
+//   pause_turn is continued; max_tokens is reported, not silently truncated.
+import Anthropic from '@anthropic-ai/sdk'
+import { config, need } from '../config.ts'
+import { spend } from '../db/repo.ts'
+
+let client: Anthropic | undefined
+function anthropic(): Anthropic {
+  client ??= new Anthropic({ apiKey: need('ANTHROPIC_API_KEY') })
+  return client
+}
+
+/** US$ per million tokens: input, output, cache read, cache write (5 min). */
+const PRICES: Record<string, [number, number, number, number]> = {
+  'claude-opus-5-5': [4, 20, 0.2, 5],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
+}
+
+export function costOf(model: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
+  const [i, o, cr, cw] = PRICES[model] ?? PRICES['claude-opus-5-5']!
+  return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + (u.cache_creation_input_tokens ?? 0) * cw) / 1e6
+}
+
+export class SpendCapReached extends Error {}
+
+export const spendCapUsd = () => Number(process.env.IMPULSE_SPEND_CAP_USD ?? 40)
+
+async function checkCap() {
+  const total = await spend.total()
+  if (total >= spendCapUsd()) throw new SpendCapReached(`spend cap of US$${spendCapUsd()} reached (spent US$${total.toFixed(2)})`)
+}
+
+export interface Tool<I = Record<string, unknown>> {
+  name: string
+  description: string
+  input_schema: Record<string, unknown>
+  /** Returns text (or content blocks) for the model; throw to report an error to it. */
+  run(input: I): Promise<string | Anthropic.Beta.BetaToolResultBlockParam['content']>
+}
+
+export interface RunOptions {
+  userId?: string | null
+  purpose: string
+  model?: string
+  system: string | Anthropic.Beta.BetaTextBlockParam[]
+  tools: Tool[]
+  /** The opening user content of this run. */
+  input: string | Anthropic.Beta.BetaContentBlockParam[]
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  maxTurns?: number
+  /** Stop the loop early, after the tool calls of the current turn (e.g. the agent ended its turn). */
+  shouldStop?: () => boolean
+}
+
+export interface RunResult {
+  text: string
+  stopReason: string
+  turns: number
+  usd: number
+  refused?: boolean
+}
+
+const BETAS = ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01']
+
+/** Runs the model with tools until it stops calling them. */
+export async function runAgent(o: RunOptions): Promise<RunResult> {
+  const model = o.model ?? config.models.main
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: o.input }]
+  const toolDefs = o.tools.map((t, i) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
+    // Cache everything up to the last tool definition: identical on every call.
+    ...(i === o.tools.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
+  }))
+  const system = typeof o.system === 'string' ? [{ type: 'text' as const, text: o.system, cache_control: { type: 'ephemeral' as const } }] : o.system
+  let usd = 0
+  let turns = 0
+  let last: Anthropic.Beta.BetaMessage | undefined
+  const max = o.maxTurns ?? 30
+  while (turns < max) {
+    await checkCap()
+    turns++
+    const params = {
+      model,
+      max_tokens: 16000,
+      betas: BETAS,
+      system,
+      tools: toolDefs,
+      messages,
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+      output_config: { effort: o.effort ?? 'medium' },
+      fallbacks: 'default',
+      cache_control: { type: 'ephemeral' },
+    }
+    last = (await anthropic().beta.messages.create(params as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming)) as Anthropic.Beta.BetaMessage
+    const cost = costOf(last.model ?? model, last.usage)
+    usd += cost
+    await spend.add({
+      userId: o.userId ?? null,
+      model: last.model ?? model,
+      purpose: o.purpose,
+      inputTokens: last.usage.input_tokens,
+      outputTokens: last.usage.output_tokens,
+      cacheRead: last.usage.cache_read_input_tokens ?? 0,
+      cacheWrite: last.usage.cache_creation_input_tokens ?? 0,
+      usd: cost,
+    })
+    messages.push({ role: 'assistant', content: last.content as Anthropic.Beta.BetaContentBlockParam[] })
+    if (last.stop_reason === 'refusal') return { text: '', stopReason: 'refusal', turns, usd, refused: true }
+    if (last.stop_reason === 'pause_turn') continue
+    if (last.stop_reason !== 'tool_use') break
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
+    for (const block of last.content) {
+      if (block.type !== 'tool_use') continue
+      const tool = o.tools.find((t) => t.name === block.name)
+      try {
+        if (!tool) throw new Error(`unknown tool ${block.name}`)
+        const out = await tool.run(block.input as Record<string, unknown>)
+        results.push({ type: 'tool_result', tool_use_id: block.id, content: out })
+      } catch (err) {
+        results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    messages.push({ role: 'user', content: results })
+    if (o.shouldStop?.()) break
+  }
+  const text = (last?.content ?? []).filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n').trim()
+  return { text, stopReason: last?.stop_reason ?? 'none', turns, usd }
+}
+
+/** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
+export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
+  await checkCap()
+  const model = o.model ?? config.models.fast
+  const r = (await anthropic().messages.create({
+    model,
+    max_tokens: 2000,
+    system: o.system,
+    messages: [{ role: 'user', content: o.input }],
+    output_config: { format: { type: 'json_schema', schema: o.schema } },
+  } as unknown as Anthropic.MessageCreateParamsNonStreaming)) as Anthropic.Message
+  const cost = costOf(model, r.usage)
+  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+  if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
+  const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
+  return JSON.parse(text) as T
+}

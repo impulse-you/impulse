@@ -3,7 +3,7 @@
 // ones; nothing above the gateway knows which channel it is talking to,
 // except through `capabilities`.
 
-export type ChannelKind = 'imessage' | 'whatsapp' | 'sms' | 'email'
+export type ChannelKind = 'imessage' | 'whatsapp' | 'sms' | 'telegram' | 'email'
 
 export interface Attachment {
   url: string
@@ -15,8 +15,18 @@ interface InboundBase {
   /** The provider's id for this event; used to drop duplicates. */
   id: string
   channel: ChannelKind
-  /** Sender: E.164 phone number, or an email address on the email channel. */
+  /**
+   * Sender's id on the channel: E.164 number (iMessage, SMS, WhatsApp), Telegram
+   * chat id, or email address. Empty on WhatsApp when the user has a username
+   * and Meta withholds the number; then `bsuid` identifies them.
+   */
   from: string
+  /** WhatsApp business-scoped user id (always sent by Meta). */
+  bsuid?: string
+  /** The sender's display name, when the channel shares it. */
+  profileName?: string
+  /** Which of Impulse's lines/numbers/bots/addresses the message was sent to. */
+  to?: string
   /** The conversation. One per user per channel, or one per group chat. */
   threadId: string
   /** Set when the thread is a group chat. */
@@ -30,11 +40,17 @@ export type Inbound =
   | (InboundBase & { kind: 'voice_note'; audio: Attachment })
   | (InboundBase & { kind: 'location'; lat: number; lon: number })
   | (InboundBase & { kind: 'member_joined'; member: string })
+  /** WhatsApp: the user changed number, so their BSUID changed too. */
+  | (InboundBase & { kind: 'identity_changed'; previousBsuid?: string; newFrom?: string })
+  /** A call arriving (WhatsApp calling or the phone number). */
+  | (InboundBase & { kind: 'call'; callId: string; sdp?: string })
 
 export type Outbound =
   | { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; effect?: 'confetti' | 'loud' }
   | { kind: 'reaction'; emoji: string; target: string }
   | { kind: 'voice_note'; audio: Attachment; transcript: string }
+  /** iMessage: share Impulse's contact card. Elsewhere it degrades to nothing. */
+  | { kind: 'contact_card' }
 
 export interface Capabilities {
   reactions: boolean
@@ -56,5 +72,6 @@ export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
   imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true },
   whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
   sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false },
+  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
 }

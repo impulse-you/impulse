@@ -1,0 +1,56 @@
+// Cloudflare R2 (S3-compatible) for browser profiles, memory exports,
+// generated pages and encrypted files between agents.
+import { AwsClient } from 'aws4fetch'
+import { config, need } from '../config.ts'
+import type { ProfileStore } from '../computer/e2b.ts'
+
+let client: AwsClient | undefined
+
+function r2(): AwsClient {
+  client ??= new AwsClient({
+    accessKeyId: need('R2_ACCESS_KEY_ID'),
+    secretAccessKey: need('R2_SECRET_ACCESS_KEY'),
+    service: 's3',
+    region: 'auto',
+  })
+  return client
+}
+
+function url(key: string): string {
+  return `https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
+}
+
+export async function putObject(key: string, body: Uint8Array | string, contentType = 'application/octet-stream', meta: Record<string, string> = {}) {
+  const headers: Record<string, string> = { 'content-type': contentType }
+  for (const [k, v] of Object.entries(meta)) headers[`x-amz-meta-${k}`] = v
+  const r = await r2().fetch(url(key), { method: 'PUT', body: typeof body === 'string' ? body : new Blob([new Uint8Array(body)]), headers })
+  if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
+}
+
+export async function getObject(key: string): Promise<{ data: Uint8Array; meta: Record<string, string>; contentType: string } | undefined> {
+  const r = await r2().fetch(url(key))
+  if (r.status === 404) return undefined
+  if (!r.ok) throw new Error(`R2 get ${key} failed: ${r.status}`)
+  const meta: Record<string, string> = {}
+  r.headers.forEach((v, k) => {
+    if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
+  })
+  return { data: new Uint8Array(await r.arrayBuffer()), meta, contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
+}
+
+export async function deleteObject(key: string) {
+  const r = await r2().fetch(url(key), { method: 'DELETE' })
+  if (!r.ok && r.status !== 404) throw new Error(`R2 delete ${key} failed: ${r.status}`)
+}
+
+/** Chrome profiles of each user's primary browser, kept in R2. */
+export class R2ProfileStore implements ProfileStore {
+  async get(userId: string) {
+    const o = await getObject(`profiles/${userId}.tgz`)
+    if (!o) return undefined
+    return { data: o.data, savedAt: new Date(Number(o.meta['saved-at'] ?? 0)) }
+  }
+  async put(userId: string, data: Uint8Array, savedAt: Date) {
+    await putObject(`profiles/${userId}.tgz`, data, 'application/gzip', { 'saved-at': String(savedAt.getTime()) })
+  }
+}
