@@ -69,15 +69,20 @@ async function findUser(e: Inbound): Promise<User | undefined> {
   return undefined
 }
 
-/** Telegram: "/start <token>" from the sign-up page's Telegram button links the chat. */
-async function linkTelegram(e: Inbound): Promise<User | undefined> {
-  if (e.channel !== 'telegram' || e.kind !== 'text') return undefined
-  const m = e.text.match(/^\/start\s+(\S+)/)
+/**
+ * Links a chat to an account with a one-time token: Telegram's "/start
+ * <token>" from the channel step, or "Connect <token>" sent from another
+ * WhatsApp number on the connect-WhatsApp page (R1.11).
+ */
+async function linkByToken(e: Inbound): Promise<User | undefined> {
+  if (e.kind !== 'text') return undefined
+  const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/^connect\s+([\w-]{20,})$/i)
   if (!m) return undefined
   const link = await findLink(m[1]!)
-  if (!link || link.purpose !== 'connect_telegram' || !(await useLink(m[1]!))) return undefined
-  await identities.upsert(link.userId, 'telegram', e.from)
-  return users.byId(link.userId)
+  const ok = link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
+  if (!ok || !(await useLink(m[1]!))) return undefined
+  await identities.upsert(link!.userId, e.channel, e.from || `bsuid:${e.bsuid}`, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+  return users.byId(link!.userId)
 }
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'text/csv': 'csv' }
@@ -121,7 +126,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   let user = await findUser(e)
   let linked = false
   if (!user) {
-    user = await linkTelegram(e)
+    user = await linkByToken(e)
     linked = !!user
   }
   if (e.kind === 'call') {
@@ -162,6 +167,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     taskId: null,
   })
   await users.touch(user.id, 'user')
+  if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
   // Typing indicator while the agent thinks.
   const ch = deps.channel(e.channel) as (Channel & { typing?: (id: string) => Promise<void> }) | undefined

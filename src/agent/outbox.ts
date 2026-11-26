@@ -64,6 +64,8 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     ...(o.userScheduled ? { userScheduled: true } : {}),
   })
   if (!verdict.ok) return { sent: false, channel: kind, blocked: verdict }
+  // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
+  if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
   const { messageId } = await deliver(ch, threadOf(id), message)
   await messages.add({
     userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,

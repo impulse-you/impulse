@@ -143,6 +143,15 @@ export const vault = {
     return v
   },
 
+  /** Adds or replaces fields of a login (e.g. an authenticator key the agent enrolled). */
+  async setFields(userId: string, id: string, extra: Record<string, string>) {
+    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section }).from(vaultItems).where(mine(userId, id))
+    if (!row) throw new VaultError('No such vault item.')
+    const fields = { ...(await unseal<Record<string, string>>(row.sealed, aad(userId, id))), ...extra }
+    if (fields.totp_secret) totp(fields.totp_secret)
+    await orm().update(vaultItems).set({ sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
+  },
+
   /** A strong password for an account the agent creates; saved as an Agent item. */
   async newAgentLogin(userId: string, label: string, site: string, username: string): Promise<{ id: string; password: string }> {
     const password = randomBytes(18).toString('base64url').slice(0, 20) + 'a1!'

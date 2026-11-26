@@ -12,6 +12,8 @@ import { Vault } from './routes/vault'
 import { Connections } from './routes/connections'
 import { Secure } from './routes/secure'
 import { ConnectLink } from './routes/connect-link'
+import { ConnectWhatsApp } from './routes/connect-whatsapp'
+import { Shortcut } from './routes/shortcut'
 import { WorkspaceShell } from './components/shell'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
@@ -23,6 +25,8 @@ const profile = createRoute({ getParentRoute: () => root, path: '/profile', comp
 const getStarted = createRoute({ getParentRoute: () => root, path: '/get-started', component: GetStarted })
 const secure = createRoute({ getParentRoute: () => root, path: '/s/$token', component: Secure })
 const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$token', component: ConnectLink })
+const connectWa = createRoute({ getParentRoute: () => root, path: '/connect/whatsapp', component: ConnectWhatsApp })
+const shortcut = createRoute({ getParentRoute: () => root, path: '/shortcut', component: Shortcut })
 const invite = createRoute({ getParentRoute: () => root, path: '/invite/$code', component: Invite })
 const workspace = createRoute({
   getParentRoute: () => root,
@@ -38,7 +42,7 @@ const settings = createRoute({ getParentRoute: () => workspace, path: '/settings
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections])])
 export const router = createRouter({ routeTree, defaultPreload: 'intent' })
 
 declare module '@tanstack/react-router' {

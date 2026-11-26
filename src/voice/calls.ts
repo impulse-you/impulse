@@ -146,6 +146,21 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   return c!.id
 }
 
+/** Impulse phones the person, only for something urgent (R9.8). */
+export async function callPerson(u: User, reason: string): Promise<string> {
+  const t = config.twilio
+  if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
+  const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: u.phone, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
+  const twiml = `<Response><Dial><Sip>${sipUri({ 'X-Impulse-Call': c!.id }).replace(/&/g, '&amp;')}</Sip></Dial></Response>`
+  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
+    method: 'POST',
+    headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ To: u.phone, From: t.from, Twiml: twiml, TimeLimit: '900' }),
+  })
+  if (!r.ok) throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  return c!.id
+}
+
 // ---- OpenAI calls ----------------------------------------------------------
 
 export async function acceptSip(openaiCallId: string, plan: CallPlan) {
@@ -212,8 +227,8 @@ export async function onIncomingSip(data: { call_id: string; sip_headers?: Array
     const [c] = await orm().select().from(calls).where(eq(calls.id, ours))
     const u = c?.userId ? await users.byId(c.userId) : undefined
     if (!c || !u) return rejectSip(data.call_id, 404)
-    const p = JSON.parse(c.purpose ?? '{}') as { purpose: string; details: string; replyTo: string | null }
-    const plan = conciergePlan(u, c.id, p.purpose, p.details, p.replyTo)
+    const p = JSON.parse(c.purpose ?? '{}') as { purpose: string; details: string; replyTo: string | null; person?: boolean; reason?: string }
+    const plan = p.person ? { ...personCallPlan(u, c.id, 'phone'), instructions: `${personCallPlan(u, c.id, 'phone').instructions}\nYou called them because: ${p.reason}. Say that first, briefly.` } : conciergePlan(u, c.id, p.purpose, p.details, p.replyTo)
     await acceptSip(data.call_id, plan)
     await orm().update(calls).set({ status: 'connected' }).where(eq(calls.id, c.id))
     void control(data.call_id, plan)

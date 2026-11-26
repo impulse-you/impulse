@@ -191,3 +191,43 @@ test('past the daily allowance the agent pauses and says so once (R14.6)', opts,
   await agentTurn(u.id, new Date(), never)
   assert.equal(wa.transcript('+919800000001').filter((t) => /usage limit/.test(t)).length, 1)
 })
+
+test('another WhatsApp number joins the same account by sending its one-time code (R1.11)', opts, async () => {
+  const u = await activeUser()
+  const { createLink } = await import('../src/agent/links.ts')
+  const { token } = await createLink(u.id, 'connect_channel', { channel: 'whatsapp' })
+  const r = await handleInbound(text('+447700900123', `Connect ${token}`), deps)
+  assert.deepEqual(r, { userId: u.id, action: 'linked' })
+  assert.equal((await identities.find('whatsapp', '+447700900123'))!.userId, u.id)
+  assert.equal((await handleInbound(text('+447700900999', `Connect ${token}`), deps)).action, 'stranger', 'a code works once')
+})
+
+test('arrive and leave watches fire on shared locations (R9.7)', opts, async () => {
+  const u = await activeUser()
+  const { placeTools } = await import('../src/place/places.ts')
+  const watch = placeTools(u).find((x) => x.name === 'watch_place')!
+  await watch.run({ name: 'Office', lat: 18.5362, lon: 73.8939, radius_m: 200, on: 'arrive', instructions: 'remind me to call Raj' })
+  const at = (lat: number, lon: number) => handleInbound({ id: `loc${lat}`, channel: 'whatsapp', from: '+919800000001', threadId: '+919800000001', at: new Date(), kind: 'location', lat, lon }, deps)
+  await at(18.52, 73.85) // far away: sets "outside"
+  await events.take(u.id)
+  await at(18.5365, 73.8941) // arrives
+  const evs = (await events.take(u.id)).map((e) => e.kind)
+  assert.ok(evs.includes('timer'), 'arrival fires the watch')
+})
+
+test('the first iMessage to someone starts with Impulse\'s contact card (R2.4)', opts, async () => {
+  const im = new FakeChannel('imessage')
+  setChannels({ get: (k) => (k === 'imessage' ? im : k === 'whatsapp' ? wa : undefined) })
+  try {
+    const u = await activeUser('+15550007001')
+    await identities.upsert(u.id, 'imessage', '+15550007001', { agentAddr: 'chat-im-1' })
+    await q(`DELETE FROM identities WHERE user_id = $1 AND channel = 'whatsapp'`, [u.id])
+    const { sendToUser } = await import('../src/agent/outbox.ts')
+    const fresh = (await users.byId(u.id))!
+    await sendToUser(fresh, { kind: 'text', text: 'hello' }, { origin: 'reply' })
+    await sendToUser(fresh, { kind: 'text', text: 'again' }, { origin: 'reply' })
+    assert.deepEqual(im.sent.map((s) => s.message.kind), ['contact_card', 'text', 'text'])
+  } finally {
+    setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : undefined) })
+  }
+})

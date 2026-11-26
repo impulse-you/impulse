@@ -35,7 +35,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | built | `scripts/passkey-check.ts` (virtual authenticator: set up in Settings, then sign in with it) |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
-| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
+| R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | built | `tests/core.test.ts` (another number joins by its one-time code); page `/connect/whatsapp` |
 | R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | built | `tests/core.test.ts` (fixed three-message reply, then a short one) |
 | R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | built | Invites popup + `/api/invites`, `get_invite_link` tool; states in `web/src/routes/invite.tsx` |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
@@ -48,14 +48,14 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | built | `src/agent/context.ts` first-conversation brief (intro, examples, invite link, first hand-off, connect email) |
 | R2.2 | Short replies; a reaction can be the whole reply | todo | |
 | R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
-| R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
+| R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | built | `tests/core.test.ts` (contact card first); tapbacks, effects, threaded replies in `src/gateway/adapters/linq.ts` |
 | R2.12 | Telegram as a channel alongside iMessage, WhatsApp and SMS | todo | |
-| R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | todo | |
+| R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | built | Settings → iCloud email; links the address as an iMessage identity |
 | R2.5 | Voice notes in, any language | live | live: Hindi voice note transcribed exactly (`src/voice/speech.ts`); inbound transcription in `src/gateway/inbound.ts` |
 | R2.6 | Voice notes out, in the user's language and chosen accent | live | live: OGG/Opus speech in Hindi (`send_voice_note`, style sets language and accent) |
 | R2.7 | Replies in the user's language and remembers it | built | `set_language` tool; language in every context; prompt: reply in their language |
 | R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
-| R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
+| R2.9 | iPhone Action Button shortcut: press, speak, sent | built | Page `/shortcut` (Shortcuts: Dictate Text → Send Message to the Impulse line; assign to the Action Button) |
 | R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | todo | |
 | R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | built | `tests/attachments.test.ts`: kept in R2; images and PDFs shown to the model; tasks fetch any file with `get_attachment` |
 
@@ -91,7 +91,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R5.2 | A missing login triggers a request-scoped secure link to a web form on the signed-in workspace (sign in first if needed); fields: site name, websites, username, password, add authenticator; credentials are never typed in chat | built | `tests/vault.test.ts` (sign-in required, works once, resumes the task) |
 | R5.3 | Secrets never enter model context or logs | built | `tests/safety.test.ts` (an echoing page never shows the secret), `tests/vault.test.ts`; logins only fill on their own sites |
 | R5.4 | Authenticator codes generated from setup keys in the vault | built | `tests/vault.test.ts` (RFC 6238 vector) |
-| R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
+| R5.5 | The agent can enrol itself as the authenticator on supported services | built | `tests/enrol.test.ts` (setup key saved to the vault unseen; codes generated after) |
 | R5.6 | Sign-in codes read from the connected inbox | built | `find_sign_in_code` (Gmail) |
 | R5.7 | Otherwise it asks the user for the code in chat | built | `src/agent/prompts.ts` (codes asked in chat, as Instinct does) |
 | R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | todo | |
@@ -150,8 +150,8 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 | R9.4 | Follow-up loops: keeps chasing until answered | todo | |
 | R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | todo | |
 | R9.6 | Reminders, one-off and recurring | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` |
-| R9.7 | Location sharing; arrive and leave triggers; location history questions | todo | |
-| R9.8 | Phones the user only for urgent things | todo | |
+| R9.7 | Location sharing; arrive and leave triggers; location history questions | built | `tests/core.test.ts` (arrive trigger); `location_history`, `watch_place` |
+| R9.8 | Phones the user only for urgent things | built | `call_person` (urgent only; reviewed by the monitor); US numbers |
 
 ## R10. Trusted people: agent to agent (Phase 3)
 

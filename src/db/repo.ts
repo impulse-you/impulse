@@ -96,6 +96,10 @@ export const messages = {
   async hasNoticeToday(userId: string, notice: string, until: Date): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`, gte(t.messages.createdAt, new Date(until.getTime() - 24 * 3600_000)))).limit(1))
   },
+  /** Whether anything was ever sent to the person on a channel. */
+  async sentOn(userId: string, channel: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
+  },
   /** Whether the person wrote anything after a time. */
   async inboundAfter(userId: string, after: Date): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), sql`${t.messages.createdAt} > ${after}`)).limit(1))

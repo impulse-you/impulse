@@ -7,7 +7,7 @@ import { secureLinks } from '../db/schema.ts'
 import { hashToken, newToken } from '../web/tokens.ts'
 import { appLink } from './outbox.ts'
 
-export type LinkPurpose = 'login' | 'card' | 'personal' | 'purchase_confirm' | 'connect_telegram' | 'connect'
+export type LinkPurpose = 'login' | 'card' | 'personal' | 'purchase_confirm' | 'connect_telegram' | 'connect_channel' | 'connect'
 
 export async function createLink(userId: string, purpose: LinkPurpose, meta: Record<string, unknown> = {}, o: { channel?: string | null; taskId?: string | null; ttlMs?: number } = {}): Promise<{ token: string; url: string }> {
   const token = newToken()

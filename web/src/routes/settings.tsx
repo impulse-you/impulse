@@ -36,11 +36,13 @@ export function Settings() {
   const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean }>('/usage') })
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editName, setEditName] = useState<string>()
+  const [editIcloud, setEditIcloud] = useState<string>()
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string>()
   if (!me.data) return null
   const { user, numbers, channels } = me.data
   const wa = channels.find((c) => c.channel === 'whatsapp')
+  const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
   const save = async (b: Record<string, unknown>) => {
     await api('/me', b)
     await qc.invalidateQueries({ queryKey: ['me'] })
@@ -68,7 +70,7 @@ export function Settings() {
 
       <Section title="WhatsApp">
         <Row title={wa ? 'Connected' : 'Not connected'} detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
-          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/get-started' })}>
+          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/connect/whatsapp' })}>
             {wa ? 'Change' : 'Connect'}
           </Button>
         </Row>
@@ -86,7 +88,19 @@ export function Settings() {
           )}
         </Row>
         <Row title="Phone" detail={fmt(user.phone)} />
-        <Row title="iCloud email for iMessage" detail="So iMessages you send from your email reach Impulse." />
+        <Row title="iCloud email for iMessage" detail={icloud ?? 'So iMessages you send from your email reach Impulse.'}>
+          {editIcloud === undefined ? (
+            <Button size="sm" variant="outline" onClick={() => setEditIcloud('')}>{icloud ? 'Change' : 'Add'}</Button>
+          ) : (
+            <form className="flex gap-2" onSubmit={async (e) => (e.preventDefault(), await api('/me/icloud', { email: editIcloud }), await qc.invalidateQueries({ queryKey: ['me'] }), setEditIcloud(undefined))}>
+              <Input className="h-9 w-56" type="email" value={editIcloud} onChange={(e) => setEditIcloud(e.target.value)} placeholder="you@icloud.com" autoFocus />
+              <Button size="sm" type="submit">Save</Button>
+            </form>
+          )}
+        </Row>
+        <Row title="Action Button" detail="Press, speak, sent: talk to Impulse from your iPhone's Action Button.">
+          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/shortcut' })}>Set up</Button>
+        </Row>
         <Row
           title="Secure sign-in"
           detail={pk.data?.passkeys.length ? `Passkey set up (${pk.data.passkeys.length})` : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Sign in with a passkey. Available once this device has been signed in for 3 days.'}

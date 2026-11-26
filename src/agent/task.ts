@@ -30,6 +30,8 @@ export interface TaskVault {
   fill: (userId: string) => VaultFill
   /** Makes and saves a password for an account the agent creates (an Agent item). */
   newLogin(userId: string, label: string, site: string, username: string): Promise<{ id: string; password: string }>
+  /** Saves an authenticator setup key into a login (R5.5). */
+  saveTotp(userId: string, itemId: string, secret: string): Promise<void>
   /** Forgets a CVV once its checkout is done. */
   forgetCvv(userId: string, cardId: string): void
 }
@@ -264,6 +266,26 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         }
         session.secrets.add(password)
         return `Password typed and saved as vault item ${id}.`
+      },
+    },
+    {
+      name: 'enrol_authenticator',
+      description: 'When a site shows a two-factor setup key ("can\'t scan the QR code? enter this key"), save it to the person\'s vault login without reading it yourself; then type the current code with fill_from_vault field "totp" to finish setup. From then on you can sign in there on your own.',
+      input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The element showing the setup key (or an otpauth:// link).' }, item_id: { type: 'string' } }, required: ['target', 'item_id'], additionalProperties: false },
+      async run(i) {
+        if (!vault) throw new Error('The vault is not available.')
+        const page = await session.page()
+        const el = locate(page, String(i.target))
+        const raw = (await el.evaluate((n: Element) => (n as HTMLInputElement).value || n.getAttribute('href') || (n as HTMLElement).innerText || '').catch(() => '')).trim()
+        const secret = raw.startsWith('otpauth://') ? raw : (raw.toUpperCase().match(/[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}/)?.[0] ?? '').replace(/[\s-]/g, '')
+        if (secret.length < 16) throw new Error('No setup key found in that element. Look for the text key under "can\'t scan".')
+        await vault.saveTotp(user.id, String(i.item_id), secret)
+        // Hide it from page reads in every form it was shown in.
+        session.secrets.add(secret)
+        session.secrets.add(raw)
+        const spaced = raw.toUpperCase().match(/[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}/)?.[0]
+        if (spaced) session.secrets.add(spaced)
+        return 'Saved to the vault. Now fill_from_vault field "totp" into the code box to confirm.'
       },
     },
     {

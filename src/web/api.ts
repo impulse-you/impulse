@@ -12,6 +12,9 @@ import { config } from '../config.ts'
 import type { User } from '../db/repo.ts'
 import { catalog } from '../connect/catalog.ts'
 import { usage } from '../agent/usage.ts'
+import { identities } from '../db/repo.ts'
+import { numbers } from '../gateway/numbers.ts'
+import { createLink } from '../agent/links.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -64,6 +67,26 @@ route('GET', '/api/connectors', async (_req, res, ctx) => {
   const u = me(ctx)
   const have = await connectedProviders(u.id)
   json(res, 200, { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id) })) })
+})
+
+/** Links an iCloud email so iMessages sent from it reach the agent (R2.13). */
+route('POST', '/api/me/icloud', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const email = String(JSON.parse(ctx.raw || '{}').email ?? '').trim().toLowerCase()
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AuthError('Enter the email you use for iMessage.')
+  await identities.upsert(u.id, 'imessage', email)
+  json(res, 200, { ok: true })
+})
+
+/** "Connect WhatsApp" from another number: a chat link with a one-time code (R1.11). */
+route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const channel = String(JSON.parse(ctx.raw || '{}').channel ?? '')
+  if (channel !== 'whatsapp') throw new AuthError('Only WhatsApp can be connected this way.')
+  const n = await numbers()
+  if (!n.whatsapp) throw new AuthError('WhatsApp is not available yet.', 503)
+  const token = (await createLink(u.id, 'connect_channel', { channel }, { ttlMs: 30 * 60_000 })).token
+  json(res, 200, { link: `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Connect ${token}`)}` })
 })
 
 route('GET', '/api/usage', async (_req, res, ctx) => {

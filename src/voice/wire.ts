@@ -4,7 +4,7 @@ import { route, json } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyStandardWebhook, verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools } from '../agent/turn.ts'
-import { callBusiness, onIncomingSip, onWhatsAppCall, sipUri } from './calls.ts'
+import { callBusiness, callPerson, onIncomingSip, onWhatsAppCall, sipUri } from './calls.ts'
 import { channels } from '../gateway/channels.ts'
 import { orm } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
@@ -48,6 +48,15 @@ async function conciergeOpen(u: User): Promise<boolean> {
 }
 
 addMainTools((user, state) => [
+  {
+    name: 'call_person',
+    description: 'Phone the person, only for something urgent that can\'t wait for a text (a flight cancelled an hour before boarding, a fraud alert, someone needs them now). Never for routine updates.',
+    input_schema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'], additionalProperties: false },
+    async run(i) {
+      if (!user.phone.startsWith('+1')) return 'Phone calls go to US numbers only for now; send an urgent message instead.'
+      return `Calling them (call ${await callPerson(user, String(i.reason))}).`
+    },
+  },
   {
     name: 'call_business',
     description: 'Concierge (US, early access): have an AI voice call a business that only takes phone bookings or requests (restaurant, barber, dentist cancellation list, cable company). React 📞 to the person\'s message while it runs. Give the goal and exactly what may be agreed (times, party size, budget). The result comes back as a finished task.',
