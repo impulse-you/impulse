@@ -225,6 +225,24 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
     },
     {
+      name: 'site_know_how',
+      description: 'Read what you learned on earlier tasks about using a website for this person: how sign-in goes, where things are, what trips you up. Read it before working on a site that has some.',
+      input_schema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s domain, e.g. blinkit.com' } }, required: ['site'], additionalProperties: false },
+      async run(i) {
+        const n = await memory.howTo(user.id, siteKey(String(i.site)))
+        return n ? n.text : 'Nothing saved for that site yet.'
+      },
+    },
+    {
+      name: 'save_site_know_how',
+      description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order.',
+      input_schema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s domain, e.g. blinkit.com' }, text: { type: 'string' } }, required: ['site', 'text'], additionalProperties: false },
+      async run(i) {
+        await memory.saveHowTo(user.id, siteKey(String(i.site)), String(i.text).slice(0, 1200))
+        return 'Saved.'
+      },
+    },
+    {
       name: 'run_command',
       description: 'Run a shell command on the person\'s private Linux computer (Python, Node, LibreOffice, ffmpeg, git available). Use it to build files: spreadsheets, documents, slides, sites, images, data work. Files in /home/user persist.',
       input_schema: { type: 'object', properties: { command: { type: 'string' }, timeout_seconds: { type: 'number' } }, required: ['command'], additionalProperties: false },
@@ -351,9 +369,15 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task)))).flat()]
 }
 
+/** "https://www.Blinkit.com/cart" → "blinkit.com" */
+export function siteKey(site: string): string {
+  return site.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0] ?? ''
+}
+
 async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
   const rules = await memory.rules(user.id)
-  const related = await memory.search(user.id, `${task.title} ${task.instructions ?? ''}`, 12)
+  const related = (await memory.search(user.id, `${task.title} ${task.instructions ?? ''}`, 14)).filter((m) => m.kind !== 'howto').slice(0, 12)
+  const sites = await memory.howToSites(user.id)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date())
   return [
     `Task: ${task.title}`,
@@ -362,6 +386,7 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
     rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',
     related.length ? `\nWhat is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
     vault ? `\nVault (use fill_from_vault with these ids):\n${await vault.list(user.id)}` : '',
+    sites.length ? `\nYou have saved know-how for these sites (read it with site_know_how before working on one): ${sites.join(', ')}` : '',
     task.notes ? `\nYour notes so far:\n${task.notes}` : '',
     resume ? `\nResumed. ${resume}` : '',
   ].filter(Boolean).join('\n')

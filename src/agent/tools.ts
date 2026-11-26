@@ -46,6 +46,9 @@ export function localToDate(s: string, timeZone: string): Date {
   return new Date(guess.getTime() - (shown.getTime() - utcShown.getTime()))
 }
 
+/** Notes of one kind after which the agent is asked to tidy up. */
+export const MEMORY_TIDY_AT = 60
+
 export function mainTools(user: User, state: TurnState): Tool[] {
   const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
@@ -179,7 +182,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
-        return `Remembered (id ${await memory.add(user.id, String(i.kind), String(i.text), str(i.subject))}).`
+        const id = await memory.add(user.id, String(i.kind), String(i.text), str(i.subject))
+        // Memory stays useful when it stays small: past a point, tidy before adding more.
+        const n = await memory.count(user.id, String(i.kind))
+        return n > MEMORY_TIDY_AT
+          ? `Remembered (id ${id}). You now hold ${n} ${i.kind} notes, which is a lot: recall them and merge the ones that overlap or are out of date (update_memory) before saving more.`
+          : `Remembered (id ${id}).`
       },
     },
     {
@@ -197,7 +205,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Search memory and past messages for something (a name, a size, an order, what they said about X).',
       input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
       async run(i) {
-        const m = await memory.search(user.id, String(i.query), 20)
+        const m = (await memory.search(user.id, String(i.query), 24)).filter((x) => x.kind !== 'howto').slice(0, 20)
         const msgs = await messages.search(user.id, String(i.query), 10)
         return [
           m.length ? 'Memory:\n' + m.map((x) => `- [${x.kind}${x.subject ? `: ${x.subject}` : ''}] ${x.text} (id ${x.id})`).join('\n') : 'Memory: nothing.',

@@ -276,6 +276,28 @@ export const memory = {
   /** Observations distilled from connected accounts, newest first. */
   observations: (userId: string, limit = 12) =>
     orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation'))).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit),
+  /** What was learned about using one website (one note per site), or all the sites that have one. */
+  async howTo(userId: string, site: string) {
+    return first(await orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'howto'), eq(t.memoryNotes.subject, site))).limit(1))
+  },
+  async saveHowTo(userId: string, site: string, text: string) {
+    const old = await memory.howTo(userId, site)
+    if (old) await memory.update(userId, old.id, text)
+    else await memory.add(userId, 'howto', text, site)
+  },
+  async howToSites(userId: string): Promise<string[]> {
+    return (await orm().select({ subject: t.memoryNotes.subject }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'howto'))).orderBy(asc(t.memoryNotes.subject))).map((r) => r.subject ?? '').filter(Boolean)
+  },
+  /** How many notes of a kind the person has (to prompt tidying when it grows). */
+  async count(userId: string, kind: string): Promise<number> {
+    return (await orm().select({ id: t.memoryNotes.id }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))).length
+  },
+  /** Keeps only the newest `keep` notes of a kind (observations pile up from mail and calendar). */
+  async prune(userId: string, kind: string, keep: number) {
+    const old = await orm().select({ id: t.memoryNotes.id }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind))).orderBy(desc(t.memoryNotes.updatedAt)).offset(keep)
+    if (old.length) await orm().delete(t.memoryNotes).where(inArray(t.memoryNotes.id, old.map((o) => o.id)))
+    return old.length
+  },
   /** The latest notes of any kind (for the initiative check). */
   latest: (userId: string, limit = 25) => orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId)).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit),
 }

@@ -74,7 +74,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const ids = await identities.forUser(user.id)
   const rules = await memory.rules(user.id)
   const query = evs.map((e) => String((e.payload as any).text ?? (e.payload as any).title ?? '')).join(' ')
-  const recalled = (await memory.search(user.id, query, 15)).filter((m) => m.kind !== 'rule')
+  const recalled = (await memory.search(user.id, query, 18)).filter((m) => m.kind !== 'rule' && m.kind !== 'howto').slice(0, 15)
   const observations = await memory.observations(user.id, 12)
   const reset = evs.some((e) => e.kind === 'reset')
   const recent = reset ? [] : await messages.recent(user.id, 30)
