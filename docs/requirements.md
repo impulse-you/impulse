@@ -74,7 +74,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R4.1 | Browser automation the user never sees | built | `src/agent/browser.ts`; `tests/paygate.test.ts` (real Chromium) |
+| R4.1 | Browser automation the user never sees | live | live: `scripts/live-task.ts` (real task in the E2B browser via the Indian proxy); `src/agent/browser.ts`; `tests/paygate.test.ts` (real Chromium) |
 | R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | live | live: `npm run e2b:spike` (logins restored after loss) |
 | R4.3 | Up to five browsers at once per user, sharing the same logins | live | live: `npm run e2b:spike` (forks carry logins) |
 | R4.4 | Creates accounts and fills forms | todo | |

@@ -22,7 +22,9 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Fixes: Postgres timestamps now UTC; a failed turn keeps its events; an exhausted wake no longer blocks new ones.
 - Decisions: the workspace follows Instinct's app stack (React SPA: Vite, TanStack, shadcn/ui, Tailwind, Lucide) served by our Node server; LaunchDarkly replaced by a flags table. Following the owner's Instinct WhatsApp chat: login and bank OTPs are asked for in chat; passwords, card numbers and CVVs never.
 
+- Live: two real main-agent turns (`scripts/live-turn.ts`): greeting, a reminder stored for 09:00 in the user's zone, a preference remembered; about $0.04. A real task in the user's E2B browser (`scripts/live-task.ts`) read ipinfo.io through the egress proxy: a residential Indian IP (Airtel, Mangaluru), 25 s, $0.02.
+
 ## Next
-1. Live slice: one real agent turn against a fake channel, one real task in E2B (check exit IP), then WhatsApp/Telegram through the tunnel.
+1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).
 3. Phases 2 to 5.
