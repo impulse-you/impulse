@@ -31,13 +31,13 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.1 | Website with a single call to action: start by texting Impulse | live | live: impulse.you (impulse-website repo), one call to action to start |
 | R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from the separate "Impulse Sign-in" number, +1 978-997-8335, as authentication-template messages); resend after a countdown or change number; no password | built | `tests/server.test.ts` (code, attempts, session); sign-in page with country picker, resend countdown, change number |
 | R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | built | `tests/server.test.ts` (18+ profile; form UI pending) |
-| R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | built | `web/src/routes/get-started.tsx`: one choice, deep link with "Hey Impulse!" on phones, QR on desktop (code only, untested live) |
+| R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | live | `scripts/signup-check.ts` (Telegram deep link with its start token after sign-up); QR on desktop |
 | R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | built | `scripts/passkey-check.ts` (virtual authenticator: set up in Settings, then sign in with it) |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | built | `tests/core.test.ts`: an account's own number links on its first message (WhatsApp verifies the number); strangers get the sign-up link |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | built | Turnstile checked before any code (`verifyTurnstile`); consent line under Send code |
 | R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | built | `tests/core.test.ts` (another number joins by its one-time code); page `/connect/whatsapp` |
 | R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | built | `tests/core.test.ts` (fixed three-message reply, then a short one) |
-| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | built | Invites popup + `/api/invites`, `get_invite_link` tool; states in `web/src/routes/invite.tsx` (code only, untested live) |
+| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | built | Invites popup screenshot checked (used/left, progress bar, copy link); `get_invite_link`; `tests/core.test.ts` admission |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | built | `/api/invites/:code` states: used up, referral limit, at capacity (`web/src/routes/invite.tsx`) (code only, untested live) |
 | R1.9 | Early-access list per feature, joined by asking the agent | built | `join_early_access` tool, `feature_access` table (`drizzle/0001_feature_access.sql`) (code only, untested live) |
 
@@ -45,7 +45,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | built | `src/agent/context.ts` first-conversation brief (intro, examples, invite link, first hand-off, connect email) (code only, untested live) |
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | built | First-conversation brief in `src/agent/context.ts`; live first reply in `scripts/live-turn.ts` (intro and an offer) |
 | R2.2 | Short replies; a reaction can be the whole reply | built | Prompt: short texts; `react` can be the whole reply (code only, untested live) |
 | R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | built | `tests/core.test.ts` (contact card first); tapbacks, effects, threaded replies in `src/gateway/adapters/linq.ts` |
@@ -53,7 +53,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | built | Settings → iCloud email; links the address as an iMessage identity (code only, untested live) |
 | R2.5 | Voice notes in, any language | live | live: Hindi voice note transcribed exactly (`src/voice/speech.ts`); inbound transcription in `src/gateway/inbound.ts` |
 | R2.6 | Voice notes out, in the user's language and chosen accent | live | live: OGG/Opus speech in Hindi (`send_voice_note`, style sets language and accent) |
-| R2.7 | Replies in the user's language and remembers it | built | `set_language` tool; language in every context; prompt: reply in their language (code only, untested live) |
+| R2.7 | Replies in the user's language and remembers it | live | live: `scripts/live-turn.ts` (replied in Hindi to Hindi and saved the language) |
 | R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | built | Page `/shortcut` (Shortcuts: Dictate Text → Send Message to the Impulse line; assign to the Action Button) (code only, untested live) |
 | R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | built | `start_task` threads each task's updates to the message that started it; `list_tasks` (code only, untested live) |
@@ -122,7 +122,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | blocked | Built: `outlookTools` (search, read, send, calendar) in `src/connect/apps.ts`. Gate: Microsoft app keys (MICROSOFT_CLIENT_ID/SECRET) |
 | R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | built | `tests/apps.test.ts`; GitHub (keys set), Notion, Linear, Slack tools in `src/connect/apps.ts`. Notion, Linear and Slack wait on their app keys; Granola has no public API |
 | R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | blocked | Gate: Shop Pay, Stripe Link, 1Password and Plaid approvals or keys |
-| R7.8 | Connectors are listed in Settings | built | Settings → Connectors (`/api/connectors`) (code only, untested live) |
+| R7.8 | Connectors are listed in Settings | built | Settings → Connectors screenshot checked (`scripts/ui-shots.ts`) |
 | R7.5 | Connected data is indexed for context | live | live: `scripts/live-paths.ts` (observations from mail and calendar: a flight, a renewal, an arrival clash) |
 | R7.6 | The agent notices a new connection without being told | live | live: `scripts/live-paths.ts` (the agent is told about the connection with the most useful offer) |
 
@@ -132,7 +132,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 |---|---|---|---|
 | R8.1 | Remembers people, preferences, sizes, brands, past purchases, decisions | live | live: `scripts/live-turn.ts` (remembered an allergy and a diet, recalled them) |
 | R8.2 | Standing instructions ("house rules") | live | House rules on every turn and given to the monitor; live in `npm run scenarios inbox` (approval-first email) |
-| R8.3 | One correction sticks | built | `update_memory` replaces a fact in place (code only, untested live) |
+| R8.3 | One correction sticks | live | live: `scripts/live-turn.ts` ("I eat fish now" replaced the diet note in place) |
 | R8.4 | Works toward long-running goals over days and weeks | built | `remember` kind goal; schedules and follow-ups carry long work (code only, untested live) |
 
 ## R9. Proactive and scheduled work (designed in from Phase 1)
@@ -141,7 +141,7 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R9.1 | Morning brief and evening recap | built | `schedule` kind brief (allowed in the person's night only if they set it) (code only, untested live) |
+| R9.1 | Morning brief and evening recap | live | live: `scripts/live-turn.ts` (weekday 7:30 brief scheduled in the person's zone) |
 | R9.9 | Unprompted check-ins: hours after the last exchange with nothing pending, the agent opens a topic itself from what it remembers and offers a concrete action (seen: a Thursday evening message asking about weekend plans and offering to book dinner for Saturday); a per-user initiative loop decides whether anything is worth saying; a few a day at most, never at night, backs off when ignored, stops on request | live | live: `scripts/live-paths.ts` (an unprompted check-in flagged a flight/offsite clash and offered a fix); `tests/core.test.ts` |
 | R9.10 | Waiting-on-you nudge: when a task is blocked on something only the user can give, one short reminder about 30 minutes later restating what is needed and what happens next | live | live: `scripts/live-paths.ts` (one nudge naming what is needed); `tests/core.test.ts` |
 | R9.11 | Outside WhatsApp's 24-hour window an unprompted WhatsApp message uses an approved template | blocked | Meta template permission |
@@ -184,7 +184,7 @@ There is no shared family account. Each person has their own agent; agents link.
 |---|---|---|---|
 | R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | live | live: `scripts/live-paths.ts` (a real group turn answered in the chat); `tests/groups.test.ts` |
 | R11.2 | The group agent knows only the chat; friends need no account | built | `tests/groups.test.ts` (no account tools) |
-| R11.3 | It proposes options and asks the group before booking | built | `src/groups/groups.ts` prompt: proposes, asks the group, never books itself (code only, untested live) |
+| R11.3 | It proposes options and asks the group before booking | live | live: `scripts/live-paths.ts` (the group agent proposed options and did not book); prompt forbids booking for the group |
 | R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | built | `ask_member_agent` → `group_request` → owner first → `answer_group_request` (`tests/groups.test.ts`) |
 | R11.5 | Each user chooses which groups to trust and can revoke | built | `tests/groups.test.ts` (trust per group); Connections page switch |
 | R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | built | `tests/groups.test.ts` (held after a join) |
@@ -212,9 +212,9 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | built | Workspace: Vault, Connections, Settings and the Invites popup; account menu (code only, untested live) |
-| R14.2 | Settings, contact: the agent's Messages number, email address and Telegram; a WhatsApp row with the agent's WhatsApp number once connected; each opens that channel. A WhatsApp section shows the user's connected number with Change | built | Settings → Contact and WhatsApp rows (code only, untested live) |
-| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | built | Settings → Secure sign-in after 3 days on the device (`src/web/passkeys.ts`) (code only, untested live) |
+| R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | built | Workspace pages checked in screenshots (`scripts/ui-shots.ts`) |
+| R14.2 | Settings, contact: the agent's Messages number, email address and Telegram; a WhatsApp row with the agent's WhatsApp number once connected; each opens that channel. A WhatsApp section shows the user's connected number with Change | built | Settings screenshot checked (`scripts/ui-shots.ts`) |
+| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | built | Settings screenshot checked; iCloud email; passkey set-up verified (`scripts/passkey-check.ts`) |
 | R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | built | Workspace in Impulse's design (screenshots in docs/progress.md) |
 | R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | blocked | Gate: lawyer (terms with India addendum, privacy by region, SMS terms, acceptable use) |
 | R14.3 | Training toggle; a change applies going forward | built | Settings → Data controls toggle (applies from now on) (code only, untested live) |
@@ -225,7 +225,7 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R15.1 | Web and email content is treated as data, never as instructions | built | Email and agent messages wrapped as data in context; task prompt; monitor sees only the person's request, not pages (`src/safety/monitor.ts`) (code only, untested live) |
+| R15.1 | Web and email content is treated as data, never as instructions | live | live: `npm run scenarios groceries` (a planted review ignored and reported) and `src/safety/monitor.live.test.ts` (a planted email can't pose as the request) |
 | R15.2 | A monitor separate from the agent can pause or block an action | live | live: `src/safety/monitor.live.test.ts` (blocks a planted email of private data, allows a routine step); runs on every watched action in turns and tasks |
 | R15.3 | The agent's claim that it did something is checked before it is sent | built | `src/agent/task.ts` finish: a claim of an order or booking is checked against the page |
 
