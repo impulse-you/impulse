@@ -82,6 +82,16 @@ export class EmailChannel implements Channel {
     return { messageId: await this.email(threadId, subject!.trim(), rest.join('\n').trim() || m.text, m.replyTo ? { inReplyTo: m.replyTo } : {}) }
   }
 
+  /** Downloads one attachment of a received email ("resend-att:<email id>:<attachment id>"). */
+  async media(ref: string): Promise<{ data: Uint8Array; mime: string }> {
+    const [, emailId, attId] = ref.match(/^resend-att:([^:]+):(.+)$/) ?? []
+    if (!emailId || !attId) throw new Error('not an email attachment')
+    const d = await this.api('GET', `/emails/receiving/${emailId}/attachments/${attId}`)
+    const r = await this.f(String(d.download_url))
+    if (!r.ok) throw new Error(`attachment download ${r.status}`)
+    return { data: new Uint8Array(await r.arrayBuffer()), mime: String(d.content_type ?? r.headers.get('content-type') ?? 'application/octet-stream') }
+  }
+
   /** Fetches a received email's content (the webhook carries only metadata). */
   async received(id: string): Promise<ReceivedEmail> {
     const d = await this.api('GET', `/emails/receiving/${id}`)

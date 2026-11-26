@@ -12,7 +12,7 @@ import { parseTwilio } from './gateway/adapters/twilio.ts'
 import { parseLinq } from './gateway/adapters/linq.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './gateway/adapters/email.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
-import { handleInbound } from './gateway/inbound.ts'
+import { handleInbound, keepAttachments } from './gateway/inbound.ts'
 import type { Inbound } from './gateway/types.ts'
 import { events, identities, messages, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, sessionUser, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
@@ -154,7 +154,11 @@ export async function receiveEmail(id: string) {
       continue
     }
     await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr }, taskId: null })
-    await events.add(owner.id, 'email', { from: mail.from, subject: mail.subject, text: mail.text.slice(0, 6000), messageId: mail.messageId, attachments: mail.attachments.map((a) => a.filename) })
+    // Keep the files too (a ticket, an invoice), so the agent can open them, not only see their names.
+    const files = mail.attachments.length
+      ? await keepAttachments(owner.id, mail.attachments.map((a) => ({ url: `resend-att:${mail.id}:${a.id}`, mime: a.contentType, name: a.filename })), { channel: () => reader }, 'email')
+      : []
+    await events.add(owner.id, 'email', { from: mail.from, subject: mail.subject, text: mail.text.slice(0, 6000), messageId: mail.messageId, attachments: files.map((f) => `${f.name ?? f.mime} ${f.url.startsWith('r2:') ? f.url : '(could not be fetched)'}`) })
   }
 }
 

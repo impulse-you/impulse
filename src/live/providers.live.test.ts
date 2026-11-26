@@ -86,3 +86,13 @@ test('E2B: a browser sandbox starts and is destroyed', live, async () => {
     await sbx.kill()
   }
 })
+
+test('R2: everything under a person\'s prefix can be listed and deleted', live, async () => {
+  const { putObject, listKeys, deletePrefix } = await import('../storage/r2.ts')
+  const prefix = `live-check/${randomUUID()}/`
+  await putObject(`${prefix}a.txt`, 'a', 'text/plain')
+  await putObject(`${prefix}b & c.txt`, 'b', 'text/plain')
+  assert.equal((await listKeys(prefix)).length, 2)
+  assert.equal(await deletePrefix(prefix), 2)
+  assert.equal((await listKeys(prefix)).length, 0)
+})

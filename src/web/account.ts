@@ -6,7 +6,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
-import { deleteObject } from '../storage/r2.ts'
+import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 
@@ -18,6 +18,8 @@ export async function deleteImportedData(userId: string) {
 export async function deleteAccount(userId: string) {
   for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
+  // Every file the person ever sent (photos, documents, voice notes, mail attachments).
+  if (config.r2.bucket) await deletePrefix(`inbound/${userId}/`).catch((err) => console.error('[delete] attachments', err))
   // Destroy the person's sandboxes (browser, computer, forks) at E2B.
   const sandboxIds = await new PgSandboxRegistry().all(userId)
   if (config.e2bKey) {

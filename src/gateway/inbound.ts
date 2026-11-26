@@ -88,7 +88,7 @@ async function linkByToken(e: Inbound): Promise<User | undefined> {
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'text/csv': 'csv' }
 
 /** Copies inbound attachments into our storage, so the agent and tasks can open them (R2.11). */
-async function keepAttachments(userId: string, list: Attachment[], deps: InboundDeps, channel: Inbound['channel']): Promise<Attachment[]> {
+export async function keepAttachments(userId: string, list: Attachment[], deps: InboundDeps, channel: Inbound['channel']): Promise<Attachment[]> {
   const ch = deps.channel(channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
   const out: Attachment[] = []
   for (const a of list.slice(0, 10)) {
