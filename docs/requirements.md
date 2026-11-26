@@ -57,7 +57,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
 | R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | todo | |
-| R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | todo | |
+| R2.11 | Attachments accepted: images, screenshots, PDFs, spreadsheets, audio, video | built | `tests/attachments.test.ts`: kept in R2; images and PDFs shown to the model; tasks fetch any file with `get_attachment` |
 
 ## R3. The agent's own identity (Phases 1 and 3)
 

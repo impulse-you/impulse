@@ -9,6 +9,7 @@ import { mainTools, type TurnState } from './tools.ts'
 import { sendToUser } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { config } from '../config.ts'
+import { getObject } from '../storage/r2.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
 type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
@@ -50,6 +51,21 @@ async function waitlistTurn(user: User, evs: AgentEvent[]) {
   for (const text of texts) await sendToUser(user, { kind: 'text', text }, { origin: 'reply', channel })
 }
 
+/** Images and PDFs the person just sent, as content the model can see (at most 4, each under 5 MB). */
+export async function withAttachments(text: string, evs: AgentEvent[]): Promise<string | Array<Record<string, unknown>>> {
+  const files = evs.flatMap((e) => ((e.payload as { attachments?: Array<{ url: string; mime: string }> }).attachments ?? []).filter((a) => a.url.startsWith('r2:')))
+  const blocks: Array<Record<string, unknown>> = []
+  for (const a of files.slice(0, 4)) {
+    const kind = a.mime.startsWith('image/') && /png|jpeg|gif|webp/.test(a.mime) ? 'image' : a.mime === 'application/pdf' ? 'document' : undefined
+    if (!kind) continue
+    const o = await getObject(a.url.slice(3)).catch(() => undefined)
+    if (!o || o.data.length > 5 * 1024 * 1024) continue
+    blocks.push({ type: kind, source: { type: 'base64', media_type: a.mime, data: Buffer.from(o.data).toString('base64') } })
+    blocks.push({ type: 'text', text: `(above: the attachment ${a.url})` })
+  }
+  return blocks.length ? [{ type: 'text', text }, ...blocks] : text
+}
+
 export interface TurnResult {
   events: number
   sent: number
@@ -87,7 +103,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     system: MAIN_SYSTEM,
     tools,
     serverTools: [WEB_SEARCH],
-    input: context,
+    input: (await withAttachments(context, evs)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,
     shouldStop: () => state.ended,

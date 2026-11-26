@@ -11,8 +11,10 @@
 import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
+import { putObject } from '../storage/r2.ts'
+import { randomUUID } from 'node:crypto'
 import { interpret } from './interpret.ts'
-import type { Channel, Inbound } from './types.ts'
+import type { Attachment, Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
@@ -78,6 +80,27 @@ async function linkTelegram(e: Inbound): Promise<User | undefined> {
   return users.byId(link.userId)
 }
 
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'text/csv': 'csv' }
+
+/** Copies inbound attachments into our storage, so the agent and tasks can open them (R2.11). */
+async function keepAttachments(userId: string, list: Attachment[], deps: InboundDeps, channel: Inbound['channel']): Promise<Attachment[]> {
+  const ch = deps.channel(channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
+  const out: Attachment[] = []
+  for (const a of list.slice(0, 10)) {
+    try {
+      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? a.mime }))
+      const mime = (got.mime || a.mime).split(';')[0]!
+      const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? a.name?.split('.').pop() ?? 'bin'}`
+      await putObject(key, got.data, mime)
+      out.push({ url: `r2:${key}`, mime, ...(a.name ? { name: a.name } : {}) })
+    } catch (err) {
+      console.warn('[attachment]', String(err).slice(0, 160))
+      out.push(a)
+    }
+  }
+  return out
+}
+
 async function transcribeNote(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<string> {
   const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
   const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }))
@@ -123,6 +146,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
 
   const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
   // Voice notes are transcribed before the agent sees them (R2.5).
   const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
   await messages.add({

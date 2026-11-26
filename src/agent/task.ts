@@ -18,7 +18,7 @@ import { TASK_SYSTEM } from './prompts.ts'
 import { config } from '../config.ts'
 import { sendToUser, route, threadOf } from './outbox.ts'
 import { createLink } from './links.ts'
-import { putObject } from '../storage/r2.ts'
+import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { pages } from '../pages/pages.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
@@ -203,6 +203,22 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           const e = err as { stdout?: string; stderr?: string; exitCode?: number; message?: string }
           return `exit ${e.exitCode ?? '?'}\n${(e.stdout ?? '').slice(-6000)}\nstderr:\n${(e.stderr ?? e.message ?? '').slice(-4000)}`
         }
+      },
+    },
+    {
+      name: 'get_attachment',
+      description: 'Copy a file the person sent (an attachment id like r2:inbound/…) onto the computer, to work with it (spreadsheet, PDF, audio, video, image). Returns its path.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+      async run(i) {
+        const key = String(i.id).replace(/^r2:/, '')
+        if (!key.startsWith(`inbound/${user.id}/`)) throw new Error('No such attachment for this person.')
+        const o = await getObject(key)
+        if (!o) throw new Error('The attachment is gone.')
+        const sbx = await e2b().ensure(user.id, 'computer')
+        const path = `/home/user/inbox/${key.split('/').pop()}`
+        await sbx.commands.run('mkdir -p /home/user/inbox')
+        await sbx.files.write(path, new Blob([Buffer.from(o.data)]))
+        return `Saved to ${path}`
       },
     },
     {
