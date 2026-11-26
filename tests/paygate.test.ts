@@ -28,21 +28,21 @@ before(async () => {
 })
 after(async () => browser?.close())
 
-function tools() {
+async function tools() {
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
   const user = { id: 'u1' } as User
   const task = { id: 't1', title: 'Order', startedBy: null, channel: null } as unknown as Task
-  return Object.fromEntries(taskTools(user, task, session, { stop: false, ordered: false, finishAttempts: 0, cancelled: false }).map((t) => [t.name, t]))
+  return Object.fromEntries((await taskTools(user, task, session, { stop: false, ordered: false, finishAttempts: 0, cancelled: false })).map((t) => [t.name, t]))
 }
 
 test('a harmless click goes through; a pay button labelled only by aria-label is refused', opts, async () => {
-  const t = tools()
+  const t = await tools()
   await t.browser_click!.run({ target: '#add' })
   await assert.rejects(t.browser_click!.run({ target: '#pay' }), /request_purchase_approval/)
 })
 
 test('Enter and submit-by-typing in a form whose submit pays are refused; a search form is not', opts, async () => {
-  const t = tools()
+  const t = await tools()
   await assert.rejects(t.browser_type!.run({ target: '#q', text: 'x', submit: true }), /purchase/)
   await page.focus('#q')
   await assert.rejects(t.browser_press!.run({ key: 'Enter' }), /purchase/)

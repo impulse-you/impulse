@@ -39,8 +39,9 @@ export function setTaskVault(v: TaskVault | undefined) {
 }
 
 /** Extra task tool groups (connectors, email, people). */
-const extraTaskTools: Array<(user: User, task: Task) => Tool[]> = []
-export function addTaskTools(f: (user: User, task: Task) => Tool[]) {
+type TaskToolFactory = (user: User, task: Task) => Tool[] | Promise<Tool[]>
+const extraTaskTools: TaskToolFactory[] = []
+export function addTaskTools(f: TaskToolFactory) {
   extraTaskTools.push(f)
 }
 
@@ -80,7 +81,7 @@ interface RunState {
   cancelled: boolean
 }
 
-export function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Tool[] {
+export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
   const base = browserTools(session, { userId: user.id, ...(vault ? { fill: vault.fill(user.id) } : {}) })
   // Payment controls need an approval: clicks, Enter and form submits that
   // would pay are refused and routed to place_order.
@@ -279,7 +280,7 @@ export function taskTools(user: User, task: Task, session: BrowserSession, s: Ru
       },
     },
   ]
-  return [...tools, ...extraTaskTools.flatMap((f) => f(user, task))]
+  return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task)))).flat()]
 }
 
 async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
@@ -318,7 +319,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       purpose: 'task',
       model: config.models.main,
       system: TASK_SYSTEM,
-      tools: taskTools(user, task, session, s),
+      tools: await taskTools(user, task, session, s),
       input: await taskInput(user, task, resume),
       effort: 'medium',
       maxTurns: 80,

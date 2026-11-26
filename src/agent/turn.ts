@@ -12,8 +12,9 @@ import { config } from '../config.ts'
 import { q } from '../db/pool.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
-const extraTools: Array<(user: User, state: TurnState) => Tool[]> = []
-export function addMainTools(f: (user: User, state: TurnState) => Tool[]) {
+type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
+const extraTools: MainToolFactory[] = []
+export function addMainTools(f: MainToolFactory) {
   extraTools.push(f)
 }
 
@@ -74,7 +75,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   const { origin, userScheduled } = originOf(evs)
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
-  const tools = [...mainTools(user, state), ...extraTools.flatMap((f) => f(user, state))]
+  const tools = [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
   const context = await buildContext(user, evs, now)
   const r = await run({
     userId,
