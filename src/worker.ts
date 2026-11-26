@@ -2,8 +2,7 @@
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
 import { hostname } from 'node:os'
-import { events, jobs, tasks, users, type Job, type User } from './db/repo.ts'
-import { q } from './db/pool.ts'
+import { events, jobs, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { advanceSchedule } from './agent/tools.ts'
@@ -44,12 +43,10 @@ export async function runJob(job: Job): Promise<void> {
 
 /** Fires due schedules as timer events on the owner's agent. */
 export async function fireSchedules(now = new Date()) {
-  const due = await q<{ id: string; user_id: string; kind: string; title: string; cron: string | null; payload: { instructions?: string } | null; time_zone: string }>(
-    `SELECT s.id, s.user_id, s.kind, s.title, s.cron, s.payload, u.time_zone FROM schedules s JOIN users u ON u.id = s.user_id
-     WHERE s.active AND s.next_run_at <= $1 AND u.status = 'active' ORDER BY s.next_run_at LIMIT 100`, [now])
+  const due = await schedules.due(now)
   for (const s of due) {
-    await advanceSchedule(s.id, s.cron, s.time_zone)
-    await events.add(s.user_id, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: s.payload?.instructions })
+    await advanceSchedule(s.id, s.cron, s.timeZone)
+    await events.add(s.userId, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions })
   }
   return due.length
 }
@@ -61,10 +58,10 @@ export async function sendNudges() {
     const user = await users.byId(t.userId)
     // Only if the person has not written since the task started waiting.
     if (user?.lastUserMsgAt && user.lastUserMsgAt > t.updatedAt) {
-      await tasks.update(t.id, { nudged_at: new Date() })
+      await tasks.update(t.id, { nudgedAt: new Date() })
       continue
     }
-    await tasks.update(t.id, { nudged_at: new Date() })
+    await tasks.update(t.id, { nudgedAt: new Date() })
     await events.add(t.userId, 'nudge', { taskId: t.id, title: t.title, waitingFor: t.waitingFor, replyTo: t.startedBy })
   }
   return waiting.length
@@ -84,24 +81,18 @@ export async function reportOrphans() {
  * the send policy still caps how often it may speak first).
  */
 export async function initiative(now = new Date(), check = initiativeCheck) {
-  const candidates = await q<User & { last_check: Date | null }>(
-    `SELECT u.id, u.time_zone as "timeZone", u.name, u.last_user_msg_at as "lastUserMsgAt", u.last_agent_msg_at as "lastAgentMsgAt",
-       (SELECT max(created_at) FROM events e WHERE e.user_id = u.id AND e.kind IN ('initiative','initiative_check')) as last_check
-     FROM users u WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL
-       AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1`,
-    [new Date(now.getTime() - INITIATIVE_QUIET_MS)],
-  )
+  const candidates = await quietUsers(new Date(now.getTime() - INITIATIVE_QUIET_MS))
   let woke = 0
   for (const u of candidates) {
     const h = localHour(now, u.timeZone)
     if (h < 9 || h >= 21) continue
-    if (u.last_check && now.getTime() - u.last_check.getTime() < INITIATIVE_QUIET_MS) continue
+    if (u.lastCheck && now.getTime() - u.lastCheck.getTime() < INITIATIVE_QUIET_MS) continue
     const verdict = await check(u.id, now)
     if (verdict.worth) {
       await events.add(u.id, 'initiative', { reason: verdict.reason })
       woke++
     } else {
-      await q(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid(), $1, 'initiative_check', $2, $3, $3)`, [u.id, JSON.stringify({ reason: verdict.reason }), now])
+      await events.note(u.id, 'initiative_check', { reason: verdict.reason }, now)
     }
   }
   return woke
@@ -109,9 +100,9 @@ export async function initiative(now = new Date(), check = initiativeCheck) {
 
 async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string }> {
   const u = (await users.byId(userId))!
-  const mem = await q<{ kind: string; text: string }>(`SELECT kind, text FROM memory_notes WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 25`, [userId])
-  const recent = await q<{ direction: string; body: string | null; created_at: Date }>(`SELECT direction, body, created_at FROM messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 12`, [userId])
-  const sched = await q<{ title: string; next_run_at: Date | null }>(`SELECT title, next_run_at FROM schedules WHERE user_id = $1 AND active LIMIT 10`, [userId])
+  const mem = await memory.latest(userId, 25)
+  const recent = (await messages.recent(userId, 12)).reverse()
+  const sched = await schedules.active(userId, 10)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(now)
   return decide<{ worth: boolean; reason: string }>({
     userId,

@@ -5,7 +5,9 @@
 // log. A card's CVV is never stored: it is given at each purchase and held
 // in memory for that checkout only (PCI DSS).
 import { randomBytes, randomUUID } from 'node:crypto'
-import { q, one } from '../db/pool.ts'
+import { and, asc, eq } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { vaultItems } from '../db/schema.ts'
 import { seal, unseal } from './kms.ts'
 import { totp } from './totp.ts'
 
@@ -82,6 +84,14 @@ export function clean(section: Section, input: Record<string, unknown>): Record<
 }
 
 const aad = (userId: string, id: string) => `vault:${userId}:${id}`
+const mine = (userId: string, id: string) => and(eq(vaultItems.id, id), eq(vaultItems.userId, userId))
+const ENTRY = { id: vaultItems.id, section: vaultItems.section, label: vaultItems.label, hint: vaultItems.hint, sites: vaultItems.sites, createdAt: vaultItems.createdAt }
+const entry = (r: { id: string; section: string; label: string; hint: string | null; sites: string[] | null; createdAt: Date }): VaultEntry => ({
+  ...r,
+  section: r.section as Section,
+  sites: r.sites ?? [],
+  fields: FIELDS[r.section as Section],
+})
 
 export const vault = {
   async add(userId: string, section: Section, label: string, input: Record<string, unknown>, sites: string[] = []): Promise<VaultEntry> {
@@ -89,30 +99,27 @@ export const vault = {
     const id = randomUUID()
     const cleanSites = sites.map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean)
     const name = label.trim() || (section === 'card' ? cardBrand(fields.number!) : cleanSites[0] ?? 'Item')
-    await q(`INSERT INTO vault_items (id, user_id, section, label, hint, sites, sealed) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [
-      id, userId, section, name, hintFor(section, fields, cleanSites), cleanSites, Buffer.from(await seal(fields, aad(userId, id))),
-    ])
+    await orm().insert(vaultItems).values({ id, userId, section, label: name, hint: hintFor(section, fields, cleanSites), sites: cleanSites, sealed: Buffer.from(await seal(fields, aad(userId, id))) })
     return (await vault.get(userId, id))!
   },
 
   async list(userId: string): Promise<VaultEntry[]> {
-    const rows = await q<VaultEntry & { sealed?: never }>(
-      `SELECT id, section, label, hint, sites, created_at as "createdAt", '{}'::text[] as fields FROM vault_items WHERE user_id = $1 ORDER BY section, created_at`, [userId])
-    return rows.map((r) => ({ ...r, fields: FIELDS[r.section] }))
+    const rows = await orm().select(ENTRY).from(vaultItems).where(eq(vaultItems.userId, userId)).orderBy(asc(vaultItems.section), asc(vaultItems.createdAt))
+    return rows.map(entry)
   },
 
   async get(userId: string, id: string): Promise<VaultEntry | undefined> {
-    const r = await one<VaultEntry>(`SELECT id, section, label, hint, sites, created_at as "createdAt" FROM vault_items WHERE id = $1 AND user_id = $2`, [id, userId])
-    return r ? { ...r, fields: FIELDS[r.section] } : undefined
+    const [r] = await orm().select(ENTRY).from(vaultItems).where(mine(userId, id))
+    return r ? entry(r) : undefined
   },
 
   async remove(userId: string, id: string) {
-    await q(`DELETE FROM vault_items WHERE id = $1 AND user_id = $2`, [id, userId])
+    await orm().delete(vaultItems).where(mine(userId, id))
   },
 
   /** A field's value, for the server to type into a page. 'totp' gives the current code; 'cvv' the one held for this checkout. */
   async reveal(userId: string, id: string, field: string): Promise<string> {
-    const row = await one<{ section: Section; sealed: Buffer }>(`SELECT section, sealed FROM vault_items WHERE id = $1 AND user_id = $2`, [id, userId])
+    const [row] = await orm().select({ sealed: vaultItems.sealed }).from(vaultItems).where(mine(userId, id))
     if (!row) throw new VaultError('No such vault item.')
     if (field === 'cvv') {
       const cvv = heldCvv(userId, id)

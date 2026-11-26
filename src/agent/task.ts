@@ -12,7 +12,6 @@
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
 import { events, memory, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
-import { q } from '../db/pool.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -112,7 +111,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   /** Writes where the task is paused, so a resumed run (maybe in a fresh browser) can pick up. */
   const savePlace = async (waitingFor: string) => {
     const where = session.open ? (await session.page()).url() : ''
-    await q(`UPDATE tasks SET notes = coalesce(notes || E'\n', '') || $2, updated_at = now() WHERE id = $1`, [task.id, `[paused${where ? ` at ${where}` : ''}] waiting for: ${waitingFor}`])
+    await tasks.note(task.id, `[paused${where ? ` at ${where}` : ''}] waiting for: ${waitingFor}`)
   }
   const tools: Tool[] = [
     ...guarded,
@@ -146,7 +145,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const id = await route(user, r.channel)
         const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null } })
         await savePlace(`approval of ${summary}`)
-        await tasks.update(task.id, { status: 'waiting_on_user', waiting_for: `approval of ${summary}` })
+        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
         s.stop = true
         return `Approval ${qid} requested (${r.sent ? 'sent' : 'NOT sent: ' + JSON.stringify(r.blocked)}). Stop now; you will be resumed with the answer.`
       },
@@ -159,8 +158,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const a = await questions.byId(String(i.approval_id))
         if (!a || a.taskId !== task.id || a.kind !== 'purchase') throw new Error('No such approval for this task.')
         if (a.answer !== true) throw new Error('The person has not approved this purchase.')
-        const used = await q(`UPDATE questions SET meta = jsonb_set(coalesce(meta,'{}'::jsonb), '{used}', 'true') WHERE id = $1 AND coalesce(meta->>'used','false') <> 'true' RETURNING id`, [a.id])
-        if (!used.length) throw new Error('This approval was already used. A new purchase needs a new approval.')
+        if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         const page = await session.page()
         await locate(page, String(i.target)).click({ timeout: 20_000 })
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
@@ -177,7 +175,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false },
       async run(i) {
         await savePlace(String(i.question))
-        await tasks.update(task.id, { status: 'waiting_on_user', waiting_for: String(i.question) })
+        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: String(i.question) })
         await events.add(user.id, 'task_waiting', { taskId: task.id, title: task.title, question: String(i.question), replyTo: task.startedBy })
         s.stop = true
         return 'Asked. Stop now.'
@@ -188,7 +186,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       description: 'Save a short progress note (what you tried, what worked, where things are) so this task can be resumed later.',
       input_schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
-        await q(`UPDATE tasks SET notes = coalesce(notes || E'\\n', '') || $2, updated_at = now() WHERE id = $1`, [task.id, String(i.text)])
+        await tasks.note(task.id, String(i.text))
         return 'Noted.'
       },
     },
@@ -273,7 +271,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           })
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
         }
-        await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waiting_for: null })
+        await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waitingFor: null })
         await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: session.screenshots })
         s.stop = true
         return 'Done.'

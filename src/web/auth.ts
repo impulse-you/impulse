@@ -2,7 +2,9 @@
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
 // "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
 // hashes of codes and session tokens are stored.
-import { one, q } from '../db/pool.ts'
+import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { invites, sessions, signInCodes } from '../db/schema.ts'
 import { identities, users, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { config } from '../config.ts'
@@ -68,15 +70,12 @@ export const liveSender: Sender = async (phone, code) => {
 }
 
 export async function sendCode(phone: string, send: Sender = liveSender): Promise<{ via: string }> {
-  const prev = await one<{ sent_at: Date }>(`SELECT sent_at FROM sign_in_codes WHERE phone = $1`, [phone])
-  if (prev && Date.now() - prev.sent_at.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
+  const [prev] = await orm().select({ sentAt: signInCodes.sentAt }).from(signInCodes).where(eq(signInCodes.phone, phone))
+  if (prev && Date.now() - prev.sentAt.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
   const code = newCode()
   const via = await send(phone, code)
-  await q(
-    `INSERT INTO sign_in_codes (phone, code_hash, attempts, sent_at, expires_at, via) VALUES ($1,$2,0,now(),$3,$4)
-     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, attempts = 0, sent_at = now(), expires_at = $3, via = $4`,
-    [phone, hashToken(`${phone}:${code}`), new Date(Date.now() + CODE_TTL_MS), via],
-  )
+  const row = { codeHash: hashToken(`${phone}:${code}`), attempts: 0, sentAt: new Date(), expiresAt: new Date(Date.now() + CODE_TTL_MS), via }
+  await orm().insert(signInCodes).values({ phone, ...row }).onConflictDoUpdate({ target: signInCodes.phone, set: row })
   return { via }
 }
 
@@ -89,14 +88,14 @@ async function uniqueMailbox(): Promise<string> {
 
 /** Checks the code; signs in (creating the account on first sign-in). */
 export async function verifyCode(phone: string, code: string, o: { country?: string; timeZone?: string; invite?: string } = {}): Promise<{ token: string; user: User; isNew: boolean }> {
-  const row = await one<{ code_hash: string; attempts: number; expires_at: Date }>(`SELECT code_hash, attempts, expires_at FROM sign_in_codes WHERE phone = $1`, [phone])
-  if (!row || row.expires_at < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
+  const [row] = await orm().select().from(signInCodes).where(eq(signInCodes.phone, phone))
+  if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
   if (row.attempts >= MAX_ATTEMPTS) throw new AuthError('Too many tries. Ask for a new code.', 429)
-  if (row.code_hash !== hashToken(`${phone}:${code.trim()}`)) {
-    await q(`UPDATE sign_in_codes SET attempts = attempts + 1 WHERE phone = $1`, [phone])
+  if (row.codeHash !== hashToken(`${phone}:${code.trim()}`)) {
+    await orm().update(signInCodes).set({ attempts: sql`${signInCodes.attempts} + 1` }).where(eq(signInCodes.phone, phone))
     throw new AuthError("That code isn't right.")
   }
-  await q(`DELETE FROM sign_in_codes WHERE phone = $1`, [phone])
+  await orm().delete(signInCodes).where(eq(signInCodes.phone, phone))
   let user = await users.byPhone(phone)
   let isNew = false
   if (!user) {
@@ -116,23 +115,28 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
   }
   if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
   const token = newToken(32)
-  await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1,$2,$3)`, [hashToken(token), user.id, new Date(Date.now() + SESSION_TTL_MS)])
+  await orm().insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) })
   return { token, user, isNew }
 }
 
 /** Takes one place on an invite link; undefined when used up or unknown. */
 export async function useInvite(code: string): Promise<{ ownerId: string | null } | undefined> {
-  return one<{ ownerId: string | null }>(`UPDATE invites SET used = used + 1 WHERE code = $1 AND used < capacity RETURNING owner_id as "ownerId"`, [code])
+  const [r] = await orm()
+    .update(invites)
+    .set({ used: sql`${invites.used} + 1` })
+    .where(and(eq(invites.code, code), lt(invites.used, invites.capacity)))
+    .returning({ ownerId: invites.ownerId })
+  return r
 }
 
 export async function sessionUser(token: string | undefined): Promise<User | undefined> {
   if (!token) return undefined
-  const s = await one<{ user_id: string }>(`SELECT user_id FROM sessions WHERE id = $1 AND expires_at > now()`, [hashToken(token)])
-  return s ? users.byId(s.user_id) : undefined
+  const [s] = await orm().select({ userId: sessions.userId }).from(sessions).where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
+  return s ? users.byId(s.userId) : undefined
 }
 
 export async function signOut(token: string) {
-  await q(`DELETE FROM sessions WHERE id = $1`, [hashToken(token)])
+  await orm().delete(sessions).where(eq(sessions.id, hashToken(token)))
 }
 
 /** The profile form after the first code (R1.4): 18+ only. */
@@ -145,6 +149,6 @@ export async function saveProfile(user: User, f: { name: string; email: string; 
   const adult = new Date(born)
   adult.setFullYear(adult.getFullYear() + 18)
   if (adult > new Date()) throw new AuthError('Impulse is for people 18 and over.', 403)
-  await users.update(user.id, { name, email: f.email.trim().toLowerCase(), birth_date: born, gender: f.gender || null })
+  await users.update(user.id, { name, email: f.email.trim().toLowerCase(), birthDate: born.toISOString().slice(0, 10), gender: f.gender || null })
   await identities.upsert(user.id, 'email', f.email.trim().toLowerCase())
 }

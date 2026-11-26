@@ -2,8 +2,7 @@
 // (never a replay of earlier reasoning): who the person is, their house rules,
 // relevant memories and observations, the recent conversation, open tasks,
 // schedules, and the new events that woke it.
-import { identities, memory, messages, tasks, type AgentEvent, type User } from '../db/repo.ts'
-import { q } from '../db/pool.ts'
+import { identities, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { localDay } from './policy.ts'
 
 function localTime(d: Date, tz: string): string {
@@ -67,16 +66,13 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const rules = await memory.rules(user.id)
   const query = evs.map((e) => String((e.payload as any).text ?? (e.payload as any).title ?? '')).join(' ')
   const recalled = (await memory.search(user.id, query, 15)).filter((m) => m.kind !== 'rule')
-  const observations = await q<{ text: string; updated_at: Date }>(`SELECT text, updated_at FROM memory_notes WHERE user_id = $1 AND kind = 'observation' ORDER BY updated_at DESC LIMIT 12`, [user.id])
+  const observations = await memory.observations(user.id, 12)
   const reset = evs.some((e) => e.kind === 'reset')
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
   const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
-  const schedules = await q<{ id: string; kind: string; title: string; cron: string | null; next_run_at: Date | null }>(
-    `SELECT id, kind, title, cron, next_run_at FROM schedules WHERE user_id = $1 AND active ORDER BY next_run_at NULLS LAST LIMIT 15`, [user.id])
-
-  const openQs = await q<{ id: string; text: string; kind: string; task_id: string | null }>(
-    `SELECT id, text, kind, task_id FROM questions WHERE user_id = $1 AND answer IS NULL AND created_at > now() - interval '3 days' ORDER BY created_at`, [user.id])
+  const scheds = await schedules.active(user.id, 15)
+  const openQs = await questions.open(user.id)
   const lines: string[] = []
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.`)
@@ -92,8 +88,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
-  if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.task_id ? `, task ${x.task_id}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
-  if (schedules.length) lines.push(`\n## Schedules\n${schedules.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.next_run_at ? localTime(s.next_run_at, tz) : '-'}`).join('\n')}`)
+  if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
+  if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   lines.push(`\n## What just happened\n${evs.map((e) => describeEvent(e, tz)).join('\n\n')}`)
   return lines.join('\n')
 }

@@ -7,6 +7,6 @@ else delete process.env.DATABASE_URL
 
 export async function wipe() {
   const { q } = await import('../../src/db/pool.ts')
-  const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`)
+  const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)
   await q(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`)
 }

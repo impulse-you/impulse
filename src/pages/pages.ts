@@ -2,20 +2,13 @@
 // HTML lives in R2; the row says who owns it and whether it is public. A page
 // is edited in place: same link, new version.
 import { randomBytes } from 'node:crypto'
-import { one, q } from '../db/pool.ts'
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { pages as table } from '../db/schema.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { appLink } from '../agent/outbox.ts'
 
-export interface PageRow {
-  id: string
-  userId: string
-  title: string
-  isPublic: boolean
-  r2Key: string
-  version: number
-}
-
-const COLS = `id, user_id as "userId", title, is_public as "isPublic", r2_key as "r2Key", version`
+export type PageRow = typeof table.$inferSelect
 
 /** Wraps the agent's HTML body in Impulse's page shell (fonts, colours, viewport). */
 export function shell(title: string, body: string): string {
@@ -39,20 +32,23 @@ export const pages = {
     const id = randomBytes(6).toString('base64url')
     const r2Key = `pages/${id}.html`
     await putObject(r2Key, shell(title, html), 'text/html; charset=utf-8')
-    await q(`INSERT INTO pages (id, user_id, title, is_public, r2_key) VALUES ($1,$2,$3,$4,$5)`, [id, userId, title, isPublic, r2Key])
+    await orm().insert(table).values({ id, userId, title, isPublic, r2Key })
     return { id, url: appLink(`/p/${id}`) }
   },
   async update(userId: string, id: string, f: { title?: string; html?: string; isPublic?: boolean }): Promise<{ url: string }> {
-    const page = await one<PageRow>(`SELECT ${COLS} FROM pages WHERE id = $1 AND user_id = $2`, [id, userId])
+    const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
     if (f.html !== undefined) await putObject(page.r2Key, shell(f.title ?? page.title, f.html), 'text/html; charset=utf-8')
-    await q(`UPDATE pages SET title = coalesce($3, title), is_public = coalesce($4, is_public), version = version + $5, updated_at = now() WHERE id = $1 AND user_id = $2`, [
-      id, userId, f.title ?? null, f.isPublic ?? null, f.html !== undefined ? 1 : 0,
-    ])
+    await orm()
+      .update(table)
+      .set({ ...(f.title ? { title: f.title } : {}), ...(f.isPublic !== undefined ? { isPublic: f.isPublic } : {}), ...(f.html !== undefined ? { version: sql`${table.version} + 1` } : {}), updatedAt: new Date() })
+      .where(and(eq(table.id, id), eq(table.userId, userId)))
     return { url: appLink(`/p/${id}`) }
   },
-  byId: (id: string) => one<PageRow>(`SELECT ${COLS} FROM pages WHERE id = $1`, [id]),
-  list: (userId: string) => q<PageRow>(`SELECT ${COLS} FROM pages WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 30`, [userId]),
+  byId: async (id: string): Promise<PageRow | undefined> => (await orm().select().from(table).where(eq(table.id, id)))[0],
+  list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
+  /** Storage keys of a person's pages (to erase them with the account). */
+  keys: async (userId: string) => (await orm().select({ k: table.r2Key }).from(table).where(eq(table.userId, userId))).map((r) => r.k),
   async html(page: PageRow): Promise<string | undefined> {
     const o = await getObject(page.r2Key)
     return o ? new TextDecoder().decode(o.data) : undefined

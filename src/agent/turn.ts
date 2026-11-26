@@ -1,7 +1,7 @@
 // One wake of a user's main agent: take every new event, build the context,
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
-import { events, users, type AgentEvent, type User } from '../db/repo.ts'
+import { events, messages, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, type Tool } from './claude.ts'
 import { buildContext } from './context.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
@@ -9,7 +9,6 @@ import { mainTools, type TurnState } from './tools.ts'
 import { sendToUser } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { config } from '../config.ts'
-import { q } from '../db/pool.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
 type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
@@ -42,8 +41,7 @@ async function waitlistTurn(user: User, evs: AgentEvent[]) {
   const msg = evs.find((e) => e.kind === 'message')
   if (!msg) return
   const channel = String((msg.payload as { channel?: string }).channel ?? '')
-  const already = await q(`SELECT 1 FROM messages WHERE user_id = $1 AND direction = 'out' AND meta->>'origin' = 'reply' LIMIT 1`, [user.id])
-  const texts = already.length ? ["You're still on the waitlist. I'll text you here as soon as a spot opens."] : waitlistReplies(user.name)
+  const texts = (await messages.hasReplied(user.id)) ? ["You're still on the waitlist. I'll text you here as soon as a spot opens."] : waitlistReplies(user.name)
   for (const text of texts) await sendToUser(user, { kind: 'text', text }, { origin: 'reply', channel })
 }
 

@@ -1,8 +1,7 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
 import type { Tool } from './claude.ts'
-import { jobs, memory, messages, questions, tasks, type User } from '../db/repo.ts'
-import { q } from '../db/pool.ts'
+import { jobs, memory, messages, questions, schedules, tasks, type User } from '../db/repo.ts'
 import { sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
@@ -96,8 +95,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const qn = await questions.byId(String(i.question_id))
         if (!qn || qn.userId !== user.id) throw new Error('No such question.')
         // Only a message from the person after the question was asked can answer it.
-        const later = await q(`SELECT 1 FROM messages m JOIN questions qq ON qq.id = $2 WHERE m.user_id = $1 AND m.direction = 'in' AND m.created_at > qq.created_at LIMIT 1`, [user.id, qn.id])
-        if (!later.length) throw new Error('The person has not replied since this was asked.')
+        if (!(await messages.inboundAfter(user.id, qn.createdAt))) throw new Error('The person has not replied since this was asked.')
         const r = await applyAnswer(qn.id, !!i.yes)
         return r.resumed ? 'Recorded; the task resumed.' : 'Recorded.'
       },
@@ -129,7 +127,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const t = await tasks.byId(String(i.task_id))
         if (!t || t.userId !== user.id) throw new Error('No such task.')
         if (t.status !== 'waiting_on_user') return `Task is ${t.status}, not waiting.`
-        await tasks.update(t.id, { status: 'running', waiting_for: null })
+        await tasks.update(t.id, { status: 'running', waitingFor: null })
         await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
         return 'Resumed.'
       },
@@ -139,7 +137,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Cancel a task the person no longer wants.',
       input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'], additionalProperties: false },
       async run(i) {
-        await q(`UPDATE tasks SET status = 'cancelled', updated_at = now() WHERE id = $1 AND user_id = $2 AND status IN ('running','waiting_on_user')`, [i.task_id, user.id])
+        await tasks.cancel(user.id, String(i.task_id))
         return 'Cancelled (a running step finishes, then it stops).'
       },
     },
@@ -207,10 +205,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const cron = str(i.cron)
         const next = cron ? nextRun(cron, user.timeZone) : i.at ? localToDate(String(i.at), user.timeZone) : undefined
         if (!next) throw new Error('Give a valid `at` or `cron`.')
-        const id = randomUUID()
-        await q(`INSERT INTO schedules (id, user_id, kind, title, cron, next_run_at, payload) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [
-          id, user.id, i.kind, i.title, cron ?? null, next, JSON.stringify({ instructions: i.instructions }),
-        ])
+        const id = await schedules.add({ userId: user.id, kind: String(i.kind), title: String(i.title), cron: cron ?? null, nextRunAt: next, instructions: String(i.instructions) })
         return `Scheduled (id ${id}); next ${next.toLocaleString('en-GB', { timeZone: user.timeZone })} their time.`
       },
     },
@@ -219,7 +214,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Stop a schedule (a reminder, recurring job, watch, follow-up or brief).',
       input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        await q(`UPDATE schedules SET active = false WHERE id = $1 AND user_id = $2`, [i.id, user.id])
+        await schedules.cancel(user.id, String(i.id))
         return 'Stopped.'
       },
     },
@@ -274,6 +269,6 @@ export function mainTools(user: User, state: TurnState): Tool[] {
 /** Records that a schedule fired, and computes its next run. */
 export async function advanceSchedule(id: string, cron: string | null, timeZone: string) {
   const next = cron ? nextRun(cron, timeZone) : undefined
-  await q(`UPDATE schedules SET last_run_at = now(), next_run_at = $2, active = $3 WHERE id = $1`, [id, next ?? null, !!next])
+  await schedules.advance(id, next)
 }
 

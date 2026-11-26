@@ -2,7 +2,6 @@
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
 import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
-import { q } from '../db/pool.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver } from '../gateway/deliver.ts'
 import type { ChannelKind, Outbound } from '../gateway/types.ts'
@@ -17,8 +16,7 @@ export async function route(user: User, prefer?: string): Promise<Identity | und
     const p = usable.find((i) => i.channel === prefer)
     if (p) return p
   }
-  const last = await q<{ channel: string }>(`SELECT channel FROM messages WHERE user_id = $1 AND direction = 'in' AND channel <> 'email' ORDER BY created_at DESC LIMIT 1`, [user.id])
-  const lastCh = last[0]?.channel
+  const lastCh = await messages.lastInboundChannel(user.id)
   return usable.find((i) => i.channel === lastCh) ?? usable.find((i) => i.channel === user.homeChannel) ?? usable[0]
 }
 
@@ -30,14 +28,11 @@ export function threadOf(id: Identity): string {
 }
 
 async function unpromptedCounts(user: User, now: Date) {
-  const rows = await q<{ created_at: Date }>(
-    `SELECT created_at FROM messages WHERE user_id = $1 AND direction = 'out' AND meta->>'origin' IN ('checkin','finding') AND created_at > now() - interval '2 days'`,
-    [user.id],
-  )
+  const rows = await messages.unpromptedSince(user.id, new Date(now.getTime() - 2 * 86400_000))
   const today = localDay(now, user.timeZone)
   return {
-    today: rows.filter((r) => localDay(r.created_at, user.timeZone) === today).length,
-    unanswered: rows.filter((r) => !user.lastUserMsgAt || r.created_at > user.lastUserMsgAt).length,
+    today: rows.filter((r) => localDay(r.createdAt, user.timeZone) === today).length,
+    unanswered: rows.filter((r) => !user.lastUserMsgAt || r.createdAt > user.lastUserMsgAt).length,
   }
 }
 

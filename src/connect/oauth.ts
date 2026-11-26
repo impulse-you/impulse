@@ -4,7 +4,9 @@
 import { route, json } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
 import { config } from '../config.ts'
-import { one, q } from '../db/pool.ts'
+import { and, eq, sql } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { connectors } from '../db/schema.ts'
 import { seal, unseal } from '../vault/kms.ts'
 import { createLink, findLink, useLink } from '../agent/links.ts'
 import { events, jobs } from '../db/repo.ts'
@@ -82,6 +84,12 @@ interface Tokens {
 }
 
 const aad = (userId: string, provider: string) => `connector:${userId}:${provider}`
+const theirs = (userId: string, provider: string) => and(eq(connectors.userId, userId), eq(connectors.provider, provider))
+
+/** Which providers a person has connected. */
+export async function connectedProviders(userId: string): Promise<Set<string>> {
+  return new Set((await orm().select({ p: connectors.provider }).from(connectors).where(eq(connectors.userId, userId))).map((r) => r.p))
+}
 
 /** The link the agent sends in chat to connect an account (works once, 24 hours). */
 export async function connectLink(userId: string, provider: string, channel?: string | null): Promise<string> {
@@ -123,16 +131,16 @@ async function tokenRequest(p: Provider, body: Record<string, string>): Promise<
 
 export async function saveTokens(userId: string, provider: string, t: Tokens, account?: string) {
   const sealed = Buffer.from(await seal(t, aad(userId, provider)))
-  await q(
-    `INSERT INTO connectors (id, user_id, provider, account, scopes, sealed) VALUES ($1,$2,$3,$4,$5,$6)
-     ON CONFLICT (user_id, provider) DO UPDATE SET account = coalesce($4, connectors.account), scopes = $5, sealed = $6`,
-    [randomUUID(), userId, provider, account ?? null, (t.scope ?? '').split(/[ ,]+/).filter(Boolean), sealed],
-  )
+  const scopes = (t.scope ?? '').split(/[ ,]+/).filter(Boolean)
+  await orm()
+    .insert(connectors)
+    .values({ userId, provider, account: account ?? null, scopes, sealed })
+    .onConflictDoUpdate({ target: [connectors.userId, connectors.provider], set: { account: sql`coalesce(excluded.account, ${connectors.account})`, scopes, sealed } })
 }
 
 /** A working access token for a connected account, refreshed when it is about to expire. */
 export async function accessToken(userId: string, provider: string): Promise<string> {
-  const row = await one<{ sealed: Buffer; account: string | null }>(`SELECT sealed, account FROM connectors WHERE user_id = $1 AND provider = $2`, [userId, provider])
+  const [row] = await orm().select({ sealed: connectors.sealed, account: connectors.account }).from(connectors).where(theirs(userId, provider))
   if (!row) throw new Error(`${provider} is not connected. Send the person a connect link (connect_account).`)
   const t = await unseal<Tokens>(row.sealed, aad(userId, provider))
   if (!t.expires_at || t.expires_at > Date.now() + 60_000) return t.access_token
@@ -144,7 +152,7 @@ export async function accessToken(userId: string, provider: string): Promise<str
 }
 
 export async function connected(userId: string, provider: string): Promise<boolean> {
-  return !!(await one(`SELECT 1 FROM connectors WHERE user_id = $1 AND provider = $2`, [userId, provider]))
+  return (await orm().select({ id: connectors.id }).from(connectors).where(theirs(userId, provider))).length > 0
 }
 
 // ---- Routes ---------------------------------------------------------------
@@ -192,7 +200,7 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
 
 route('POST', '/api/connectors/:provider/disconnect', async (_req, res, ctx) => {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
-  await q(`DELETE FROM connectors WHERE user_id = $1 AND provider = $2`, [ctx.user.id, ctx.params.provider])
+  await orm().delete(connectors).where(theirs(ctx.user.id, ctx.params.provider!))
   json(res, 200, { ok: true })
 })
 

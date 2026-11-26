@@ -10,7 +10,7 @@ export async function applyAnswer(questionId: string, yes: boolean): Promise<{ r
   if (!qn.taskId) return { resumed: false }
   const task = await tasks.byId(qn.taskId)
   if (!task || task.status !== 'waiting_on_user') return { resumed: false }
-  await tasks.update(task.id, { status: 'running', waiting_for: null })
+  await tasks.update(task.id, { status: 'running', waitingFor: null })
   const resume = qn.kind === 'purchase'
     ? yes
       ? `The person APPROVED the purchase (${qn.text}). Approval id: ${qn.id}. Complete it with place_order.`

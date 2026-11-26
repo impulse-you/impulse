@@ -1,0 +1,391 @@
+// The database schema (Drizzle). Changes go through versioned migrations:
+// edit this file, `npm run db:generate`, review the SQL in drizzle/, then
+// `npm run db:migrate`. Never `drizzle-kit push`.
+//
+// Timestamps are `timestamp(3)` holding UTC (see pool.ts). Ids are random
+// UUIDs made by the app.
+import { randomUUID } from 'node:crypto'
+import { customType, pgTable, varchar, timestamp, text, integer, foreignKey, index, jsonb, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
+import { sql } from "drizzle-orm"
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" })
+
+export const sessions = pgTable("sessions", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "sessions_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const jobs = pgTable("jobs", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	kind: text().notNull(),
+	userId: text("user_id"),
+	payload: jsonb().notNull(),
+	runAt: timestamp("run_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	attempts: integer().default(0).notNull(),
+	lockedAt: timestamp("locked_at", { precision: 3, mode: 'date' }),
+	lockedBy: text("locked_by"),
+	doneAt: timestamp("done_at", { precision: 3, mode: 'date' }),
+	error: text(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	index("jobs_done_at_run_at_idx").on(table.doneAt, table.runAt),
+]);
+
+export const signInCodes = pgTable("sign_in_codes", {
+	phone: text().primaryKey().notNull(),
+	codeHash: text("code_hash").notNull(),
+	attempts: integer().default(0).notNull(),
+	sentAt: timestamp("sent_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	via: text().notNull(),
+});
+
+export const passkeys = pgTable("passkeys", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	publicKey: bytea("public_key").notNull(),
+	counter: integer().default(0).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("passkeys_user_id_idx").on(table.userId),
+]);
+
+export const messages = pgTable("messages", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id"),
+	groupId: text("group_id"),
+	channel: text().notNull(),
+	direction: text().notNull(),
+	providerId: text("provider_id"),
+	replyTo: text("reply_to"),
+	kind: text().notNull(),
+	body: text(),
+	meta: jsonb(),
+	taskId: text("task_id"),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
+	index("messages_provider_id_idx").on(table.providerId),
+	index("messages_user_id_created_at_idx").on(table.userId, table.createdAt),
+]);
+
+export const seenEvents = pgTable("seen_events", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	seenAt: timestamp("seen_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const tasks = pgTable("tasks", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	title: text().notNull(),
+	status: text().default('running').notNull(),
+	startedBy: text("started_by"),
+	channel: text(),
+	notes: text(),
+	result: text(),
+	waitingFor: text("waiting_for"),
+	nudgedAt: timestamp("nudged_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+	instructions: text(),
+}, (table) => [
+	index("tasks_user_id_status_idx").on(table.userId, table.status),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "tasks_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const users = pgTable("users", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	phone: text().notNull(),
+	name: text(),
+	email: text(),
+	birthDate: date("birth_date"),
+	gender: text(),
+	country: text(),
+	timeZone: text("time_zone").default('UTC').notNull(),
+	language: text(),
+	status: text().default('waitlist').notNull(),
+	homeChannel: text("home_channel"),
+	agentEmail: text("agent_email"),
+	trainingOptIn: boolean("training_opt_in").default(true).notNull(),
+	connectionsOn: boolean("connections_on").default(true).notNull(),
+	invitesLeft: integer("invites_left").default(10).notNull(),
+	invitedBy: text("invited_by"),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
+	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	uniqueIndex("users_agent_email_key").on(table.agentEmail),
+	uniqueIndex("users_phone_key").on(table.phone),
+]);
+
+export const questions = pgTable("questions", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	taskId: text("task_id"),
+	messageId: text("message_id").notNull(),
+	threadKey: text("thread_key").notNull(),
+	text: text().notNull(),
+	kind: text().default('confirm').notNull(),
+	meta: jsonb(),
+	answer: boolean(),
+	answeredAt: timestamp("answered_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("questions_thread_key_message_id_idx").on(table.threadKey, table.messageId),
+]);
+
+export const connectors = pgTable("connectors", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	provider: text().notNull(),
+	account: text(),
+	scopes: text().array().default(sql`ARRAY[]::text[]`),
+	sealed: bytea("sealed").notNull(),
+	indexedAt: timestamp("indexed_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	uniqueIndex("connectors_user_id_provider_key").on(table.userId, table.provider),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "connectors_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const secureLinks = pgTable("secure_links", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	purpose: text().notNull(),
+	meta: jsonb(),
+	channel: text(),
+	taskId: text("task_id"),
+	usedAt: timestamp("used_at", { precision: 3, mode: 'date' }),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const vaultItems = pgTable("vault_items", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	section: text().notNull(),
+	label: text().notNull(),
+	hint: text(),
+	sites: text().array().default(sql`ARRAY[]::text[]`),
+	sealed: bytea("sealed").notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("vault_items_user_id_section_idx").on(table.userId, table.section),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "vault_items_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const invites = pgTable("invites", {
+	code: text().primaryKey().notNull(),
+	kind: text().default('user').notNull(),
+	ownerId: text("owner_id"),
+	capacity: integer().default(1).notNull(),
+	used: integer().default(0).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const connections = pgTable("connections", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	fromUserId: text("from_user_id").notNull(),
+	toUserId: text("to_user_id"),
+	toPhone: text("to_phone"),
+	status: text().default('pending').notNull(),
+	grantText: text("grant_text"),
+	grant: jsonb(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+}, (table) => [
+	index("connections_from_user_id_idx").on(table.fromUserId),
+	index("connections_to_user_id_idx").on(table.toUserId),
+]);
+
+export const connectLinks = pgTable("connect_links", {
+	token: text().primaryKey().notNull(),
+	userId: text("user_id").notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	revokedAt: timestamp("revoked_at", { precision: 3, mode: 'date' }),
+});
+
+export const agentMessages = pgTable("agent_messages", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	fromUserId: text("from_user_id").notNull(),
+	toUserId: text("to_user_id").notNull(),
+	body: text().notNull(),
+	fileKey: text("file_key"),
+	inReplyTo: text("in_reply_to"),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("agent_messages_to_user_id_created_at_idx").on(table.toUserId, table.createdAt),
+]);
+
+export const groups = pgTable("groups", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	channel: text().notNull(),
+	externalId: text("external_id").notNull(),
+	name: text(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	uniqueIndex("groups_channel_external_id_key").on(table.channel, table.externalId),
+]);
+
+export const pages = pgTable("pages", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	title: text().notNull(),
+	isPublic: boolean("is_public").default(false).notNull(),
+	r2Key: text("r2_key").notNull(),
+	version: integer().default(1).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+}, (table) => [
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "pages_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const memoryNotes = pgTable("memory_notes", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	kind: text().notNull(),
+	subject: text(),
+	text: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+}, (table) => [
+	index("memory_notes_user_id_kind_idx").on(table.userId, table.kind),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "memory_notes_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const schedules = pgTable("schedules", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	kind: text().notNull(),
+	title: text().notNull(),
+	cron: text(),
+	nextRunAt: timestamp("next_run_at", { precision: 3, mode: 'date' }),
+	payload: jsonb(),
+	active: boolean().default(true).notNull(),
+	lastRunAt: timestamp("last_run_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "schedules_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const sandboxes = pgTable("sandboxes", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	token: text(),
+	userId: text("user_id"),
+	kind: text(),
+	primary: boolean().default(false).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("sandboxes_user_id_kind_primary_idx").on(table.userId, table.kind, table.primary),
+]);
+
+export const calls = pgTable("calls", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id"),
+	taskId: text("task_id"),
+	medium: text().notNull(),
+	direction: text().notNull(),
+	peer: text().notNull(),
+	purpose: text(),
+	status: text().default('started').notNull(),
+	summary: text(),
+	startedAt: timestamp("started_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	endedAt: timestamp("ended_at", { precision: 3, mode: 'date' }),
+});
+
+export const identities = pgTable("identities", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	channel: text().notNull(),
+	externalId: text("external_id").notNull(),
+	bsuid: text(),
+	agentAddr: text("agent_addr"),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	uniqueIndex("identities_channel_bsuid_key").on(table.channel, table.bsuid),
+	uniqueIndex("identities_channel_external_id_key").on(table.channel, table.externalId),
+	index("identities_user_id_idx").on(table.userId),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "identities_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const events = pgTable("events", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	kind: text().notNull(),
+	payload: jsonb().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	consumedAt: timestamp("consumed_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	index("events_user_id_consumed_at_idx").on(table.userId, table.consumedAt),
+]);
+
+export const spend = pgTable("spend", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id"),
+	model: text().notNull(),
+	purpose: text().notNull(),
+	inputTokens: integer("input_tokens").notNull(),
+	outputTokens: integer("output_tokens").notNull(),
+	cacheRead: integer("cache_read").default(0).notNull(),
+	cacheWrite: integer("cache_write").default(0).notNull(),
+	usd: doublePrecision().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("spend_created_at_idx").on(table.createdAt),
+]);
+
+export const usage = pgTable("usage", {
+	userId: text("user_id").notNull(),
+	day: text().notNull(),
+	units: integer().default(0).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.day], name: "usage_pkey"}),
+]);
+
+export const groupMembers = pgTable("group_members", {
+	groupId: text("group_id").notNull(),
+	externalId: text("external_id").notNull(),
+	userId: text("user_id"),
+	trusted: boolean().default(false).notNull(),
+	joinedAt: timestamp("joined_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.groupId, table.externalId], name: "group_members_pkey"}),
+]);

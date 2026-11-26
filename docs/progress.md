@@ -28,6 +28,9 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Live wiring: Telegram webhook set; the Impulse Meta app subscribed (messages, calls) to the chat number's account; the app server and worker run behind the tunnel.
 - Vault: per-item AES-256-GCM keys wrapped by Google Cloud KMS (live round trip passed), authenticator codes, secure links for logins, cards and personal info, purchase confirmation with a CVV held in memory for that checkout only; Vault page.
 
+- Moved from Prisma to Drizzle (owner's call, 2026-11-26): the schema is TypeScript (`src/db/schema.ts`) and queries are typed, so `npm run typecheck` catches column mistakes. Migrations stay versioned SQL in `drizzle/` (`npm run db:generate`, `npm run db:migrate`; never `drizzle-kit push`). The existing databases were baselined (`scripts/migrate.ts --baseline`) after a migration-built copy matched them table for table. Only the job claim stays hand-written SQL.
+- Connectors: one OAuth flow (Google, Outlook, GitHub, Slack, Notion, Linear) with KMS-sealed tokens; Google tools for Gmail, Calendar, Tasks, Drive, Sheets, Docs and inbox sign-in codes.
+
 ## Next
 1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).

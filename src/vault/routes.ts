@@ -7,8 +7,7 @@ import { describeVault, dropCvv, holdCvv, vault, VaultError, type Section } from
 import { findLink, useLink } from '../agent/links.ts'
 import { setTaskVault } from '../agent/task.ts'
 import { applyAnswer } from '../agent/answers.ts'
-import { events, jobs, tasks, type User } from '../db/repo.ts'
-import { one } from '../db/pool.ts'
+import { events, jobs, questions, tasks, type User } from '../db/repo.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -54,7 +53,7 @@ route('DELETE', '/api/vault/:id', async (_req, res, ctx) => {
 async function continueAfterSave(userId: string, taskId: string | null, what: string, channel: string | null) {
   const t = taskId ? await tasks.byId(taskId) : undefined
   if (t && t.userId === userId && t.status === 'waiting_on_user') {
-    await tasks.update(t.id, { status: 'running', waiting_for: null })
+    await tasks.update(t.id, { status: 'running', waitingFor: null })
     await jobs.add('task_run', userId, { taskId: t.id, resume: `The person saved ${what} in the vault. Use it with fill_from_vault.` })
     return
   }
@@ -73,7 +72,8 @@ route('POST', '/api/links/:token', async (_req, res, ctx) => {
     if (!meta.cardItemId) throw new AuthError('No card on this purchase.')
     await guarded(async () => holdCvv(u.id, meta.cardItemId!, String(b.cvv ?? '').trim()))
     if (!(await useLink(token))) throw new AuthError('This link was already used.', 410)
-    const qn = await one<{ id: string }>(`SELECT id FROM questions WHERE task_id = $1 AND kind = 'purchase' AND answer IS NULL ORDER BY created_at DESC LIMIT 1`, [meta.taskId ?? l.taskId])
+    const taskId = meta.taskId ?? l.taskId
+    const qn = taskId ? await questions.pendingPurchase(taskId) : undefined
     if (qn) await applyAnswer(qn.id, true)
     return json(res, 200, { ok: true })
   }

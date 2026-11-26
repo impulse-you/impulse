@@ -78,7 +78,7 @@ test('the vault list a task sees has names and ids, never values (R5)', opts, as
 test('a secure login link saves to the vault once and resumes the waiting task (R5.2)', opts, async () => {
   const { u, cookie } = await signedIn()
   const t = await tasks.create(u.id, 'Order on Blinkit', null, 'whatsapp', 'x')
-  await tasks.update(t.id, { status: 'waiting_on_user', waiting_for: 'Blinkit login' })
+  await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'Blinkit login' })
   const link = await createLink(u.id, 'login', { site: 'blinkit.com' }, { taskId: t.id })
   const token = link.url.split('/s/')[1]!
   const anon = await fetch(`${base}/api/links/${token}`)

@@ -75,7 +75,7 @@ test('waitlisted users get the fixed three-message reply, then a short one (R1.9
 test('a 👍 on a purchase question resumes the waiting task with the approval (R6)', opts, async () => {
   const u = await activeUser()
   const t = await tasks.create(u.id, 'Order wafers', 'm0', 'whatsapp', 'order wafers on Blinkit')
-  await tasks.update(t.id, { status: 'waiting_on_user', waiting_for: 'approval' })
+  await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'approval' })
   const qid = await questions.add({ userId: u.id, taskId: t.id, messageId: 'out1', threadKey: '+919800000001', text: 'Wafers from Blinkit, ₹40', kind: 'purchase' })
   await q(`UPDATE jobs SET done_at = now()`)
   const r = await handleInbound({ id: 'r1', channel: 'whatsapp', from: '+919800000001', threadId: '+919800000001', at: new Date(), kind: 'reaction', emoji: '👍', target: 'out1' }, deps)
@@ -89,7 +89,7 @@ test('a 👍 on a purchase question resumes the waiting task with the approval (
 test('one waiting-on-you nudge after 30 minutes, never two (R9.10)', opts, async () => {
   const u = await activeUser()
   const t = await tasks.create(u.id, 'Order wafers', 'm0', 'whatsapp')
-  await tasks.update(t.id, { status: 'waiting_on_user', waiting_for: 'delivery address and how to pay' })
+  await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'delivery address and how to pay' })
   await q(`UPDATE tasks SET updated_at = now() - interval '31 minutes' WHERE id = $1`, [t.id])
   await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes' WHERE id = $1`, [u.id])
   await sendNudges()

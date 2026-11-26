@@ -10,13 +10,12 @@
 //                  an event (a 👍 on an open question becomes an answer)
 import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
-import { one, q } from '../db/pool.ts'
 import { interpret } from './interpret.ts'
 import type { Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
-import { hashToken } from '../web/tokens.ts'
+import { findLink, useLink } from '../agent/links.ts'
 
 export interface InboundResult {
   userId?: string
@@ -68,13 +67,10 @@ async function linkTelegram(e: Inbound): Promise<User | undefined> {
   if (e.channel !== 'telegram' || e.kind !== 'text') return undefined
   const m = e.text.match(/^\/start\s+(\S+)/)
   if (!m) return undefined
-  const link = await one<{ user_id: string }>(
-    `UPDATE secure_links SET used_at = now() WHERE id = $1 AND purpose = 'connect_telegram' AND used_at IS NULL AND expires_at > now() RETURNING user_id`,
-    [hashToken(m[1]!)],
-  )
-  if (!link) return undefined
-  await identities.upsert(link.user_id, 'telegram', e.from)
-  return users.byId(link.user_id)
+  const link = await findLink(m[1]!)
+  if (!link || link.purpose !== 'connect_telegram' || !(await useLink(m[1]!))) return undefined
+  await identities.upsert(link.userId, 'telegram', e.from)
+  return users.byId(link.userId)
 }
 
 export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
@@ -85,7 +81,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   }
   if (e.kind === 'identity_changed') {
     if (e.previousBsuid && e.bsuid) await identities.relinkBsuid('whatsapp', e.previousBsuid, e.bsuid)
-    if (e.newFrom && e.bsuid) await q(`UPDATE identities SET external_id = $2 WHERE channel = 'whatsapp' AND bsuid = $1`, [e.bsuid, e.newFrom])
+    if (e.newFrom && e.bsuid) await identities.renumber('whatsapp', e.bsuid, e.newFrom)
     return { action: 'ignored' }
   }
   let user = await findUser(e)

@@ -1,0 +1,23 @@
+// Applies the versioned migrations in drizzle/ (npm run db:migrate).
+// With --baseline, records the first migration as already applied without
+// running it: for a database created before the move from Prisma.
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { db, closeDb, q } from '../src/db/pool.ts'
+
+const folder = new URL('../drizzle', import.meta.url).pathname
+if (process.argv.includes('--baseline')) {
+  const journal = JSON.parse(readFileSync(`${folder}/meta/_journal.json`, 'utf8')) as { entries: Array<{ tag: string; when: number }> }
+  const first = journal.entries[0]!
+  const hash = createHash('sha256').update(readFileSync(`${folder}/${first.tag}.sql`, 'utf8')).digest('hex')
+  await q(`CREATE SCHEMA IF NOT EXISTS drizzle`)
+  await q(`CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`)
+  const done = await q(`SELECT 1 FROM drizzle.__drizzle_migrations WHERE hash = $1`, [hash])
+  if (!done.length) await q(`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)`, [hash, first.when])
+  console.log(`baseline ${first.tag} recorded`)
+}
+await migrate(drizzle(db()), { migrationsFolder: folder })
+console.log('migrations applied')
+await closeDb()

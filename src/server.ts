@@ -198,7 +198,7 @@ route('POST', '/api/me/channel', async (_req, res, ctx) => {
   const u = requireUser(ctx)
   const channel = String(body(ctx).channel ?? '') as 'whatsapp' | 'telegram' | 'imessage'
   if (!['whatsapp', 'telegram', 'imessage'].includes(channel)) throw new AuthError('Pick a channel.')
-  await users.update(u.id, { home_channel: channel })
+  await users.update(u.id, { homeChannel: channel })
   // Their phone number is how WhatsApp and iMessage find them; Telegram needs a start token.
   if (channel !== 'telegram') await identities.upsert(u.id, channel, u.phone)
   const start = channel === 'telegram' ? (await createLink(u.id, 'connect_telegram')).url.split('/s/')[1] : undefined

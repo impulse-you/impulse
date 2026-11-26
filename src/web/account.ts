@@ -2,47 +2,58 @@
 // what Impulse holds about the person: messages, memory, vault, connections,
 // pages, files and the browser profile; the row stays only as a tombstone so
 // the phone number can sign up again.
-import { q } from '../db/pool.ts'
+import { and, eq, sql } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import * as t from '../db/schema.ts'
+import { pages } from '../pages/pages.ts'
 import { deleteObject } from '../storage/r2.ts'
-import { users } from '../db/repo.ts'
+import { PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 
 export async function deleteImportedData(userId: string) {
-  await q(`DELETE FROM memory_notes WHERE user_id = $1 AND kind = 'observation'`, [userId])
-  await q(`DELETE FROM connectors WHERE user_id = $1`, [userId])
+  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation')))
+  await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
 }
 
 export async function deleteAccount(userId: string) {
-  const pages = await q<{ r2_key: string }>(`SELECT r2_key FROM pages WHERE user_id = $1`, [userId])
-  for (const p of pages) await deleteObject(p.r2_key).catch(() => {})
+  for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
   // Destroy the person's sandboxes (browser, computer, forks) at E2B.
+  const sandboxIds = await new PgSandboxRegistry().all(userId)
   if (config.e2bKey) {
     const { Sandbox } = await import('e2b')
-    for (const s of await q<{ id: string }>(`SELECT id FROM sandboxes WHERE user_id = $1`, [userId])) {
-      await Sandbox.kill(s.id, { apiKey: config.e2bKey }).catch(() => false)
-    }
+    for (const id of sandboxIds) await Sandbox.kill(id, { apiKey: config.e2bKey }).catch(() => false)
   }
-  for (const t of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend']) {
-    await q(`DELETE FROM ${t} WHERE user_id = $1`, [userId]).catch(() => {})
-  }
-  for (const t of ['identities', 'sessions', 'vault_items', 'tasks', 'schedules', 'pages', 'memory_notes', 'connectors']) {
-    await q(`DELETE FROM ${t} WHERE user_id = $1`, [userId])
-  }
-  await q(
-    `UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`,
-    [userId],
-  )
+  const db = orm()
+  await db.delete(t.messages).where(eq(t.messages.userId, userId))
+  await db.delete(t.questions).where(eq(t.questions.userId, userId))
+  await db.delete(t.events).where(eq(t.events.userId, userId))
+  await db.delete(t.jobs).where(eq(t.jobs.userId, userId))
+  await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
+  await db.delete(t.sandboxes).where(eq(t.sandboxes.userId, userId))
+  await db.delete(t.spend).where(eq(t.spend.userId, userId))
+  await db.delete(t.identities).where(eq(t.identities.userId, userId))
+  await db.delete(t.sessions).where(eq(t.sessions.userId, userId))
+  await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
+  await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
+  await db.delete(t.schedules).where(eq(t.schedules.userId, userId))
+  await db.delete(t.pages).where(eq(t.pages.userId, userId))
+  await db.delete(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
+  await db.delete(t.connectors).where(eq(t.connectors.userId, userId))
+  await db
+    .update(t.users)
+    .set({ status: 'deleted', phone: sql`'deleted:' || ${t.users.id}`, name: null, email: null, birthDate: null, gender: null, agentEmail: null })
+    .where(eq(t.users.id, userId))
 }
 
 export async function updateAccount(userId: string, f: { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string }) {
-  const set: Parameters<typeof users.update>[1] = {}
+  const set: UserFields = {}
   if (f.name !== undefined) {
     if (!f.name.trim()) throw new Error('Name cannot be empty.')
     set.name = f.name.trim()
   }
-  if (f.trainingOptIn !== undefined) set.training_opt_in = !!f.trainingOptIn
-  if (f.connectionsOn !== undefined) set.connections_on = !!f.connectionsOn
-  if (f.timeZone) set.time_zone = f.timeZone
+  if (f.trainingOptIn !== undefined) set.trainingOptIn = !!f.trainingOptIn
+  if (f.connectionsOn !== undefined) set.connectionsOn = !!f.connectionsOn
+  if (f.timeZone) set.timeZone = f.timeZone
   if (Object.keys(set).length) await users.update(userId, set)
 }
