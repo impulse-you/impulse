@@ -5,6 +5,8 @@
 import { config } from '../config.ts'
 import { channels } from './channels.ts'
 
+const env = (name: string) => { const v = process.env[name]; return v && v !== 'REPLACE_ME' ? v : undefined }
+
 let cached: Promise<Numbers> | undefined
 
 export interface Numbers {
@@ -15,18 +17,18 @@ export interface Numbers {
 
 async function lookup(): Promise<Numbers> {
   const out: Numbers = {}
-  out.whatsapp = process.env.WHATSAPP_DISPLAY_NUMBER
+  out.whatsapp = env('WHATSAPP_DISPLAY_NUMBER')
   if (!out.whatsapp && config.whatsapp.token && config.whatsapp.phoneNumberId) {
     const r = await fetch(`https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}?fields=display_phone_number`, { headers: { authorization: `Bearer ${config.whatsapp.token}` } }).catch(() => undefined)
     const d = r?.ok ? ((await r.json()) as { display_phone_number?: string }) : undefined
     if (d?.display_phone_number) out.whatsapp = '+' + d.display_phone_number.replace(/\D/g, '')
   }
-  out.telegram = process.env.TELEGRAM_BOT_USERNAME
+  out.telegram = env('TELEGRAM_BOT_USERNAME')
   if (!out.telegram && channels().telegram) {
     const me = await channels().telegram!.call('getMe', {}).catch(() => undefined)
     if (me?.username) out.telegram = me.username
   }
-  out.imessage = process.env.LINQ_NUMBER
+  out.imessage = env('LINQ_NUMBER')
   if (!out.imessage && channels().linq) {
     const d = await channels().linq!.call('GET', '/phone_numbers').catch(() => undefined)
     const line = (d?.phone_numbers as Array<{ phone_number: string; line_status: string; line_type: string }> | undefined)?.find((n) => n.line_status === 'ACTIVE' && n.line_type === 'iMessage')

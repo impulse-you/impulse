@@ -40,7 +40,7 @@ The sign-up code went to `ops@impulse.you`. Run it yourself, so the code and the
 key never pass through chat:
 
 ```bash
-linq signup --email ops@impulse.you --code <the 6-digit code> --name "Vivek"
+linq signup --email ops@impulse.you --code <the 6-digit code> --name "<your name>"
 # or, if the code expired:  linq login
 ```
 

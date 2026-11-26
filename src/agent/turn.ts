@@ -27,13 +27,13 @@ export async function allMainTools(user: User, state: TurnState): Promise<Tool[]
 
 export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean } {
   const kinds = new Set(evs.map((e) => e.kind))
-  if (kinds.has('message') || kinds.has('answer') || kinds.has('reset')) return { origin: 'reply', userScheduled: false }
+  // Things the person just did themselves (a message, an answer, linking a chat or connecting an account) are replies.
+  if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection')) return { origin: 'reply', userScheduled: false }
   if (kinds.has('nudge')) return { origin: 'nudge', userScheduled: false }
   const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
   if (timer) return { origin: (timer.payload as { kind?: string }).kind === 'brief' ? 'brief' : 'reminder', userScheduled: true }
-  if (kinds.has('connection')) return { origin: 'finding', userScheduled: false }
   if (kinds.has('admitted')) return { origin: 'task', userScheduled: false }
   return { origin: 'checkin', userScheduled: false }
 }
@@ -115,7 +115,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // for then, and they are told once). Results of work already under way and answers to
   // approvals still go through, so nothing started is left hanging.
   const u = await usage(user)
-  const PASS = new Set(['answer', 'task_done', 'task_failed', 'task_waiting', 'vault_saved', 'admitted', 'nudge'])
+  const PASS = new Set(['answer', 'task_done', 'task_failed', 'task_waiting', 'vault_saved', 'admitted', 'nudge', 'timer', 'connection'])
   if (u.over && !evs.some((e) => PASS.has(e.kind))) {
     if (origin === 'reply' && !(await messages.hasNoticeToday(user.id, 'capacity', u.resetsAt))) {
       const at = u.resetsAt.toLocaleTimeString('en-GB', { timeZone: user.timeZone, hour: '2-digit', minute: '2-digit' })

@@ -283,12 +283,12 @@ company's public post or page.
 | R14.3 (training toggle) | `lsc3hhHSy98`, `MD6Wh2PC_VE`; privacy policy |
 | R14.5 (daily allowance) | dev.to user report of 24 Nov (weak: one source) |
 | R16 (Mac app, local iMessage and browser) | official download page; press report of the leaked settings (no announcement) |
-| R2.12, R2.13, R5.1, R7.2 to R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by Vivek from his own account, 2026-11-25 |
+| R2.12, R2.13, R5.1, R7.2 to R7.8, R10.4, R10.18, R14.1, R14.2, R14.6 | the workspace pages as described by the owner from their own account, 2026-11-25 |
 
 The first round's other mirror findings (route names, feature-flag names, an
 address-change limit, a security-testing setting) are not requirements and
 were not carried over.
 | R1.2, R2.10, R6.1, R10.1, R10.2, R10.4 to R10.6, R11.1, R12.1, R12.2 | videos `o05ukf_od1A`, `xNPC_t3ZEgQ`, `8_zPVCoO1NM`, `CKNY-xzsDSY`, `-VL4VKHrnpU`, `RkoXIAZo9b4`, `lsc3hhHSy98`, `lDlEiWlqLpE`; founder posts of 9 Sep, 16 Sep, 23 Sep, 27 Oct; 1Password help page |
-| R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by Vivek from his own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
-| R3.2 (random address assigned at sign-up) | the Settings page as described by Vivek from his own account, 2026-11-25 |
-| R1.2, R3.6 (separate WhatsApp sign-in number) | Vivek's own sign-up from instinct.com, 2026-11-25: the code came on WhatsApp from a number named "Instinct Sign-in" |
+| R1.10, R1.11, R3.1 (separate WhatsApp number) | the connect-WhatsApp page and result as captured by the owner from their own account, 2026-11-25; `o05ukf_od1A` (1:27, connect step) |
+| R3.2 (random address assigned at sign-up) | the Settings page as described by the owner from their own account, 2026-11-25 |
+| R1.2, R3.6 (separate WhatsApp sign-in number) | the owner's own sign-up from instinct.com, 2026-11-25: the code came on WhatsApp from a number named "Instinct Sign-in" |
