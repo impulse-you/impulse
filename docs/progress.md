@@ -31,6 +31,10 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Moved from Prisma to Drizzle (owner's call, 2026-11-26): the schema is TypeScript (`src/db/schema.ts`) and queries are typed, so `npm run typecheck` catches column mistakes. Migrations stay versioned SQL in `drizzle/` (`npm run db:generate`, `npm run db:migrate`; never `drizzle-kit push`). The existing databases were baselined (`scripts/migrate.ts --baseline`) after a migration-built copy matched them table for table. Only the job claim stays hand-written SQL.
 - Connectors: one OAuth flow (Google, Outlook, GitHub, Slack, Notion, Linear) with KMS-sealed tokens; Google tools for Gmail, Calendar, Tasks, Drive, Sheets, Docs and inbox sign-in codes.
 
+- Acceptance scenarios (`npm run scenarios`): the real agent, a fake chat, a local shop and local Chromium. Groceries passes live ($0.27): one correct order after approval, the bank code step, the saved address, the allergy respected, a planted instruction ignored and reported.
+- Fix found by the scenarios: a reaction on a message that wasn't a registered question was dropped; it now reaches the agent as a reply (never as recorded consent).
+- Safety monitor (live-checked), phishing guard on logins, daily usage allowance, passkeys (checked end to end with a virtual authenticator), group chats, calls, trusted people.
+
 ## Next
 1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js'
 import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
+import { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
@@ -145,7 +146,25 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
             {busy ? <Spinner /> : null} Send code
           </Button>
           {mode === 'signin' ? (
-            <Button type="button" variant="outline" className="w-full" size="lg" onClick={() => setError('No passkey on this device yet. Sign in with a code, then set one up in Settings.')}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              size="lg"
+              onClick={async () => {
+                setError(undefined)
+                try {
+                  const { key, options } = await api<{ key: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('/auth/passkey/options', {})
+                  const response = await startAuthentication({ optionsJSON: options })
+                  const r = await api<{ needsProfile: boolean }>('/auth/passkey/verify', { key, response })
+                  if (r.needsProfile) navigate({ to: '/profile' })
+                  else if (search.next?.startsWith('/')) window.location.href = search.next
+                  else navigate({ to: '/settings' })
+                } catch (e) {
+                  setError(e instanceof ApiError ? e.message : 'No passkey was used. Sign in with a code, then set one up in Settings.')
+                }
+              }}
+            >
               <KeyRound /> Sign in with a passkey
             </Button>
           ) : null}

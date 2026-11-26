@@ -129,7 +129,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       input_schema: {
         type: 'object',
         properties: {
-          item: { type: 'string' },
+          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"). No notes.' },
           seller: { type: 'string' },
           total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
           payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery'] },
@@ -140,7 +140,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
       async run(i) {
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
-        let text = `Ready to order: ${summary}. `
+        let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
           const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })

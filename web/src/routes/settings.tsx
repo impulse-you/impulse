@@ -5,6 +5,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/lib/api'
+import { startRegistration } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ export function Settings() {
   const me = useMe()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
   const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean }>('/usage') })
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editName, setEditName] = useState<string>()
@@ -85,7 +87,28 @@ export function Settings() {
         </Row>
         <Row title="Phone" detail={fmt(user.phone)} />
         <Row title="iCloud email for iMessage" detail="So iMessages you send from your email reach Impulse." />
-        <Row title="Secure sign-in" detail="Sign in with a passkey. Available once this device has been signed in for 3 days." />
+        <Row
+          title="Secure sign-in"
+          detail={pk.data?.passkeys.length ? `Passkey set up (${pk.data.passkeys.length})` : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Sign in with a passkey. Available once this device has been signed in for 3 days.'}
+        >
+          {pk.data?.canAdd ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  const options = await api<Parameters<typeof startRegistration>[0]['optionsJSON']>('/passkeys/options', {})
+                  await api('/passkeys/verify', await startRegistration({ optionsJSON: options }))
+                  await qc.invalidateQueries({ queryKey: ['passkeys'] })
+                } catch (e) {
+                  setError((e as Error).message)
+                }
+              }}
+            >
+              {pk.data.passkeys.length ? 'Add another' : 'Set up'}
+            </Button>
+          ) : null}
+        </Row>
       </Section>
 
       <Section title="Connectors" description="Let Impulse use your accounts. You can disconnect any time.">

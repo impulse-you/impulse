@@ -32,7 +32,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from the separate "Impulse Sign-in" number, +1 978-997-8335, as authentication-template messages); resend after a countdown or change number; no password | todo | |
 | R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | built | `tests/server.test.ts` (18+ profile; form UI pending) |
 | R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | todo | |
-| R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | todo | |
+| R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | built | `scripts/passkey-check.ts` (virtual authenticator: set up in Settings, then sign in with it) |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
 | R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
@@ -103,7 +103,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | built | `tests/vault.test.ts` (card checks, CVV held in memory only, purchase link approves) |
 | R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | blocked | No Stripe account (Stripe Link deferred) |
 | R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | blocked | No Stripe account (Link balance deferred) |
-| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | built | `tests/core.test.ts` (👍 resumes with the approval), `tests/paygate.test.ts` (pay controls refused without one) |
+| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | built | `tests/scenarios/run.ts groceries` passes live (approval before paying, one correct order, bank code step); `tests/paygate.test.ts` |
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
 | R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | todo | |
 | R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | todo | |
@@ -214,7 +214,7 @@ There is no shared family account. Each person has their own agent; agents link.
 |---|---|---|---|
 | R14.1 | Three pages and a popup: Vault, Connections, Settings, Invites popup; generated files open by link, not from a page | todo | |
 | R14.2 | Settings, contact: the agent's Messages number, email address and Telegram; a WhatsApp row with the agent's WhatsApp number once connected; each opens that channel. A WhatsApp section shows the user's connected number with Change | todo | |
-| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | todo | |
+| R14.6 | Settings, account: change name, change phone, add an iCloud email for iMessage, secure sign-in available once the device has been signed in for 3 days | built | Settings → Secure sign-in after 3 days on the device (`src/web/passkeys.ts`) |
 | R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | todo | |
 | R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | todo | |
 | R14.3 | Training toggle; a change applies going forward | todo | |

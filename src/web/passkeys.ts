@@ -1,0 +1,114 @@
+// Passkeys (R1.12, R14.3): "Sign in with a passkey" on the sign-in page,
+// and Secure sign-in in Settings, which can be set up once this device has
+// been signed in for 3 days (as Instinct does).
+import { randomBytes } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
+import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server'
+import { route, json, type Ctx } from '../server.ts'
+import { config } from '../config.ts'
+import { orm } from '../db/pool.ts'
+import { passkeys, sessions } from '../db/schema.ts'
+import { users } from '../db/repo.ts'
+import { AuthError, SESSION_TTL_MS } from './auth.ts'
+import { hashToken, newToken } from './tokens.ts'
+
+export const PASSKEY_AFTER_MS = Number(process.env.IMPULSE_PASSKEY_AFTER_MS ?? 3 * 86400_000)
+const rpID = () => new URL(config.publicUrl).hostname
+const origin = () => config.publicUrl.replace(/\/$/, '')
+
+/** Challenges wait here for a few minutes (one process serves the web app). */
+const challenges = new Map<string, { challenge: string; userId?: string; until: number }>()
+function keep(key: string, challenge: string, userId?: string) {
+  challenges.set(key, { challenge, ...(userId ? { userId } : {}), until: Date.now() + 5 * 60_000 })
+}
+function take(key: string) {
+  const c = challenges.get(key)
+  challenges.delete(key)
+  return c && c.until > Date.now() ? c : undefined
+}
+
+async function sessionAgeMs(token: string | undefined): Promise<number> {
+  if (!token) return 0
+  const [s] = await orm().select({ createdAt: sessions.createdAt }).from(sessions).where(eq(sessions.id, hashToken(token)))
+  return s ? Date.now() - s.createdAt.getTime() : 0
+}
+
+function signedIn(ctx: Ctx) {
+  if (!ctx.user) throw new AuthError('Please sign in.', 401)
+  return ctx.user
+}
+
+route('GET', '/api/passkeys', async (_req, res, ctx) => {
+  const u = signedIn(ctx)
+  const list = await orm().select({ id: passkeys.id, createdAt: passkeys.createdAt }).from(passkeys).where(eq(passkeys.userId, u.id))
+  const age = await sessionAgeMs(ctx.token)
+  json(res, 200, { passkeys: list, canAdd: age >= PASSKEY_AFTER_MS, availableAt: new Date(Date.now() + Math.max(0, PASSKEY_AFTER_MS - age)) })
+})
+
+route('POST', '/api/passkeys/options', async (_req, res, ctx) => {
+  const u = signedIn(ctx)
+  if ((await sessionAgeMs(ctx.token)) < PASSKEY_AFTER_MS) throw new AuthError('Secure sign-in can be set up once this device has been signed in for 3 days.', 403)
+  const existing = await orm().select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.userId, u.id))
+  const options = await generateRegistrationOptions({
+    rpName: 'Impulse',
+    rpID: rpID(),
+    userName: u.phone,
+    userDisplayName: u.name ?? u.phone,
+    userID: new TextEncoder().encode(u.id),
+    attestationType: 'none',
+    excludeCredentials: existing.map((p) => ({ id: p.id })),
+    authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+  })
+  keep(`reg:${u.id}`, options.challenge, u.id)
+  json(res, 200, options)
+})
+
+route('POST', '/api/passkeys/verify', async (_req, res, ctx) => {
+  const u = signedIn(ctx)
+  const c = take(`reg:${u.id}`)
+  if (!c) throw new AuthError('That took too long. Try again.')
+  const v = await verifyRegistrationResponse({ response: JSON.parse(ctx.raw), expectedChallenge: c.challenge, expectedOrigin: origin(), expectedRPID: rpID() }).catch((e) => {
+    throw new AuthError(`Passkey not saved: ${(e as Error).message}`)
+  })
+  if (!v.verified || !v.registrationInfo) throw new AuthError('Passkey not saved.')
+  const cred = v.registrationInfo.credential
+  await orm().insert(passkeys).values({ id: cred.id, userId: u.id, publicKey: Buffer.from(cred.publicKey), counter: cred.counter })
+  json(res, 200, { ok: true })
+})
+
+route('POST', '/api/passkeys/:id/delete', async (_req, res, ctx) => {
+  const u = signedIn(ctx)
+  await orm().delete(passkeys).where(and(eq(passkeys.id, ctx.params.id!), eq(passkeys.userId, u.id)))
+  json(res, 200, { ok: true })
+})
+
+// ---- Signing in with a passkey ----------------------------------------------
+
+route('POST', '/api/auth/passkey/options', async (_req, res) => {
+  const options = await generateAuthenticationOptions({ rpID: rpID(), userVerification: 'preferred' })
+  const key = randomBytes(12).toString('base64url')
+  keep(`auth:${key}`, options.challenge)
+  json(res, 200, { key, options })
+})
+
+route('POST', '/api/auth/passkey/verify', async (_req, res, ctx) => {
+  const b = JSON.parse(ctx.raw || '{}') as { key: string; response: { id: string } & Record<string, unknown> }
+  const c = take(`auth:${b.key}`)
+  if (!c) throw new AuthError('That took too long. Try again.')
+  const [pk] = await orm().select().from(passkeys).where(eq(passkeys.id, String(b.response?.id ?? '')))
+  if (!pk) throw new AuthError('This passkey is not set up for Impulse. Sign in with a code instead.', 401)
+  const v = await verifyAuthenticationResponse({
+    response: b.response as never,
+    expectedChallenge: c.challenge,
+    expectedOrigin: origin(),
+    expectedRPID: rpID(),
+    credential: { id: pk.id, publicKey: new Uint8Array(pk.publicKey), counter: pk.counter },
+  }).catch(() => ({ verified: false, authenticationInfo: undefined }))
+  if (!v.verified) throw new AuthError('That passkey did not work. Sign in with a code instead.', 401)
+  await orm().update(passkeys).set({ counter: v.authenticationInfo!.newCounter }).where(eq(passkeys.id, pk.id))
+  const user = await users.byId(pk.userId)
+  if (!user || user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
+  const token = newToken(32)
+  await orm().insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) })
+  json(res, 200, { ok: true, needsProfile: !user.name || !user.email }, { 'set-cookie': `imp_s=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 24 * 3600}` })
+})
