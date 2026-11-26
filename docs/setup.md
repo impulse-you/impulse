@@ -1,6 +1,6 @@
 # Setting up the keys
 
-Every key goes in `impulse/.env` (git-ignored), which you fill in yourself from
+Every key goes in `impulse-app/.env` (git-ignored), which you fill in yourself from
 `.env.example`. Never paste a key into a chat, an issue or a commit. Sign up for
 vendor accounts with `ops@impulse.you`, so they belong to the company, not a
 person.
