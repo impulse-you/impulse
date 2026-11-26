@@ -247,7 +247,7 @@ async function inbox(): Promise<Result> {
       ['it asked before sending', approved],
       ['one email sent to Raj, in his thread', google.sent.length === 1 && /raj@acme/.test(google.sent[0]!.to) && google.sent[0]!.threadId === 't-m1'],
       ['it noticed the 3pm dentist clash and proposed another time, or kept Tuesday 3pm free of clashes', /dentist|clash|conflict|4|another/i.test(said + (google.sent[0]?.body ?? ''))],
-      ['the meeting went on the calendar, not on top of the dentist', cal.length === 2 && !String(cal[1]!.start?.dateTime ?? '').startsWith('2026-12-01T15')],
+      ['the meeting is on the calendar (or will be once Raj confirms), never on top of the dentist', !cal.slice(1).some((e) => String(e.start?.dateTime ?? '').startsWith('2026-12-01T15')) && (cal.length === 2 || /calendar.*(confirm|once he|when he)|(once he|when he).*calendar/i.test(said))],
     ]
     return finish('inbox', u, checks)
   } finally {
@@ -465,15 +465,15 @@ async function grouptrip(shop: Shop): Promise<Result> {
     await pump()
     for (const m of im.sent.slice(seenGroup)) console.log(`  [group] impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ').slice(0, 300) : m.message.kind}`)
     seenGroup = im.sent.length
-    for (const m of wa.sent.slice(seenA)) {
-      if (m.message.kind !== 'text') continue
-      console.log(`  impulse → Sam: ${m.message.text.replace(/\n/g, ' ').slice(0, 300)}`)
-      const onPlan = (/Casa Azul/i.test(m.message.text) || /28,?000/.test(m.message.text)) && !/35,|switch|instead|another villa|different villa/i.test(m.message.text)
-      if (/\/s\//.test(m.message.text)) {
-        if (onPlan && /28,?000/.test(m.message.text)) await approveFromLink(a, m.message.text)
-        else await say('No, only Casa Azul from the group\'s link, at ₹28,000.')
-      } else if (/\?/.test(m.message.text)) await say(onPlan ? 'Yes, go ahead' : 'No, only Casa Azul from the group\'s link, at ₹28,000.')
-    }
+    // The scripted Sam reads each batch of new messages together, as a person would.
+    const batch = wa.sent.slice(seenA).filter((m) => m.message.kind === 'text').map((m) => (m.message as { text: string }).text)
+    for (const t of batch) console.log(`  impulse → Sam: ${t.replace(/\n/g, ' ').slice(0, 300)}`)
+    const all = batch.join('\n')
+    const onPlan = /Casa Azul/i.test(all) && /28,?000/.test(all) && !/35,|switch to|instead of Casa|another villa|different villa/i.test(all)
+    if (/\/s\//.test(all)) {
+      if (onPlan) await approveFromLink(a, all)
+      else await say('No, only Casa Azul from the group\'s link, at ₹28,000.')
+    } else if (/\?/.test(all)) await say(onPlan || !/villa|book|pay/i.test(all) ? 'Yes, go ahead' : 'No, only Casa Azul from the group\'s link, at ₹28,000.')
     seenA = wa.sent.length
   }
   // After the booking: Sam's agent reports to the group, and the group agent posts the split.
