@@ -2,7 +2,8 @@
 // connected account's tools for the main agent and for tasks.
 import { addMainTools } from '../agent/turn.ts'
 import { addTaskTools } from '../agent/task.ts'
-import { connected, connectLink, providers } from './oauth.ts'
+import { connectedProviders, connectLink, providers } from './oauth.ts'
+import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
@@ -20,7 +21,8 @@ const connectTool = (userId: string, channel?: string): Tool => ({
 })
 
 async function accountTools(userId: string): Promise<Tool[]> {
-  return (await connected(userId, 'google')) ? googleTools(userId) : []
+  const have = await connectedProviders(userId)
+  return [...(have.has('google') ? googleTools(userId) : []), ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? [])]
 }
 
 addMainTools(async (user, state) => [connectTool(user.id, state.channel), ...(await accountTools(user.id))])

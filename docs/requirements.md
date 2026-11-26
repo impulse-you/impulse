@@ -119,8 +119,8 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 |---|---|---|---|
 | R7.1 | Each connection is a link the agent sends in the thread | built | `connect_account` tool → one-time link → OAuth (`src/connect/oauth.ts`) |
 | R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | built | `src/connect/google.ts` (Gmail, Calendar, Tasks, Drive, Docs, Sheets); one consent with the scopes listed |
-| R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | todo | |
-| R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | todo | |
+| R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | blocked | Built: `outlookTools` (search, read, send, calendar) in `src/connect/apps.ts`. Gate: Microsoft app keys (MICROSOFT_CLIENT_ID/SECRET) |
+| R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | built | `tests/apps.test.ts`; GitHub (keys set), Notion, Linear, Slack tools in `src/connect/apps.ts`. Notion, Linear and Slack wait on their app keys; Granola has no public API |
 | R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | todo | |
 | R7.8 | Connectors are listed in Settings | built | Settings → Connectors (`/api/connectors`) |
 | R7.5 | Connected data is indexed for context | built | `src/connect/observe.ts` observations every 6 hours |

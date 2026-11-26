@@ -7,7 +7,7 @@ import { config } from '../config.ts'
 
 /** Actions that reach other people, spend money, or change accounts. */
 export const WATCHED = new Set([
-  'place_order', 'gmail_send', 'agent_email_send', 'message_contact', 'reply_to_contact', 'send_file_to_contact',
+  'place_order', 'gmail_send', 'agent_email_send', 'outlook_send', 'slack_send', 'github_open_pr', 'message_contact', 'reply_to_contact', 'send_file_to_contact',
   'calendar_create', 'calendar_update', 'call_business', 'call_person', 'answer_group_request', 'set_access', 'create_account_password',
 ])
 
