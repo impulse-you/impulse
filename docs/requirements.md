@@ -107,7 +107,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | blocked | Gate: Shopify agent access; browser checkout works meanwhile |
 | R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | built | `watch` schedules; delivery updates from observations and the agent inbox |
 | R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | blocked | Gate: Plaid keys |
-| R6.8 | Flights: search, one-tap booking, seat and bag, check-in, delays, lost bags, cancel and rebook | built | Browser tasks (live flights scenario: search and comparison page); booking with approval |
+| R6.8 | Flights: search, one-tap booking, seat and bag, check-in, delays, lost bags, cancel and rebook | live | live: `npm run scenarios flights` (13 nonstop options under $300 from Google Flights, a comparison page, no further input, sandbox paused after); booking with approval |
 | R6.9 | Hotels: personalised guide page, then booking; card entered only at checkout; rate held 30 minutes | built | Guide pages (`make_page`), booking via browser with the purchase gate |
 | R6.10 | Restaurants: book and change, card holds, watch for a table | built | Browser booking; `watch` schedules for a table. OpenTable API waits on partner approval |
 | R6.11 | Doctors: search by insurance, book, add to calendar | built | Browser search and booking; calendar entry with `calendar_create`. Zocdoc API waits on partner approval |

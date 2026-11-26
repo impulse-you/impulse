@@ -35,6 +35,9 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Fix found by the scenarios: a reaction on a message that wasn't a registered question was dropped; it now reaches the agent as a reply (never as recorded consent).
 - Safety monitor (live-checked), phishing guard on logins, daily usage allowance, passkeys (checked end to end with a virtual authenticator), group chats, calls, trusted people.
 
+- **Phase 1 done-when passes live** (`npm run scenarios flights`): from one message, 13 nonstop SFO→JFK options under $300, a comparison page and its link, no further input, the browser sandbox paused after ($1.72). A first run over-researched; tasks now do what was asked and stop.
+- More scenarios passing live: couple (agent to agent, $0.20), inbox (email and calendar, approval first, a clash noticed, $0.14), restaurants (watch, then book when free, $0.11), builder (bill-splitting page, $0.03).
+
 ## Next
 1. Live slice over a real channel: WhatsApp or Telegram through the tunnel (needs the sign-in UI).
 2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).
