@@ -22,3 +22,8 @@ test('typing pauses grow with length, capped, and switch off for tests', () => {
   if (before === undefined) delete process.env.IMPULSE_TYPING_DELAY
   else process.env.IMPULSE_TYPING_DELAY = before
 })
+
+test('semicolons become sentence breaks, but links are left alone', () => {
+  assert.equal(plain('It stays logged in; if it expires I\'ll ask.'), 'It stays logged in. If it expires I\'ll ask.')
+  assert.equal(plain('Open https://x.example/a;b=1 now'), 'Open https://x.example/a;b=1 now')
+})
