@@ -1,0 +1,100 @@
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { handle } from '../src/server.ts'
+import '../src/routes.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { identities, memory, messages, users } from '../src/db/repo.ts'
+import { LocalKek, setKek } from '../src/vault/kms.ts'
+import { vault } from '../src/vault/vault.ts'
+import { deleteAccount, deleteImportedData } from '../src/web/account.ts'
+import { pages } from '../src/pages/pages.ts'
+import { config } from '../src/config.ts'
+import { connectLink, saveTokens } from '../src/connect/oauth.ts'
+import { hashToken, newToken } from '../src/web/tokens.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+const r2 = { skip: hasDb && config.r2.accessKeyId ? false : 'needs the test database and R2' }
+let server: Server
+let base = ''
+before(async () => {
+  setKek(new LocalKek())
+  server = createServer((req, res) => void handle(req, res))
+  await new Promise<void>((r) => server.listen(0, r))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+beforeEach(async () => {
+  if (hasDb) await wipe()
+})
+after(async () => {
+  server.close()
+  setKek(undefined)
+  if (hasDb) await closeDb()
+})
+
+async function someone(phone = '+15550010001') {
+  const u = await users.create(phone, { status: 'active', agentEmail: `${phone.slice(-6)}@mail.impulse.you` })
+  await users.update(u.id, { name: 'Del Test', email: 'del@example.com' })
+  await identities.upsert(u.id, 'whatsapp', phone)
+  return (await users.byId(u.id))!
+}
+
+test('deleting an account erases what Impulse holds and frees the number (R14.4)', opts, async () => {
+  const u = await someone()
+  await memory.add(u.id, 'fact', 'Allergic to peanuts')
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'x', replyTo: null, kind: 'text', body: 'hello', meta: null, taskId: null })
+  await vault.add(u.id, 'login', 'Site', { username: 'a', password: 'secret-1' })
+  await saveTokens(u.id, 'google', { access_token: 't' })
+  await deleteAccount(u.id)
+  for (const table of ['memory_notes', 'messages', 'vault_items', 'connectors', 'identities', 'sessions']) {
+    assert.equal((await q(`SELECT 1 FROM ${table} WHERE user_id = $1`, [u.id])).length, 0, table)
+  }
+  const gone = (await users.byId(u.id))!
+  assert.equal(gone.status, 'deleted')
+  assert.equal(gone.name, null)
+  assert.ok(!(await users.byPhone('+15550010001')), 'the number can sign up again')
+})
+
+test('deleting imported data keeps the account and what the person told us', opts, async () => {
+  const u = await someone()
+  await memory.add(u.id, 'observation', 'Flight to Goa on 12 Dec')
+  await memory.add(u.id, 'fact', 'Vegetarian')
+  await saveTokens(u.id, 'google', { access_token: 't' })
+  await deleteImportedData(u.id)
+  assert.deepEqual((await memory.all(u.id)).map((m) => m.kind), ['fact'])
+  assert.equal((await q(`SELECT 1 FROM connectors WHERE user_id = $1`, [u.id])).length, 0)
+})
+
+test('a page keeps its link when edited (R13.3)', r2, async () => {
+  const u = await someone()
+  const p = await pages.create(u.id, 'Trip', '<h1>Draft</h1>')
+  const again = await pages.update(u.id, p.id, { html: '<h1>Final</h1>' })
+  assert.equal(again.url, p.url)
+  const row = (await pages.byId(p.id))!
+  assert.equal(row.version, 2)
+  assert.match((await pages.html(row))!, /Final/)
+})
+
+test('a connect link from chat leads the signed-in owner to Google\'s consent screen (R7.1)', opts, async () => {
+  const u = await someone()
+  const link = await connectLink(u.id, 'google')
+  const path = link.replace(/^https?:\/\/[^/]+/, '')
+  const anon = await fetch(`${base}${path}`, { redirect: 'manual' })
+  assert.match(anon.headers.get('location')!, /^\/signin\?next=/, 'signs in first')
+  const token = newToken(32)
+  await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1,$2,now() + interval '1 day')`, [hashToken(token), u.id])
+  const r = await fetch(`${base}${path}`, { redirect: 'manual', headers: { cookie: `imp_s=${token}` } })
+  const to = new URL(r.headers.get('location')!)
+  assert.equal(to.hostname, 'accounts.google.com')
+  assert.match(to.searchParams.get('scope')!, /gmail\.modify.*calendar/)
+  assert.equal(to.searchParams.get('redirect_uri'), `${config.publicUrl.replace(/\/$/, '')}/api/connect/google/callback`)
+})
+
+test('a file sent between agents opens only for that pair (R10.14)', r2, async () => {
+  const { seal, unseal } = await import('../src/vault/kms.ts')
+  const sealed = await seal({ data: Buffer.from('itinerary').toString('base64') }, 'share:A:B')
+  assert.ok((await unseal<{ data: string }>(sealed, 'share:A:B')).data)
+  await assert.rejects(unseal(sealed, 'share:A:C'))
+})

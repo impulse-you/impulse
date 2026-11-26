@@ -117,7 +117,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R7.1 | Each connection is a link the agent sends in the thread | built | `connect_account` tool → one-time link → OAuth (`src/connect/oauth.ts`) (code only, untested live) |
+| R7.1 | Each connection is a link the agent sends in the thread | built | `tests/account.test.ts` (chat link → sign in → Google consent with the scopes) |
 | R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | built | `src/connect/google.ts` (Gmail, Calendar, Tasks, Drive, Docs, Sheets); one consent with the scopes listed (code only, untested live) |
 | R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | blocked | Built: `outlookTools` (search, read, send, calendar) in `src/connect/apps.ts`. Gate: Microsoft app keys (MICROSOFT_CLIENT_ID/SECRET) |
 | R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | built | `tests/apps.test.ts`; GitHub (keys set), Notion, Linear, Slack tools in `src/connect/apps.ts`. Notion, Linear and Slack wait on their app keys; Granola has no public API |
@@ -173,7 +173,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R10.11 | Shared lists and plans | built | Pages and shared files between connected agents (code only, untested live) |
 | R10.12 | Coordinate many people at once (ten agents, one time, one booking, invites sent) | built | `message_contact` to many contacts; one booking; `calendar_create` with attendees (code only, untested live) |
 | R10.13 | Keep a recurring slot and move it when either calendar changes | built | Recurring `cron` schedules; agents re-check calendars and move the slot |
-| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | built | `send_file_to_contact` / `open_contact_file`: KMS-sealed, bound to sender and recipient (code only, untested live) |
+| R10.14 | Send the original file between agents, encrypted to the recipient, labelled as shared with permission; offer to redact first | built | `tests/account.test.ts` (opens only for that pair); `send_file_to_contact` |
 | R10.15 | Every use of a standing permission notifies the owner | built | `tests/people.test.ts` (owner told on every grant use) |
 | R10.16 | A request outside a contact's access is refused and reported to the owner | built | `tests/people.test.ts` (refusal reported to the owner) |
 | R10.17 | Requests on behalf of a child, parent or partner | built | Requests for family go through the same tasks and their own agents when connected (code only, untested live) |
@@ -206,7 +206,7 @@ There is no shared family account. Each person has their own agent; agents link.
 |---|---|---|---|
 | R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | live | live: `npm run scenarios builder` and `flights` (pages made and linked) |
 | R13.2 | Private or public by asking in chat; public pages need no account | built | `tests/server.test.ts` (private needs owner; public opens for anyone) |
-| R13.3 | Edited in place on the same link | built | `edit_page`: same link, new version (code only, untested live) |
+| R13.3 | Edited in place on the same link | built | `tests/account.test.ts` (same link, version 2) |
 
 ## R14. Workspace and settings (Phases 1, 2 and 5)
 
@@ -218,7 +218,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R14.7 | Same pages, sections and actions as the product being matched, with Impulse's own visual design (colours, typeface, logo, navigation style, illustrations) | built | Workspace in Impulse's design (screenshots in docs/progress.md) |
 | R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | blocked | Gate: lawyer (terms with India addendum, privacy by region, SMS terms, acceptable use) |
 | R14.3 | Training toggle; a change applies going forward | built | Settings → Data controls toggle (applies from now on) (code only, untested live) |
-| R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | built | Settings → Account management; `account_deletion` sends the person there from chat (code only, untested live) |
+| R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | built | `tests/account.test.ts` (deletion erases data and frees the number; imported data alone); `account_deletion` from chat |
 | R14.5 | Daily usage allowance that resets at local midnight; capacity messages | built | `tests/core.test.ts` (allowance; one capacity message) |
 
 ## R15. Safety layer (R15.1 in Phase 2, before real inboxes and money; the rest in Phase 5)
