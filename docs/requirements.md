@@ -30,13 +30,13 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 |---|---|---|---|
 | R1.1 | Website with a single call to action: start by texting Impulse | todo | |
 | R1.2 | Country picker (auto-detected), phone number, one send-code button; the 6-digit code arrives by SMS or WhatsApp with no picker (WhatsApp codes come from the separate "Impulse Sign-in" number, +1 978-997-8335, as authentication-template messages); resend after a countdown or change number; no password | todo | |
-| R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | todo | |
+| R1.3 | Then one profile form: name, email, birth date, gender; 18+ only (confirmed from a real sign-up) | built | `tests/server.test.ts` (18+ profile; form UI pending) |
 | R1.4 | "Let's get started": a single choice of iMessage, WhatsApp or Telegram, then Get started; on a phone it opens that app with "Hey Impulse!" already typed so the user sends the first message; QR code on desktop; other channels added later in Settings; optional Google connect | todo | |
 | R1.12 | Sign-in page: "Sign in to Impulse", phone field, Send code, and a Sign in with a passkey button shown to everyone (works once a passkey is set up), then the consent line | todo | |
 | R1.5 | A text from an unlinked WhatsApp number that matches an account gets a link and code to connect it | todo | |
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
 | R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
-| R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | todo | |
+| R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | built | `tests/core.test.ts` (fixed three-message reply, then a short one) |
 | R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | todo | |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
 | R1.9 | Early-access list per feature, joined by asking the agent | todo | |
@@ -65,7 +65,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 |---|---|---|---|
 | R3.1 | An assigned Impulse number per user from a shared pool of lines, shown in the workspace; the user is identified by channel plus their own id there (phone number, WhatsApp BSUID, Telegram id, email), and WhatsApp messages are matched on phone number or BSUID (users with WhatsApp usernames may arrive without a number) | todo | |
 | R3.6 | Number pools grow with message volume, not users: 2 to 3 iMessage lines and 2 WhatsApp numbers at launch (one "Impulse Sign-in" number for codes only, one for conversations); Telegram is a bot with no number | todo | |
-| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | todo | |
+| R3.2 | Its own email address, assigned automatically at sign-up: a random 6-character name at mail.impulse.you; sent and received through Resend (catch-all receiving to one webhook), signed as "<User>'s Impulse" | built | `tests/server.test.ts` (random 6-character address at sign-up); receiving in `src/server.ts` |
 | R3.3 | Uses that address to sign up for services, contact businesses, receive confirmations | todo | |
 | R3.4 | The user can forward an email or CC the agent into a thread; it replies in the thread | todo | |
 | R3.5 | A private cloud computer that keeps working while the user's phone is off | live | live: `npm run e2b:spike` (pause/resume, keep-alive) |
@@ -74,7 +74,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R4.1 | Browser automation the user never sees | todo | |
+| R4.1 | Browser automation the user never sees | built | `src/agent/browser.ts`; `tests/paygate.test.ts` (real Chromium) |
 | R4.2 | The browser keeps the user's logins between tasks, durably (snapshot plus exported profile) | live | live: `npm run e2b:spike` (logins restored after loss) |
 | R4.3 | Up to five browsers at once per user, sharing the same logins | live | live: `npm run e2b:spike` (forks carry logins) |
 | R4.4 | Creates accounts and fills forms | todo | |
@@ -103,7 +103,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R6.1 | Asked to connect a card, the agent sends the vault card link (Impulse's own vault: KMS-encrypted, CVV never stored, asked at each purchase confirmation with an Indian bank OTP when needed). Pays with the card saved at the merchant first, including merchant wallets (Swiggy Money, Blinkit wallet). Stripe Link is offered too once it exists | todo | |
 | R6.2 | Stripe Link: the agent asks in chat which Link card to use, sends a payment card with the amount and an approval deadline; approval happens on Link's own hosted page (amount, expiry countdown, merchant with Inspect, purchase description, chosen card, responsibility note, Decline / Approve) | blocked | No Stripe account (Stripe Link deferred) |
 | R6.3 | Prepaid balance with a per-purchase limit, spent without asking each time (US) | blocked | No Stripe account (Link balance deferred) |
-| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | todo | |
+| R6.4 | Before paying: item, seller and total shown, then wait for a yes (mandatory in India) | built | `tests/core.test.ts` (👍 resumes with the approval), `tests/paygate.test.ts` (pay controls refused without one) |
 | R6.5 | Shopify product search with live price, size and stock; Shop Pay checkout at any store | todo | |
 | R6.6 | Price-drop and back-in-stock alerts, delivery updates, return-window reminders | todo | |
 | R6.7 | Read-only bank, card and brokerage links; finds refunds owed, double charges, unused subscriptions (US) | todo | |
@@ -142,14 +142,14 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R9.1 | Morning brief and evening recap | todo | |
-| R9.9 | Unprompted check-ins: hours after the last exchange with nothing pending, the agent opens a topic itself from what it remembers and offers a concrete action (seen: a Thursday evening message asking about weekend plans and offering to book dinner for Saturday); a per-user initiative loop decides whether anything is worth saying; a few a day at most, never at night, backs off when ignored, stops on request | todo | |
-| R9.10 | Waiting-on-you nudge: when a task is blocked on something only the user can give, one short reminder about 30 minutes later restating what is needed and what happens next | todo | |
+| R9.9 | Unprompted check-ins: hours after the last exchange with nothing pending, the agent opens a topic itself from what it remembers and offers a concrete action (seen: a Thursday evening message asking about weekend plans and offering to book dinner for Saturday); a per-user initiative loop decides whether anything is worth saying; a few a day at most, never at night, backs off when ignored, stops on request | built | `tests/core.test.ts` (initiative: daytime only, every 4 h at most; policy caps and back-off) |
+| R9.10 | Waiting-on-you nudge: when a task is blocked on something only the user can give, one short reminder about 30 minutes later restating what is needed and what happens next | built | `tests/core.test.ts` (one nudge after 30 min, never two) |
 | R9.11 | Outside WhatsApp's 24-hour window an unprompted WhatsApp message uses an approved template | blocked | Meta template permission |
-| R9.2 | Scheduled jobs set up in chat, in the user's time zone | todo | |
+| R9.2 | Scheduled jobs set up in chat, in the user's time zone | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` (timer fires in the user's zone) |
 | R9.3 | Watches: flight prices, tables, ticket releases, stock moves, apartments, restocks | todo | |
 | R9.4 | Follow-up loops: keeps chasing until answered | todo | |
 | R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | todo | |
-| R9.6 | Reminders, one-off and recurring | todo | |
+| R9.6 | Reminders, one-off and recurring | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` |
 | R9.7 | Location sharing; arrive and leave triggers; location history questions | todo | |
 | R9.8 | Phones the user only for urgent things | todo | |
 
@@ -205,7 +205,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
 | R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | todo | |
-| R13.2 | Private or public by asking in chat; public pages need no account | todo | |
+| R13.2 | Private or public by asking in chat; public pages need no account | built | `tests/server.test.ts` (private needs owner; public opens for anyone) |
 | R13.3 | Edited in place on the same link | todo | |
 
 ## R14. Workspace and settings (Phases 1, 2 and 5)
@@ -225,9 +225,9 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R15.1 | Web and email content is treated as data, never as instructions | todo | |
+| R15.1 | Web and email content is treated as data, never as instructions | built | `src/agent/context.ts` (email wrapped as data), task prompt; injection test set pending |
 | R15.2 | A monitor separate from the agent can pause or block an action | todo | |
-| R15.3 | The agent's claim that it did something is checked before it is sent | todo | |
+| R15.3 | The agent's claim that it did something is checked before it is sent | built | `src/agent/task.ts` finish: a claim of an order or booking is checked against the page |
 
 ## R16. Mac app (later)
 

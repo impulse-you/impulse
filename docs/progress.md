@@ -15,5 +15,14 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 - Named Cloudflare tunnel `impulse-dev`: app.impulse.you -> localhost:3100 (`npm run tunnel`).
 - Prisma schema for the whole product (prisma/schema.prisma); queries via `pg`.
 
+- Database layer (plain `pg` over the Prisma tables), Claude wrapper with a spend ledger and the US$40 cap, adapters for WhatsApp (phone and BSUID), Telegram, Twilio SMS, Linq and Resend, with signature checks.
+- Inbound pipeline, one send policy (quiet hours, daily cap, back-off, WhatsApp window, Linq first-message rule), browser tools on the user's own Chrome, per-country egress proxy, cron in the user's zone, pages in R2, secure links.
+- Main agent (event-driven, may stay silent), task runner (pay gate, did-it-happen check, never re-run after a crash), worker (jobs, schedules, 30-minute nudge, initiative loop).
+- App server: webhooks, phone-code sign-in, profile, channel deep links, pages, media.
+- Fixes: Postgres timestamps now UTC; a failed turn keeps its events; an exhausted wake no longer blocks new ones.
+- Decisions: the workspace follows Instinct's app stack (React SPA: Vite, TanStack, shadcn/ui, Tailwind, Lucide) served by our Node server; LaunchDarkly replaced by a flags table. Following the owner's Instinct WhatsApp chat: login and bank OTPs are asked for in chat; passwords, card numbers and CVVs never.
+
 ## Next
-1. Phase 1 vertical slice.
+1. Live slice: one real agent turn against a fake channel, one real task in E2B (check exit IP), then WhatsApp/Telegram through the tunnel.
+2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).
+3. Phases 2 to 5.
