@@ -22,7 +22,7 @@ for (const text of process.argv.slice(2)) {
   await handleInbound({ id: `live${++n}`, channel: 'whatsapp', from: phone, threadId: phone, at: new Date(), kind: 'text', text }, { channel: () => wa })
   const t0 = Date.now()
   const r = await agentTurn(u.id)
-  for (const s of wa.sent.splice(0)) console.log(`< ${s.message.kind === 'text' ? s.message.text : s.message.kind === 'reaction' ? `[react ${s.message.emoji}]` : s.message.kind}`)
+  for (const s of wa.sent.splice(0)) console.log(`< ${(s.message.kind === "text" ? s.message.text : s.message.kind === "reaction" ? `[react ${s.message.emoji}]` : s.message.kind).replace(/\n/g, "\n  ")}`)
   console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)}s, $${r.usd.toFixed(4)})`)
 }
 console.log('\nschedules:', await q(`SELECT kind, title, cron, next_run_at FROM schedules`))

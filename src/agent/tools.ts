@@ -120,6 +120,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           title: { type: 'string', description: 'Short, e.g. "Order Lay\'s wafers on Blinkit"' },
           instructions: { type: 'string' },
           reply_to: { type: 'string', description: 'The message that asked for this, so updates thread under it.' },
+          needs_from_person: { type: 'string', description: 'If the work can\'t start until they answer something, what you are waiting for (e.g. "delivery address, which pack, how to pay, OK to log in with their number"). The task waits; ask them once.' },
         },
         required: ['title', 'instructions'],
         additionalProperties: false,
@@ -129,6 +130,10 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const forGroup = state.groupRequest ? `\n\n[for group ${state.groupRequest.groupId} asked ${state.groupRequest.askedAt}]` : ''
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions)
+        if (i.needs_from_person) {
+          await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })
+          return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`
+        }
         await jobs.add('task_run', user.id, { taskId: t.id })
         return `Task ${t.id} started.`
       },

@@ -131,3 +131,19 @@ test('signatures: Meta, Telegram and Standard Webhooks (Linq, Resend) accept goo
   assert.equal(verifyStandardWebhook(body, { id: 'id1', timestamp: String(now), signature: `v1,${sig}` }, secret, now + 400), false, 'stale')
   assert.equal(verifyStandardWebhook('{"a":2}', { id: 'id1', timestamp: String(now), signature: `v1,${sig}` }, secret, now), false, 'tampered')
 })
+
+test('Telegram: replies and reactions use Telegram\'s message number, whatever id we stored', async () => {
+  const { telegramMessageId } = await import('./adapters/telegram.ts')
+  assert.equal(telegramMessageId('9187581228:9'), 9)
+  assert.equal(telegramMessageId('9187581228:9:e'), 9)
+  assert.equal(telegramMessageId('30'), 30)
+  const sent: Array<Record<string, any>> = []
+  const ch = new TelegramChannel('tok', (async (_u: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)))
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 31 } }))
+  }) as typeof fetch)
+  await ch.send('9187581228', { kind: 'text', text: 'Yes, from a browser.', replyTo: '9187581228:15' })
+  await ch.send('9187581228', { kind: 'reaction', emoji: '👍', target: '9187581228:15' })
+  assert.equal(sent[0]!.reply_parameters.message_id, 15)
+  assert.equal(sent[1]!.message_id, 15)
+})

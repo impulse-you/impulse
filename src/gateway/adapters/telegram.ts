@@ -38,6 +38,11 @@ export function parseTelegram(update: Json): Inbound[] {
   return []
 }
 
+/** Telegram's own message number from an id we stored ("<chat>:<message>" for inbound, "<message>" for ours). */
+export function telegramMessageId(id: string): number {
+  return Number(String(id).split(':').filter((p) => p !== 'e').pop())
+}
+
 export class TelegramChannel implements Channel {
   readonly kind = 'telegram' as const
   readonly capabilities = CAPABILITIES.telegram
@@ -58,7 +63,8 @@ export class TelegramChannel implements Channel {
   async send(threadId: string, m: Outbound): Promise<{ messageId: string }> {
     switch (m.kind) {
       case 'text': {
-        const reply = m.replyTo ? { reply_parameters: { message_id: Number(m.replyTo), allow_sending_without_reply: true } } : {}
+        const replyId = m.replyTo ? telegramMessageId(m.replyTo) : NaN
+        const reply = Number.isFinite(replyId) ? { reply_parameters: { message_id: replyId, allow_sending_without_reply: true } } : {}
         if (m.attachments?.length) {
           const a = m.attachments[0]!
           const method = a.mime.startsWith('image/') ? 'sendPhoto' : 'sendDocument'
@@ -70,7 +76,7 @@ export class TelegramChannel implements Channel {
         return { messageId: String(res.message_id) }
       }
       case 'reaction':
-        await this.call('setMessageReaction', { chat_id: threadId, message_id: Number(m.target), reaction: [{ type: 'emoji', emoji: m.emoji }] })
+        await this.call('setMessageReaction', { chat_id: threadId, message_id: telegramMessageId(m.target), reaction: [{ type: 'emoji', emoji: m.emoji }] })
         return { messageId: '' }
       case 'voice_note': {
         const res = await this.call('sendVoice', { chat_id: threadId, voice: m.audio.url })
