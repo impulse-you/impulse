@@ -80,7 +80,8 @@ gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault
 
 | Key | Where | Needs the company? |
 |---|---|---|
-| `OPENAI_API_KEY` | platform.openai.com → API keys (speech: voice notes in and out, later live calls) | No |
+| `OPENAI_API_KEY`, `OPENAI_PROJECT_ID` | platform.openai.com: project **impulse-app** → API keys; project ID under Settings → Project → General. Used for voice notes and live calls (WhatsApp calls and the Twilio number route over SIP to the realtime voice model) | No |
+| WhatsApp calling | Done: calling enabled on the WhatsApp number through the Graph API (`POST /{phone-number-id}/settings`, `calling.status: ENABLED`) | No |
 | `RESEND_API_KEY` | resend.com → API Keys; verify the domain `mail.impulse.you` (free up to 3,000 emails a month) | No |
 | `EMAIL_INBOUND_SECRET`, `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET` | random strings, already generated in `.env` | No |
 | `WHATSAPP_SIGNIN_*` | the separate "Impulse Sign-in" WhatsApp number and its approved authentication template | Meta business verification |
