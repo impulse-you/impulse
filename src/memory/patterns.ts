@@ -74,7 +74,8 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   const u = await users.byId(userId)
   if (!u) return []
   const patterns = await orm().select({ subject: t.memoryNotes.subject, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'pattern')))
-  if (!patterns.length) return []
+  const flightsAhead = (await memory.observations(userId, 60)).some((o) => /flight|PNR|boarding|depart/i.test(o.text))
+  if (!patterns.length && !flightsAhead) return []
   const upcoming = await memory.observations(userId, 120)
   const rules = await memory.rules(userId)
   const planned = await orm().select({ payload: t.schedules.payload, at: t.schedules.nextRunAt }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
@@ -91,7 +92,7 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     userId,
     purpose: 'anticipate',
     model: config.models.main,
-    system: `You are a personal assistant planning helpful offers from a person's habits. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). deadline: when it would be too late (ISO), or null. mode is "do" only if a house rule clearly allows doing that without asking; otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
+    system: `You are a personal assistant planning helpful offers from a person's habits. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). deadline: when it would be too late (ISO), or null. mode is "do" only if a house rule clearly allows doing that without asking; otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
     input: [
       `Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`,
       `\nTheir patterns:\n${patterns.map((p) => `- ${p.subject}: ${p.text}`).join('\n')}`,
