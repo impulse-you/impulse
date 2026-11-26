@@ -50,5 +50,4 @@ one pushed commit or decision. `docs/requirements.md` holds each row's status.
 ## Next
 1. The owner's phone checks (PR #10 description): sign up, WhatsApp and Telegram, the flight request, Google, voice notes, photos.
 2. The OpenAI call webhook (dashboard) for calls; rotate the tunnel token.
-2. The workspace SPA (sign-in, profile, channel step, vault, connections, settings, invites).
-3. Phases 2 to 5.
+3. Outside gates in `docs/requirements.md` (blocked rows): Meta templates and numbers, A2P, Linq Business, app keys, partners, the lawyer, hosting.
