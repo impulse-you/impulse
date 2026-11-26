@@ -1,7 +1,7 @@
 // One wake of a user's main agent: take every new event, build the context,
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
-import { events, jobs, memory, messages, tasks, users, type AgentEvent, type User } from '../db/repo.ts'
+import { events, identities, jobs, memory, messages, tasks, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
 import { buildContext, describeEvent } from './context.ts'
 import { guardFor } from '../safety/monitor.ts'
@@ -64,6 +64,11 @@ async function waitlistTurn(user: User, evs: AgentEvent[]) {
  * said or set up themselves. Mail, other agents' messages and task results
  * may carry planted text, so they are shown apart and labelled as such.
  */
+/** "Sam <Sam@Example.com>" → "sam@example.com" */
+export function bareEmail(s: string): string {
+  return (s.match(/<([^>]+)>/)?.[1] ?? s).trim().toLowerCase()
+}
+
 export function monitorRequest(evs: AgentEvent[], tz: string, background: { recent?: string[]; grants?: string[]; taskAsks?: string[] } = {}): string {
   const own = new Set(['message', 'answer', 'reset', 'timer'])
   const mine = evs.filter((e) => own.has(e.kind) && (e.payload as { channel?: string }).channel !== 'email')
@@ -158,6 +163,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   const tools = await allMainTools(user, state)
   const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
+  const ownAddresses = new Set((await identities.forUser(userId)).filter((i) => i.channel === 'email').map((i) => bareEmail(i.externalId)))
+  const reviewed = guardFor(async () => ({ userId, request: monitorRequest(evs, user.timeZone, await monitorBackground(userId, evs)), rules: (await memory.rules(userId)).map((r) => r.text) }))
   const r = await run({
     userId,
     purpose: `main:${origin}`,
@@ -165,7 +172,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     system: MAIN_SYSTEM,
     tools,
     serverTools: [WEB_SEARCH],
-    guard: guardFor(async () => ({ userId, request: monitorRequest(evs, user.timeZone, await monitorBackground(userId, evs)), rules: (await memory.rules(userId)).map((r) => r.text) })),
+    guard: async (tool, input) => {
+      // An email to the person's own address is a reply to them, like a chat message: no review needed.
+      if (tool === 'agent_email_send' && ownAddresses.has(bareEmail(String(input.to ?? ''))) && !(Array.isArray(input.cc) && input.cc.length)) return undefined
+      return reviewed(tool, input)
+    },
     input: (await withAttachments(context, evs)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,

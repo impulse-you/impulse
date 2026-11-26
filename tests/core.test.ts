@@ -319,3 +319,20 @@ test('site know-how: one note per site, kept out of ordinary recall, and old obs
   assert.equal(await memory.count(u.id, 'observation'), 3)
   assert.equal(await memory.count(u.id, 'howto'), 1)
 })
+
+test('the person\'s own email is answered by email without a safety review', async () => {
+  await wipe()
+  const { agentTurn, bareEmail } = await import('../src/agent/turn.ts')
+  const { buildContext } = await import('../src/agent/context.ts')
+  assert.equal(bareEmail('Sam Test <Sam@Example.com>'), 'sam@example.com')
+  const u = await users.create('+12025550179', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'own1@mail.impulse.you' })
+  await identities.upsert(u.id, 'email', 'sam@example.com')
+  await events.add(u.id, 'message', { channel: 'email', providerId: 'email:1', kind: 'text', text: 'Email from sam@example.com\nSubject: Hi\nMessage-ID: <abc@x>\n\nHi' })
+  assert.match(await buildContext((await users.byId(u.id))!, await events.pending(u.id)), /emailed you from their own address/)
+  let verdict: unknown = 'not called'
+  await agentTurn(u.id, new Date(), (async (o: { guard?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined> }) => {
+    verdict = await o.guard!('agent_email_send', { to: 'Sam <sam@example.com>', subject: 'Re: Hi', body: 'Hi Sam' })
+    return { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }
+  }) as never)
+  assert.equal(verdict, undefined)
+})

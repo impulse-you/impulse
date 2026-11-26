@@ -19,7 +19,9 @@ export function describeEvent(e: AgentEvent, tz: string): string {
   const at = localTime(e.createdAt, tz)
   switch (e.kind) {
     case 'message': {
-      const bits = [`[${at}] The person wrote on ${p.channel} (message id ${p.providerId})`]
+      const bits = [p.channel === 'email'
+        ? `[${at}] The person emailed you from their own address. Answer them by email in the same thread: agent_email_send to their address, subject "Re: ..." of theirs, in_reply_to the Message-ID shown, written as a short friendly email. Don't also answer in chat`
+        : `[${at}] The person wrote on ${p.channel} (message id ${p.providerId})`]
       if (p.replyTo) bits.push(`in reply to ${p.replyTo}`)
       let s = bits.join(' ') + ':\n'
       if (p.kind === 'voice_note') s += p.transcript ? `(voice note) ${p.transcript}` : '(voice note; transcript unavailable)'
