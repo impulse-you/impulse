@@ -101,8 +101,8 @@ export const messages = {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
   },
   /** Whether the person wrote anything after a time. */
-  async inboundAfter(userId: string, after: Date): Promise<boolean> {
-    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), sql`${t.messages.createdAt} > ${after}`)).limit(1))
+  async inboundAfter(userId: string, after: Date, kind?: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), sql`${t.messages.createdAt} > ${after}`, ...(kind ? [eq(t.messages.kind, kind)] : []))).limit(1))
   },
 }
 
@@ -297,8 +297,9 @@ export const events = {
   },
   async wake(userId: string, at?: Date) {
     // Only a wake that can still run counts; one that failed 5 times never will.
+    // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
     const waiting = first(
-      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, 5))).limit(1),
+      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, 5), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
     )
     if (!waiting) await jobs.add('agent_turn', userId, {}, at)
   },
@@ -323,8 +324,11 @@ export const events = {
 // ---- Spend -----------------------------------------------------------------
 
 export const spend = {
-  add: (f: { userId?: string | null; model: string; purpose: string; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number }) =>
-    orm().insert(t.spend).values({ ...f, userId: f.userId ?? null }),
+  async add(f: { userId?: string | null; model: string; purpose: string; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number }) {
+    const { recordToLedger } = await import('../agent/claude.ts')
+    recordToLedger(f.usd)
+    await orm().insert(t.spend).values({ ...f, userId: f.userId ?? null })
+  },
   total: async (since?: Date) => Number(first(await orm().select({ usd: sql<number>`coalesce(sum(${t.spend.usd}), 0)` }).from(t.spend).where(gte(t.spend.createdAt, since ?? new Date(0))))?.usd ?? 0),
 }
 

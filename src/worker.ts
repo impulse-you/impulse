@@ -24,7 +24,7 @@ export async function runJob(job: Job): Promise<void> {
   const beat = () => jobs.heartbeat(job.id).then(() => {})
   const timer = setInterval(() => void beat(), 30_000)
   try {
-    if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId)
+    if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts)
     else if (job.kind === 'task_run') await runTask(job, beat)
     else {
       const h = handlers.get(job.kind)

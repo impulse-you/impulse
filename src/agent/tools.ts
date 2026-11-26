@@ -100,7 +100,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const qn = await questions.byId(String(i.question_id))
         if (!qn || qn.userId !== user.id) throw new Error('No such question.')
         // Only a message from the person after the question was asked can answer it.
-        if (!(await messages.inboundAfter(user.id, qn.createdAt))) throw new Error('The person has not replied since this was asked.')
+        if (!(await messages.inboundAfter(user.id, qn.createdAt, qn.kind === 'purchase' ? 'text' : undefined))) {
+          throw new Error(qn.kind === 'purchase' ? 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).' : 'The person has not replied since this was asked.')
+        }
         const r = await applyAnswer(qn.id, !!i.yes)
         return r.resumed ? 'Recorded; the task resumed.' : 'Recorded.'
       },

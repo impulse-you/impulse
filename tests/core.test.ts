@@ -240,3 +240,32 @@ test('when a waitlist spot opens, the agent is woken to tell them (R1.6)', opts,
   assert.deepEqual((await events.take(u.id)).map((e) => e.kind), ['admitted'])
   assert.equal(await admit(u.id), false, 'only once')
 })
+
+test('a purchase cannot be approved by a stray reaction through record_answer', opts, async () => {
+  const u = await activeUser()
+  const qid = await questions.add({ userId: u.id, taskId: null, messageId: 'out9', threadKey: '+919800000001', text: 'Wafers ₹40', kind: 'purchase' })
+  await handleInbound({ id: 'r9', channel: 'whatsapp', from: '+919800000001', threadId: '+919800000001', at: new Date(), kind: 'reaction', emoji: '👍', target: 'some-other-message' }, deps)
+  const { mainTools } = await import('../src/agent/tools.ts')
+  const rec = mainTools((await users.byId(u.id))!, { ended: false, sent: 0, origin: 'reply' }).find((x) => x.name === 'record_answer')!
+  await assert.rejects(rec.run({ question_id: qid, yes: true }), /written yes/)
+  await handleInbound(text('+919800000001', 'yes, buy it'), deps)
+  assert.match(String(await rec.run({ question_id: qid, yes: true })), /Recorded/)
+})
+
+test('over the allowance, a wake is queued for midnight and finished work still reaches the person', opts, async () => {
+  const u = await activeUser()
+  await users.touch(u.id, 'user')
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  await handleInbound(text('+919800000001', 'one more thing'), deps)
+  await agentTurn(u.id, new Date(), async () => {
+    throw new Error('no model call over the allowance')
+  })
+  const later = (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { atReset?: boolean }).atReset)
+  assert.equal(later.length, 1, 'a wake waits for midnight')
+  // A new event still gets an immediate wake (the queued one is for later).
+  await events.add(u.id, 'task_done', { taskId: 't', title: 'Order', result: 'Placed QM1' })
+  assert.equal((await jobs.pending(u.id, 'agent_turn')).length, 2)
+  let called = false
+  await agentTurn(u.id, new Date(), async () => ((called = true), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))
+  assert.equal(called, true, 'a finished task is reported even over the allowance')
+})

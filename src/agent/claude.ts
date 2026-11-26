@@ -1,3 +1,4 @@
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 // The one place Impulse calls Claude.
 //
 // - One run is an append-only conversation: each response's content goes back
@@ -33,11 +34,39 @@ export function costOf(model: string, u: { input_tokens: number; output_tokens: 
 
 export class SpendCapReached extends Error {}
 
+/** The model spend cap per calendar month (UTC), across everyone. */
 export const spendCapUsd = () => Number(process.env.IMPULSE_SPEND_CAP_USD ?? 40)
 
+const monthStart = () => {
+  const d = new Date()
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
+}
+
+/**
+ * IMPULSE_SPEND_LEDGER names a file every process (server, tests, scenarios)
+ * appends its spend to, so a cap holds across databases that tests wipe.
+ */
+function ledgerTotal(since: Date): number | undefined {
+  const path = process.env.IMPULSE_SPEND_LEDGER
+  if (!path || path === 'REPLACE_ME') return undefined
+  if (!existsSync(path)) return 0
+  let total = 0
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const [at, usd] = line.split(' ')
+    if (at && usd && new Date(at) >= since) total += Number(usd)
+  }
+  return total
+}
+
+export function recordToLedger(usd: number) {
+  const path = process.env.IMPULSE_SPEND_LEDGER
+  if (path && path !== 'REPLACE_ME' && usd > 0) appendFileSync(path, `${new Date().toISOString()} ${usd.toFixed(6)}` + String.fromCharCode(10))
+}
+
 async function checkCap() {
-  const total = await spend.total()
-  if (total >= spendCapUsd()) throw new SpendCapReached(`spend cap of US$${spendCapUsd()} reached (spent US$${total.toFixed(2)})`)
+  const since = monthStart()
+  const total = ledgerTotal(since) ?? (await spend.total(since))
+  if (total >= spendCapUsd()) throw new SpendCapReached(`spend cap of US$${spendCapUsd()} this month reached (spent US$${total.toFixed(2)})`)
 }
 
 export interface Tool<I = Record<string, unknown>> {
