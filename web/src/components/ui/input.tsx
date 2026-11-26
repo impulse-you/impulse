@@ -19,12 +19,13 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn('mb-1.5 block text-sm font-medium text-ink-soft', className)} {...props} />
 }
 
+/** A labelled field: the label wraps its control, so screen readers (and tests) tie them together. */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
-      <Label>{label}</Label>
+    <label className="block space-y-1">
+      <span className="mb-1.5 block text-sm font-medium text-ink-soft">{label}</span>
       {children}
-      {hint ? <p className="text-xs text-ink-faint">{hint}</p> : null}
-    </div>
+      {hint ? <span className="block text-xs text-ink-faint">{hint}</span> : null}
+    </label>
   )
 }
