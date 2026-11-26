@@ -50,3 +50,16 @@ test('Enter and submit-by-typing in a form whose submit pays are refused; a sear
   await t.browser_type!.run({ target: '#search', text: 'wafers', submit: true })
   assert.equal(await page.title(), 'SEARCHED')
 })
+
+test('a pixel click on a pay button is refused too (computer use)', opts, async () => {
+  const { computerFor, keyCombo } = await import('../src/agent/screen.ts')
+  await page.setContent(SHOP)
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  const computer = computerFor(session)
+  const box = (await page.locator('#pay').boundingBox())!
+  await assert.rejects(computer('left_click', { coordinate: [box.x + box.width / 2, box.y + box.height / 2] }), /request_purchase_approval/)
+  const add = (await page.locator('#add').boundingBox())!
+  assert.equal(await computer('left_click', { coordinate: [add.x + 5, add.y + 5] }), 'OK')
+  assert.equal(keyCombo('ctrl+shift+s'), 'Control+Shift+S')
+  assert.equal(keyCombo('Return'), 'Enter')
+})

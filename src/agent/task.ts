@@ -16,6 +16,7 @@ import { guardFor } from '../safety/monitor.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
+import { computerFor } from './screen.ts'
 import { config } from '../config.ts'
 import { sendToUser, route, threadOf } from './outbox.ts'
 import { createLink } from './links.ts'
@@ -387,6 +388,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       model: config.models.main,
       system: TASK_SYSTEM,
       tools: await taskTools(user, task, session, s),
+      computer: computerFor(session),
       input: await taskInput(user, task, resume),
       effort: 'medium',
       maxTurns: 50,

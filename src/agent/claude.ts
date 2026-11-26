@@ -87,6 +87,8 @@ export interface RunOptions {
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   maxTurns?: number
+  /** Computer use: runs the "computer" toolset's member calls (screenshot, left_click, type, ...). */
+  computer?: (name: string, input: Record<string, unknown>) => Promise<string | Array<Record<string, unknown>>>
   /** Checks a tool call before it runs; a returned reason blocks it (the agent sees the reason). */
   guard?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>
   /** Anthropic-run tools (web search), passed as-is; their results come back inside the response. */
@@ -129,7 +131,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       max_tokens: 16000,
       betas: BETAS,
       system,
-      tools: [...(o.serverTools ?? []), ...toolDefs],
+      tools: [...(o.computer ? [{ type: 'computer_toolset_20260801' }] : []), ...(o.serverTools ?? []), ...toolDefs],
       messages,
       thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
       output_config: { effort: o.effort ?? 'medium' },
@@ -154,8 +156,25 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     if (last.stop_reason === 'pause_turn') continue
     if (last.stop_reason !== 'tool_use') break
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
+    let computerFailed = false
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
+      // Computer toolset calls run in order; after a failure the rest are not executed.
+      if ((block as { toolset_name?: string }).toolset_name === 'computer') {
+        const echo = { toolset_name: 'computer' } as Record<string, unknown>
+        if (computerFailed || !o.computer) {
+          results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: 'Not executed: an earlier computer action in this turn failed.', ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
+          continue
+        }
+        try {
+          const out = await o.computer(block.name, block.input as Record<string, unknown>)
+          results.push({ type: 'tool_result', tool_use_id: block.id, content: (typeof out === "string" ? [{ type: "text", text: out }] : out) as unknown as Anthropic.Beta.BetaToolResultBlockParam["content"], ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
+        } catch (err) {
+          computerFailed = true
+          results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err), ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
+        }
+        continue
+      }
       const tool = o.tools.find((t) => t.name === block.name)
       try {
         if (!tool) throw new Error(`unknown tool ${block.name}`)
