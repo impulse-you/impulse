@@ -114,6 +114,12 @@ async function initiativeCheck(userId: string, now: Date): Promise<{ worth: bool
   })
 }
 
+/** Periodic work other modules add (observations, watches), each at its own interval. */
+const ticks: Array<{ name: string; everyMs: number; last: number; run: () => Promise<unknown> }> = []
+export function onTick(name: string, everyMs: number, run: () => Promise<unknown>) {
+  ticks.push({ name, everyMs, last: 0, run })
+}
+
 let stopping = false
 
 export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS ?? 4)) {
@@ -125,6 +131,11 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     if (now - lastTick > 15_000) {
       lastTick = now
       await Promise.allSettled([fireSchedules(), sendNudges(), reportOrphans()])
+    }
+    for (const t of ticks) {
+      if (now - t.last < t.everyMs) continue
+      t.last = now
+      void t.run().catch((e) => console.error(`[${t.name}]`, e))
     }
     if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
       lastInitiative = now

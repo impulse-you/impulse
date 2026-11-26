@@ -5,6 +5,8 @@ import { addTaskTools } from '../agent/task.ts'
 import { connected, connectLink, providers } from './oauth.ts'
 import { googleTools } from './google.ts'
 import type { Tool } from '../agent/claude.ts'
+import { onJob, onTick } from '../worker.ts'
+import { observeJob, queueObservations } from './observe.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -23,3 +25,6 @@ async function accountTools(userId: string): Promise<Tool[]> {
 
 addMainTools(async (user, state) => [connectTool(user.id, state.channel), ...(await accountTools(user.id))])
 addTaskTools(async (user) => accountTools(user.id))
+
+onJob('observe', observeJob)
+onTick('observations', 10 * 60_000, () => queueObservations())

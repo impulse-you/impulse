@@ -37,23 +37,23 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.10 | A human check (Cloudflare Turnstile) before any code is sent; a consent line under the send button names the Terms of Service, SMS Terms and Privacy Policy | todo | |
 | R1.11 | A dedicated connect-WhatsApp page: sign in or create an account, then connect WhatsApp to the same agent, even from a different WhatsApp number; connecting assigns the user's Impulse WhatsApp number, separate from the Messages number | todo | |
 | R1.6 | Waitlist: the user signs up and picks a channel like everyone else; the first message gets three short replies at once (welcome by first name; on the waitlist while Impulse ramps up, nothing to do, a text here the moment a spot opens; a member's invite link plus the same phone number gets them in while the beta has room); then one text when the spot opens; queue questions answered | built | `tests/core.test.ts` (fixed three-message reply, then a short one) |
-| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | todo | |
+| R1.7 | Invites: 10 per user, in an invites popup framed as skipping the waitlist (used / left, progress bar, copy invite link) and by asking the agent; campaign links with a capacity cap | built | Invites popup + `/api/invites`, `get_invite_link` tool; states in `web/src/routes/invite.tsx` |
 | R1.8 | Invite states: used up, referral limit reached, at capacity | todo | |
-| R1.9 | Early-access list per feature, joined by asking the agent | todo | |
+| R1.9 | Early-access list per feature, joined by asking the agent | built | `join_early_access` tool, `feature_access` table (`drizzle/0001_feature_access.sql`) |
 
 ## R2. Conversation (Phases 1 and 2)
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | todo | |
+| R2.1 | One thread per user; first messages: intro, example uses, invite link, a question about what to hand off first, then connect email and calendar | built | `src/agent/context.ts` first-conversation brief (intro, examples, invite link, first hand-off, connect email) |
 | R2.2 | Short replies; a reaction can be the whole reply | todo | |
 | R2.3 | A 👍 from the user on a question or draft means yes | built | `src/gateway/gateway.test.ts` |
 | R2.4 | iMessage: contact card, read receipts, tapbacks, effects, threaded replies | todo | |
 | R2.12 | Telegram as a channel alongside iMessage, WhatsApp and SMS | todo | |
 | R2.13 | Link an iCloud email address so iMessages sent from it reach the agent | todo | |
-| R2.5 | Voice notes in, any language | todo | |
-| R2.6 | Voice notes out, in the user's language and chosen accent | todo | |
-| R2.7 | Replies in the user's language and remembers it | todo | |
+| R2.5 | Voice notes in, any language | live | live: Hindi voice note transcribed exactly (`src/voice/speech.ts`); inbound transcription in `src/gateway/inbound.ts` |
+| R2.6 | Voice notes out, in the user's language and chosen accent | live | live: OGG/Opus speech in Hindi (`send_voice_note`, style sets language and accent) |
+| R2.7 | Replies in the user's language and remembers it | built | `set_language` tool; language in every context; prompt: reply in their language |
 | R2.8 | `/new` and `/reset` start a fresh context | built | `src/gateway/gateway.test.ts` (gateway intent; agent side todo) |
 | R2.9 | iPhone Action Button shortcut: press, speak, sent | todo | |
 | R2.10 | Several tasks run at once in one thread; each task's replies are threaded to the message that started it; no running task-count summary; "what are you working on for me?" lists current tasks | todo | |
@@ -92,7 +92,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R5.3 | Secrets never enter model context or logs | built | `tests/vault.test.ts` (task list has no values), `src/agent/browser.ts` scrub and screenshot masking |
 | R5.4 | Authenticator codes generated from setup keys in the vault | built | `tests/vault.test.ts` (RFC 6238 vector) |
 | R5.5 | The agent can enrol itself as the authenticator on supported services | todo | |
-| R5.6 | Sign-in codes read from the connected inbox | todo | |
+| R5.6 | Sign-in codes read from the connected inbox | built | `find_sign_in_code` (Gmail) |
 | R5.7 | Otherwise it asks the user for the code in chat | built | `src/agent/prompts.ts` (codes asked in chat, as Instinct does) |
 | R5.8 | 1Password: connect once, approve each login in the 1Password app, which fills it; approvals expire after 30 days | todo | |
 
@@ -117,14 +117,14 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R7.1 | Each connection is a link the agent sends in the thread | todo | |
+| R7.1 | Each connection is a link the agent sends in the thread | built | `connect_account` tool → one-time link → OAuth (`src/connect/oauth.ts`) |
 | R7.2 | Google Workspace with per-scope consent: Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides | todo | |
 | R7.3 | Outlook (Microsoft Graph): read, search, draft, send and organise mail | todo | |
 | R7.4 | Linear: search and update issues, create issues, comment. Notion: search, read and manage pages and databases. GitHub: read and create repositories, issues, files and pull requests; search code. Slack: read and send messages, reactions, reminders, canvas updates. Granola: meeting notes, transcripts, AI summaries | todo | |
 | R7.7 | Beta connectors: Shop Pay checkout; Stripe Link (single-use cards for approved purchases); 1Password (share credentials); bank accounts through Plaid (balances, spending, investments, debts) | todo | |
 | R7.8 | Connectors are listed in Settings | todo | |
 | R7.5 | Connected data is indexed for context | todo | |
-| R7.6 | The agent notices a new connection without being told | todo | |
+| R7.6 | The agent notices a new connection without being told | built | `src/connect/observe.ts`: right after connecting, a run of observations and a `connection` event so the agent offers one useful thing |
 
 ## R8. Memory (Phase 2)
 

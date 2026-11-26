@@ -389,3 +389,14 @@ export const groupMembers = pgTable("group_members", {
 }, (table) => [
 	primaryKey({ columns: [table.groupId, table.externalId], name: "group_members_pkey"}),
 ]);
+
+/** Early access to new features (R1.9): a person joins by asking the agent; a feature is opened per person. */
+export const featureAccess = pgTable("feature_access", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	feature: text().notNull(),
+	/** waitlisted | enabled */
+	status: text().default('waitlisted').notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.feature] }),
+]);

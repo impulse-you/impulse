@@ -10,6 +10,7 @@
 //                  an event (a 👍 on an open question becomes an answer)
 import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
+import { transcribe } from '../voice/speech.ts'
 import { interpret } from './interpret.ts'
 import type { Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
@@ -73,6 +74,12 @@ async function linkTelegram(e: Inbound): Promise<User | undefined> {
   return users.byId(link.userId)
 }
 
+async function transcribeNote(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<string> {
+  const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
+  const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }))
+  return (await transcribe(media.data, media.mime || e.audio.mime)).text
+}
+
 export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
   if (e.groupId) {
     if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
@@ -112,9 +119,11 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
 
   const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  // Voice notes are transcribed before the agent sees them (R2.5).
+  const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
   await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
-    replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null, kind: e.kind, body: bodyOf(e),
+    replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
     meta: {
       ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
@@ -146,7 +155,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     text: bodyOf(e),
     ...(e.kind === 'text' && e.replyTo ? { replyTo: e.replyTo } : {}),
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
-    ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
+    ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
     ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
   })
   return { userId: user.id, action: 'woke' }

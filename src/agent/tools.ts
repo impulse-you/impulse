@@ -1,11 +1,16 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
 import type { Tool } from './claude.ts'
-import { jobs, memory, messages, questions, schedules, tasks, type User } from '../db/repo.ts'
+import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
+import { speak } from '../voice/speech.ts'
+import { putObject } from '../storage/r2.ts'
+import { inviteFor } from '../web/api.ts'
+import { orm } from '../db/pool.ts'
+import { featureAccess } from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -252,6 +257,45 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run() {
         const ps = await pages.list(user.id)
         return ps.length ? ps.map((p) => `${p.id}: ${p.title} (${p.isPublic ? 'public' : 'private'})`).join('\n') : 'None.'
+      },
+    },
+    {
+      name: 'send_voice_note',
+      description: 'Reply with a voice note (when they sent one, or asked for voice). Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
+      input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
+      async run(i) {
+        const audio = await speak(String(i.text), str(i.style))
+        const key = `voice/${user.id}/${randomUUID()}.ogg`
+        await putObject(key, audio, 'audio/ogg')
+        return sentText(await send({ kind: 'voice_note', audio: { url: mediaUrl(key), mime: 'audio/ogg' }, transcript: String(i.text) }))
+      },
+    },
+    {
+      name: 'get_invite_link',
+      description: 'The person\'s invite link: friends who open it skip the waitlist. Also says how many invites are left.',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        const inv = await inviteFor(user.id)
+        return `${inv.link} (${inv.total - inv.used} of ${inv.total} invites left)`
+      },
+    },
+    {
+      name: 'join_early_access',
+      description: 'Put the person on the early-access list for a new feature they ask about (e.g. "concierge calls", "selections", "mac app").',
+      input_schema: { type: 'object', properties: { feature: { type: 'string' } }, required: ['feature'], additionalProperties: false },
+      async run(i) {
+        const feature = String(i.feature).toLowerCase().trim()
+        await orm().insert(featureAccess).values({ userId: user.id, feature }).onConflictDoNothing()
+        return `On the early-access list for ${feature}.`
+      },
+    },
+    {
+      name: 'set_language',
+      description: 'Remember the language the person writes in (BCP 47, e.g. "hi", "es", "pt-BR"), so replies and voice notes use it.',
+      input_schema: { type: 'object', properties: { language: { type: 'string' } }, required: ['language'], additionalProperties: false },
+      async run(i) {
+        await users.update(user.id, { language: String(i.language) })
+        return 'Saved.'
       },
     },
     {
