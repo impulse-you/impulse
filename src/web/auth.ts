@@ -1,0 +1,151 @@
+// Sign-in with a phone number and a 6-digit code (R1.2). The code goes by
+// SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
+// "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
+// hashes of codes and session tokens are stored.
+import { one, q } from '../db/pool.ts'
+import { identities, users, type User } from '../db/repo.ts'
+import { channels } from '../gateway/channels.ts'
+import { config } from '../config.ts'
+import { hashToken, newCode, newMailbox, newToken } from './tokens.ts'
+
+export const CODE_TTL_MS = 10 * 60_000
+export const RESEND_AFTER_MS = 30_000
+export const SESSION_TTL_MS = 30 * 24 * 3600_000
+const MAX_ATTEMPTS = 5
+
+export class AuthError extends Error {
+  readonly status: number
+  constructor(message: string, status = 400) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function normalisePhone(raw: string): string {
+  const digits = raw.replace(/[^\d+]/g, '')
+  if (!/^\+\d{8,15}$/.test(digits)) throw new AuthError('Enter your number with its country code.')
+  return digits
+}
+
+export async function verifyTurnstile(token: string | undefined, ip?: string): Promise<boolean> {
+  if (!config.turnstile.secret) return true
+  if (!token) return false
+  const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: new URLSearchParams({ secret: config.turnstile.secret, response: token, ...(ip ? { remoteip: ip } : {}) }),
+  })
+  return ((await r.json()) as { success?: boolean }).success === true
+}
+
+export type Sender = (phone: string, code: string) => Promise<'sms' | 'whatsapp' | 'dev'>
+
+export const liveSender: Sender = async (phone, code) => {
+  const ch = channels()
+  const text = `Your Impulse code is ${code}. It expires in 10 minutes. Don't share it with anyone.`
+  const tryWhatsApp = async () => {
+    if (!ch.whatsappSignin || !config.whatsapp.signinTemplate) return false
+    await ch.whatsappSignin.sendCode(phone, code, config.whatsapp.signinTemplate)
+    return true
+  }
+  const trySms = async () => {
+    if (!ch.sms) return false
+    await ch.sms.sms(phone, text)
+    return true
+  }
+  const northAmerica = phone.startsWith('+1')
+  const order = northAmerica ? [trySms, tryWhatsApp] : [tryWhatsApp, trySms]
+  for (const f of order) {
+    try {
+      if (await f()) return f === trySms ? 'sms' : 'whatsapp'
+    } catch (err) {
+      console.warn('[auth] code delivery failed:', String(err).slice(0, 200))
+    }
+  }
+  if (config.devCodes) {
+    console.log(`[auth] DEV sign-in code for ${phone}: ${code}`)
+    return 'dev'
+  }
+  throw new AuthError("We couldn't send a code to that number. Check it and try again.", 502)
+}
+
+export async function sendCode(phone: string, send: Sender = liveSender): Promise<{ via: string }> {
+  const prev = await one<{ sent_at: Date }>(`SELECT sent_at FROM sign_in_codes WHERE phone = $1`, [phone])
+  if (prev && Date.now() - prev.sent_at.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
+  const code = newCode()
+  const via = await send(phone, code)
+  await q(
+    `INSERT INTO sign_in_codes (phone, code_hash, attempts, sent_at, expires_at, via) VALUES ($1,$2,0,now(),$3,$4)
+     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, attempts = 0, sent_at = now(), expires_at = $3, via = $4`,
+    [phone, hashToken(`${phone}:${code}`), new Date(Date.now() + CODE_TTL_MS), via],
+  )
+  return { via }
+}
+
+async function uniqueMailbox(): Promise<string> {
+  for (;;) {
+    const addr = `${newMailbox()}@${config.resend.mailDomain}`
+    if (!(await users.byAgentEmail(addr))) return addr
+  }
+}
+
+/** Checks the code; signs in (creating the account on first sign-in). */
+export async function verifyCode(phone: string, code: string, o: { country?: string; timeZone?: string; invite?: string } = {}): Promise<{ token: string; user: User; isNew: boolean }> {
+  const row = await one<{ code_hash: string; attempts: number; expires_at: Date }>(`SELECT code_hash, attempts, expires_at FROM sign_in_codes WHERE phone = $1`, [phone])
+  if (!row || row.expires_at < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
+  if (row.attempts >= MAX_ATTEMPTS) throw new AuthError('Too many tries. Ask for a new code.', 429)
+  if (row.code_hash !== hashToken(`${phone}:${code.trim()}`)) {
+    await q(`UPDATE sign_in_codes SET attempts = attempts + 1 WHERE phone = $1`, [phone])
+    throw new AuthError("That code isn't right.")
+  }
+  await q(`DELETE FROM sign_in_codes WHERE phone = $1`, [phone])
+  let user = await users.byPhone(phone)
+  let isNew = false
+  if (!user) {
+    const invited = o.invite ? await useInvite(o.invite) : undefined
+    const open = process.env.IMPULSE_OPEN_SIGNUP === '1'
+    user = await users.create(phone, {
+      ...(o.country ? { country: o.country } : {}),
+      ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+      status: invited || open ? 'active' : 'waitlist',
+      ...(invited?.ownerId ? { invitedBy: invited.ownerId } : {}),
+      agentEmail: await uniqueMailbox(),
+    })
+    isNew = true
+  } else if (user.status === 'waitlist' && o.invite && (await useInvite(o.invite))) {
+    await users.update(user.id, { status: 'active' })
+    user = (await users.byId(user.id))!
+  }
+  if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
+  const token = newToken(32)
+  await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1,$2,$3)`, [hashToken(token), user.id, new Date(Date.now() + SESSION_TTL_MS)])
+  return { token, user, isNew }
+}
+
+/** Takes one place on an invite link; undefined when used up or unknown. */
+export async function useInvite(code: string): Promise<{ ownerId: string | null } | undefined> {
+  return one<{ ownerId: string | null }>(`UPDATE invites SET used = used + 1 WHERE code = $1 AND used < capacity RETURNING owner_id as "ownerId"`, [code])
+}
+
+export async function sessionUser(token: string | undefined): Promise<User | undefined> {
+  if (!token) return undefined
+  const s = await one<{ user_id: string }>(`SELECT user_id FROM sessions WHERE id = $1 AND expires_at > now()`, [hashToken(token)])
+  return s ? users.byId(s.user_id) : undefined
+}
+
+export async function signOut(token: string) {
+  await q(`DELETE FROM sessions WHERE id = $1`, [hashToken(token)])
+}
+
+/** The profile form after the first code (R1.4): 18+ only. */
+export async function saveProfile(user: User, f: { name: string; email: string; birthDate: string; gender: string }) {
+  const name = f.name.trim()
+  if (!name) throw new AuthError('Please enter your name.')
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) throw new AuthError('Please enter a valid email.')
+  const born = new Date(f.birthDate)
+  if (Number.isNaN(born.getTime())) throw new AuthError('Please enter your birth date.')
+  const adult = new Date(born)
+  adult.setFullYear(adult.getFullYear() + 18)
+  if (adult > new Date()) throw new AuthError('Impulse is for people 18 and over.', 403)
+  await users.update(user.id, { name, email: f.email.trim().toLowerCase(), birth_date: born, gender: f.gender || null })
+  await identities.upsert(user.id, 'email', f.email.trim().toLowerCase())
+}

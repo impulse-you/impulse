@@ -5,8 +5,14 @@ import { need } from '../config.ts'
 
 let pool: pg.Pool | undefined
 
+// Prisma's DateTime columns are `timestamp without time zone` holding UTC.
+// Read them as UTC, write Dates as UTC, and run sessions in UTC so now()
+// agrees; otherwise every time comparison is off by the machine's offset.
+pg.types.setTypeParser(1114, (s: string) => new Date(s.replace(' ', 'T') + 'Z'))
+pg.defaults.parseInputDatesAsUTC = true
+
 export function db(): pg.Pool {
-  pool ??= new pg.Pool({ connectionString: need('DATABASE_URL'), max: 10 })
+  pool ??= new pg.Pool({ connectionString: need('DATABASE_URL'), max: 10, options: '-c timezone=UTC' })
   return pool
 }
 

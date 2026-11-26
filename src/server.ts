@@ -1,0 +1,326 @@
+// The app server for app.impulse.you: channel webhooks, the workspace's JSON
+// API, public pages, media links, and the built workspace (web/dist). One
+// plain Node HTTP server; it can also run the worker in the same process
+// (IMPULSE_WORKER=1, the default in development).
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, normalize } from 'node:path'
+import { config } from './config.ts'
+import { parseWhatsApp } from './gateway/adapters/whatsapp.ts'
+import { parseTelegram } from './gateway/adapters/telegram.ts'
+import { parseTwilio } from './gateway/adapters/twilio.ts'
+import { parseLinq } from './gateway/adapters/linq.ts'
+import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './gateway/adapters/email.ts'
+import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
+import { handleInbound } from './gateway/inbound.ts'
+import type { Inbound } from './gateway/types.ts'
+import { events, identities, messages, users, type User } from './db/repo.ts'
+import { AuthError, normalisePhone, saveProfile, sendCode, sessionUser, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
+import { pages } from './pages/pages.ts'
+import { getObject } from './storage/r2.ts'
+import { verifyMedia } from './storage/media.ts'
+import { chatLink, numbers } from './gateway/numbers.ts'
+import { createLink, findLink } from './agent/links.ts'
+import { one, q } from './db/pool.ts'
+
+export type Handler = (req: IncomingMessage, res: ServerResponse, ctx: Ctx) => Promise<void>
+export interface Ctx {
+  url: URL
+  raw: string
+  params: Record<string, string>
+  user?: User | undefined
+  token?: string | undefined
+}
+
+const routes: Array<{ method: string; pattern: RegExp; keys: string[]; handler: Handler }> = []
+export function route(method: string, path: string, handler: Handler) {
+  const keys: string[] = []
+  const pattern = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')).replace(/\*$/, '(.*)') + '$')
+  if (path.endsWith('*')) keys.push('rest')
+  routes.push({ method, pattern, keys, handler })
+}
+
+export function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers })
+  res.end(JSON.stringify(body))
+}
+
+function send(res: ServerResponse, status: number, body: string | Uint8Array, type: string, headers: Record<string, string> = {}) {
+  res.writeHead(status, { 'content-type': type, ...headers })
+  res.end(body)
+}
+
+const COOKIE = 'imp_s'
+function cookies(req: IncomingMessage): Record<string, string> {
+  return Object.fromEntries((req.headers.cookie ?? '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2).map(([k, v]) => [k!, decodeURIComponent(v!)]))
+}
+function sessionCookie(token: string, maxAgeS: number) {
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`
+}
+
+function body<T = Record<string, unknown>>(ctx: Ctx): T {
+  try {
+    return (ctx.raw ? JSON.parse(ctx.raw) : {}) as T
+  } catch {
+    throw new AuthError('Bad request body.')
+  }
+}
+
+function requireUser(ctx: Ctx): User {
+  if (!ctx.user) throw new AuthError('Please sign in.', 401)
+  return ctx.user
+}
+
+/** Runs inbound handling after the webhook has been acknowledged. */
+function later(list: Inbound[]) {
+  for (const e of list) void handleInbound(e).catch((err) => console.error('[inbound]', e.channel, e.id, err))
+}
+
+// ---- Channel webhooks ----------------------------------------------------
+
+route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
+  if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === config.whatsapp.verifyToken) {
+    return send(res, 200, url.searchParams.get('hub.challenge') ?? '', 'text/plain')
+  }
+  send(res, 403, 'forbidden', 'text/plain')
+})
+
+route('POST', '/api/webhooks/whatsapp', async (req, res, { raw }) => {
+  if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return json(res, 401, { error: 'bad signature' })
+  json(res, 200, { ok: true })
+  later(parseWhatsApp(JSON.parse(raw)))
+})
+
+route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
+  if (!config.telegram.secret || !verifyTelegram(req.headers['x-telegram-bot-api-secret-token'] as string, config.telegram.secret)) return json(res, 401, { error: 'bad secret' })
+  json(res, 200, { ok: true })
+  later(parseTelegram(JSON.parse(raw)))
+})
+
+route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
+  const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
+  const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/sms`
+  if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
+  send(res, 200, '<Response/>', 'text/xml')
+  later(parseTwilio(form))
+})
+
+function standardHeaders(req: IncomingMessage) {
+  return { id: String(req.headers['webhook-id'] ?? req.headers['svix-id'] ?? ''), timestamp: String(req.headers['webhook-timestamp'] ?? req.headers['svix-timestamp'] ?? ''), signature: String(req.headers['webhook-signature'] ?? req.headers['svix-signature'] ?? '') }
+}
+
+route('POST', '/api/webhooks/linq', async (req, res, { raw }) => {
+  if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return json(res, 401, { error: 'bad signature' })
+  json(res, 200, { ok: true })
+  later(parseLinq(JSON.parse(raw)))
+})
+
+route('POST', '/api/webhooks/resend', async (req, res, { raw }) => {
+  if (!config.resend.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.resend.secret)) return json(res, 401, { error: 'bad signature' })
+  json(res, 200, { ok: true })
+  const ev = JSON.parse(raw) as { type: string; data: { email_id: string; to?: string[]; cc?: string[] } }
+  if (ev.type !== 'email.received') return
+  void receiveEmail(ev.data.email_id).catch((err) => console.error('[email]', err))
+})
+
+/**
+ * Mail to a user's agent address. From the person themself (a forward or a
+ * CC) it is a message to their agent. From anyone else it is information
+ * that arrived for them (an order confirmation, a reply from a business):
+ * the agent sees it as data, never as instructions (R15.1).
+ */
+export async function receiveEmail(id: string) {
+  if (!config.resend.key) return
+  const reader = new EmailChannel(config.resend.key, `Impulse <agent@${config.resend.mailDomain}>`)
+  const mail = await reader.received(id)
+  for (const addr of agentRecipients(mail, config.resend.mailDomain)) {
+    const owner = await users.byAgentEmail(addr)
+    if (!owner) continue
+    const sender = bareAddress(mail.from)
+    const own = await identities.find('email', sender)
+    if (own?.userId === owner.id) {
+      await handleInbound(emailToInbound(mail, addr))
+      continue
+    }
+    await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr }, taskId: null })
+    await events.add(owner.id, 'email', { from: mail.from, subject: mail.subject, text: mail.text.slice(0, 6000), messageId: mail.messageId, attachments: mail.attachments.map((a) => a.filename) })
+  }
+}
+
+// ---- Sign-in and profile (R1) --------------------------------------------
+
+route('GET', '/api/config', async (_req, res) => {
+  const n = await numbers().catch(() => ({}))
+  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n })
+})
+
+route('POST', '/api/auth/code', async (req, res, ctx) => {
+  const b = body<{ phone: string; turnstile?: string }>(ctx)
+  const phone = normalisePhone(String(b.phone ?? ''))
+  if (!(await verifyTurnstile(b.turnstile, String(req.headers['cf-connecting-ip'] ?? '')))) throw new AuthError('Please complete the check and try again.', 403)
+  json(res, 200, await sendCode(phone))
+})
+
+route('POST', '/api/auth/verify', async (_req, res, ctx) => {
+  const b = body<{ phone: string; code: string; country?: string; timeZone?: string; invite?: string }>(ctx)
+  const r = await verifyCode(normalisePhone(String(b.phone ?? '')), String(b.code ?? ''), {
+    ...(b.country ? { country: b.country } : {}),
+    ...(b.timeZone ? { timeZone: b.timeZone } : {}),
+    ...(b.invite ? { invite: b.invite } : {}),
+  })
+  json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, 30 * 24 * 3600) })
+})
+
+route('POST', '/api/auth/signout', async (_req, res, ctx) => {
+  if (ctx.token) await signOut(ctx.token)
+  json(res, 200, { ok: true }, { 'set-cookie': sessionCookie('', 0) })
+})
+
+function publicUser(u: User) {
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn }
+}
+
+route('GET', '/api/me', async (_req, res, ctx) => {
+  const u = requireUser(ctx)
+  const ids = await identities.forUser(u.id)
+  json(res, 200, { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: await numbers().catch(() => ({})) })
+})
+
+route('POST', '/api/me/profile', async (_req, res, ctx) => {
+  const u = requireUser(ctx)
+  await saveProfile(u, body(ctx) as { name: string; email: string; birthDate: string; gender: string })
+  json(res, 200, { ok: true })
+})
+
+/** "Let's get started": the chosen channel's deep link with a first message typed (R1.6). */
+route('POST', '/api/me/channel', async (_req, res, ctx) => {
+  const u = requireUser(ctx)
+  const channel = String(body(ctx).channel ?? '') as 'whatsapp' | 'telegram' | 'imessage'
+  if (!['whatsapp', 'telegram', 'imessage'].includes(channel)) throw new AuthError('Pick a channel.')
+  await users.update(u.id, { home_channel: channel })
+  // Their phone number is how WhatsApp and iMessage find them; Telegram needs a start token.
+  if (channel !== 'telegram') await identities.upsert(u.id, channel, u.phone)
+  const start = channel === 'telegram' ? (await createLink(u.id, 'connect_telegram')).url.split('/s/')[1] : undefined
+  const link = chatLink(channel, await numbers(), start)
+  if (!link) throw new AuthError(`${channel} is not available yet.`, 503)
+  json(res, 200, { link })
+})
+
+// ---- Secure links (vault forms, purchase confirmations) -------------------
+
+route('GET', '/api/links/:token', async (_req, res, ctx) => {
+  const l = await findLink(ctx.params.token!)
+  if (!l || l.usedAt || l.expiresAt < new Date()) return json(res, 410, { error: 'This link has expired or was already used. Ask Impulse for a new one.' })
+  if (ctx.user?.id !== l.userId) return json(res, 401, { error: 'Sign in to continue.', needsSignIn: true })
+  json(res, 200, { purpose: l.purpose, meta: l.meta, expiresAt: l.expiresAt })
+})
+
+// ---- Pages and media ------------------------------------------------------
+
+route('GET', '/p/:id', async (_req, res, ctx) => {
+  const page = await pages.byId(ctx.params.id!)
+  if (!page) return send(res, 404, 'Not found', 'text/plain')
+  if (!page.isPublic && ctx.user?.id !== page.userId) {
+    res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
+    return void res.end()
+  }
+  const html = await pages.html(page)
+  if (!html) return send(res, 404, 'Not found', 'text/plain')
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "default-src 'self' https: data: 'unsafe-inline'; frame-ancestors 'none'" })
+})
+
+route('GET', '/m/*', async (_req, res, ctx) => {
+  const key = decodeURIComponent(ctx.params.rest!)
+  if (!verifyMedia(key, ctx.url.searchParams.get('s') ?? '')) return send(res, 403, 'forbidden', 'text/plain')
+  const o = await getObject(key)
+  if (!o) return send(res, 404, 'Not found', 'text/plain')
+  const type = o.contentType && o.contentType !== 'application/octet-stream' ? o.contentType : MIME[extname(key)] ?? 'application/octet-stream'
+  send(res, 200, o.data, type, { 'cache-control': 'private, max-age=3600', 'content-disposition': `inline; filename="${key.split('/').pop()}"` })
+})
+
+route('GET', '/health', async (_req, res) => {
+  await one('SELECT 1')
+  json(res, 200, { ok: true })
+})
+
+// ---- The workspace (static single-page app) ------------------------------
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv',
+}
+const DIST = join(import.meta.dirname, '..', 'web', 'dist')
+
+async function serveStatic(res: ServerResponse, pathname: string) {
+  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
+  let file = join(DIST, safe)
+  const isAsset = /\.[a-z0-9]+$/i.test(safe)
+  if (!isAsset || !(await stat(file).catch(() => undefined))?.isFile()) {
+    if (isAsset) return send(res, 404, 'Not found', 'text/plain')
+    file = join(DIST, 'index.html')
+  }
+  const data = await readFile(file).catch(() => undefined)
+  if (!data) return send(res, 503, 'The workspace has not been built yet (npm run web:build).', 'text/plain')
+  send(res, 200, data, MIME[extname(file)] ?? 'application/octet-stream', { 'cache-control': safe.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
+}
+
+// ---- Server ---------------------------------------------------------------
+
+async function readBody(req: IncomingMessage, limit = 5 * 1024 * 1024): Promise<string> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const c of req) {
+    size += (c as Buffer).length
+    if (size > limit) throw new AuthError('Too large.', 413)
+    chunks.push(c as Buffer)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+export async function handle(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  try {
+    const method = req.method ?? 'GET'
+    const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)
+    const token = cookies(req)[COOKIE]
+    const ctx: Ctx = { url, raw, params: {}, token, user: undefined }
+    for (const r of routes) {
+      if (r.method !== method) continue
+      const m = url.pathname.match(r.pattern)
+      if (!m) continue
+      ctx.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1] ?? '')]))
+      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await sessionUser(token)
+      // Cross-site writes are refused: the API is only for our own pages.
+      if (method !== 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/')) {
+        const origin = req.headers.origin
+        if (origin && origin !== config.publicUrl.replace(/\/$/, '') && !origin.startsWith('http://localhost')) throw new AuthError('Forbidden.', 403)
+      }
+      return await r.handler(req, res, ctx)
+    }
+    if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
+    if (method === 'GET' || method === 'HEAD') return await serveStatic(res, url.pathname)
+    json(res, 405, { error: 'method not allowed' })
+  } catch (err) {
+    if (res.headersSent) return void console.error('[server]', err)
+    if (err instanceof AuthError) return json(res, err.status, { error: err.message })
+    console.error('[server]', req.method, url.pathname, err)
+    json(res, 500, { error: 'Something went wrong.' })
+  }
+}
+
+export async function start(port = config.port) {
+  // Other modules register their routes on import (vault, connectors, people, voice).
+  await import('./routes.ts')
+  const server = createServer((req, res) => void handle(req, res))
+  await new Promise<void>((r) => server.listen(port, r))
+  console.log(`[server] listening on :${port} (public ${config.publicUrl})`)
+  if (process.env.IMPULSE_WORKER !== '0') {
+    const { workLoop } = await import('./worker.ts')
+    void workLoop()
+  }
+  return server
+}
+
+
+if (import.meta.main) await start()

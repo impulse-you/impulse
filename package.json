@@ -12,7 +12,9 @@
     "e2b:templates": "node --env-file-if-exists=.env e2b/build.ts",
     "e2b:spike": "node --env-file-if-exists=.env scripts/e2b-spike.ts",
     "check:env": "node scripts/check-env.mjs",
-    "tunnel": "node --env-file-if-exists=.env -e \"require('child_process').spawn('cloudflared',['tunnel','--no-autoupdate','run','--token',process.env.CLOUDFLARE_TUNNEL_TOKEN],{stdio:'inherit'})\""
+    "tunnel": "node --env-file-if-exists=.env -e \"require('child_process').spawn('cloudflared',['tunnel','--no-autoupdate','run','--token',process.env.CLOUDFLARE_TUNNEL_TOKEN],{stdio:'inherit'})\"",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "worker": "node --env-file-if-exists=.env src/worker.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
