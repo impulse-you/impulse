@@ -151,9 +151,10 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     .orderBy(desc(t.events.createdAt)).limit(20)
   const links = [...new Set([...evs, ...lately].flatMap((e) => {
     const p = e.payload as { text?: string; links?: string[]; body?: string; request?: string }
-    return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''} ${p.request ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? [])]
+    return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''} ${p.request ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, ''))]
   }))].filter((l) => !l.includes('/s/') && !l.includes('/api/')).slice(0, 10)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links }
+  const gr = [...evs, ...lately].find((e) => e.kind === 'group_request')?.payload as { groupId: string; askedAt: string; groupName: string } | undefined
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   const tools = await allMainTools(user, state)
   const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
   const r = await run({

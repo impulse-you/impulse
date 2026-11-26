@@ -104,6 +104,16 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (!recent.some((m) => m.direction === 'out') && !reset) {
     lines.push(`\n## This is your first conversation with them\nIntroduce yourself in a few short messages: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) so friends skip the waitlist; then ask what they'd like to hand off first. After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.`)
   }
-  lines.push(`\n## What just happened\n${evs.map((e) => describeEvent(e, tz)).join('\n\n')}`)
+  const happened: string[] = []
+  for (const e of evs) {
+    let line = describeEvent(e, tz)
+    if (e.kind === 'task_done' || e.kind === 'task_failed') {
+      const tk = await tasks.byId(String((e.payload as { taskId?: string }).taskId ?? ''))
+      const m = tk?.instructions?.match(/\[for group (\S+) asked (\S+)\]/)
+      if (m) line += `\nThis task was for a group chat's request: tell the person, then answer_group_request (group_id ${m[1]}, asked_at ${m[2]}) with the result the group needs (what was booked, the confirmation, the total and each person's share).`
+    }
+    happened.push(line)
+  }
+  lines.push(`\n## What just happened\n${happened.join('\n\n')}`)
   return lines.join('\n')
 }

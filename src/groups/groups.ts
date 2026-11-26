@@ -124,7 +124,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         if (!m.trusted) return 'They haven\'t allowed this group to reach their Impulse: ask them directly in the chat.'
         // Hand over the links the group shared, so the member's agent works from the same pages.
         const recent = await orm().select({ body: t.messages.body }).from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(40)
-        const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []))].slice(0, 10)
+        const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, '')))].slice(0, 10)
         await events.add(m.userId, 'group_request', { groupId: g.id, groupName: g.name ?? 'a group chat', request: String(i.request), links, askedAt: new Date().toISOString() })
         return 'Asked; their Impulse will check with them and answer here.'
       },

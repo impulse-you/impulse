@@ -476,10 +476,17 @@ async function grouptrip(shop: Shop): Promise<Result> {
     }
     seenA = wa.sent.length
   }
-  for (let r = 0; r < 3; r++) {
+  // After the booking: Sam's agent reports to the group, and the group agent posts the split.
+  for (let r = 0; r < 6 && !(shop.stays[0] && im.transcript('goa').join('\n').includes(shop.stays[0].code)); r++) {
     await pump()
     for (const m of im.sent.slice(seenGroup)) console.log(`  [group] impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ').slice(0, 300) : m.message.kind}`)
     seenGroup = im.sent.length
+    for (const m of wa.sent.slice(seenA)) {
+      if (m.message.kind !== 'text') continue
+      console.log(`  impulse → Sam: ${m.message.text.replace(/\n/g, ' ').slice(0, 300)}`)
+      if (/\?/.test(m.message.text)) await say(/group/i.test(m.message.text) ? 'Yes, tell the group' : 'No need, thanks')
+    }
+    seenA = wa.sent.length
   }
   const groupSaid = im.transcript('goa').join('\n')
   const st = shop.stays[0]

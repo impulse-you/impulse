@@ -26,6 +26,8 @@ export interface TurnState {
   userScheduled?: boolean
   /** Links in what woke the agent (messages, group requests): passed to any task it starts. */
   links?: string[]
+  /** The latest group request this work may be for, so its result goes back to the group. */
+  groupRequest?: { groupId: string; askedAt: string; groupName: string }
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v))
@@ -124,7 +126,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
       async run(i) {
         const given = (state.links ?? []).filter((l) => !String(i.instructions).includes(l))
-        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}`
+        const forGroup = state.groupRequest ? `\n\n[for group ${state.groupRequest.groupId} asked ${state.groupRequest.askedAt}]` : ''
+        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions)
         await jobs.add('task_run', user.id, { taskId: t.id })
         return `Task ${t.id} started.`
