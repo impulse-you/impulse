@@ -82,6 +82,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R4.6 | Uses a site's live chat and email to reach a business | built | Browser (site chat), `agent_email_send` to businesses (code only, untested live) |
 | R4.7 | Builds websites, small apps, games, spreadsheets, slide decks, documents | live | live: `npm run scenarios builder` (a bill-splitting page); `run_command`, `share_file` |
 | R4.8 | Image generation (daily cap), image retouching, video editing | live | live: `gpt-image-2` generation (`make_image`), retouching (`edit_image`), 50 a day; video editing with ffmpeg via `run_command` |
+| R4.9 | Understands videos and links: a recipe video (link or upload) becomes ingredients, a pantry check and an order | live | live: `scripts/video-check.ts` (a YouTube video through the person's proxy: transcript and frames); `watch_video` |
 
 ## R5. Logins, vault and codes (Phase 2)
 
@@ -134,6 +135,7 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R8.2 | Standing instructions ("house rules") | live | House rules on every turn and given to the monitor; live in `npm run scenarios inbox` (approval-first email) |
 | R8.3 | One correction sticks | live | live: `scripts/live-turn.ts` ("I eat fish now" replaced the diet note in place) |
 | R8.4 | Works toward long-running goals over days and weeks | built | `remember` kind goal; schedules and follow-ups carry long work (code only, untested live) |
+| R8.5 | Learns habits from what actually happens (past trips and rides, orders, bookings), reading back through a year of the person's own data on connecting; keeps each pattern with its evidence | live | live: `scripts/habit-check.ts` (from three trips: leaves 2h45m before domestic flights by Uber Premier) |
 
 ## R9. Proactive and scheduled work (designed in from Phase 1)
 
@@ -152,6 +154,7 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 | R9.6 | Reminders, one-off and recurring | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` |
 | R9.7 | Location sharing; arrive and leave triggers; location history questions | built | `tests/core.test.ts` (arrive trigger); `location_history`, `watch_place` |
 | R9.8 | Phones the user only for urgent things | built | `call_person` (urgent only; reviewed by the monitor); US numbers (code only, untested live) |
+| R9.12 | Acts on learned habits before being asked: offers the usual at the right moment (book the 05:45 cab the evening before), asks by default, calls if time-critical and unanswered, acts alone only under a house rule | live | live: `scripts/habit-check.ts` (an offer scheduled for the evening before the flight); `src/memory/patterns.ts` |
 
 ## R10. Trusted people: agent to agent (Phase 3)
 
