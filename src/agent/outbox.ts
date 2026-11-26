@@ -43,7 +43,7 @@ export interface SendResult {
   blocked?: PolicyResult
 }
 
-export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date } = { origin: 'reply' }): Promise<SendResult> {
+export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string } = { origin: 'reply' }): Promise<SendResult> {
   const now = o.now ?? new Date()
   const id = await route(user, o.channel)
   if (!id) return { sent: false, blocked: { ok: false, reason: 'whatsapp_window' } }
@@ -69,7 +69,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
     replyTo: message.kind === 'text' ? (message.replyTo ?? null) : null,
     kind: message.kind, body: message.kind === 'text' ? message.text : message.kind === 'reaction' ? message.emoji : message.kind === 'voice_note' ? message.transcript : null,
-    meta: { origin: o.origin }, taskId: o.taskId ?? null,
+    meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}) }, taskId: o.taskId ?? null,
   })
   await users.touch(user.id, 'agent')
   return { sent: true, messageId, channel: kind }

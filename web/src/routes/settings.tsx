@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { ErrorText, Switch } from '@/components/ui/misc'
+import { ErrorText, Progress, Switch } from '@/components/ui/misc'
 import { useMe } from '@/components/shell'
 
 interface Connector {
@@ -31,6 +31,7 @@ export function Settings() {
   const me = useMe()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean }>('/usage') })
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editName, setEditName] = useState<string>()
   const [confirm, setConfirm] = useState('')
@@ -99,6 +100,14 @@ export function Settings() {
             )}
           </Row>
         ))}
+      </Section>
+
+      <Section title="Usage" description="A daily allowance that resets at your midnight.">
+        <div className="space-y-2 p-4">
+          <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : ''}</span></div>
+          <Progress value={usage.data?.percent ?? 0} />
+          {usage.data?.over ? <p className="text-sm text-ink-soft">Paused until midnight. Messages you send now are answered then.</p> : null}
+        </div>
       </Section>
 
       <Section title="Data controls">

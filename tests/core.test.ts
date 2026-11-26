@@ -175,3 +175,19 @@ test('a wake that failed 5 times does not block new wakes', opts, async () => {
   const runnable = await q(`SELECT id FROM jobs WHERE kind = 'agent_turn' AND done_at IS NULL AND attempts < 5`)
   assert.equal(runnable.length, 1)
 })
+
+test('past the daily allowance the agent pauses and says so once (R14.6)', opts, async () => {
+  const { localMidnight } = await import('../src/agent/usage.ts')
+  assert.equal(localMidnight(new Date('2026-11-26T20:00:00Z'), 'Asia/Kolkata').toISOString(), '2026-11-26T18:30:00.000Z')
+  const u = await activeUser()
+  await users.touch(u.id, 'user')
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  const never = async () => {
+    throw new Error('the model must not be called')
+  }
+  await handleInbound(text('+919800000001', 'one'), deps)
+  assert.equal((await agentTurn(u.id, new Date(), never)).skipped, 'over allowance')
+  await handleInbound(text('+919800000001', 'two'), deps)
+  await agentTurn(u.id, new Date(), never)
+  assert.equal(wa.transcript('+919800000001').filter((t) => /usage limit/.test(t)).length, 1)
+})

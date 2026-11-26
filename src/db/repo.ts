@@ -92,6 +92,10 @@ export const messages = {
   async hasReplied(userId: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'origin' = 'reply'`)).limit(1))
   },
+  /** Whether a notice of this kind went to the person in the current window (before `until`, within a day). */
+  async hasNoticeToday(userId: string, notice: string, until: Date): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`, gte(t.messages.createdAt, new Date(until.getTime() - 24 * 3600_000)))).limit(1))
+  },
   /** Whether the person wrote anything after a time. */
   async inboundAfter(userId: string, after: Date): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), sql`${t.messages.createdAt} > ${after}`)).limit(1))

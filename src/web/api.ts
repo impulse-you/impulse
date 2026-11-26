@@ -11,6 +11,7 @@ import { newMailbox } from './tokens.ts'
 import { config } from '../config.ts'
 import type { User } from '../db/repo.ts'
 import { catalog } from '../connect/catalog.ts'
+import { usage } from '../agent/usage.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -63,6 +64,10 @@ route('GET', '/api/connectors', async (_req, res, ctx) => {
   const u = me(ctx)
   const have = await connectedProviders(u.id)
   json(res, 200, { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id) })) })
+})
+
+route('GET', '/api/usage', async (_req, res, ctx) => {
+  json(res, 200, await usage(me(ctx)))
 })
 
 route('POST', '/api/me/delete-imported', async (_req, res, ctx) => {

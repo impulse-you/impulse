@@ -11,6 +11,7 @@ import { sendToUser } from './outbox.ts'
 import type { Origin } from './policy.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
+import { usage } from './usage.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
 type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
@@ -93,6 +94,15 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   }
 
   const { origin, userScheduled } = originOf(evs)
+  // Past today's allowance: say so once, then wait for midnight (answers to approvals still flow).
+  const u = await usage(user)
+  if (u.over && !evs.some((e) => e.kind === 'answer')) {
+    if (origin === 'reply' && !(await messages.hasNoticeToday(user.id, 'capacity', u.resetsAt))) {
+      const at = u.resetsAt.toLocaleTimeString('en-GB', { timeZone: user.timeZone, hour: '2-digit', minute: '2-digit' })
+      await sendToUser(user, { kind: 'text', text: `I've hit today's usage limit, so I'm pausing until ${at === '00:00' ? 'midnight' : at}. I'll pick up your message then.` }, { origin: 'reply', notice: 'capacity' })
+    }
+    return { events: evs.length, sent: 0, usd: 0, skipped: 'over allowance' }
+  }
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel }
   const tools = await allMainTools(user, state)
