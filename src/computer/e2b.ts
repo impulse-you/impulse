@@ -60,6 +60,11 @@ export const devtoolsCookies: CookieJar = {
 const UNRESPONSIVE = 'sandbox_snapshot_guest_agent_unresponsive'
 
 export type MachineKind = 'computer' | 'browser'
+export interface EgressProxy {
+  address: string
+  username?: string
+  password?: string
+}
 
 type RunResult = { stdout: string; stderr: string; exitCode: number }
 
@@ -155,6 +160,8 @@ export interface E2BMachinesOptions {
   api?: SandboxApi
   resolveCdp?: typeof resolveCdp
   now?: () => number
+  /** The SOCKS5 proxy a user's sandboxes leave through (an address in their country). */
+  egress?: (userId: string) => Promise<EgressProxy | undefined>
   /** Live cookie access over DevTools (replaced in tests). */
   cookies?: CookieJar
   /** Failures that must not fail the task but must be seen (a profile export). */
@@ -209,6 +216,7 @@ export class E2BMachines {
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
   private readonly cookies: CookieJar
+  private readonly egress: ((userId: string) => Promise<EgressProxy | undefined>) | undefined
   private readonly now: () => number
   private readonly warn: (message: string, err: unknown) => void
   /** Users whose primary browser is leased by this process right now. */
@@ -228,6 +236,7 @@ export class E2BMachines {
     this.profiles = opts.profiles ?? new MemoryProfileStore()
     this.resolve = opts.resolveCdp ?? resolveCdp
     this.cookies = opts.cookies ?? devtoolsCookies
+    this.egress = opts.egress
     this.now = opts.now ?? Date.now
     this.warn = opts.warn ?? ((m, e) => console.warn(`[impulse:e2b] ${m}:`, e instanceof Error ? e.message : e))
   }
@@ -260,6 +269,7 @@ export class E2BMachines {
       return this.resume(existing, kind)
     }
 
+    const proxy = await this.egress?.(userId)
     const sbx = await this.api.create(this.templates[kind], {
       metadata,
       timeoutMs: this.idleMs,
@@ -269,6 +279,7 @@ export class E2BMachines {
         allowPublicTraffic: false,
         // Chrome refuses DevTools requests whose Host is not localhost or an IP.
         ...(kind === 'browser' ? { maskRequestHost: 'localhost:${PORT}' } : {}),
+        ...(proxy ? { egressProxy: proxy } : {}),
       },
     })
     if (sbx.trafficAccessToken) await this.registry.setToken(sbx.sandboxId, sbx.trafficAccessToken)

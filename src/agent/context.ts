@@ -1,0 +1,94 @@
+// What the main agent sees on each wake, assembled fresh from stored text
+// (never a replay of earlier reasoning): who the person is, their house rules,
+// relevant memories and observations, the recent conversation, open tasks,
+// schedules, and the new events that woke it.
+import { identities, memory, messages, tasks, type AgentEvent, type User } from '../db/repo.ts'
+import { q } from '../db/pool.ts'
+import { localDay } from './policy.ts'
+
+function localTime(d: Date, tz: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
+  } catch {
+    return d.toISOString()
+  }
+}
+
+export function describeEvent(e: AgentEvent, tz: string): string {
+  const p = e.payload as Record<string, any>
+  const at = localTime(e.createdAt, tz)
+  switch (e.kind) {
+    case 'message': {
+      const bits = [`[${at}] The person wrote on ${p.channel} (message id ${p.providerId})`]
+      if (p.replyTo) bits.push(`in reply to ${p.replyTo}`)
+      let s = bits.join(' ') + ':\n'
+      if (p.kind === 'voice_note') s += p.transcript ? `(voice note) ${p.transcript}` : '(voice note; transcript unavailable)'
+      else if (p.kind === 'location') s += `(shared location ${p.lat}, ${p.lon})`
+      else s += p.text ?? ''
+      if (p.attachments?.length) s += `\n(attachments: ${p.attachments.map((a: any) => `${a.name ?? a.mime} ${a.url}`).join('; ')})`
+      return s
+    }
+    case 'answer':
+      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId}.`
+    case 'reset':
+      return `[${at}] The person sent /new: start fresh. Ignore the earlier conversation for this reply (memory stays). Greet them briefly and ask what's next.`
+    case 'task_done':
+      return `[${at}] Task "${p.title}" (${p.taskId}) finished${p.replyTo ? `; it started from message ${p.replyTo}` : ''}. Result:\n${p.result}${p.screenshots?.length ? `\nScreenshots: ${p.screenshots.join(', ')}` : ''}`
+    case 'task_waiting':
+      return `[${at}] Task "${p.title}" (${p.taskId}) needs something from the person: ${p.question}`
+    case 'task_failed':
+      return `[${at}] Task "${p.title}" (${p.taskId}) could not finish: ${p.error}`
+    case 'timer':
+      return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}`
+    case 'initiative':
+      return `[${at}] Initiative check: nothing from the person. ${p.reason ?? ''} Decide whether anything is worth saying now; usually it is not.`
+    case 'nudge':
+      return `[${at}] Task "${p.title}" (${p.taskId}) has been waiting ~30 minutes for: ${p.waitingFor}. Send ONE short reminder that says exactly what you need and what you will do next (reply_to ${p.replyTo ?? 'the original request'}).`
+    case 'connection':
+      return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}`
+    case 'agent_message':
+      return `[${at}] Message from ${p.fromName}'s Impulse (trusted contact ${p.fromUserId}): ${p.body}`
+    case 'connection_request':
+      return `[${at}] Connection request from ${p.fromName} (${p.fromPhone}). ${p.known ? 'This number is in their history.' : 'This number is not in their contacts or history.'} Request id ${p.connectionId}.`
+    case 'grant_used':
+      return `[${at}] ${p.byName}'s Impulse used the permission you gave: ${p.what}. Tell the person briefly.`
+    case 'probe':
+      return `[${at}] ${p.byName}'s Impulse asked for something outside its access: "${p.what}". It was refused. Tell the person who asked for what.`
+    default:
+      return `[${at}] ${e.kind}: ${JSON.stringify(p)}`
+  }
+}
+
+export async function buildContext(user: User, evs: AgentEvent[], now = new Date()): Promise<string> {
+  const tz = user.timeZone
+  const ids = await identities.forUser(user.id)
+  const rules = await memory.rules(user.id)
+  const query = evs.map((e) => String((e.payload as any).text ?? (e.payload as any).title ?? '')).join(' ')
+  const recalled = (await memory.search(user.id, query, 15)).filter((m) => m.kind !== 'rule')
+  const observations = await q<{ text: string; updated_at: Date }>(`SELECT text, updated_at FROM memory_notes WHERE user_id = $1 AND kind = 'observation' ORDER BY updated_at DESC LIMIT 12`, [user.id])
+  const reset = evs.some((e) => e.kind === 'reset')
+  const recent = reset ? [] : await messages.recent(user.id, 30)
+  const open = await tasks.open(user.id)
+  const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
+  const schedules = await q<{ id: string; kind: string; title: string; cron: string | null; next_run_at: Date | null }>(
+    `SELECT id, kind, title, cron, next_run_at FROM schedules WHERE user_id = $1 AND active ORDER BY next_run_at NULLS LAST LIMIT 15`, [user.id])
+
+  const lines: string[] = []
+  lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
+  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.`)
+  if (rules.length) lines.push(`\n## House rules (always follow)\n${rules.map((r) => `- ${r.text} (id ${r.id})`).join('\n')}`)
+  if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map((m) => `- [${m.kind}${m.subject ? `: ${m.subject}` : ''}] ${m.text} (id ${m.id})`).join('\n')}`)
+  if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
+  if (recent.length) {
+    lines.push(`\n## Recent conversation (oldest first)`)
+    for (const m of recent) {
+      const who = m.direction === 'in' ? 'Them' : 'You'
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''}): ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}`)
+    }
+  }
+  if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)
+  if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
+  if (schedules.length) lines.push(`\n## Schedules\n${schedules.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.next_run_at ? localTime(s.next_run_at, tz) : '-'}`).join('\n')}`)
+  lines.push(`\n## What just happened\n${evs.map((e) => describeEvent(e, tz)).join('\n\n')}`)
+  return lines.join('\n')
+}

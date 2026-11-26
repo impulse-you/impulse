@@ -1,0 +1,156 @@
+// Every inbound event from every channel comes through here, after the
+// webhook route has checked its signature:
+//
+//   duplicate?  -> dropped
+//   who is it?  -> identity by channel id, or WhatsApp BSUID; a known phone
+//                  number is linked automatically; Telegram links by a
+//                  /start token from the sign-up page; anyone else gets the
+//                  sign-up link
+//   then        -> the message is stored and the user's agent is woken with
+//                  an event (a 👍 on an open question becomes an answer)
+import { events, identities, messages, pendingQuestions, questions, seenEvents, users, type User } from '../db/repo.ts'
+import { one, q } from '../db/pool.ts'
+import { interpret } from './interpret.ts'
+import type { Channel, Inbound } from './types.ts'
+import { channels } from './channels.ts'
+import { deliver } from './deliver.ts'
+import { config } from '../config.ts'
+import { hashToken } from '../web/tokens.ts'
+
+export interface InboundResult {
+  userId?: string
+  action: 'woke' | 'answered' | 'reset' | 'ignored' | 'stranger' | 'linked' | 'group' | 'call'
+}
+
+export interface InboundDeps {
+  channel: (kind: Inbound['channel']) => Channel | undefined
+  /** Hands group-chat events to the group agent (Phase 3). */
+  group?: (e: Inbound) => Promise<void>
+  /** Hands an arriving call to the voice bridge. */
+  call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
+}
+
+const live: InboundDeps = { channel: (k) => channels().get(k) }
+
+function bodyOf(e: Inbound): string | null {
+  switch (e.kind) {
+    case 'text': return e.text
+    case 'reaction': return e.emoji
+    case 'voice_note': return '[voice note]'
+    case 'location': return `[location ${e.lat},${e.lon}]`
+    default: return null
+  }
+}
+
+async function findUser(e: Inbound): Promise<User | undefined> {
+  const id = await identities.find(e.channel, e.from || undefined, e.bsuid)
+  if (id) {
+    // Keep the BSUID and the line the user writes to up to date.
+    if ((e.bsuid && !id.bsuid) || (e.channel === 'imessage' && id.agentAddr !== e.threadId)) {
+      await identities.upsert(id.userId, e.channel, id.externalId, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+    }
+    return users.byId(id.userId)
+  }
+  // A phone number that is an account's number: link this channel to it.
+  if (e.from.startsWith('+') && (e.channel === 'whatsapp' || e.channel === 'sms' || e.channel === 'imessage')) {
+    const u = await users.byPhone(e.from)
+    if (u) {
+      await identities.upsert(u.id, e.channel, e.from, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
+      return u
+    }
+  }
+  return undefined
+}
+
+/** Telegram: "/start <token>" from the sign-up page's Telegram button links the chat. */
+async function linkTelegram(e: Inbound): Promise<User | undefined> {
+  if (e.channel !== 'telegram' || e.kind !== 'text') return undefined
+  const m = e.text.match(/^\/start\s+(\S+)/)
+  if (!m) return undefined
+  const link = await one<{ user_id: string }>(
+    `UPDATE secure_links SET used_at = now() WHERE id = $1 AND purpose = 'connect_telegram' AND used_at IS NULL AND expires_at > now() RETURNING user_id`,
+    [hashToken(m[1]!)],
+  )
+  if (!link) return undefined
+  await identities.upsert(link.user_id, 'telegram', e.from)
+  return users.byId(link.user_id)
+}
+
+export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
+  if (e.groupId) {
+    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    await deps.group?.(e)
+    return { action: 'group' }
+  }
+  if (e.kind === 'identity_changed') {
+    if (e.previousBsuid && e.bsuid) await identities.relinkBsuid('whatsapp', e.previousBsuid, e.bsuid)
+    if (e.newFrom && e.bsuid) await q(`UPDATE identities SET external_id = $2 WHERE channel = 'whatsapp' AND bsuid = $1`, [e.bsuid, e.newFrom])
+    return { action: 'ignored' }
+  }
+  let user = await findUser(e)
+  let linked = false
+  if (!user) {
+    user = await linkTelegram(e)
+    linked = !!user
+  }
+  if (e.kind === 'call') {
+    await deps.call?.(e, user)
+    return { ...(user ? { userId: user.id } : {}), action: 'call' }
+  }
+  if (!user) {
+    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    const ch = deps.channel(e.channel)
+    if (ch && e.kind === 'text') {
+      // A stranger: point them to sign-up (R1.5). No other reply.
+      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up here: ${config.publicUrl}/start` })
+    }
+    return { action: 'stranger' }
+  }
+  if (linked) {
+    const ch = deps.channel(e.channel)
+    if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
+    await events.add(user.id, 'connection', { channel: e.channel })
+    return { userId: user.id, action: 'linked' }
+  }
+
+  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
+  if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  await messages.add({
+    userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
+    replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null, kind: e.kind, body: bodyOf(e),
+    meta: {
+      ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
+      ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
+      ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+      ...(e.profileName ? { profileName: e.profileName } : {}),
+      threadId: e.threadId,
+    },
+    taskId: null,
+  })
+  await users.touch(user.id, 'user')
+  if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
+  // Typing indicator while the agent thinks.
+  const ch = deps.channel(e.channel) as (Channel & { typing?: (id: string) => Promise<void> }) | undefined
+  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
+
+  if (intent.type === 'answer') {
+    await questions.answer(intent.questionId, intent.yes)
+    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id })
+    return { userId: user.id, action: 'answered' }
+  }
+  if (intent.type === 'reset') {
+    await events.add(user.id, 'reset', { channel: e.channel, providerId: e.id })
+    return { userId: user.id, action: 'reset' }
+  }
+  await events.add(user.id, 'message', {
+    channel: e.channel,
+    providerId: e.id,
+    kind: e.kind,
+    text: bodyOf(e),
+    ...(e.kind === 'text' && e.replyTo ? { replyTo: e.replyTo } : {}),
+    ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
+    ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
+    ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+  })
+  return { userId: user.id, action: 'woke' }
+}
