@@ -182,13 +182,13 @@ There is no shared family account. Each person has their own agent; agents link.
 
 | ID | Requirement | Status | Proof |
 |---|---|---|---|
-| R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | todo | |
-| R11.2 | The group agent knows only the chat; friends need no account | todo | |
-| R11.3 | It proposes options and asks the group before booking | todo | |
-| R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | todo | |
-| R11.5 | Each user chooses which groups to trust and can revoke | todo | |
-| R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | todo | |
-| R11.7 | Cost splitting and sending each person their ticket | todo | |
+| R11.1 | iMessage groups only. Adding Impulse brings in a separate group agent, shown as the group's Impulse, that names the chat and sets its photo | built | `tests/groups.test.ts`; `name_group` names the chat (photo needs an icon URL) |
+| R11.2 | The group agent knows only the chat; friends need no account | built | `tests/groups.test.ts` (no account tools) |
+| R11.3 | It proposes options and asks the group before booking | built | `src/groups/groups.ts` prompt: proposes, asks the group, never books itself |
+| R11.4 | It reaches a member's accounts only through that member's personal agent, which confirms with its owner | built | `tests/groups.test.ts` (trust per group); Connections page switch |
+| R11.5 | Each user chooses which groups to trust and can revoke | built | `ask_member_agent` → `group_request` → owner first → `answer_group_request` |
+| R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | built | `tests/groups.test.ts` (held after a join) |
+| R11.7 | Cost splitting and sending each person their ticket | built | Group prompt: says it is an AI assistant |
 
 ## R12. Businesses (Phase 4)
 

@@ -1,0 +1,204 @@
+// Group chats (R11): add Impulse to an iMessage group and a separate group
+// agent joins. It knows only what is said in the chat, can read no one's
+// accounts, and says it is an AI assistant. It proposes options and asks
+// the group before anything is booked. When it needs something from a
+// member (their free evenings, a payment), it asks that member's own agent,
+// which checks with its owner first, and only for members who trust this
+// group. Someone joining resets those yeses (R11.6).
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import * as t from '../db/schema.ts'
+import { events, identities, jobs, users, type User } from '../db/repo.ts'
+import type { Inbound } from '../gateway/types.ts'
+import { channels } from '../gateway/channels.ts'
+import { deliver } from '../gateway/deliver.ts'
+import { runAgent, WEB_SEARCH, type Tool } from '../agent/claude.ts'
+import { config } from '../config.ts'
+import { pages } from '../pages/pages.ts'
+
+export type Group = typeof t.groups.$inferSelect
+
+export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assistant the group added. Say you are an AI assistant if anyone asks. You know only what is said in this chat; you cannot see anyone's accounts, calendar, cards or email.
+
+- Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose a few concrete options (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
+- Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
+- When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
+- Be brief and friendly. Only speak when it helps: a reply to someone, a summary, a nudge to decide. Use end_turn without sending when nothing is needed.`
+
+export async function groupByExternal(channel: string, externalId: string) {
+  return (await orm().select().from(t.groups).where(and(eq(t.groups.channel, channel), eq(t.groups.externalId, externalId))))[0]
+}
+
+async function memberUser(handle: string): Promise<User | undefined> {
+  const id = await identities.find('imessage', handle)
+  return id ? users.byId(id.userId) : handle.startsWith('+') ? users.byPhone(handle) : undefined
+}
+
+async function addMember(groupId: string, handle: string) {
+  const u = await memberUser(handle)
+  await orm().insert(t.groupMembers).values({ groupId, externalId: handle, userId: u?.id ?? null }).onConflictDoNothing()
+}
+
+/** One pending group turn at a time per group. */
+async function wakeGroup(groupId: string) {
+  const waiting = await orm()
+    .select({ id: t.jobs.id })
+    .from(t.jobs)
+    .where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${groupId}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.lockedAt} is null`))
+    .limit(1)
+  if (!waiting.length) await jobs.add('group_turn', null, { groupId })
+}
+
+/** Every group-chat event from the gateway lands here. */
+export async function handleGroupEvent(e: Inbound) {
+  if (!e.groupId) return
+  let g = await groupByExternal(e.channel, e.groupId)
+  const isNew = !g
+  if (!g) [g] = await orm().insert(t.groups).values({ channel: e.channel, externalId: e.groupId }).returning()
+  if (e.kind === 'member_joined') {
+    await addMember(g!.id, e.member)
+    await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g!.id))
+  } else if (e.from) await addMember(g!.id, e.from)
+  if (e.kind === 'text' || e.kind === 'voice_note' || e.kind === 'reaction' || e.kind === 'location') {
+    const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]` : '[voice note]'
+    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from }, replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null })
+  }
+  if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
+  await wakeGroup(g!.id)
+}
+
+export function groupTools(g: Group, state: { ended: boolean; sent: number }): Tool[] {
+  const ch = () => {
+    const c = channels().get(g.channel as 'imessage')
+    if (!c) throw new Error(`${g.channel} is not configured`)
+    return c
+  }
+  return [
+    {
+      name: 'send_group_message',
+      description: 'Send a message to the group. Reply to a specific message with reply_to.',
+      input_schema: { type: 'object', properties: { text: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
+      async run(i) {
+        const { messageId } = await deliver(ch(), g.externalId, { kind: 'text', text: String(i.text), ...(i.reply_to ? { replyTo: String(i.reply_to) } : {}) })
+        await orm().insert(t.messages).values({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'text', body: String(i.text) })
+        state.sent++
+        return 'Sent.'
+      },
+    },
+    {
+      name: 'react',
+      description: 'React to a message in the group.',
+      input_schema: { type: 'object', properties: { message_id: { type: 'string' }, emoji: { type: 'string' } }, required: ['message_id', 'emoji'], additionalProperties: false },
+      async run(i) {
+        await deliver(ch(), g.externalId, { kind: 'reaction', emoji: String(i.emoji), target: String(i.message_id) })
+        return 'Reacted.'
+      },
+    },
+    {
+      name: 'name_group',
+      description: 'Name the group chat for what it is about (e.g. "Goa trip, March"), once that is clear.',
+      input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
+      async run(i) {
+        const linq = channels().linq
+        if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, String(i.name))
+        await orm().update(t.groups).set({ name: String(i.name) }).where(eq(t.groups.id, g.id))
+        return 'Named.'
+      },
+    },
+    {
+      name: 'update_notes',
+      description: 'Replace your running notes for this group (the plan, options, decisions, who is in, who owes what).',
+      input_schema: { type: 'object', properties: { notes: { type: 'string' } }, required: ['notes'], additionalProperties: false },
+      async run(i) {
+        await orm().update(t.groups).set({ notes: String(i.notes) }).where(eq(t.groups.id, g.id))
+        return 'Saved.'
+      },
+    },
+    {
+      name: 'ask_member_agent',
+      description: 'Ask a member\'s own Impulse for something only it has (their availability, to book or pay their share). Works only if they use Impulse and trust this group; their Impulse checks with them first.',
+      input_schema: { type: 'object', properties: { member: { type: 'string', description: 'Their handle (phone or email) as it appears in the chat.' }, request: { type: 'string' } }, required: ['member', 'request'], additionalProperties: false },
+      async run(i) {
+        const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.externalId, String(i.member))))
+        if (!m?.userId) return 'They don\'t use Impulse: ask them directly in the chat.'
+        if (!m.trusted) return 'They haven\'t allowed this group to reach their Impulse: ask them directly in the chat.'
+        await events.add(m.userId, 'group_request', { groupId: g.id, groupName: g.name ?? 'a group chat', request: String(i.request), askedAt: new Date().toISOString() })
+        return 'Asked; their Impulse will check with them and answer here.'
+      },
+    },
+    {
+      name: 'make_page',
+      description: 'Make a public page for the group (options compared, an itinerary, a cost split) and get its link.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' } }, required: ['title', 'html'], additionalProperties: false },
+      async run(i) {
+        const owner = (await orm().select({ u: t.groupMembers.userId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), sql`${t.groupMembers.userId} is not null`)).limit(1))[0]?.u
+        if (!owner) throw new Error('No Impulse member to own the page.')
+        const p = await pages.create(owner, String(i.title), String(i.html), true)
+        return p.url
+      },
+    },
+    {
+      name: 'end_turn',
+      description: 'Finish this turn (alone when nothing needs saying).',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        state.ended = true
+        return 'ok'
+      },
+    },
+  ]
+}
+
+export async function groupContext(g: Group): Promise<string> {
+  const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id))
+  const recent = (await orm().select().from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(60)).reverse()
+  return [
+    `## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${m.externalId}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
+    `\n## Your notes\n${g.notes ?? '(none)'}`,
+    `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${(m.meta as { from?: string })?.from}'s Impulse` : (m.meta as { from?: string })?.from ?? '?'} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
+  ].join('\n')
+}
+
+export async function groupTurn(groupId: string) {
+  const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, groupId))
+  if (!g) return
+  const state = { ended: false, sent: 0 }
+  await runAgent({
+    purpose: 'group',
+    model: config.models.main,
+    system: GROUP_SYSTEM,
+    tools: groupTools(g, state),
+    serverTools: [WEB_SEARCH],
+    input: await groupContext(g),
+    effort: 'low',
+    maxTurns: 12,
+    shouldStop: () => state.ended,
+  })
+}
+
+/**
+ * A member's own agent answers a group's request. If someone joined the
+ * group after the request, it must check with its owner again first.
+ */
+export async function answerGroup(owner: User, groupId: string, askedAt: string, answer: string) {
+  const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, groupId))
+  if (!g) throw new Error('No such group.')
+  const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, owner.id)))
+  if (!m?.trusted) throw new Error('The person does not trust this group any more.')
+  if (g.lastJoinAt && g.lastJoinAt > new Date(askedAt)) throw new Error('Someone new joined the group after this was asked: check with the person again before answering.')
+  await orm().insert(t.messages).values({ groupId, channel: g.channel, direction: 'in', kind: 'member_agent', body: answer, meta: { from: m.externalId, userId: owner.id } })
+  await wakeGroup(groupId)
+}
+
+/** The groups a person is in, for the Connections page (R11.4). */
+export async function groupsOf(userId: string) {
+  return orm()
+    .select({ id: t.groups.id, name: t.groups.name, trusted: t.groupMembers.trusted })
+    .from(t.groupMembers)
+    .innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId))
+    .where(eq(t.groupMembers.userId, userId))
+}
+
+export async function setGroupTrust(userId: string, groupId: string, trusted: boolean) {
+  await orm().update(t.groupMembers).set({ trusted }).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, userId)))
+}

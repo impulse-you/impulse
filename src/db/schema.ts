@@ -243,6 +243,10 @@ export const groups = pgTable("groups", {
 	channel: text().notNull(),
 	externalId: text("external_id").notNull(),
 	name: text(),
+	/** What the group agent keeps about this chat (plans, decisions, who's in). */
+	notes: text(),
+	/** When someone last joined: personal agents' replies asked for before then wait for their owner's yes again (R11.6). */
+	lastJoinAt: timestamp("last_join_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("groups_channel_external_id_key").on(table.channel, table.externalId),

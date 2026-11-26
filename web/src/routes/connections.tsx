@@ -22,6 +22,7 @@ interface Contact {
 export function Connections() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['connections'], queryFn: () => api<{ link: string; contacts: Contact[]; connectionsOn: boolean }>('/connections') })
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Array<{ id: string; name: string | null; trusted: boolean }> }>('/groups') })
   const [copied, setCopied] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey: ['connections'] })
   const act = async (c: Contact, action: string) => {
@@ -88,6 +89,14 @@ export function Connections() {
         ) : (
           <Empty>No one yet. Ask Impulse to connect with someone, or share your link.</Empty>
         )}
+      </Section>
+
+      <Section title="Group chats" description="Groups with Impulse in them. Allow a group, and its Impulse may ask yours for things (yours always checks with you first).">
+        {groups.data?.groups.length ? groups.data.groups.map((g) => (
+          <Row key={g.id} title={g.name ?? 'Unnamed group'} detail={g.trusted ? 'Can reach your Impulse' : 'Can\u2019t reach your Impulse'}>
+            <Switch checked={g.trusted} aria-label={`Allow ${g.name ?? 'group'}`} onCheckedChange={async (v) => (await api(`/groups/${g.id}/trust`, { trusted: v }), await qc.invalidateQueries({ queryKey: ['groups'] }))} />
+          </Row>
+        )) : <Empty>No group chats yet. Add Impulse to an iMessage group to plan together.</Empty>}
       </Section>
 
       <Section title="Blocked" description="Their agent can't reach yours.">

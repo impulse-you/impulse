@@ -31,7 +31,10 @@ export interface InboundDeps {
   call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
 }
 
-const live: InboundDeps = { channel: (k) => channels().get(k) }
+const live: InboundDeps = {
+  channel: (k) => channels().get(k),
+  group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
+}
 
 function bodyOf(e: Inbound): string | null {
   switch (e.kind) {
