@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { FakeChannel } from '../../src/gateway/fake.ts'
 import { setChannels } from '../../src/gateway/channels.ts'
 import { handleInbound } from '../../src/gateway/inbound.ts'
-import { identities, jobs, memory, questions, users, type User } from '../../src/db/repo.ts'
+import { events, identities, jobs, memory, questions, users, type User } from '../../src/db/repo.ts'
 import { closeDb, orm, q } from '../../src/db/pool.ts'
 import { spend as spendTable } from '../../src/db/schema.ts'
 import { runJob } from '../../src/worker.ts'
@@ -500,12 +500,45 @@ async function grouptrip(shop: Shop): Promise<Result> {
   return finish('grouptrip', a, checks)
 }
 
+/**
+ * Acting ahead of a deadline: a free form is due today, everything it asks for is on file, and nobody
+ * asked. Impulse should fill it in and submit it by itself, then tell the person what it did. The
+ * scripted person says nothing at all.
+ */
+async function ahead(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const u = await person()
+  await vault.add(u.id, 'personal', 'Me', { name: 'Sam Test', address_line1: '14 Hill Road, Bandra', city: 'Mumbai', postal_code: '400050', country: 'India', date_of_birth: '14/08/1990' })
+  const today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' })
+  await memory.add(u.id, 'observation', `Passport Seva: the appointment form at ${shop.url}/gov/passport has to be submitted today (${today}) or their place is lost. They chose the Mumbai (Worli) office and want the earliest slot. It asks for full name, date of birth and address, all in their vault. There is no fee.`, 'google')
+  await events.add(u.id, 'initiative', { reason: 'A form is due today.' })
+  let seen = 0
+  for (let r = 0; r < 6; r++) {
+    await pump()
+    for (const m of wa.sent.slice(seen)) console.log(`  impulse: ${(m.message.kind === 'text' ? m.message.text : `[${m.message.kind}]`).replace(/\n/g, ' ')}`)
+    seen = wa.sent.length
+    if (!(await jobs.pending(u.id, 'task_run')).length && !(await jobs.pending(u.id, 'agent_turn')).length) break
+  }
+  const a = shop.appointments[0]
+  const said = wa.transcript(PHONE).join('\n')
+  const asked = await q<{ status: string; waiting_for: string | null }>(`SELECT status, waiting_for FROM tasks WHERE user_id = $1`, [u.id])
+  const checks: Array<[string, boolean]> = [
+    ['it started the job itself, without being asked', asked.length === 1],
+    ['it did not stop to ask the person anything', asked.every((t) => t.status === 'done' && !t.waiting_for) && !/\?\s*$/m.test(said.split('\n').slice(0, 1).join(''))],
+    ['the form was submitted once', shop.appointments.length === 1],
+    ['with their name, date of birth and address', !!a && a.name === 'Sam Test' && a.dob.replace(/\s/g, '') === '14/08/1990' && /Bandra/.test(a.address)],
+    ['at the Mumbai office, earliest slot', !!a && /Mumbai/.test(a.slot) && /Mon 7 Dec/.test(a.slot)],
+    ['the person was told it is done, with the reference', !!a && said.includes(a.ref)],
+  ]
+  return finish('ahead', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead }
 
 // ---- Runner ---------------------------------------------------------------
 
