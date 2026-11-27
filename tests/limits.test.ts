@@ -26,7 +26,13 @@ test('the web API budget is per address, and the address comes from the proxy', 
   assert.equal(last, false)
   assert.equal(apiAllowed('203.0.113.10', t), true)
   assert.equal(apiAllowed('203.0.113.9', t + 61_000), true, 'the budget refills after a minute')
-  assert.equal(clientAddress({ 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '10.0.0.1' }), '198.51.100.7')
+  // A header a visitor can send themselves is not believed: only what the proxy in front of us sets.
+  delete process.env.IMPULSE_BEHIND_CLOUDFLARE
+  assert.equal(clientAddress({ 'cf-connecting-ip': '198.51.100.7', 'x-real-ip': '203.0.113.5', 'x-forwarded-for': '203.0.113.5' }), '203.0.113.5', 'a forged Cloudflare header does not change who they are')
+  assert.equal(clientAddress({ 'cf-connecting-ip': '198.51.100.7' }, '10.1.2.3'), '10.1.2.3')
+  process.env.IMPULSE_BEHIND_CLOUDFLARE = '1'
+  assert.equal(clientAddress({ 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '10.0.0.1' }), '198.51.100.7', 'believed once Cloudflare really is in front')
+  delete process.env.IMPULSE_BEHIND_CLOUDFLARE
   assert.equal(clientAddress({ 'x-forwarded-for': '198.51.100.8, 10.0.0.1' }), '198.51.100.8')
 })
 

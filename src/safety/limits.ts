@@ -101,8 +101,18 @@ export function apiAllowed(address: string, now = Date.now()): boolean {
   return h.n <= ceilings.apiPerMinute()
 }
 
-/** The caller's internet address, from the proxy in front of us (Cloudflare, then Railway). */
+/**
+ * The caller's internet address, as the proxy in front of us reports it. Every limit by address rests on
+ * this, so it only reads headers that proxy sets itself.
+ *
+ * Railway's edge overwrites x-real-ip and x-forwarded-for with what it saw. It passes cf-connecting-ip
+ * through untouched, so while Cloudflare is not in front, a visitor can send that header with any value: it
+ * was trusted first, and a new made-up address per request walked past every per-address limit (measured on
+ * production: 150 requests in a burst, none refused). It is believed only when IMPULSE_BEHIND_CLOUDFLARE=1,
+ * which must be set only once Cloudflare proxies the site and nothing else can reach the app.
+ */
 export function clientAddress(headers: Record<string, string | string[] | undefined>, socketAddress?: string): string {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim()
-  return one(headers['cf-connecting-ip']) || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || ''
+  const viaCloudflare = process.env.IMPULSE_BEHIND_CLOUDFLARE === '1' ? one(headers['cf-connecting-ip']) : undefined
+  return viaCloudflare || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || ''
 }
