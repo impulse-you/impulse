@@ -9,11 +9,11 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/misc'
 
 export function InvitesDialog() {
-  const q = useQuery({ queryKey: ['invites'], queryFn: () => api<{ link: string; used: number; total: number }>('/invites') })
+  const q = useQuery({ queryKey: ['invites'], queryFn: () => api<{ link: string; used: number; total: number; open?: boolean }>('/invites') })
   const [copied, setCopied] = useState(false)
   const d = q.data
   return (
-    <DialogContent title="Invite friends" description="Friends who open your link skip the waitlist and get in right away.">
+    <DialogContent title="Invite friends" description={d?.open === false ? 'Friends who open your link skip the waitlist and get in right away.' : 'Anyone can sign up for Impulse. If you like it, share your link with friends.'}>
       {d ? (
         <div className="space-y-5">
           <div>

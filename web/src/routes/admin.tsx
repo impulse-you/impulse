@@ -240,7 +240,7 @@ export function Admin() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-3xl">Dashboard</h1>
-          <p className="mt-1 max-w-2xl text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. “Given access” means off the waitlist: anyone can sign up, but only people with an invite or an opened spot can use Impulse. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
+          <p className="mt-1 max-w-2xl text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. Sign-up is open, so everyone who signs up is given access at once. People only wait if Impulse is at capacity or the waitlist is switched on. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
         </div>
         <div className="flex rounded-full border border-line bg-white p-0.5 text-sm" role="group" aria-label="Period">
           {[30, 90, 180].map((n) => (

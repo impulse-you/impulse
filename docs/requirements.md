@@ -41,6 +41,9 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.8 | Invite states: used up, referral limit reached, at capacity | built | `/api/invites/:code` states: used up, referral limit, at capacity (`web/src/routes/invite.tsx`) (code only, untested live) |
 | R1.9 | Early-access list per feature, joined by asking the agent | built | `join_early_access` tool, `feature_access` table (`drizzle/0001_feature_access.sql`) (code only, untested live) |
 
+**Sign-up is open (the owner's decision, 27 Nov 2026).** Unlike the product being matched, Impulse does not need an invite: anyone who signs up can use it at once. Invites are a way to share it, not a gate. The waitlist rows above still describe what happens when Impulse is at capacity (`IMPULSE_CAPACITY`) or when `IMPULSE_OPEN_SIGNUP=0` switches the waitlist back on. Proof: `tests/signup.test.ts`.
+
+
 ## R2. Conversation (Phases 1 and 2)
 
 | ID | Requirement | Status | Proof |
