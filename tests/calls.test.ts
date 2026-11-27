@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -435,6 +435,74 @@ test('Impulse speaks English in the accent of the person\'s country, and of the 
   const biz = (await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions
   assert.match(biz, /speak it with an Indian accent/)
   assert.doesNotMatch(biz, /standing instructions/, 'the person\'s private instructions are not carried into a call with a business')
+})
+
+test('on Gemini Live a call speaks Indian English, hears the caller, runs its tools and keeps the transcript', opts, async () => {
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_PROJECT = 'impulse-test'
+  const u = await person('+919800000150')
+  await q(`update users set country = 'IN' where id = $1`, [u.id])
+  const id = callId((await ring('+919800000150', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  let gemini: FakeModel | undefined
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
+  phone.say({ event: 'start', start: { streamSid: 'MZ9', customParameters: { call: id } } })
+  await tick()
+  gemini!.ready()
+  const setup = gemini!.sent[0].setup
+  assert.equal(setup.model, 'projects/impulse-test/locations/us-central1/publishers/google/models/gemini-3.8-live')
+  assert.deepEqual(setup.generationConfig.speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }, languageCode: 'en-IN' })
+  assert.match(setup.systemInstruction.parts[0].text, /speak it with an Indian accent/)
+  assert.deepEqual(setup.tools[0].functionDeclarations.map((t: { name: string }) => t.name).sort(), ['hand_off', 'lookup'])
+  assert.deepEqual(setup.inputAudioTranscription, {})
+  // Audio before the session is ready is not sent; after it, phone μ-law goes in as 8 kHz PCM.
+  phone.say({ event: 'media', media: { payload: Buffer.from([0xff, 0x7f]).toString('base64') } })
+  assert.equal(gemini!.sent.length, 1)
+  await gemini!.emit({ setupComplete: {} })
+  assert.deepEqual(gemini!.sent[1], { clientContent: { turns: [{ role: 'user', parts: [{ text: '(The call has just connected. Speak first.)' }] }], turnComplete: true } }, 'they rang: Impulse answers first')
+  phone.say({ event: 'media', media: { payload: Buffer.from([0xff, 0x7f, 0x00]).toString('base64') } })
+  const sent = gemini!.sent.at(-1).realtimeInput.audio
+  assert.equal(sent.mimeType, 'audio/pcm;rate=8000')
+  assert.equal(Buffer.from(sent.data, 'base64').length, 6, 'one 16-bit sample per μ-law byte')
+  // Impulse speaks: 24 kHz PCM comes back to the phone as 8 kHz μ-law, a third as many bytes as samples.
+  await gemini!.emit({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(12).toString('base64') } }] }, outputTranscription: { text: 'Hello Sam, ' } } })
+  await gemini!.emit({ serverContent: { outputTranscription: { text: 'Impulse here.' }, turnComplete: true } })
+  const media = phone.sent.filter((m) => m.event === 'media')
+  assert.equal(media.length, 1)
+  assert.equal(Buffer.from(media[0].media.payload, 'base64').length, 2)
+  assert.equal(media[0].streamSid, 'MZ9')
+  // They talk over Impulse: what was queued on the phone is cleared.
+  await gemini!.emit({ serverContent: { interrupted: true } })
+  assert.deepEqual(phone.sent.at(-1), { event: 'clear', streamSid: 'MZ9' })
+  await gemini!.emit({ serverContent: { inputTranscription: { text: 'Book me a table ' } } })
+  await gemini!.emit({ serverContent: { inputTranscription: { text: 'at Saffron for eight.' } } })
+  await gemini!.emit({ toolCall: { functionCalls: [{ id: 'g1', name: 'hand_off', args: { request: 'Book a table at Saffron at 8pm' } }] } })
+  assert.deepEqual(gemini!.sent.at(-1).toolResponse.functionResponses[0].id, 'g1')
+  await gemini!.emit({ serverContent: { outputTranscription: { text: 'On it.' }, turnComplete: true } })
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((e) => (e.payload as { text: string }).text), ['(said on a phone call) Book a table at Saffron at 8pm'])
+  phone.say({ event: 'stop' })
+  await over
+  assert.equal(gemini!.closed, true)
+  const [c] = await q<{ summary: string }>(`SELECT summary FROM calls WHERE id = $1`, [id])
+  assert.equal(c!.summary, 'Impulse: Hello Sam, Impulse here.\nThem: Book me a table at Saffron for eight.\nImpulse: On it.')
+})
+
+test('if Gemini Live cannot start, the call goes on with the OpenAI voice instead of staying silent', opts, async () => {
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  await person('+12025550151')
+  const id = callId((await ring('+12025550151', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  const before = FakeModel.open.length
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => { throw new Error('no Google credentials') })
+  phone.say({ event: 'start', start: { streamSid: 'MZ8', customParameters: { call: id } } })
+  await tick()
+  const openai = FakeModel.open.slice(before).find((m) => m.url.includes('api.openai.com'))
+  assert.ok(openai, 'the OpenAI voice took the call')
+  openai!.ready()
+  assert.equal(openai!.sent[0].type, 'session.update')
+  phone.say({ event: 'stop' })
+  await over
 })
 
 test('on a call Impulse placed it waits for a hello, and speaks anyway if the line stays silent', opts, async () => {

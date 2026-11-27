@@ -3,46 +3,14 @@
 // (key vault-kek), so the database alone never decrypts anything. The item's
 // owner and id are bound in as additional data, so a sealed blob cannot be
 // moved to another item or person.
-import { createCipheriv, createDecipheriv, createSign, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { config } from '../config.ts'
+import { accessToken } from '../gcp.ts'
 
 /** Wraps and unwraps data keys: Google Cloud KMS in production, a local key in tests. */
 export interface Kek {
   wrap(dek: Uint8Array): Promise<Uint8Array>
   unwrap(wrapped: Uint8Array): Promise<Uint8Array>
-}
-
-interface ServiceAccount {
-  client_email: string
-  private_key: string
-  token_uri: string
-}
-
-function serviceAccount(): ServiceAccount {
-  const raw = config.kms.serviceAccountKey
-  if (!raw) throw new Error('GCP_SERVICE_ACCOUNT_KEY is not set')
-  const text = raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')
-  return JSON.parse(text) as ServiceAccount
-}
-
-let token: { value: string; until: number } | undefined
-
-/** An OAuth access token for the service account (signed JWT grant), cached until near expiry. */
-async function accessToken(): Promise<string> {
-  if (token && token.until > Date.now() + 60_000) return token.value
-  const sa = serviceAccount()
-  const now = Math.floor(Date.now() / 1000)
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
-  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/cloudkms', aud: sa.token_uri, iat: now, exp: now + 3600 })}`
-  const sig = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url')
-  const r = await fetch(sa.token_uri, {
-    method: 'POST',
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
-  })
-  const d = (await r.json()) as { access_token?: string; expires_in?: number; error_description?: string }
-  if (!d.access_token) throw new Error(`Google token: ${d.error_description ?? r.status}`)
-  token = { value: d.access_token, until: Date.now() + (d.expires_in ?? 3600) * 1000 }
-  return token.value
 }
 
 export class GoogleKms implements Kek {

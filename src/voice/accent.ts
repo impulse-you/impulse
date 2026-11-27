@@ -18,3 +18,14 @@ export function voiceNoteStyle(country: string | null | undefined, phone?: strin
   const accent = accentFor(country, phone)
   return accent ? `If the words are English, speak them with ${accent} accent, as a well-spoken person there does. Otherwise speak the language as its own speakers do.` : undefined
 }
+
+/**
+ * The locale a voice should speak in for someone in a country (or with a number from it), such as en-IN: English
+ * as it is spoken there. Undefined elsewhere.
+ */
+export function speechLocale(country: string | null | undefined, phone?: string): string | undefined {
+  const code = country?.toUpperCase() || DIAL.find(([p]) => phone?.startsWith(p))?.[1]
+  // The English locales the voice models are known to take; elsewhere the model hears and decides.
+  return code && ['IN', 'US', 'GB', 'AU'].includes(code) ? `en-${code}` : undefined
+}
+
