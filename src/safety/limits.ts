@@ -53,6 +53,11 @@ export const ceilings = {
   groupTurnsPerDay: () => num('IMPULSE_GROUP_TURNS_PER_DAY', 60),
   /** Largest attachment kept, in megabytes. */
   attachmentMb: () => num('IMPULSE_ATTACHMENT_MB', 25),
+  /** Calls Impulse places for one person in a day (to a business, or to the person), and in total. Voice minutes are billed outside the model allowance. */
+  callsPerPersonPerDay: () => num('IMPULSE_CALLS_PER_PERSON_PER_DAY', 10),
+  callsPerDay: () => num('IMPULSE_CALLS_PER_DAY', 200),
+  /** Calls one person may make to Impulse in a day. */
+  callsInPerPersonPerDay: () => num('IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 20),
   /** Longest a phone call may run, in minutes (calls are billed by the minute). */
   callMinutes: () => num('IMPULSE_CALL_MINUTES', 15),
   /** Requests a minute to the web API from one internet address. */

@@ -40,5 +40,5 @@ export interface Me {
     autopayLimit: number
   }
   channels: Array<{ channel: string; address: string }>
-  numbers: { whatsapp?: string; telegram?: string; imessage?: string }
+  numbers: { whatsapp?: string; telegram?: string; imessage?: string; call?: string }
 }
