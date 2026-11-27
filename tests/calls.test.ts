@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -387,17 +387,42 @@ test('with Concierge switched to early access, only people given it can call a b
   assert.match(String(await call.run({ phone: '+14155550126', purpose: 'Book', details: 'x' })), /Calling now/)
 })
 
-test('Impulse can phone the person for something urgent, in any country it dials, and says why first', opts, async () => {
+test('Impulse can phone the person for something urgent, in any country it dials, and says why once they have said hello', opts, async () => {
   const india = await person('+919800000123')
   assert.match(String(await (await tool(india, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
   assert.equal(dialed[0]!.To, '+919800000123')
   const { model } = await stream(callId(dialed[0]!.Twiml!))
-  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled\. Say that first, briefly\./)
+  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled\. They have just picked up\. As soon as they have said hello, tell them why you called/)
   assert.deepEqual(model!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'a call Impulse placed to their own number is trusted')
-  assert.equal(model!.sent.at(-1).type, 'response.create', 'it speaks as soon as they pick up')
+  assert.deepEqual(model!.sent.map((x) => x.type), ['session.update'], 'it does not talk over the moment the line connects')
   const france = await person('+33612345678')
   assert.match(String(await (await tool(france, 'call_person')).run({ reason: 'urgent' })), /can't phone them yet/)
   assert.equal(dialed.length, 1)
+})
+
+test('on a call Impulse placed it waits for a hello, and speaks anyway if the line stays silent', opts, async () => {
+  const u = await person('+12025550130')
+  process.env.IMPULSE_CALL_HELLO_WAIT_MS = '60'
+  const place = async () => {
+    dialed = []
+    await (await tool(u, 'call_person')).run({ reason: 'Your flight leaves at 7:40' })
+    return stream(callId(dialed[0]!.Twiml!))
+  }
+  // They say hello: Impulse lets them finish (the voice model answers a speaker by itself) and does not cut in.
+  const spoke = await place()
+  await spoke.model!.emit({ type: 'input_audio_buffer.speech_started' })
+  await tick(120)
+  assert.deepEqual(spoke.model!.sent.map((x) => x.type), ['session.update'], 'no forced opening once they have spoken')
+  // They pick up and say nothing: after the wait, Impulse speaks.
+  const silent = await place()
+  assert.deepEqual(silent.model!.sent.map((x) => x.type), ['session.update'])
+  await tick(120)
+  assert.deepEqual(silent.model!.sent.map((x) => x.type), ['session.update', 'response.create'])
+  // A call that ends before the wait is over does not speak into a closed line.
+  const gone = await place()
+  gone.phone.close()
+  await tick(120)
+  assert.deepEqual(gone.model!.sent.map((x) => x.type), ['session.update'])
 })
 
 test('a call is ended when it reaches the time ceiling', opts, async () => {
