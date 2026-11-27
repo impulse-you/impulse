@@ -98,15 +98,21 @@ async function monitorBackground(userId: string, evs: AgentEvent[]) {
 
 /** Images and PDFs the person just sent, as content the model can see (at most 4, each under 5 MB). */
 export async function withAttachments(text: string, evs: AgentEvent[], userId?: string): Promise<string | Array<Record<string, unknown>>> {
-  type File = { url: string; mime: string }
-  const files: File[] = evs.flatMap((e) => ((e.payload as { attachments?: File[] }).attachments ?? []).filter((a) => a.url.startsWith('r2:')))
+  type File = { url: string; mime: string; name?: string }
+  // Each file is labelled with where it came from, so a reply's files and the replied-to message's files stay apart.
+  const files: Array<File & { from: string }> = evs.flatMap((e) =>
+    ((e.payload as { attachments?: File[] }).attachments ?? []).filter((a) => a.url.startsWith('r2:')).map((a) => ({ ...a, from: 'a file they sent in this message' })),
+  )
   // Files on a message they replied to count too ("is this the right one?" on a photo from yesterday).
   if (userId) {
     for (const e of evs) {
       const p = e.payload as { replyTo?: string; channel?: string }
       if (e.kind !== 'message' || !p.replyTo || !p.channel) continue
       const q = await messages.replied(userId, p.channel, p.replyTo)
-      for (const a of ((q?.meta as { attachments?: File[] } | null)?.attachments ?? [])) if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push(a)
+      const whose = q?.direction === 'out' ? 'your earlier message' : 'their earlier message'
+      for (const a of ((q?.meta as { attachments?: File[] } | null)?.attachments ?? [])) {
+        if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push({ ...a, from: `a file from ${whose} that they replied to` })
+      }
     }
   }
   const blocks: Array<Record<string, unknown>> = []
@@ -116,7 +122,7 @@ export async function withAttachments(text: string, evs: AgentEvent[], userId?: 
     const o = await getObject(a.url.slice(3)).catch(() => undefined)
     if (!o || o.data.length > 5 * 1024 * 1024) continue
     blocks.push({ type: kind, source: { type: 'base64', media_type: a.mime, data: Buffer.from(o.data).toString('base64') } })
-    blocks.push({ type: 'text', text: `(above: the attachment ${a.url})` })
+    blocks.push({ type: 'text', text: `(above: ${a.from}${a.name ? `, ${a.name}` : ''}, ${a.url})` })
   }
   return blocks.length ? [{ type: 'text', text }, ...blocks] : text
 }
