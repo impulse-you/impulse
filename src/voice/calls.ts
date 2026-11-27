@@ -13,7 +13,7 @@
 //
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
-import { accentFor, speechLocale } from './accent.ts'
+import { accentFor, accentPlace, speechLocale } from './accent.ts'
 import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
@@ -140,7 +140,7 @@ function session(plan: CallPlan) {
 
 // ---- How Impulse sounds ---------------------------------------------------------
 
-const accentLine = (accent: string | undefined) => (accent ? `\n- When you speak English, speak it with ${accent} accent, the way a well-spoken person there does: natural, never put on. Say dates, money and place names the way they are said there. If they ask you to speak differently, do.` : '')
+const accentLine = (accent: string | undefined, place = 'there') => (accent ? `\n- When you speak English, speak it with ${accent} accent, the way a well-spoken person ${place} does: natural, never put on. Say dates, money and place names the way they are said there. If they ask you to speak differently, do.` : '')
 
 // ---- The person calls Impulse ---------------------------------------------
 
@@ -153,7 +153,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
-- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone))}`
+- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone), accentPlace(u.country, u.phone))}`
 
 /** Added when the caller's number could not be verified by the phone network: a caller ID can be faked. */
 const UNVERIFIED_CALLER = `
@@ -205,7 +205,7 @@ Goal: ${purpose}
 What you know and may agree to: ${details}
 - Be polite and efficient. Don't agree to anything beyond the details (price, time window, card holds); if they need something else, say you'll check and call back.
 - Never give card numbers or other sensitive details.
-- When done (or if it can't be done), call end_call with the outcome and the key details (time, confirmation, name of the person you spoke to).${accentLine(accentFor(undefined, phone))}`
+- When done (or if it can't be done), call end_call with the outcome and the key details (time, confirmation, name of the person you spoke to).${accentLine(accentFor(undefined, phone), accentPlace(undefined, phone))}`
 
 export function conciergePlan(u: User, callId: string, purpose: string, details: string, replyTo: string | null, phone = ''): CallPlan {
   let outcome: { success: boolean; summary: string } | undefined
