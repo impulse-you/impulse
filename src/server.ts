@@ -278,9 +278,11 @@ route('GET', '/m/*', async (_req, res, ctx) => {
   send(res, 200, o.data, type, { 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`, 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' })
 })
 
-route('GET', '/health', async (_req, res) => {
+route('GET', '/health', async (req, res) => {
   await one('SELECT 1')
-  json(res, 200, { ok: true })
+  // `edge` says whether this request came through our Cloudflare edge: a yes or no, to check the edge is set
+  // up right before it is made the only door.
+  json(res, 200, { ok: true, edge: fromEdge(req.headers) })
 })
 
 // ---- The workspace (static single-page app) ------------------------------
