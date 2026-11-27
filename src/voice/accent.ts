@@ -1,0 +1,14 @@
+// How Impulse sounds: the accent its English is spoken in, by country.
+const ACCENTS: Record<string, string> = { IN: 'Indian', US: 'American', GB: 'British', CA: 'Canadian', AU: 'Australian', NZ: 'New Zealand', IE: 'Irish', ZA: 'South African', SG: 'Singaporean', NG: 'Nigerian', PH: 'Filipino', PK: 'Pakistani', BD: 'Bangladeshi', LK: 'Sri Lankan', AE: 'Gulf', KE: 'Kenyan' }
+const DIAL: Array<[string, string]> = [['+91', 'IN'], ['+44', 'GB'], ['+61', 'AU'], ['+64', 'NZ'], ['+353', 'IE'], ['+27', 'ZA'], ['+65', 'SG'], ['+234', 'NG'], ['+63', 'PH'], ['+92', 'PK'], ['+880', 'BD'], ['+94', 'LK'], ['+971', 'AE'], ['+254', 'KE'], ['+1', 'US']]
+
+/**
+ * The accent English should be spoken in for someone in a country (given as a two-letter code, or worked
+ * out from a phone number): "an Indian", "a British". A person should hear their assistant speak the way
+ * people around them do, and a business should hear a caller who sounds local.
+ */
+export function accentFor(country: string | null | undefined, phone?: string): string | undefined {
+  const code = country?.toUpperCase() || DIAL.find(([p]) => phone?.startsWith(p))?.[1]
+  const name = code ? ACCENTS[code] : undefined
+  return name ? `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}` : undefined
+}

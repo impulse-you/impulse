@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net'
 import { handle } from '../src/server.ts'
 import '../src/routes.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, identities, users } from '../src/db/repo.ts'
+import { events, identities, memory, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { allMainTools } from '../src/agent/turn.ts'
 import { STREAM_PATH, callTime, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
@@ -400,6 +400,36 @@ test('Impulse can phone the person for something urgent, in any country it dials
   assert.equal(dialed.length, 1)
 })
 
+test('Impulse speaks English in the accent of the person\'s country, and of the business it rings', opts, async () => {
+  const { accentFor } = await import('../src/voice/accent.ts')
+  assert.equal(accentFor('IN'), 'an Indian')
+  assert.equal(accentFor('gb'), 'a British')
+  assert.equal(accentFor(null, '+919800000140'), 'an Indian', 'worked out from the number when the country is not known')
+  assert.equal(accentFor('CA', '+14165550140'), 'a Canadian', 'the country they gave comes before the dial code')
+  assert.equal(accentFor(null, '+33612345678'), undefined, 'no guess where English has no local accent we know')
+
+  // A person in India hears Indian English, when they call and when Impulse calls them.
+  const india = await person('+919800000141')
+  await q(`update users set country = 'IN' where id = $1`, [india.id])
+  const inbound = await stream(callId((await ring('+919800000141')).xml))
+  assert.match(inbound.model!.session.instructions, /When you speak English, speak it with an Indian accent/)
+  await (await tool(india, 'call_person')).run({ reason: 'Your flight leaves at 7:40' })
+  assert.match((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /speak it with an Indian accent/)
+
+  // A person in the US hears American English, unless a standing instruction of theirs says otherwise.
+  const us = await person('+12025550142')
+  await memory.add(us.id, 'rule', 'Speak to me in a British accent on calls')
+  const theirs = (await stream(callId((await ring('+12025550142')).xml))).model!.session.instructions
+  assert.match(theirs, /speak it with an American accent/)
+  assert.match(theirs, /Their standing instructions, which come before the defaults above: Speak to me in a British accent on calls/)
+
+  // Ringing a business, Impulse sounds local to the business, whoever it is calling for.
+  await (await tool(us, 'call_business')).run({ phone: '+912265550143', purpose: 'Book a table', details: '2 people, 8pm' })
+  const biz = (await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions
+  assert.match(biz, /speak it with an Indian accent/)
+  assert.doesNotMatch(biz, /standing instructions/, 'the person\'s private instructions are not carried into a call with a business')
+})
+
 test('on a call Impulse placed it waits for a hello, and speaks anyway if the line stays silent', opts, async () => {
   const u = await person('+12025550130')
   process.env.IMPULSE_CALL_HELLO_WAIT_MS = '60'
@@ -663,7 +693,7 @@ test('the voice is told which accounts are connected, not to promise what it can
   const none = (await stream(callId((await ring('+12025550125')).xml))).model!
   assert.match(none.session.instructions, /They have not connected any account to Impulse yet, so it cannot see their email or calendar/)
   assert.match(none.session.instructions, /Don't promise a result you can't be sure of/)
-  assert.equal(none.session.audio.input.transcription.prompt, 'A phone call with Sam and their assistant, Impulse. They usually speak English.')
+  assert.equal(none.session.audio.input.transcription.prompt, 'A phone call with Sam and their assistant, Impulse. They usually speak English, with an American accent.')
   await q(`INSERT INTO connectors (id, user_id, provider, sealed) VALUES (gen_random_uuid(), $1, 'google', '\\x00')`, [u.id])
   await q(`UPDATE users SET language = 'Hindi' WHERE id = $1`, [u.id])
   const some = (await stream(callId((await ring('+12025550125')).xml))).model!

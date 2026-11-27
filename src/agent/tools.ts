@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { accentFor } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
 import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
@@ -325,7 +326,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Reply with a voice note (when they sent one, or asked for voice). Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
-        const audio = await speak(String(i.text), str(i.style))
+        // Unless a style is given, a voice note sounds the way people around them speak.
+        const accent = accentFor(user.country, user.phone)
+        const audio = await speak(String(i.text), str(i.style) ?? (accent ? `Speak with ${accent} accent, as a well-spoken person there does.` : undefined))
         const key = `voice/${user.id}/${randomUUID()}.ogg`
         await putObject(key, audio, 'audio/ogg')
         return sentText(await send({ kind: 'voice_note', audio: { url: mediaUrl(key), mime: 'audio/ogg' }, transcript: String(i.text) }))
