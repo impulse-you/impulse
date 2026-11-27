@@ -143,6 +143,26 @@ export interface TurnResult {
   skipped?: string
 }
 
+/** Looking things up doesn't need the latest message; anything that acts or speaks does. */
+const NO_STEER = new Set(['recall', 'list_tasks', 'list_pages', 'list_contacts', 'files_sent', 'read_attachment'])
+
+/**
+ * Steering: a message that arrives while the agent is still working joins this turn instead of waiting for
+ * the next one, so a correction ("actually, make it two") is read before the reply goes out, not after.
+ * The new events are added to this turn's list, so they are marked handled with it.
+ */
+export async function steer(userId: string, tz: string, evs: AgentEvent[], tool: string): Promise<string | undefined> {
+  if (NO_STEER.has(tool)) return undefined
+  const fresh = (await events.pending(userId)).filter((e) => (e.kind === 'message' || e.kind === 'answer') && !evs.some((x) => x.id === e.id))
+  if (!fresh.length) return undefined
+  evs.push(...fresh)
+  return [
+    `Not done yet. While you were working, they sent ${fresh.length === 1 ? 'a new message' : `${fresh.length} new messages`}:`,
+    ...fresh.map((e) => describeEvent(e, tz)),
+    `This ${tool} call was not made. Read the new message first: if it adds to or changes what they asked, act on everything together and send one reply that covers it all (fix anything you already did that it changes); if it replaces the earlier request, act on and answer only the newest. Then carry on, and reply to them.`,
+  ].join('\n')
+}
+
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
@@ -205,6 +225,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     input: (await withAttachments(context, evs, userId)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,
+    interject: (tool) => steer(userId, user.timeZone, evs, tool),
     shouldStop: () => state.ended,
   })
   // A reply wake that sent nothing would leave the person hanging; say so plainly.
