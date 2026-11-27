@@ -1,6 +1,7 @@
 // The background process: runs jobs (agent wakes, tasks), fires schedules,
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
+import { onTick, ticks } from './ticks.ts'
 import { hostname } from 'node:os'
 import { events, jobs, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
@@ -114,11 +115,9 @@ async function initiativeCheck(userId: string, now: Date): Promise<{ worth: bool
   })
 }
 
-/** Periodic work other modules add (observations, watches), each at its own interval. */
-const ticks: Array<{ name: string; everyMs: number; last: number; run: () => Promise<unknown> }> = []
-export function onTick(name: string, everyMs: number, run: () => Promise<unknown>) {
-  ticks.push({ name, everyMs, last: 0, run })
-}
+// Periodic work other modules add (observations, watches, the waitlist), each at its own interval.
+// The list lives in its own module with no imports, so a module can register while this one is still loading.
+export { onTick }
 
 let stopping = false
 
