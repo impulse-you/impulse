@@ -80,3 +80,33 @@ test('private pages need their owner; public ones open for anyone (R13.2)', opts
   assert.match(r.headers.get('location')!, /^\/signin\?next=/)
   assert.equal((await fetch(`${base}/p/nope`)).status, 404)
 })
+
+test('every response tells the browser what it must not do with our pages; a route with its own policy keeps it', opts, async () => {
+  const want = {
+    'strict-transport-security': 'max-age=31536000',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  }
+  // The API, a missing API route, the workspace page and a webhook that fails its check: all of them.
+  for (const [path, init] of [['/api/config', {}], ['/api/nope', {}], ['/signin', {}], ['/health', {}], ['/api/webhooks/telegram', { method: 'POST', body: '{}' }]] as const) {
+    const r = await fetch(`${base}${path}`, init)
+    for (const [k, v] of Object.entries(want)) assert.equal(r.headers.get(k), v, `${path}: ${k}`)
+    assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'", path)
+  }
+  // A route that sets its own policy replaces this one for that response (a generated page is sandboxed).
+  const { createServer: mk } = await import('node:http')
+  const { SECURITY_HEADERS } = await import('../src/server.ts')
+  const own = mk((_req, res) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
+    res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': 'sandbox allow-scripts' })
+    res.end('x')
+  })
+  await new Promise<void>((r) => own.listen(0, r))
+  const page = await fetch(`http://127.0.0.1:${(own.address() as AddressInfo).port}/`)
+  own.close()
+  assert.equal(page.headers.get('content-security-policy'), 'sandbox allow-scripts', 'one policy, the route\'s own')
+  assert.equal(page.headers.get('x-frame-options'), 'DENY')
+})
+
