@@ -804,6 +804,38 @@ test('the voice is told which accounts are connected, not to promise what it can
   assert.match(some.session.audio.input.transcription.prompt, /They usually speak Hindi\./)
 })
 
+test('on a call with the person, the voice knows what the chat knows: who they are, what is remembered, the recent chat and their tasks', opts, async () => {
+  const u = await person('+12025550160', 'Sam Rao')
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'text', 'Order Balaji masala wafers from Blinkit'), (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', 'Sure. Can I log in to Blinkit with your number?')`, [u.id])
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body) VALUES (gen_random_uuid(), $1, 'email', 'in', 'text', 'A newsletter that is not chat')`, [u.id])
+  await memory.add(u.id, 'fact', 'Prefers a window seat')
+  await memory.add(u.id, 'howto', 'How to log in to a shop', 'shop.example')
+  await q(`INSERT INTO tasks (id, user_id, title, status, waiting_for) VALUES (gen_random_uuid(), $1, 'Order wafers on Blinkit', 'waiting_on_user', 'their OK to log in')`, [u.id])
+  await q(`INSERT INTO tasks (id, user_id, title, status, result) VALUES (gen_random_uuid(), $1, 'Order Maggi on Zepto', 'failed', 'Could not log in to Zepto.')`, [u.id])
+
+  const theirs = (await stream(callId((await ring('+12025550160', { StirVerstat: 'TN-Validation-Passed-A' })).xml))).model!.session.instructions
+  assert.match(theirs, /WHAT YOU KNOW ABOUT THEM\..*Never say you have no data on them/s)
+  assert.match(theirs, /Who they are: Sam Rao/)
+  assert.match(theirs, /What you remember about them:\n- Prefers a window seat/)
+  assert.doesNotMatch(theirs, /How to log in to a shop/, 'notes on how sites work are not about the person')
+  assert.match(theirs, /Your recent chat with them, oldest first.*Them: Order Balaji masala wafers from Blinkit\n\[[^\]]+\] You: Sure\. Can I log in to Blinkit with your number\?/s)
+  assert.doesNotMatch(theirs, /newsletter/)
+  assert.match(theirs, /Tasks you are working on for them:\n- Order wafers on Blinkit: waiting for them: their OK to log in/)
+  assert.match(theirs, /Tasks that ended recently:\n- Order Maggi on Zepto: did not work\. Could not log in to Zepto\./)
+
+  // A call Impulse places to them carries it too.
+  await (await tool(u, 'call_person')).run({ reason: 'Your flight leaves at 7:40' })
+  assert.match((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /Them: Order Balaji masala wafers from Blinkit/)
+
+  // A caller the network does not vouch for could be anyone: none of it is given.
+  const unknown = (await stream(callId((await ring('+12025550160')).xml))).model!.session.instructions
+  assert.doesNotMatch(unknown, /WHAT YOU KNOW|Blinkit|window seat|Zepto/)
+
+  // Nor is it carried into a call with a business.
+  await (await tool(u, 'call_business')).run({ phone: '+14155550161', purpose: 'Book a table', details: '2 people, 8pm' })
+  assert.doesNotMatch((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /WHAT YOU KNOW|Blinkit|window seat/)
+})
+
 test('a WhatsApp call that arrives through the phone provider is put through like a phone call, and its caller is trusted', opts, async () => {
   process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
   const u = await person('+919800000456', 'Asha')
