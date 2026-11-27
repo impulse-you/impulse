@@ -5,6 +5,7 @@
 // member (their free evenings, a payment), it asks that member's own agent,
 // which checks with its owner first, and only for members who trust this
 // group. Someone joining resets those yeses (R11.6).
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -46,7 +47,10 @@ async function wakeGroup(groupId: string) {
     .from(t.jobs)
     .where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${groupId}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.lockedAt} is null`))
     .limit(1)
-  if (!waiting.length) await jobs.add('group_turn', null, { groupId })
+  if (waiting.length) return
+  // Anyone in a group can make the group agent work, so each group has a daily ceiling on turns.
+  if (!(await allow(`group:${groupId}`, ceilings.groupTurnsPerDay(), windows.DAY))) return
+  await jobs.add('group_turn', null, { groupId })
 }
 
 /** Every group-chat event from the gateway lands here. */

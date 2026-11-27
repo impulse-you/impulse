@@ -8,6 +8,7 @@
 //                  sign-up link
 //   then        -> the message is stored and the user's agent is woken with
 //                  an event (a 👍 on an open question becomes an answer)
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
@@ -93,7 +94,12 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
   const out: Attachment[] = []
   for (const a of list.slice(0, 10)) {
     try {
-      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? a.mime }))
+      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => {
+        if (Number(r.headers.get('content-length') ?? 0) > ceilings.attachmentMb() * 1024 * 1024) throw new Error('attachment too large')
+        return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? a.mime }
+      })
+      // Very large files are not kept: they would fill storage and memory.
+      if (got.data.length > ceilings.attachmentMb() * 1024 * 1024) throw new Error(`attachment too large (${Math.round(got.data.length / 1048576)} MB)`)
       const mime = (got.mime || a.mime).split(';')[0]!
       const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? a.name?.split('.').pop() ?? 'bin'}`
       await putObject(key, got.data, mime)
@@ -136,7 +142,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (!user) {
     if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
     const ch = deps.channel(e.channel)
-    if (ch && e.kind === 'text') {
+    // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
+    if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY))) {
       // A stranger: point them to sign-up (R1.5). No other reply.
       await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up here: ${config.publicUrl}/start` })
     }

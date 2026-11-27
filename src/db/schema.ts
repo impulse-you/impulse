@@ -408,3 +408,10 @@ export const featureAccess = pgTable("feature_access", {
 }, (table) => [
 	primaryKey({ columns: [table.userId, table.feature] }),
 ]);
+
+/** Counters for abuse limits: how many times a thing happened in the current window (see src/safety/limits.ts). */
+export const limits = pgTable("limits", {
+	key: text().primaryKey().notNull(),
+	count: integer().default(0).notNull(),
+	resetAt: timestamp("reset_at", { precision: 3, mode: 'date' }).notNull(),
+});
