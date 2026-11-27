@@ -2,6 +2,7 @@
 // (never a replay of earlier reasoning): who the person is, their house rules,
 // relevant memories and observations, the recent conversation, open tasks,
 // schedules, and the new events that woke it.
+import { callNumber } from '../gateway/numbers.ts'
 import { identities, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { localDay } from './policy.ts'
 import { contacts } from '../people/people.ts'
@@ -86,7 +87,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const openQs = await questions.open(user.id)
   const lines: string[] = []
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
-  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.`)
+  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)
   const seen = await messages.lastLocation(user.id)

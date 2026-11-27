@@ -65,6 +65,11 @@ export function Settings() {
         <Row title="Email" detail={user.agentEmail ?? '—'}>
           {user.agentEmail ? <Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`}>Open</a></Button> : null}
         </Row>
+        {numbers.call ? (
+          <Row title="Phone call" detail={fmt(numbers.call)}>
+            <Button size="sm" variant="outline" asChild><a href={`tel:${numbers.call}`}>Call</a></Button>
+          </Row>
+        ) : null}
         <Row title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
           {numbers.telegram ? <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`}>Open</a></Button> : null}
         </Row>

@@ -13,6 +13,8 @@ export interface Numbers {
   whatsapp?: string
   telegram?: string
   imessage?: string
+  /** The number to phone Impulse on, when live calls are set up. */
+  call?: string
 }
 
 async function lookup(): Promise<Numbers> {
@@ -34,7 +36,15 @@ async function lookup(): Promise<Numbers> {
     const line = (d?.phone_numbers as Array<{ phone_number: string; line_status: string; line_type: string }> | undefined)?.find((n) => n.line_status === 'ACTIVE' && n.line_type === 'iMessage')
     if (line) out.imessage = line.phone_number
   }
+  const call = callNumber()
+  if (call) out.call = call
   return out
+}
+
+/** The number to phone Impulse on, once live calls are set up (the phone number, the voice project and its call webhook). */
+export function callNumber(): string | undefined {
+  const set = (v: string | undefined) => !!v && v !== 'REPLACE_ME'
+  return set(config.twilio.from) && set(config.twilio.token) && set(config.openaiProject) && set(process.env.OPENAI_WEBHOOK_SECRET) ? config.twilio.from! : undefined
 }
 
 export function numbers(): Promise<Numbers> {
