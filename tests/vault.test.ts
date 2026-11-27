@@ -103,6 +103,7 @@ test('a purchase confirmation link takes the CVV, holds it in memory, and approv
   assert.equal(r.status, 200)
   assert.equal((await questions.byId(qid))!.answer, true)
   assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '737')
-  const leaked = await q(`SELECT 1 FROM secure_links WHERE meta::text LIKE '%737%' UNION ALL SELECT 1 FROM vault_items WHERE encode(sealed,'escape') LIKE '%737%'`)
+  // Compare raw bytes: rendering ciphertext as text uses octal escapes (\373…) that can spell "737" by chance.
+  const leaked = await q(`SELECT 1 FROM secure_links WHERE meta::text LIKE '%737%' UNION ALL SELECT 1 FROM vault_items WHERE position(convert_to('737', 'UTF8') in sealed) > 0`)
   assert.equal(leaked.length, 0, 'the CVV is not written anywhere')
 })

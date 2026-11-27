@@ -368,3 +368,52 @@ test('which message brought which file is kept, shown in the conversation, and s
   assert.match(all, /whatsapp \| Q1 plan\.pptx .* with: Here is the Q1 deck/)
   assert.doesNotMatch(String(await tool.run({ search: 'invoice' })), /Q1 plan/)
 })
+
+test('a reply to a particular message shows the agent that message', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550184', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'reply1@mail.impulse.you' })
+  const add = (channel: string, direction: 'in' | 'out', providerId: string, body: string) =>
+    messages.add({ userId: u.id, groupId: null, channel, direction, providerId, replyTo: null, kind: 'text', body, meta: null, taskId: null })
+  await add('whatsapp', 'out', 'wamid.A1', 'Two options: the 7pm table at Nopa or 8:30 at Zuni. Which one?')
+  await add('telegram', 'in', '555:31', 'Add milk to the list')
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.B2', kind: 'text', text: 'This one', replyTo: 'wamid.A1' })
+  await events.add(u.id, 'message', { channel: 'telegram', providerId: '555:40', kind: 'text', text: 'Make it two', replyTo: '31' })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.C3', kind: 'text', text: 'And this?', replyTo: 'wamid.GONE' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /replied to your message from .*: "Two options: the 7pm table at Nopa/)
+  assert.match(ctx, /replied to their own message from .*: "Add milk to the list"/)
+  assert.match(ctx, /replied to an older message that is no longer on record/)
+})
+
+test('a reply to a message that carried files names them for the agent', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550185', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'reply2@mail.impulse.you' })
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.P1', replyTo: null, kind: 'text', body: '', meta: { attachments: [{ url: `r2:inbound/${u.id}/a.png`, mime: 'image/png', name: 'receipt.png' }, { url: `r2:inbound/${u.id}/b.pptx`, mime: 'application/vnd.ms-powerpoint', name: 'deck.pptx' }] }, taskId: null })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.P2', kind: 'text', text: 'Can you claim this?', replyTo: 'wamid.P1' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /replied to their own message from .*: "\(no text\)"\. It carried 2 files: receipt\.png r2:inbound\/.*; deck\.pptx r2:inbound/)
+})
+
+
+test('a reply to one photo of an album also tells the agent about the rest of the set', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550188', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'album1@mail.impulse.you' })
+  const t0 = Date.now() - 3600_000
+  const photo = (id: string, name: string, at: number) =>
+    q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, provider_id, meta, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'text', '', $2, $3, $4)`, [u.id, id, JSON.stringify({ attachments: [{ url: `r2:inbound/${u.id}/${name}`, mime: 'image/jpeg', name }] }), new Date(at)])
+  await photo('wamid.A', 'sofa-1.jpg', t0)
+  await photo('wamid.B', 'sofa-2.jpg', t0 + 1000)
+  await photo('wamid.C', 'sofa-3.jpg', t0 + 2000)
+  await photo('wamid.Z', 'unrelated.jpg', t0 + 600_000)
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.R', kind: 'text', text: 'Order this one', replyTo: 'wamid.B' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /It carried 1 file: sofa-2\.jpg/)
+  assert.match(ctx, /part of a set with 2 more files .*sofa-1\.jpg.*sofa-3\.jpg/)
+  assert.doesNotMatch(ctx.slice(ctx.indexOf('## What just happened')), /unrelated\.jpg/, 'a photo sent ten minutes later is not part of the set')
+})

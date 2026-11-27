@@ -37,7 +37,7 @@ interface InboundBase {
 export type Inbound =
   | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[] })
   | (InboundBase & { kind: 'reaction'; emoji: string; target: string })
-  | (InboundBase & { kind: 'voice_note'; audio: Attachment })
+  | (InboundBase & { kind: 'voice_note'; audio: Attachment; replyTo?: string })
   | (InboundBase & { kind: 'location'; lat: number; lon: number })
   | (InboundBase & { kind: 'member_joined'; member: string })
   /** WhatsApp: the user changed number, so their BSUID changed too. */

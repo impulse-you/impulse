@@ -67,8 +67,8 @@ export function parseWhatsApp(body: Json): Inbound[] {
             if (m.reaction?.emoji) out.push({ ...base, kind: 'reaction', emoji: m.reaction.emoji, target: m.reaction.message_id })
             break
           case 'audio':
-            if (m.audio?.voice) out.push({ ...base, kind: 'voice_note', audio: media('audio') })
-            else out.push({ ...base, kind: 'text', text: '', attachments: [media('audio')] })
+            if (m.audio?.voice) out.push({ ...base, kind: 'voice_note', audio: media('audio'), ...(replyTo ? { replyTo } : {}) })
+            else out.push({ ...base, kind: 'text', text: '', attachments: [media('audio')], ...(replyTo ? { replyTo } : {}) })
             break
           case 'image':
           case 'video':
