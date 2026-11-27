@@ -458,3 +458,16 @@ test('a bare WhatsApp message is told about recent albums, since replies to albu
   await events.add(u.id, 'message', { channel: 'telegram', providerId: '9:1', kind: 'text', text: 'What is this?' })
   assert.doesNotMatch(await buildContext((await users.byId(u.id))!, await events.pending(u.id)), /recent albums/, 'only WhatsApp drops the link')
 })
+
+test('the agent is told where the person is: home if known, and the last location they shared', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { memory } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550197', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'where2@mail.impulse.you' })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w1', kind: 'text', text: 'hi' })
+  const ctx = async () => buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(await ctx(), /Where they are: home city not known/)
+  await memory.add(u.id, 'fact', 'Lives in Ahmedabad, India', 'Home')
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'location', '[location]', '{"lat":23.0225,"lon":72.5714}')`, [u.id])
+  assert.match(await ctx(), /Where they are: home: Lives in Ahmedabad, India; last shared location 23\.023, 72\.571 on /)
+})

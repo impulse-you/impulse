@@ -87,6 +87,13 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const lines: string[] = []
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.`)
+  // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
+  const home = await memory.home(user.id)
+  const seen = await messages.lastLocation(user.id)
+  lines.push(`Where they are: ${[
+    home ? `home: ${home.text}` : 'home city not known (only the country and time zone above; a time zone covers a whole region, so it does not tell you the city)',
+    seen ? `last shared location ${seen.lat.toFixed(3)}, ${seen.lon.toFixed(3)} on ${localTime(seen.at, tz)} (work out the city from the coordinates)` : '',
+  ].filter(Boolean).join('; ')}.`)
   const people = await contacts(user)
   if (people.length) lines.push(`\n## Trusted people\n${people.map((c) => `- ${c.name} (${c.phone}) ${c.status}${c.status === 'active' ? `; may see: ${c.myGrant ?? 'nothing yet'}; lets you see: ${c.theirGrant ?? 'nothing yet'}` : ''}${c.status === 'pending_mine' ? ` (request id ${c.connectionId})` : ''}`).join('\n')}`)
   if (rules.length) lines.push(`\n## House rules (always follow)\n${rules.map((r) => `- ${r.text} (id ${r.id})`).join('\n')}`)
