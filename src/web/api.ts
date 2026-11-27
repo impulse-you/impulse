@@ -64,10 +64,14 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
   json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })
 })
 
+/** The accounts a person can connect, and which they have. */
+export async function connectorList(userId: string) {
+  const have = await connectedProviders(userId)
+  return { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id) })) }
+}
+
 route('GET', '/api/connectors', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const have = await connectedProviders(u.id)
-  json(res, 200, { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id) })) })
+  json(res, 200, await connectorList(me(ctx).id))
 })
 
 /** Links an iCloud email so iMessages sent from it reach the agent (R2.13). */

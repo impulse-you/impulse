@@ -44,3 +44,17 @@ body {
     display: none;
   }
 }
+
+/* A placeholder block while content loads. It breathes gently, and holds still for anyone who has asked
+   their device for less motion. */
+.skeleton {
+  border-radius: 0.5rem;
+  background: var(--color-mist);
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+@keyframes skeleton {
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

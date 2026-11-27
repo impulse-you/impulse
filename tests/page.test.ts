@@ -1,0 +1,191 @@
+// A page of the app, as the server sends it: the right address at once, and a signed-in page with its data in it.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createServer, type Server } from 'node:http'
+import { handle } from '../src/server.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { users } from '../src/db/repo.ts'
+import { sessionUser } from '../src/web/auth.ts'
+import { hashToken } from '../src/web/tokens.ts'
+import { forgetNumbers, numbers, patience, providers } from '../src/gateway/numbers.ts'
+import '../src/routes.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+let server: Server
+let base = ''
+
+before(async () => {
+  // A stand-in for the built workspace.
+  const dist = mkdtempSync(join(tmpdir(), 'impulse-dist-'))
+  mkdirSync(join(dist, 'assets'))
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="en"><head><title>Impulse</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>')
+  for (const f of ['index-abc123.js', 'geist-latin-wght-normal-Xy12.woff2', 'newsreader-latin-wght-normal-Zz9_.woff2', 'geist-cyrillic-wght-normal-Qq11.woff2']) writeFileSync(join(dist, 'assets', f), 'x')
+  process.env.IMPULSE_WEB_DIST = dist
+  process.env.IMPULSE_LIMITS = '0'
+  server = createServer((req, res) => void handle(req, res))
+  await new Promise<void>((r) => server.listen(0, r))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+beforeEach(async () => {
+  if (hasDb) await wipe()
+})
+after(async () => {
+  server.close()
+  delete process.env.IMPULSE_WEB_DIST
+  if (hasDb) await closeDb()
+})
+
+async function person(o: { name?: string | null; email?: string | null; phone?: string } = {}) {
+  const u = await users.create(o.phone ?? '+12025550711', { country: 'US', timeZone: 'America/New_York', status: 'active', agentEmail: `p${Math.random().toString(36).slice(2, 8)}@mail.impulse.you` })
+  await q(`UPDATE users SET name = $2, email = $3 WHERE id = $1`, [u.id, o.name === undefined ? 'Sam Rao' : o.name, o.email === undefined ? 'sam@example.com' : o.email])
+  const token = `tok-${u.id}`
+  await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, now() + interval '1 day')`, [hashToken(token), u.id])
+  return { u, cookie: `imp_s=${token}` }
+}
+const get = (path: string, cookie?: string) => fetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} })
+const bootOf = (html: string) => {
+  const m = html.match(/<script id="boot" type="application\/json">(.*?)<\/script>/s)
+  return m ? (JSON.parse(m[1]!) as Record<string, any>) : undefined
+}
+
+test('a person is sent to the right page by the server, before any of the app has loaded', opts, async () => {
+  const { cookie } = await person()
+  const where = async (path: string, c?: string) => { const r = await get(path, c); return [r.status, r.headers.get('location')] }
+  // Not signed in.
+  assert.deepEqual(await where('/'), [302, '/signin'])
+  assert.deepEqual(await where('/settings'), [302, '/signin?next=%2Fsettings'])
+  assert.deepEqual(await where('/vault?tab=cards'), [302, '/signin?next=%2Fvault%3Ftab%3Dcards'])
+  assert.deepEqual(await where('/signin'), [200, null], 'the sign-in page itself is shown')
+  // Signed in: the sign-in page is skipped. It used to load, ask who was there, and load the app a second time.
+  assert.deepEqual(await where('/', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/signin', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/start', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/signin?next=/vault', cookie), [302, '/vault'])
+  assert.deepEqual(await where('/signin?next=//evil.example', cookie), [302, '/settings'], 'never to another site')
+  assert.deepEqual(await where('/signin?next=https://evil.example', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/settings', cookie), [200, null])
+  // Signed in without a finished profile: to the profile form.
+  const half = await person({ name: null, email: null, phone: '+12025550712' })
+  assert.deepEqual(await where('/settings', half.cookie), [302, '/profile'])
+  assert.deepEqual(await where('/signin', half.cookie), [302, '/profile'])
+  assert.deepEqual(await where('/profile', half.cookie), [200, null])
+  // A session that has run out counts as signed out.
+  await q(`UPDATE sessions SET expires_at = now() - interval '1 minute'`)
+  assert.deepEqual(await where('/settings', cookie), [302, '/signin?next=%2Fsettings'])
+  assert.equal(await sessionUser(cookie.slice('imp_s='.length)), undefined)
+})
+
+test('a signed-in page arrives with its data in it, so the app asks for nothing before it draws', opts, async () => {
+  const { cookie, u } = await person()
+  const r = await get('/settings', cookie)
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('cache-control'), 'private, no-store', 'a page with a person\'s details is never kept')
+  const html = await r.text()
+  const boot = bootOf(html)!
+  assert.deepEqual(Object.keys(boot).sort(), ['connectors', 'invites', 'me', 'passkeys', 'usage'])
+  // The same answers the app would have got by asking.
+  const api = async (path: string) => (await fetch(base + path, { headers: { cookie } })).json()
+  assert.deepEqual(boot.me, await api('/api/me'))
+  assert.deepEqual(boot.connectors, await api('/api/connectors'))
+  assert.deepEqual(boot.invites, await api('/api/invites'))
+  assert.equal(boot.me.user.id, u.id)
+  assert.equal(boot.usage.percent, (await api('/api/usage')).percent)
+  assert.deepEqual(boot.passkeys.passkeys, [])
+  // Other workspace pages carry who is signed in and the invites popup; pages outside it only who is signed in.
+  assert.deepEqual(Object.keys(bootOf(await (await get('/vault', cookie)).text())!).sort(), ['invites', 'me'])
+  assert.deepEqual(Object.keys(bootOf(await (await get('/get-started', cookie)).text())!), ['me'])
+  // Nobody signed in: the plain page, which a browser may keep and check.
+  const anon = await get('/signin')
+  assert.equal(anon.headers.get('cache-control'), 'no-cache')
+  assert.equal(bootOf(await anon.text()), undefined)
+  // The two typefaces every page uses are fetched with the page, and only those.
+  assert.match(html, /<link rel="preload" href="\/assets\/geist-latin-wght-normal-Xy12\.woff2" as="font" type="font\/woff2" crossorigin>/)
+  assert.match(html, /newsreader-latin-wght-normal-Zz9_\.woff2/)
+  assert.doesNotMatch(html, /cyrillic/)
+})
+
+test('nothing a person typed can break out of the data in the page', opts, async () => {
+  const { cookie } = await person({ name: '</script><script>alert(1)</script>', email: 'a&b@example.com' })
+  const html = await (await get('/settings', cookie)).text()
+  assert.equal(html.split('<script').length - 1, 2, 'the data block and the app, nothing else')
+  assert.doesNotMatch(html, /alert\(1\)<\/script>/)
+  const boot = bootOf(html)!
+  assert.equal(boot.me.user.name, '</script><script>alert(1)</script>', 'and it reads back exactly as typed')
+  assert.equal(boot.me.user.email, 'a&b@example.com')
+})
+
+test('an address the app does not have is answered as not found; a missing file is not handed the app', opts, async () => {
+  const page = await get('/no-such-page')
+  assert.equal(page.status, 404)
+  assert.match(await page.text(), /<div id="root">/, 'the app still loads and shows its own not-found page')
+  const file = await get('/assets/missing-file.js')
+  assert.equal(file.status, 404)
+  assert.equal(await file.text(), 'Not found')
+  const real = await get('/assets/index-abc123.js')
+  assert.equal(real.status, 200)
+  assert.equal(real.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  for (const p of ['/signin', '/start', '/profile', '/get-started', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
+})
+
+test('every answer says how long the server took', opts, async () => {
+  const r = await get('/health')
+  assert.match(r.headers.get('server-timing') ?? '', /^app;dur=\d+(\.\d)?$/)
+  assert.match((await get('/signin')).headers.get('server-timing') ?? '', /^app;dur=/)
+})
+
+test('Impulse\'s own addresses: asked of the providers at once, never waited on for long, and asked again later if one was missing', async () => {
+  const real = { ...providers }
+  const was = { ...patience }
+  const env = { w: process.env.WHATSAPP_DISPLAY_NUMBER, t: process.env.TELEGRAM_BOT_USERNAME, l: process.env.LINQ_NUMBER }
+  delete process.env.WHATSAPP_DISPLAY_NUMBER
+  delete process.env.TELEGRAM_BOT_USERNAME
+  delete process.env.LINQ_NUMBER
+  try {
+    forgetNumbers()
+    patience.lookupMs = 80
+    patience.retryMs = 60_000
+    let asked = 0
+    let telegram: string | undefined
+    providers.whatsapp = async () => { asked++; return '+15550100200' }
+    providers.telegram = async () => { asked++; return telegram }
+    // A provider that never answers.
+    providers.imessage = () => { asked++; return new Promise<string>(() => {}) }
+    const t0 = Date.now()
+    const first = await numbers()
+    assert.ok(Date.now() - t0 < 1000, 'a provider that hangs holds nobody up beyond its time limit')
+    assert.equal(first.whatsapp, '+15550100200')
+    assert.equal(first.telegram, undefined)
+    assert.equal(first.imessage, undefined)
+    assert.equal(asked, 3)
+    // Asked again straight away: from memory, no provider is called.
+    await numbers()
+    assert.equal(asked, 3)
+    // Later, what was missing is asked for again, in the background; what was found is not asked for twice.
+    telegram = 'impulse_bot'
+    patience.retryMs = 0
+    const meanwhile = await numbers()
+    assert.equal(meanwhile.telegram, undefined, 'the caller that triggered the retry does not wait for it')
+    await new Promise((r) => setTimeout(r, 150))
+    patience.retryMs = 60_000
+    const later = await numbers()
+    assert.equal(later.telegram, 'impulse_bot')
+    assert.equal(later.whatsapp, '+15550100200')
+    assert.equal(asked, 5, 'only the two that were missing were asked again')
+    // One set outright is never asked for.
+    forgetNumbers()
+    process.env.LINQ_NUMBER = '+15550100300'
+    asked = 0
+    assert.equal((await numbers()).imessage, '+15550100300')
+    assert.equal(asked, 2)
+  } finally {
+    Object.assign(providers, real)
+    Object.assign(patience, was)
+    forgetNumbers()
+    for (const [k, v] of [['WHATSAPP_DISPLAY_NUMBER', env.w], ['TELEGRAM_BOT_USERNAME', env.t], ['LINQ_NUMBER', env.l]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v
+  }
+})
