@@ -1,7 +1,9 @@
 // The workspace's account endpoints: settings, invites, deletion.
+import { drainWaitlist, letsInNow, room, signupOpen } from './admit.ts'
+import { onTick } from '../worker.ts'
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
-import { and, count, eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, users } from '../db/schema.ts'
 import { connectedProviders } from '../connect/oauth.ts'
@@ -35,14 +37,14 @@ route('POST', '/api/me', async (_req, res, ctx) => {
 export const INVITES_PER_USER = 10
 
 /** The person's invite link (made on first ask): friends who open it skip the waitlist (R1.7). */
-export async function inviteFor(userId: string): Promise<{ link: string; used: number; total: number }> {
+export async function inviteFor(userId: string): Promise<{ link: string; used: number; total: number; open: boolean }> {
   let [row] = await orm().select({ code: invites.code, used: invites.used, capacity: invites.capacity }).from(invites).where(and(eq(invites.ownerId, userId), eq(invites.kind, 'user')))
   if (!row) {
     const code = newMailbox() + newMailbox()
     await orm().insert(invites).values({ code, kind: 'user', ownerId: userId, capacity: INVITES_PER_USER })
     row = { code, used: 0, capacity: INVITES_PER_USER }
   }
-  return { link: appLink(`/invite/${row.code}`), used: row.used, total: row.capacity }
+  return { link: appLink(`/invite/${row.code}`), used: row.used, total: row.capacity, open: signupOpen() }
 }
 
 route('GET', '/api/invites', async (_req, res, ctx) => {
@@ -57,10 +59,9 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
     .leftJoin(users, eq(users.id, invites.ownerId))
     .where(eq(invites.code, ctx.params.code!))
   if (!row) return json(res, 404, { error: 'This invite link is not valid.' })
-  const [capacity] = await orm().select({ n: count() }).from(users).where(eq(users.status, 'active'))
-  const max = Number(process.env.IMPULSE_CAPACITY ?? 100_000)
-  const state = row.used >= row.capacity ? (row.kind === 'user' ? 'used_up' : 'referral_limit') : Number(capacity?.n ?? 0) >= max ? 'at_capacity' : 'open'
-  json(res, 200, { state, from: row.name?.split(' ')[0] ?? null })
+  const state = row.used >= row.capacity ? (row.kind === 'user' ? 'used_up' : 'referral_limit') : (await room()) <= 0 ? 'at_capacity' : 'open'
+  // signup: whether someone can get in without this invite (sign-up is open and there is room).
+  json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })
 })
 
 route('GET', '/api/connectors', async (_req, res, ctx) => {
@@ -113,3 +114,5 @@ route('POST', '/api/me/delete', async (_req, res, ctx) => {
   json(res, 200, { ok: true }, { 'set-cookie': 'imp_s=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' })
 })
 
+// With sign-up open, anyone still on the waitlist is let in as room allows.
+onTick('waitlist', 10 * 60_000, () => drainWaitlist())

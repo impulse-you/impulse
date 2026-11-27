@@ -2,6 +2,7 @@
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
 // "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
 // hashes of codes and session tokens are stored.
+import { admit, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, sessions, signInCodes } from '../db/schema.ts'
@@ -100,7 +101,8 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
   let isNew = false
   if (!user) {
     const invited = o.invite ? await useInvite(o.invite) : undefined
-    const open = process.env.IMPULSE_OPEN_SIGNUP === '1'
+    // Anyone may sign up and use Impulse. An invite is optional; it only matters when Impulse is at capacity or the waitlist is switched on.
+    const open = await letsInNow()
     user = await users.create(phone, {
       ...(o.country ? { country: o.country } : {}),
       ...(o.timeZone ? { timeZone: o.timeZone } : {}),
@@ -112,8 +114,9 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
     // Connection requests sent to this number before they joined reach them now (R10.3).
     const { claimPendingRequests } = await import('../people/people.ts')
     await claimPendingRequests(user)
-  } else if (user.status === 'waitlist' && o.invite && (await useInvite(o.invite))) {
-    await users.update(user.id, { status: 'active' })
+  } else if (user.status === 'waitlist' && ((await letsInNow()) || (o.invite && (await useInvite(o.invite))))) {
+    // Someone who was waiting gets in when they sign in again: sign-up has opened, or they came back with an invite.
+    await admit(user.id)
     user = (await users.byId(user.id))!
   }
   if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)

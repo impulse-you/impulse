@@ -1,0 +1,118 @@
+// Who gets in. Sign-up is open: anyone can use Impulse without an invite.
+// The waitlist is kept for two cases only: Impulse is at capacity, or
+// IMPULSE_OPEN_SIGNUP=0 switches it back on.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, afterEach, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { closeDb, q } from '../src/db/pool.ts'
+import { events, users } from '../src/db/repo.ts'
+import { sendCode, verifyCode } from '../src/web/auth.ts'
+import { drainWaitlist, letsInNow, room, signupOpen } from '../src/web/admit.ts'
+import { inviteFor } from '../src/web/api.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+const saved = { open: process.env.IMPULSE_OPEN_SIGNUP, cap: process.env.IMPULSE_CAPACITY }
+const set = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v))
+
+beforeEach(async () => {
+  if (hasDb) await wipe()
+  set('IMPULSE_OPEN_SIGNUP', undefined)
+  set('IMPULSE_CAPACITY', undefined)
+  process.env.IMPULSE_LIMITS = '0'
+})
+afterEach(() => {
+  set('IMPULSE_OPEN_SIGNUP', saved.open)
+  set('IMPULSE_CAPACITY', saved.cap)
+})
+after(async () => {
+  if (hasDb) await closeDb()
+})
+
+/** Signs a number in the way the sign-in page does: ask for a code, then enter it. */
+async function signIn(phone: string, invite?: string) {
+  let code = ''
+  await q(`DELETE FROM sign_in_codes WHERE phone = $1`, [phone])
+  await sendCode(phone, async (_p, c) => ((code = c), 'sms' as const))
+  return verifyCode(phone, code, { country: 'US', timeZone: 'America/New_York', ...(invite ? { invite } : {}) })
+}
+const inviteCode = async (ownerId: string) => (await inviteFor(ownerId)).link.split('/').pop()!
+
+test('anyone who signs up can use Impulse at once, with no invite', opts, async () => {
+  assert.equal(signupOpen(), true, 'open unless switched off')
+  const r = await signIn('+12025550161')
+  assert.equal(r.isNew, true)
+  assert.equal(r.user.status, 'active')
+  assert.equal(r.user.invitedBy, null)
+})
+
+test('an invite is optional: it records who shared Impulse, and is not needed to get in', opts, async () => {
+  const owner = (await signIn('+12025550162')).user
+  const code = await inviteCode(owner.id)
+  const friend = (await signIn('+12025550163', code)).user
+  assert.equal(friend.status, 'active')
+  assert.equal(friend.invitedBy, owner.id)
+  assert.equal((await inviteFor(owner.id)).used, 1)
+  const stranger = (await signIn('+12025550164', 'not-a-real-code')).user
+  assert.equal(stranger.status, 'active', 'a bad invite code does not keep anyone out')
+  assert.equal(stranger.invitedBy, null)
+})
+
+test('with the waitlist switched on, only an invite gets someone in', opts, async () => {
+  const owner = (await signIn('+12025550165')).user
+  process.env.IMPULSE_OPEN_SIGNUP = '0'
+  assert.equal(await letsInNow(), false)
+  assert.equal((await signIn('+12025550166')).user.status, 'waitlist')
+  assert.equal((await signIn('+12025550167', await inviteCode(owner.id))).user.status, 'active')
+})
+
+test('at capacity new people wait, an invite still gets in, and nobody is let in past the limit', opts, async () => {
+  const owner = (await signIn('+12025550168')).user
+  process.env.IMPULSE_CAPACITY = '1'
+  assert.equal(await room(), 0)
+  const waiting = (await signIn('+12025550169')).user
+  assert.equal(waiting.status, 'waitlist')
+  assert.equal(await drainWaitlist(), 0, 'no room, so nobody is let in')
+  assert.equal((await signIn('+12025550170', await inviteCode(owner.id))).user.status, 'active')
+  process.env.IMPULSE_CAPACITY = '10'
+  assert.equal(await drainWaitlist(), 1)
+  assert.equal((await users.byId(waiting.id))!.status, 'active')
+})
+
+test('someone who was waiting is let in when they sign in again, and is told once', opts, async () => {
+  process.env.IMPULSE_OPEN_SIGNUP = '0'
+  const u = (await signIn('+12025550171')).user
+  assert.equal(u.status, 'waitlist')
+  set('IMPULSE_OPEN_SIGNUP', undefined)
+  const again = await signIn('+12025550171')
+  assert.equal(again.isNew, false)
+  assert.equal(again.user.status, 'active')
+  assert.deepEqual((await events.take(u.id)).map((e) => e.kind), ['admitted'], 'the agent is woken to tell them')
+  await signIn('+12025550171')
+  assert.deepEqual((await events.take(u.id)).map((e) => e.kind), [], 'not told a second time')
+})
+
+test('the waitlist drains oldest first, only as far as there is room, and not at all when switched on', opts, async () => {
+  process.env.IMPULSE_OPEN_SIGNUP = '0'
+  const ids: string[] = []
+  for (const [i, p] of ['+12025550172', '+12025550173', '+12025550174'].entries()) {
+    const u = (await signIn(p)).user
+    await q(`UPDATE users SET created_at = now() - ($2::int * interval '1 hour') WHERE id = $1`, [u.id, 10 - i])
+    ids.push(u.id)
+  }
+  assert.equal(await drainWaitlist(), 0, 'the waitlist is on')
+  set('IMPULSE_OPEN_SIGNUP', undefined)
+  process.env.IMPULSE_CAPACITY = '2'
+  assert.equal(await drainWaitlist(), 2)
+  const status = async () => Promise.all(ids.map(async (id) => (await users.byId(id))!.status))
+  assert.deepEqual(await status(), ['active', 'active', 'waitlist'], 'the two who waited longest')
+  process.env.IMPULSE_CAPACITY = '100'
+  assert.equal(await drainWaitlist(), 1)
+  assert.deepEqual(await status(), ['active', 'active', 'active'])
+})
+
+test('the invite popup and the invite page say whether an invite is needed', opts, async () => {
+  const owner = (await signIn('+12025550175')).user
+  assert.equal((await inviteFor(owner.id)).open, true)
+  process.env.IMPULSE_OPEN_SIGNUP = '0'
+  assert.equal((await inviteFor(owner.id)).open, false)
+})

@@ -333,7 +333,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'get_invite_link',
-      description: 'The person\'s invite link: friends who open it skip the waitlist. Also says how many invites are left.',
+      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. Also says how many invites are left.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const inv = await inviteFor(user.id)
