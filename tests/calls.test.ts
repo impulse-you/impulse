@@ -402,22 +402,22 @@ test('Impulse can phone the person for something urgent, in any country it dials
 
 test('Impulse speaks English in the accent of the person\'s country, and of the business it rings', opts, async () => {
   const { accentFor, voiceNoteStyle } = await import('../src/voice/accent.ts')
-  assert.equal(accentFor('IN'), 'an Indian')
+  assert.equal(accentFor('IN'), 'a North Indian')
   assert.equal(accentFor('gb'), 'a British')
-  assert.equal(accentFor(null, '+919800000140'), 'an Indian', 'worked out from the number when the country is not known')
+  assert.equal(accentFor(null, '+919800000140'), 'a North Indian', 'worked out from the number when the country is not known')
   assert.equal(accentFor('CA', '+14165550140'), 'a Canadian', 'the country they gave comes before the dial code')
   assert.equal(accentFor(null, '+33612345678'), undefined, 'no guess where English has no local accent we know')
   // A voice note with no style asked for: the accent is for English only, so a Hindi note is not spoken like an American.
-  assert.match(voiceNoteStyle('IN')!, /^If the words are English, speak them with an Indian accent.* Otherwise speak the language as its own speakers do\.$/)
+  assert.match(voiceNoteStyle('IN')!, /^If the words are English, speak them with a North Indian accent, as a well-spoken person from Delhi does\. Otherwise speak the language as its own speakers do\.$/)
   assert.equal(voiceNoteStyle(null, '+33612345678'), undefined)
 
   // A person in India hears Indian English, when they call and when Impulse calls them.
   const india = await person('+919800000141')
   await q(`update users set country = 'IN' where id = $1`, [india.id])
   const inbound = await stream(callId((await ring('+919800000141')).xml))
-  assert.match(inbound.model!.session.instructions, /When you speak English, speak it with an Indian accent/)
+  assert.match(inbound.model!.session.instructions, /When you speak English, speak it with a North Indian accent, the way a well-spoken person from Delhi does/)
   await (await tool(india, 'call_person')).run({ reason: 'Your flight leaves at 7:40' })
-  assert.match((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /speak it with an Indian accent/)
+  assert.match((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /speak it with a North Indian accent/)
 
   // A person in the US hears American English, unless a standing instruction of theirs says otherwise.
   const us = await person('+12025550142')
@@ -433,7 +433,7 @@ test('Impulse speaks English in the accent of the person\'s country, and of the 
   // Ringing a business, Impulse sounds local to the business, whoever it is calling for.
   await (await tool(us, 'call_business')).run({ phone: '+912265550143', purpose: 'Book a table', details: '2 people, 8pm' })
   const biz = (await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions
-  assert.match(biz, /speak it with an Indian accent/)
+  assert.match(biz, /speak it with a North Indian accent/)
   assert.doesNotMatch(biz, /standing instructions/, 'the person\'s private instructions are not carried into a call with a business')
 })
 
@@ -451,8 +451,8 @@ test('on Gemini Live a call speaks Indian English, hears the caller, runs its to
   gemini!.ready()
   const setup = gemini!.sent[0].setup
   assert.equal(setup.model, 'projects/impulse-test/locations/us-central1/publishers/google/models/gemini-3.8-live')
-  assert.deepEqual(setup.generationConfig.speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }, languageCode: 'en-IN' })
-  assert.match(setup.systemInstruction.parts[0].text, /speak it with an Indian accent/)
+  assert.deepEqual(setup.generationConfig.speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }, languageCode: 'en-IN' })
+  assert.match(setup.systemInstruction.parts[0].text, /speak it with a North Indian accent/)
   assert.deepEqual(setup.tools[0].functionDeclarations.map((t: { name: string }) => t.name).sort(), ['hand_off', 'lookup'])
   assert.deepEqual(setup.inputAudioTranscription, {})
   // Audio before the session is ready is not sent; after it, phone μ-law goes in as 8 kHz PCM.

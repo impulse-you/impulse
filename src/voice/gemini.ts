@@ -11,7 +11,7 @@ import { ceilings } from '../safety/limits.ts'
 import type { CallPlan } from './calls.ts'
 
 export const geminiModel = () => process.env.IMPULSE_GEMINI_MODEL ?? 'gemini-3.8-live'
-export const geminiVoice = () => process.env.IMPULSE_GEMINI_VOICE ?? 'Kore'
+export const geminiVoice = () => process.env.IMPULSE_GEMINI_VOICE ?? 'Charon'
 const location = () => process.env.IMPULSE_GEMINI_LOCATION ?? 'us-central1'
 const project = () => process.env.IMPULSE_GEMINI_PROJECT ?? serviceAccount().project_id
 const LIVE_URL = () => `wss://${location()}-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`
