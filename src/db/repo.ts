@@ -169,6 +169,30 @@ export type Job = { id: string; kind: string; userId: string | null; payload: Re
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
 
+/**
+ * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
+ * running). The queue hands out work by this rule, and the autoscaler counts waiting work by the same rule:
+ * a job that is waiting for a reason more copies would not fix (a person's third task, a reply queued behind
+ * their own running reply, a slow reply scheduled for later, a job that has used up its tries) is not load.
+ */
+const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
+           AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
+           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE 5 END
+           AND NOT (j.kind = 'agent_turn' AND EXISTS (
+             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
+               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
+           -- One person's tasks may hold only so many workers at once, or one account could keep everyone
+           -- else waiting. A task whose worker died (stale heartbeat) does not count, as above.
+           AND NOT (j.kind = 'task_run' AND (
+             SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
+               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
+           -- A card's security code lives only in the memory of the copy that received it. While another
+           -- copy that is alive and taking work holds one for this person, their task is left for that copy.
+           AND NOT (j.kind = 'task_run' AND EXISTS (
+             SELECT 1 FROM cvv_holders h JOIN replicas r ON r.id = h.replica
+             WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
+               AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
+
 export const jobs = {
   async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date): Promise<string> {
     const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date() }).returning({ id: t.jobs.id })
@@ -185,29 +209,18 @@ export const jobs = {
       `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
        WHERE id = (
          SELECT j.id FROM jobs j
-         WHERE j.done_at IS NULL AND j.run_at <= now()
-           AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
-           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE 5 END
-           AND NOT (j.kind = 'agent_turn' AND EXISTS (
-             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
-               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
-           -- One person's tasks may hold only so many workers at once, or one account could keep everyone
-           -- else waiting. A task whose worker died (stale heartbeat) does not count, as above.
-           AND NOT (j.kind = 'task_run' AND (
-             SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
-               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
-           -- A card's security code lives only in the memory of the copy that received it. While another
-           -- copy that is alive and taking work holds one for this person, their task is left for that copy.
-           AND NOT (j.kind = 'task_run' AND EXISTS (
-             SELECT 1 FROM cvv_holders h JOIN replicas r ON r.id = h.replica
-             WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
-               AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))
+         WHERE ${CLAIMABLE}
          ORDER BY j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
        RETURNING id, kind, user_id as "userId", payload, attempts`,
       [worker, tasksAtOnce],
     )
+  },
+  /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
+  async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
+    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE}`, ['-', tasksAtOnce])
+    return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
   heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),
   /** task_run jobs whose worker died mid-task (never retried; the runner reports them). */

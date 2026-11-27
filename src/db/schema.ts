@@ -460,3 +460,18 @@ export const cvvHolders = pgTable("cvv_holders", {
 }, (table) => [
 	primaryKey({ columns: [table.userId, table.cardId] }),
 ]);
+
+/**
+ * How many copies of the app the autoscaler has asked for, and why. One line. It is in the database, not in
+ * a copy's memory, because every change of the count replaces all the copies, the one deciding included.
+ */
+export const scaling = pgTable("scaling", {
+	id: text().primaryKey().notNull(),
+	/** The number of copies last asked for. */
+	target: integer().notNull(),
+	/** When it was last changed, and the reason given. */
+	changedAt: timestamp("changed_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	reason: text(),
+	/** Since when fewer copies would have been enough, if they would; cleared when load comes back. */
+	lowSince: timestamp("low_since", { precision: 3, mode: 'date' }),
+});

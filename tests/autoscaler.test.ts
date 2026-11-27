@@ -1,0 +1,138 @@
+// The autoscaler: how many copies of the app to run. The decision is a plain function, tested on its own;
+// then one look is run against the real database with a stand-in for the host.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, afterEach, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { closeDb, q } from '../src/db/pool.ts'
+import { jobs, users } from '../src/db/repo.ts'
+import { beat } from '../src/replicas.ts'
+import { decide, look, scaleOnce, type Sight, type State } from '../src/autoscaler.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+const K = { min: 1, max: 5, upAt: 0.75, downAt: 0.4, quietMs: 10 * 60_000, waitMs: 20_000, settleMs: 180_000 }
+const NOW = new Date('2026-11-28T10:00:00Z')
+const ago = (ms: number) => new Date(NOW.getTime() - ms)
+const sight = (o: Partial<Sight>): Sight => ({ copies: 1, perCopy: 16, running: 0, waiting: 0, oldestMs: 0, ...o })
+const state = (o: Partial<State>): State => ({ target: 1, changedAt: ago(3600_000), lowSince: null, ...o })
+
+beforeEach(async () => {
+  if (hasDb) await wipe()
+  process.env.IMPULSE_LIMITS = '0'
+  setChannels({ get: () => undefined })
+})
+afterEach(() => setChannels(undefined))
+after(async () => {
+  if (hasDb) await closeDb()
+})
+
+test('with little to do, one copy runs and nothing changes', () => {
+  assert.deepEqual(decide(sight({}), state({}), NOW, K), { target: 1, lowSince: null })
+  assert.deepEqual(decide(sight({ running: 12 }), state({}), NOW, K), { target: 1, lowSince: null }, 'twelve of sixteen workers busy is what one copy is for')
+  // A person's own job waiting a moment for a free worker is not a reason either.
+  assert.equal(decide(sight({ running: 10, waiting: 2, oldestMs: 3000 }), state({}), NOW, K).reason, undefined)
+})
+
+test('more copies are asked for at once when there is more work than the copies can take', () => {
+  const up = decide(sight({ running: 16, waiting: 14, oldestMs: 4000 }), state({}), NOW, K)
+  assert.equal(up.target, 3, 'thirty jobs at a comfortable load need three copies of sixteen')
+  assert.match(up.reason!, /more work than the copies can take: 30 job\(s\) for 16 workers/)
+  // Work that has waited too long means too few copies, even when the arithmetic says there are enough.
+  const slow = decide(sight({ running: 6, waiting: 1, oldestMs: 45_000 }), state({}), NOW, K)
+  assert.equal(slow.target, 2)
+  assert.match(slow.reason!, /1 job\(s\) waiting, the oldest for 45 s/)
+  // Never beyond the maximum, which is the cost ceiling.
+  assert.equal(decide(sight({ copies: 5, running: 80, waiting: 400, oldestMs: 90_000 }), state({ target: 5 }), NOW, K).reason, undefined)
+  assert.equal(decide(sight({ running: 16, waiting: 900 }), state({}), NOW, K).target, 5)
+})
+
+test('a copy is given back only after a long quiet, one at a time, and never below the minimum', () => {
+  const three = state({ target: 3 })
+  // Quiet has just begun: note when, and wait.
+  const first = decide(sight({ copies: 3, running: 4 }), three, NOW, K)
+  assert.deepEqual(first, { target: 3, lowSince: NOW })
+  // Nine minutes in: still waiting.
+  assert.equal(decide(sight({ copies: 3, running: 4 }), { ...three, lowSince: ago(9 * 60_000) }, NOW, K).reason, undefined)
+  // Ten minutes: one copy fewer, not two.
+  const down = decide(sight({ copies: 3, running: 4 }), { ...three, lowSince: ago(10 * 60_000) }, NOW, K)
+  assert.equal(down.target, 2)
+  assert.match(down.reason!, /quiet for 10 minutes/)
+  // Load comes back during the quiet: the clock starts again.
+  assert.deepEqual(decide(sight({ copies: 3, running: 20 }), { ...three, lowSince: ago(9 * 60_000) }, NOW, K), { target: 3, lowSince: null })
+  // Not quiet enough: two copies would be more than lightly loaded.
+  assert.equal(decide(sight({ copies: 3, running: 14 }), { ...three, lowSince: ago(20 * 60_000) }, NOW, K).reason, undefined)
+  // Something is waiting: never a moment to give a copy back.
+  assert.deepEqual(decide(sight({ copies: 3, running: 2, waiting: 1 }), { ...three, lowSince: ago(20 * 60_000) }, NOW, K), { target: 3, lowSince: null })
+  // At the minimum there is nothing to give back.
+  assert.deepEqual(decide(sight({}), state({ lowSince: ago(3600_000) }), NOW, K), { target: 1, lowSince: null })
+})
+
+test('nothing is changed while the last change is still settling, so the copies are not replaced over and over', () => {
+  const fresh = state({ target: 2, changedAt: ago(60_000) })
+  assert.equal(decide(sight({ copies: 1, running: 16, waiting: 60, oldestMs: 50_000 }), fresh, NOW, K).reason, undefined, 'not up again')
+  assert.equal(decide(sight({ copies: 2 }), { ...fresh, lowSince: ago(3600_000) }, NOW, K).reason, undefined, 'not down either')
+  assert.equal(decide(sight({ copies: 2, running: 16, waiting: 60, oldestMs: 50_000 }), state({ target: 2, changedAt: ago(181_000) }), NOW, K).target, 5, 'once settled, it acts')
+})
+
+test('a number outside the limits is brought back inside them', () => {
+  assert.deepEqual(decide(sight({ copies: 8 }), state({ target: 8 }), NOW, K), { target: 5, lowSince: null, reason: 'the limits are 1 to 5 copies' })
+  assert.equal(decide(sight({ copies: 1 }), state({ target: 1 }), NOW, { ...K, min: 2 }).target, 2)
+})
+
+test('one look reads the real queue and copies, asks the host, and remembers what it asked for', opts, async () => {
+  const asked: number[] = []
+  const host = async (n: number) => void asked.push(n)
+  const u = await users.create('+12025550951', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'scale1@mail.impulse.you' })
+  await beat({ running: 0, capacity: 4, calls: 0, draining: false }, 'copy-a')
+  // Quiet: the first look records the one copy that is running, and asks for nothing.
+  assert.match(await scaleOnce(host, new Date(), K), /^1 copies; 0 running, 0 waiting; no change$/)
+  assert.deepEqual(asked, [])
+  assert.deepEqual(await look(), { copies: 1, perCopy: 4, running: 0, waiting: 0, oldestMs: 0 })
+  await q(`UPDATE scaling SET changed_at = now() - interval '1 hour'`)
+
+  // Work arrives: the copy is full and ten replies from ten people are waiting.
+  await beat({ running: 4, capacity: 4, calls: 0, draining: false }, 'copy-a')
+  for (let i = 0; i < 10; i++) {
+    const p = await users.create(`+1202555096${i}`, { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: `scq${i}@mail.impulse.you` })
+    await jobs.add('agent_turn', p.id, {}, new Date(Date.now() - 30_000))
+  }
+  // Work that more copies would not help is not counted: a slow reply set for later, and a person's third task.
+  await jobs.add('agent_turn', u.id, { slow: true }, new Date(Date.now() + 300_000))
+  for (const id of ['t1', 't2']) await q(`INSERT INTO jobs (id, kind, user_id, payload, run_at, locked_at, heartbeat_at, locked_by, attempts) VALUES (gen_random_uuid(), 'task_run', $1, $2, now(), now(), now(), 'copy-a', 1)`, [u.id, JSON.stringify({ taskId: id })])
+  await jobs.add('task_run', u.id, { taskId: 't3' }, new Date(Date.now() - 60_000))
+  const seen = await look()
+  assert.deepEqual([seen.copies, seen.running, seen.waiting], [1, 4, 10])
+  assert.ok(seen.oldestMs >= 30_000)
+  const did = await scaleOnce(host, new Date(), K)
+  assert.match(did, /^1 -> 5 copies: more work than the copies can take/)
+  assert.deepEqual(asked, [5], 'fourteen jobs at a comfortable load on copies of four workers: five')
+  const [row] = await q<{ target: number; reason: string }>(`SELECT target, reason FROM scaling`)
+  assert.equal(row!.target, 5)
+
+  // A copy that is on its way out does not count as a copy.
+  await beat({ running: 1, capacity: 4, calls: 0, draining: true }, 'copy-old')
+  assert.equal((await look()).copies, 1)
+
+  // The host refuses: nothing is recorded as changed, and the next look tries again.
+  await q(`UPDATE scaling SET target = 1, changed_at = now() - interval '1 hour'`)
+  const refused = await scaleOnce(async () => { throw new Error('the host is down') }, new Date(), K)
+  assert.match(refused, /^wanted 5 copies .*the host refused: the host is down$/)
+  assert.equal((await q<{ target: number }>(`SELECT target FROM scaling`))[0]!.target, 1)
+})
+
+test('the quiet clock survives the copies being replaced, because it is kept in the database', opts, async () => {
+  const asked: number[] = []
+  const host = async (n: number) => void asked.push(n)
+  for (const id of ['copy-a', 'copy-b', 'copy-c']) await beat({ running: 0, capacity: 4, calls: 0, draining: false }, id)
+  await q(`INSERT INTO scaling (id, target, changed_at) VALUES ('app', 3, now() - interval '1 hour')`)
+  const t0 = new Date()
+  assert.match(await scaleOnce(host, t0, K), /no change/)
+  assert.ok((await q<{ low_since: Date | null }>(`SELECT low_since FROM scaling`))[0]!.low_since, 'the start of the quiet is written down')
+  // Nine minutes later, as if asked by a different copy: still waiting.
+  await scaleOnce(host, new Date(t0.getTime() + 9 * 60_000), K)
+  assert.deepEqual(asked, [])
+  // The copies kept saying they were alive in the meantime.
+  for (const id of ['copy-a', 'copy-b', 'copy-c']) await q(`UPDATE replicas SET heartbeat_at = $2 WHERE id = $1`, [id, new Date(t0.getTime() + 10 * 60_000)])
+  assert.match(await scaleOnce(host, new Date(t0.getTime() + 10 * 60_000 + 1000), K), /^3 -> 2 copies: quiet for 10 minutes/)
+  assert.deepEqual(asked, [2])
+})

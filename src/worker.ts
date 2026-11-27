@@ -145,6 +145,9 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
   let lastInitiative = 0
   let lastSweep = 0
   let lastBeat = 0
+  let lastScale = 0
+  let lastScaleLog = 0
+  const { scaleOnce, scalingOn } = await import('./autoscaler.ts')
   const { beat, leave, sweepReplicas } = await import('./replicas.ts')
   const { liveCalls } = await import('./voice/calls.ts')
   const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
@@ -170,6 +173,18 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
       if (await leading().catch(() => false)) {
         void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
         void sweepReplicas().catch((e) => console.error('[replica]', e))
+      }
+    }
+    if (now - lastScale > 30_000 && scalingOn()) {
+      lastScale = now
+      if (await leading().catch(() => false)) {
+        void scaleOnce().then((did) => {
+          // Changes are always logged; the steady state once every ten minutes.
+          if (did.includes('->') || did.includes('refused') || now - lastScaleLog > 10 * 60_000) {
+            lastScaleLog = now
+            console.log(`[scale] ${did}`)
+          }
+        }).catch((e) => console.error('[scale]', String(e).slice(0, 200)))
       }
     }
     if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
