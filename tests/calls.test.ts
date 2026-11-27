@@ -201,12 +201,12 @@ test('a caller without an account is told where to start and is not put through'
 test('calls from numbers without an account are answered only so often; past that a phone call is turned away and a WhatsApp call still answered', opts, async () => {
   const SAY = /<Say>This number is for people who use Impulse\./
   const BUSY = '<Response><Reject reason="busy"/></Response>'
+  process.env.IMPULSE_STRANGER_CALLS_PER_DAY = '3' // a total across all unknown numbers is off unless set
   // One unknown number: twice a day.
   assert.match((await ring('+12025550301')).xml, SAY)
   assert.match((await ring('+12025550301')).xml, SAY)
   assert.equal((await ring('+12025550301')).xml, BUSY)
-  // Many unknown numbers: a total for the day.
-  process.env.IMPULSE_STRANGER_CALLS_PER_DAY = '3'
+  // Many unknown numbers: the total for the day, when one is set.
   assert.match((await ring('+12025550302')).xml, SAY)
   assert.equal((await ring('+12025550303')).xml, BUSY, 'the day\'s total (two answered above, and this third) is reached')
   // WhatsApp counts calls a business does not pick up, so those are always answered.
@@ -413,6 +413,7 @@ test('Impulse dials the United States, India and the United Kingdom, and nothing
 test('each person, and Impulse as a whole, can place only so many calls a day', opts, async () => {
   const u = await person('+12025550114')
   process.env.IMPULSE_CALLS_PER_PERSON_PER_DAY = '2'
+  process.env.IMPULSE_CALLS_PER_DAY = '2' // a total across everyone is off unless set
   const call = await tool(u, 'call_business')
   const go = () => call.run({ phone: '+14155550125', purpose: 'Book a table', details: '2 people' })
   await go()
@@ -420,7 +421,6 @@ test('each person, and Impulse as a whole, can place only so many calls a day', 
   await assert.rejects(go(), /No call was placed: they have reached today's limit of 2 calls/)
   assert.equal(dialed.length, 2)
   const other = await person('+12025550115')
-  process.env.IMPULSE_CALLS_PER_DAY = '2'
   await assert.rejects((await tool(other, 'call_business')).run({ phone: '+14155550125', purpose: 'Book', details: 'x' }), /Impulse has reached its limit on calls for today/)
   assert.equal(dialed.length, 2, 'nothing more was dialed')
 })

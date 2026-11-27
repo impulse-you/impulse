@@ -321,6 +321,26 @@ async function readBody(req: IncomingMessage, limit = 5 * 1024 * 1024): Promise<
 }
 
 /**
+ * Counts requests that reached the app without coming through the edge, and logs the count once a minute
+ * (with a few of the paths). It is how to know when the edge can be made the only door: after the switch to
+ * Cloudflare, some resolvers keep sending people to the old address for a while, and closing the door on
+ * them refuses real traffic.
+ */
+const round = { n: 0, paths: new Set<string>(), timer: undefined as ReturnType<typeof setTimeout> | undefined }
+function roundTheEdge(path: string) {
+  if (!process.env.IMPULSE_EDGE_SECRET) return
+  round.n++
+  if (round.paths.size < 5) round.paths.add(path.split('/').slice(0, 4).join('/'))
+  round.timer ??= setTimeout(() => {
+    console.warn(`[edge] ${round.n} request(s) in the last minute did not come through the edge (${edgeOnly() ? 'refused' : 'served'}): ${[...round.paths].join(', ')}`)
+    round.n = 0
+    round.paths.clear()
+    round.timer = undefined
+  }, 60_000)
+  round.timer.unref?.()
+}
+
+/**
  * Headers every response carries, telling the browser what it must not do with our pages:
  * - only ever use HTTPS for this site;
  * - never guess a file's type (a text file that looks like a script is not run);
@@ -346,7 +366,10 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
   // Once the edge is the only door (IMPULSE_EDGE_ONLY=1), anything that came round it is refused before any
   // work is done. The host's own health check comes from inside and is let through.
-  if (edgeOnly() && !fromEdge(req.headers) && url.pathname !== '/health') return send(res, 403, 'Forbidden', 'text/plain')
+  if (!fromEdge(req.headers) && url.pathname !== '/health') {
+    roundTheEdge(url.pathname)
+    if (edgeOnly()) return send(res, 403, 'Forbidden', 'text/plain')
+  }
   try {
     const method = req.method ?? 'GET'
     const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)

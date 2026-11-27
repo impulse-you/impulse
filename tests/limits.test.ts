@@ -22,6 +22,7 @@ test('a counter allows up to its ceiling, then refuses until the window passes',
 test('the web API budget is per address, and the address comes from the proxy', () => {
   const t = 1_000_000
   let last = true
+  process.env.IMPULSE_API_PER_MINUTE = '120'
   for (let i = 0; i < 121; i++) last = apiAllowed('203.0.113.9', t)
   assert.equal(last, false)
   assert.equal(apiAllowed('203.0.113.10', t), true)
@@ -42,7 +43,9 @@ test('the web API budget is per address, and the address comes from the proxy', 
 test('sign-in codes are rationed by who asks, by number, and in total', opts, async () => {
   const { codeRefused } = await import('../src/safety/limits.ts')
   const ask = (addr: string, phone: string) => codeRefused(addr, phone).then((r) => r?.status ?? 200)
-  // One address: five an hour.
+  process.env.IMPULSE_CODES_PER_ADDRESS_PER_HOUR = '5'
+  process.env.IMPULSE_CODES_PER_DAY = '500' // a total across everyone is off unless set
+  // One address: five an hour here (twenty by default).
   const fromOne: number[] = []
   for (let i = 0; i < 6; i++) fromOne.push(await ask('203.0.113.20', `+1202555016${i}`))
   assert.deepEqual(fromOne, [200, 200, 200, 200, 200, 429])
@@ -53,15 +56,19 @@ test('sign-in codes are rationed by who asks, by number, and in total', opts, as
   // Everything together: the daily total.
   await q(`UPDATE limits SET count = 500 WHERE key = 'code:all'`)
   assert.equal(await ask('203.0.113.99', '+12025550171'), 503)
+  delete process.env.IMPULSE_CODES_PER_ADDRESS_PER_HOUR
+  delete process.env.IMPULSE_CODES_PER_DAY
+  delete process.env.IMPULSE_API_PER_MINUTE
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%'`)
 })
 
 test('a stranger gets the sign-up pointer once a day, not once per message', opts, async () => {
   const { handleInbound } = await import('../src/gateway/inbound.ts')
   const sms = new FakeChannel('sms')
+  process.env.IMPULSE_STRANGER_REPLIES_PER_DAY = '3' // a total across all unknown senders is off unless set
   for (const id of ['s1', 's2', 's3']) await handleInbound({ id, channel: 'sms', from: '+12025550151', threadId: '+12025550151', at: new Date(), kind: 'text', text: 'hello?' }, { channel: () => sms })
   assert.equal(sms.sent.length, 1)
-  // A flood from many unknown numbers: each would get one reply, so the replies have a total for the day too.
-  process.env.IMPULSE_STRANGER_REPLIES_PER_DAY = '3'
+  // Many unknown numbers: each gets one reply, up to the day's total when one is set.
   try {
     for (let i = 0; i < 6; i++) await handleInbound({ id: `f${i}`, channel: 'sms', from: `+1202555020${i}`, threadId: `+1202555020${i}`, at: new Date(), kind: 'text', text: 'hi' }, { channel: () => sms })
     assert.equal(sms.sent.length, 3, 'one earlier, two more, then the day\'s total is reached')
@@ -150,19 +157,54 @@ test('premium-rate, personal and offshore numbers are not called or texted; ordi
   for (const n of ['+19005551234', '+447012345678', '+18005551234', '+448451234567']) assert.equal(codeNumberRefused(n), 'Please use your own mobile number.', n)
   for (const n of ['+919800000100', '+14155550123', '+447400123456', '+97150123456', '+12025550199']) assert.equal(codeNumberRefused(n), undefined, n)
   assert.deepEqual(await codeRefused('203.0.113.50', '+19005551234'), { status: 400, message: 'Please use your own mobile number.' })
-  // A flood aimed at one country's numbers stops at that country's share, and other countries still get codes.
-  assert.deepEqual(['+919800000100', '+14155550123', 'junk'].map(callingCodeOf), ['91', '1', '?'])
-  await q(`DELETE FROM limits WHERE key LIKE 'code:%'`) // an earlier test used up the day's total
-  process.env.IMPULSE_CODES_PER_COUNTRY_PER_DAY = '2'
-  process.env.IMPULSE_CODES_PER_ADDRESS_PER_HOUR = '100'
-  process.env.IMPULSE_CODES_PER_ADDRESS_PER_DAY = '100'
+})
+
+test('text-pumping fraud is stopped by its pattern, not by a ceiling on sign-ups', opts, async () => {
+  const { codeRefused, codeEntered, ceilings } = await import('../src/safety/limits.ts')
+  const { setChannels } = await import('../src/gateway/channels.ts')
+  setChannels({ get: () => undefined })
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%' OR key LIKE 'alert:%'`)
+  assert.equal(ceilings.codesPerDay(), Infinity, 'no total on codes unless one is set')
+  const from = (i: number) => `203.0.113.${i % 250}`
+  // Real sign-ups: scattered numbers from many networks, as many as come. None is refused.
+  for (let i = 0; i < 80; i++) assert.equal(await codeRefused(`198.51.${i}.7`, `+9198${String(10000000 + i * 7919).slice(-8)}`), undefined, `sign-up ${i}`)
+  // Fraud walks through consecutive numbers: a block of a thousand gets 30 codes a day, whatever networks ask.
+  process.env.IMPULSE_CODES_PER_BLOCK_PER_DAY = '30'
+  const block: number[] = []
+  for (let i = 0; i < 32; i++) block.push((await codeRefused(from(i), `+99890123${String(4000 + i)}`))?.status ?? 200)
+  assert.deepEqual([block.slice(0, 30).every((x) => x === 200), block[30], block[31]], [true, 429, 429])
+  assert.equal(await codeRefused('203.0.113.9', '+998901239999'), undefined, 'the next block is not affected')
+
+  // The breaker: a country where codes are sent and almost never entered is paused; one where they are entered is not.
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%'`)
+  process.env.IMPULSE_CODE_BREAKER_AFTER = '20'
+  process.env.IMPULSE_CODES_PER_BLOCK_PER_DAY = '1000'
   try {
-    assert.equal(await codeRefused('203.0.113.51', '+998901234501'), undefined)
-    assert.equal(await codeRefused('203.0.113.51', '+998901234502'), undefined)
-    assert.equal((await codeRefused('203.0.113.51', '+998901234503'))?.status, 429)
-    assert.equal(await codeRefused('203.0.113.51', '+919800000177'), undefined)
+    for (let i = 0; i < 20; i++) assert.equal(await codeRefused(`192.0.2.${i}`, `+2126${String(10000000 + i * 104729).slice(-8)}`), undefined)
+    assert.equal((await codeRefused('192.0.2.200', '+212612345678'))?.status, 503, 'twenty sent to +212, none entered: paused')
+    // India, same volume, but people enter their codes.
+    for (let i = 0; i < 20; i++) {
+      const n = `+9197${String(10000000 + i * 104729).slice(-8)}`
+      assert.equal(await codeRefused(`192.0.3.${i}`, n), undefined)
+      if (i % 2 === 0) await codeEntered(n)
+    }
+    assert.equal(await codeRefused('192.0.3.200', '+919712345678'), undefined, 'half were entered: nothing is paused')
   } finally {
-    for (const k of ['IMPULSE_CODES_PER_COUNTRY_PER_DAY', 'IMPULSE_CODES_PER_ADDRESS_PER_HOUR', 'IMPULSE_CODES_PER_ADDRESS_PER_DAY']) delete process.env[k]
+    for (const k of ['IMPULSE_CODE_BREAKER_AFTER', 'IMPULSE_CODES_PER_BLOCK_PER_DAY']) delete process.env[k]
+    await q(`DELETE FROM limits WHERE key LIKE 'code:%'`)
   }
+})
+
+test('limits count a whole IPv6 connection, not each of its addresses', async () => {
+  const { network, clientAddress } = await import('../src/safety/limits.ts')
+  assert.equal(network('203.0.113.9'), '203.0.113.9', 'an IPv4 address is its own network')
+  assert.equal(network('2405:201:2020:b8d1:1111:2222:3333:4444'), '2405:201:2020:b8d1::/64')
+  assert.equal(network('2405:201:2020:b8d1::1'), '2405:201:2020:b8d1::/64', 'another address on the same connection is the same visitor')
+  assert.equal(network('2405:0201:2020:b8d1:ffff:ffff:ffff:ffff'), '2405:201:2020:b8d1::/64')
+  assert.notEqual(network('2405:201:2020:b8d2::1'), network('2405:201:2020:b8d1::1'), 'a different connection is not')
+  assert.equal(network('2001:db8::1'), '2001:db8:0:0::/64')
+  assert.equal(network('::ffff:203.0.113.9'), '203.0.113.9')
+  assert.equal(network(''), '')
+  assert.equal(clientAddress({ 'x-real-ip': '2405:201:2020:b8d1:aaaa:bbbb:cccc:dddd' }), '2405:201:2020:b8d1::/64')
 })
 

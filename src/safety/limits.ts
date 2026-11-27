@@ -1,5 +1,11 @@
 // Abuse limits. Anything an outsider can trigger that costs money or sends a message is counted here
-// and refused past a ceiling: sign-in texts, replies to strangers, wakes from incoming mail, group
+// and refused past a ceiling.
+//
+// The limits are aimed at one actor, not at how big Impulse may get (the owner's decision, 2026-11-28: it
+// is meant to take on a great many people a day, and only fraud should be stopped). So every limit here is
+// per phone number, per person, per network or per block of numbers, or is a breaker that trips on a pattern
+// only fraud makes. Ceilings on a total across everyone exist only as switches that are off unless set.
+// Covered: sign-in texts, replies to strangers, wakes from incoming mail, group
 // chat turns. Counters live in Postgres so they hold across restarts and several servers. The web
 // API also has a per-address limit kept in memory, since it is checked on every request.
 import { callingCodeOf, codeNumberRefused } from './numbers.ts'
@@ -15,7 +21,7 @@ const DAY = 24 * HOUR
  * The window starts with the first event and resets once it has passed.
  */
 export async function allow(key: string, max: number, windowMs: number): Promise<boolean> {
-  if (process.env.IMPULSE_LIMITS === '0') return true
+  if (process.env.IMPULSE_LIMITS === '0' || !Number.isFinite(max)) return true
   const rows = await orm().execute(sql`
     INSERT INTO limits (key, count, reset_at) VALUES (${key}, 1, now() + ${`${Math.round(windowMs / 1000)} seconds`}::interval)
     ON CONFLICT (key) DO UPDATE SET
@@ -42,19 +48,28 @@ const num = (name: string, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
+/** A ceiling on a total across everyone: off (no limit) unless the variable is set to a number. */
+const total = (name: string) => {
+  const n = Number(process.env[name])
+  return Number.isFinite(n) && n > 0 ? n : Infinity
+}
+
 /** The ceilings. Each can be changed with an environment variable of the same name. */
 export const ceilings = {
   /** Sign-in codes to one phone number per day (each is a paid text). */
   codesPerPhonePerDay: () => num('IMPULSE_CODES_PER_PHONE_PER_DAY', 6),
-  /** Sign-in codes asked for from one internet address per hour, and per day. */
-  codesPerAddressPerHour: () => num('IMPULSE_CODES_PER_ADDRESS_PER_HOUR', 5),
-  codesPerAddressPerDay: () => num('IMPULSE_CODES_PER_ADDRESS_PER_DAY', 15),
-  /** Sign-in codes sent to numbers of one country (by calling code) per day, so a flood aimed at one country's numbers cannot use up everyone's. */
-  codesPerCountryPerDay: () => num('IMPULSE_CODES_PER_COUNTRY_PER_DAY', 200),
-  /** Sign-in codes sent in total per day: the ceiling on what a flood of sign-ups can cost. */
-  codesPerDay: () => num('IMPULSE_CODES_PER_DAY', 500),
+  /** Sign-in codes asked for from one network per hour, and per day. Generous on purpose: many phone networks put thousands of real people behind one address. */
+  codesPerAddressPerHour: () => num('IMPULSE_CODES_PER_ADDRESS_PER_HOUR', 20),
+  codesPerAddressPerDay: () => num('IMPULSE_CODES_PER_ADDRESS_PER_DAY', 60),
+  /** Sign-in codes to one block of a thousand consecutive numbers per day. Text-pumping fraud walks through consecutive numbers; real sign-ups are scattered. */
+  codesPerBlockPerDay: () => num('IMPULSE_CODES_PER_BLOCK_PER_DAY', 30),
+  /** The breaker on one country's codes: once this many were sent in the hour, at least this share must have been entered, or codes to that country pause. Real people enter their code; pumped numbers never do. */
+  codeBreakerAfter: () => num('IMPULSE_CODE_BREAKER_AFTER', 150),
+  codeBreakerShare: () => num('IMPULSE_CODE_BREAKER_SHARE', 0.08),
+  /** Sign-in codes sent in total per day. Off unless set. */
+  codesPerDay: () => total('IMPULSE_CODES_PER_DAY'),
   /** Wrong sign-in codes from one internet address per hour. */
-  wrongCodesPerAddressPerHour: () => num('IMPULSE_WRONG_CODES_PER_ADDRESS_PER_HOUR', 20),
+  wrongCodesPerAddressPerHour: () => num('IMPULSE_WRONG_CODES_PER_ADDRESS_PER_HOUR', 60),
   /** Times a day the agent is woken by mail from other people to one person's Impulse address. */
   mailWakesPerDay: () => num('IMPULSE_MAIL_WAKES_PER_DAY', 20),
   /** ...and by mail from one sender. */
@@ -63,9 +78,9 @@ export const ceilings = {
   groupTurnsPerDay: () => num('IMPULSE_GROUP_TURNS_PER_DAY', 60),
   /** Largest attachment kept, in megabytes. */
   attachmentMb: () => num('IMPULSE_ATTACHMENT_MB', 25),
-  /** Calls Impulse places for one person in a day (to a business, or to the person), and in total. Voice minutes are billed outside the model allowance. */
+  /** Calls Impulse places for one person in a day (to a business, or to the person). The total across everyone is off unless set. */
   callsPerPersonPerDay: () => num('IMPULSE_CALLS_PER_PERSON_PER_DAY', 10),
-  callsPerDay: () => num('IMPULSE_CALLS_PER_DAY', 200),
+  callsPerDay: () => total('IMPULSE_CALLS_PER_DAY'),
   /** Calls one person may make to Impulse in a day. */
   callsInPerPersonPerDay: () => num('IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 20),
   /** Minutes of calls one person may have in a day, in and out together. Like the chat allowance, it resets at their midnight. */
@@ -75,21 +90,21 @@ export const ceilings = {
   /** Emails one person's Impulse address may send in a day, and to how many different addresses: an assistant writes to a few businesses, a spammer to hundreds. */
   emailsOutPerPersonPerDay: () => num('IMPULSE_EMAILS_OUT_PER_PERSON_PER_DAY', 30),
   emailRecipientsPerPersonPerDay: () => num('IMPULSE_EMAIL_RECIPIENTS_PER_PERSON_PER_DAY', 12),
-  /** Emails all Impulse addresses together may send in a day: what protects the sending domain's standing. */
-  emailsOutPerDay: () => num('IMPULSE_EMAILS_OUT_PER_DAY', 1500),
+  /** Emails all Impulse addresses together may send in a day. Off unless set. */
+  emailsOutPerDay: () => total('IMPULSE_EMAILS_OUT_PER_DAY'),
   /** Commands one person's tasks may run on their cloud computer in a day. */
   commandsPerPersonPerDay: () => num('IMPULSE_COMMANDS_PER_PERSON_PER_DAY', 400),
   /** Tasks one person may start in a day. */
   tasksPerPersonPerDay: () => num('IMPULSE_TASKS_PER_PERSON_PER_DAY', 80),
-  /** Replies to people without an account, in total per day: each is a paid text on SMS, and a flood of unknown senders would otherwise cost one reply each. */
-  strangerRepliesPerDay: () => num('IMPULSE_STRANGER_REPLIES_PER_DAY', 300),
-  /** Phone calls from one number without an account that are answered in a day, and from all such numbers. Past it a phone call is turned away, which costs nothing. */
+  /** Replies to people without an account, in total per day. Off unless set: someone writing before they have signed up is a person about to join, and each sender gets one reply a day anyway. */
+  strangerRepliesPerDay: () => total('IMPULSE_STRANGER_REPLIES_PER_DAY'),
+  /** Phone calls from one number without an account that are answered in a day. Past it the call is turned away, which costs nothing. The total across all such numbers is off unless set. */
   strangerCallsPerCallerPerDay: () => num('IMPULSE_STRANGER_CALLS_PER_CALLER_PER_DAY', 2),
-  strangerCallsPerDay: () => num('IMPULSE_STRANGER_CALLS_PER_DAY', 300),
+  strangerCallsPerDay: () => total('IMPULSE_STRANGER_CALLS_PER_DAY'),
   /** Call-audio connections that have not yet named their call. Real ones do so at once; a flood of idle ones is refused. */
-  unclaimedSockets: () => num('IMPULSE_UNCLAIMED_SOCKETS', 200),
+  unclaimedSockets: () => num('IMPULSE_UNCLAIMED_SOCKETS', 2000),
   /** Requests a minute to the web API from one internet address. */
-  apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 120),
+  apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 600),
 }
 
 export const windows = { HOUR, DAY }
@@ -100,18 +115,37 @@ export const windows = { HOUR, DAY }
  */
 export async function codeRefused(address: string, phone: string): Promise<{ status: number; message: string } | undefined> {
   const tooMany = { status: 429, message: 'Too many codes requested. Please try again later.' }
+  const later = { status: 503, message: "We can't send codes right now. Please try again in a little while." }
   if (address && !(await allow(`code:addr:h:${address}`, ceilings.codesPerAddressPerHour(), HOUR))) return tooMany
   if (address && !(await allow(`code:addr:d:${address}`, ceilings.codesPerAddressPerDay(), DAY))) return tooMany
   const no = codeNumberRefused(phone)
   if (no) return { status: 400, message: no }
   if (!(await allow(`code:phone:${phone}`, ceilings.codesPerPhonePerDay(), DAY))) return tooMany
-  if (!(await allow(`code:cc:${callingCodeOf(phone)}`, ceilings.codesPerCountryPerDay(), DAY))) return tooMany
+  // A thousand consecutive numbers: fraud walks through them, real people do not live next door to each other.
+  const digits = phone.replace(/\D/g, '')
+  if (digits.length > 6 && !(await allow(`code:block:${digits.slice(0, -3)}`, ceilings.codesPerBlockPerDay(), DAY))) {
+    void alert(`codes:block:${digits.slice(0, -3)}`, `sign-in codes to the block of numbers +${digits.slice(0, -3)}xxx reached ${ceilings.codesPerBlockPerDay()} today and are paused for that block. This is what text-pumping fraud looks like.`)
+    return tooMany
+  }
+  // One country: lots of codes sent and almost none entered is fraud, whatever addresses it comes from.
+  const cc = callingCodeOf(phone)
+  const sent = await used(`code:sent:${cc}`)
+  if (sent >= ceilings.codeBreakerAfter() && (await used(`code:entered:${cc}`)) / sent < ceilings.codeBreakerShare()) {
+    void alert(`codes:country:${cc}`, `sign-in codes to +${cc} numbers are paused for up to an hour: ${sent} were sent in the last hour and fewer than ${Math.round(ceilings.codeBreakerShare() * 100)}% were entered. Real sign-ups enter their code; this pattern is text-pumping fraud.`)
+    return later
+  }
   if (!(await allow('code:all', ceilings.codesPerDay(), DAY))) {
     console.error('[limits] the daily ceiling on sign-in codes was reached; no more are sent today')
-    return { status: 503, message: "We can't send codes right now. Please try again tomorrow." }
+    return later
   }
+  await allow(`code:sent:${cc}`, Number.MAX_SAFE_INTEGER, HOUR)
   return undefined
 }
+
+/** A sign-in code was entered correctly: counted for its country, against the codes sent there. */
+export const codeEntered = (phone: string) => allow(`code:entered:${callingCodeOf(phone)}`, Number.MAX_SAFE_INTEGER, HOUR).then(() => undefined, () => undefined)
+
+const alert = async (key: string, text: string) => (await import('./alerts.ts')).alertOwner(key, text)
 
 // ---- Per-address limit for the web API (in memory) --------------------------
 
@@ -158,7 +192,24 @@ export const edgeOnly = () => process.env.IMPULSE_EDGE_ONLY === '1' && !!process
 export function clientAddress(headers: Record<string, string | string[] | undefined>, socketAddress?: string): string {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim()
   const viaCloudflare = fromEdge(headers) ? one(headers['cf-connecting-ip']) : undefined
-  return viaCloudflare || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || ''
+  return network(viaCloudflare || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || '')
+}
+
+/**
+ * The network an address belongs to, which is what limits are counted against. An IPv4 address is its own
+ * network. An IPv6 address is not: one home or phone connection is given a whole /64, about 18 billion
+ * billion addresses, so someone counting per address could look like a new visitor on every request. The
+ * first four groups name the connection.
+ */
+export function network(address: string): string {
+  if (!address.includes(':')) return address
+  const mapped = address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i)
+  if (mapped) return mapped[1]!
+  const [head = '', tail = ''] = address.toLowerCase().split('::')
+  const h = head ? head.split(':') : []
+  const t = address.includes('::') ? (tail ? tail.split(':') : []) : []
+  const groups = address.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`
 }
 
 /**
