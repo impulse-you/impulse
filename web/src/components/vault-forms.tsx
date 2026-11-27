@@ -6,6 +6,7 @@ import { Lock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
+import { reason } from '@/components/ui/toast'
 
 export type Kind = 'login' | 'card' | 'personal'
 export interface Saved {
@@ -21,13 +22,14 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
   const [error, setError] = useState<string>()
   const bind = (k: string) => ({ value: f[k] ?? '', onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) })
   const submit = async () => {
+    if (busy) return
     setBusy(true)
     setError(undefined)
     try {
       const { label = '', sites = '', ...fields } = f
       await onSave({ label, sites: sites.split(/[\s,]+/).filter(Boolean), fields })
     } catch (e) {
-      setError((e as Error).message)
+      setError(reason(e))
     } finally {
       setBusy(false)
     }
@@ -50,8 +52,8 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
           {totp ? (
             <Field label="Authenticator setup key" hint="The key (or otpauth:// link) shown when you set up two-factor sign-in."><Input {...bind('totp_secret')} placeholder="JBSW Y3DP EHPK 3PXP" /></Field>
           ) : (
-            <button type="button" className="flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink" onClick={() => setTotp(true)}>
-              <Plus className="size-4" /> Add authenticator
+            <button type="button" className="-mx-2 flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-ink-soft hover:text-ink" onClick={() => setTotp(true)}>
+              <Plus className="size-4" aria-hidden /> Add authenticator
             </button>
           )}
         </>
@@ -73,7 +75,7 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
           <Field label="Full name"><Input autoComplete="name" {...bind('name')} /></Field>
           <Field label="Date of birth"><Input type="date" autoComplete="bday" {...bind('date_of_birth')} /></Field>
           <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
-          <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" />
+          <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" aria-label="Address, second line (optional)" />
           <div className="grid grid-cols-2 gap-3">
             <Field label="City"><Input autoComplete="address-level2" {...bind('city')} /></Field>
             <Field label="State"><Input autoComplete="address-level1" {...bind('state')} /></Field>
@@ -84,8 +86,8 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
         </>
       )}
       <ErrorText>{error}</ErrorText>
-      <Button type="submit" size="lg" className="w-full" disabled={busy}>
-        {busy ? <Spinner /> : <Lock />} {submitLabel}
+      <Button type="submit" size="lg" className="w-full" aria-busy={busy}>
+        {busy ? <Spinner /> : <Lock aria-hidden />} {submitLabel}
       </Button>
       <p className="text-center text-xs text-ink-faint">Encrypted in your vault. Impulse uses it for you without ever seeing it.</p>
     </form>

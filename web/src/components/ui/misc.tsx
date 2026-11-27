@@ -3,42 +3,67 @@ import * as SwitchP from '@radix-ui/react-switch'
 import * as ProgressP from '@radix-ui/react-progress'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
 
+/** An on/off switch. Off is drawn dark enough to be seen as a control, not a smudge. */
 export function Switch(props: React.ComponentProps<typeof SwitchP.Root>) {
   return (
-    <SwitchP.Root {...props} className={cn('relative h-6 w-10 rounded-full bg-line transition-colors data-[state=checked]:bg-ink disabled:opacity-50', props.className)}>
-      <SwitchP.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
+    <SwitchP.Root {...props} className={cn('relative h-7 w-12 shrink-0 rounded-full bg-field transition-colors data-[state=checked]:bg-ink disabled:opacity-50', props.className)}>
+      <SwitchP.Thumb className="block size-6 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />
     </SwitchP.Root>
   )
 }
 
-export function Progress({ value }: { value: number }) {
+/** A bar showing how much of something is used. `label` says what, for anyone not looking at it. */
+export function Progress({ value, label }: { value: number; label: string }) {
+  const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0))
   return (
-    <ProgressP.Root value={value} className="h-2 w-full overflow-hidden rounded-full bg-mist">
-      <ProgressP.Indicator className="h-full bg-ink transition-transform" style={{ transform: `translateX(-${100 - value}%)` }} />
+    <ProgressP.Root value={v} aria-label={label} className="h-2 w-full overflow-hidden rounded-full bg-mist">
+      <ProgressP.Indicator className="h-full bg-ink transition-transform" style={{ transform: `translateX(-${100 - v}%)` }} />
     </ProgressP.Root>
   )
 }
 
-export const MenuRoot = Menu.Root
+/** A menu that leaves the rest of the page as it is (it does not hide it from screen readers while open). */
+export function MenuRoot(props: React.ComponentProps<typeof Menu.Root>) {
+  return <Menu.Root modal={false} {...props} />
+}
 export const MenuTrigger = Menu.Trigger
-export function MenuContent({ children }: { children: React.ReactNode }) {
+/** `within` keeps the menu inside a part of the page (the header, say) for screen readers that list page regions. */
+export function MenuContent({ children, within }: { children: React.ReactNode; within?: HTMLElement | null }) {
   return (
-    <Menu.Portal>
-      <Menu.Content align="end" sideOffset={8} className="z-50 min-w-48 rounded-xl border border-line bg-white p-1 shadow-lg">
+    <Menu.Portal container={within ?? undefined}>
+      <Menu.Content align="end" sideOffset={8} className="z-50 min-w-48 rounded-xl border border-line bg-white p-1 shadow-lg animate-[rise-in_120ms_ease-out]">
         {children}
       </Menu.Content>
     </Menu.Portal>
   )
 }
 export function MenuItem({ className, ...props }: React.ComponentProps<typeof Menu.Item>) {
-  return <Menu.Item {...props} className={cn('flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-mist', className)} />
+  return <Menu.Item {...props} className={cn('flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-mist', className)} />
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <span className={cn('inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent', className)} aria-label="Loading" />
+  return <span role="status" aria-label="Loading" className={cn('inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent', className)} />
 }
 
-export function ErrorText({ children }: { children?: React.ReactNode }) {
-  return children ? <p role="alert" className="text-sm text-bad">{children}</p> : null
+/** An error beside the thing that failed. It is read out as soon as it appears. */
+export function ErrorText({ children, id }: { children?: React.ReactNode; id?: string }) {
+  return children ? (
+    <p role="alert" id={id} className="text-sm text-bad">
+      {children}
+    </p>
+  ) : null
+}
+
+/** Something could not be loaded: say so, and offer to try again. */
+export function LoadError({ what, retry, busy }: { what: string; retry: () => void; busy?: boolean }) {
+  return (
+    <div role="alert" className="rounded-2xl border border-line bg-white px-4 py-8 text-center">
+      <p className="text-sm text-ink-soft">Couldn't load {what}. Check your connection and try again.</p>
+      <Button size="sm" variant="outline" className="mt-4" onClick={retry} aria-busy={busy}>
+        {busy ? 'Trying…' : 'Try again'}
+      </Button>
+    </div>
+  )
 }

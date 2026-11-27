@@ -7,7 +7,10 @@
 @theme {
   --color-ink: #16171a;
   --color-ink-soft: #55575d;
-  --color-ink-faint: #9a9ca1;
+  /* Small print and placeholders. Dark enough to read: 5.1 to 1 on paper, 4.7 to 1 on mist (4.5 is the floor). */
+  --color-ink-faint: #696b71;
+  /* The edge of a field or an off switch: 3 to 1 against white, so the control can be found without colour or guesswork. */
+  --color-field: #8e9095;
   --color-paper: #fbfbfa;
   --color-mist: #f2f2f0;
   --color-line: #e6e6e4;
@@ -25,6 +28,43 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: color-mix(in srgb, var(--color-ink) 15%, transparent); }
+
+/*
+ * Keyboard focus is always plain to see: a solid ring in the ink colour, on everything that can take focus.
+ * Fields draw their own (a dark border), so they opt out of this one.
+ */
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+:is(input, select, textarea):focus-visible { outline: none; }
+/* A heading given focus when the page changes (so a screen reader starts there) shows no ring. */
+h1[tabindex="-1"]:focus { outline: none; }
+
+/* The link a keyboard user meets first: past the menu, straight to the page. Out of sight until focused. */
+.skip-link {
+  position: fixed;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 100;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  padding: 0.6rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.skip-link:focus { top: 0.75rem; }
+
+/* Anyone who has asked their device for less motion gets none here: no slides, spins or fades. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 /*
  * Phones zoom the page in when a text field whose text is under 16px gets focus (iOS Safari does it
@@ -57,4 +97,15 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; }
+}
+
+/* Popups ease in, briefly. */
+@keyframes pop-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(0.98); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
 }

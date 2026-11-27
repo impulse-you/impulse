@@ -2,6 +2,8 @@
 // Charts are plain inline SVG: one blue for a single series, a light-to-dark blue ramp for retention.
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { PageSkeleton } from '@/components/shell'
+import { useTitle } from '@/lib/page'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -178,7 +180,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
           <h3 className="font-serif text-xl">{d.name ?? 'No name yet'}</h3>
           <p className="mt-0.5 text-sm text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}</p>
         </div>
-        <button onClick={onClose} className="rounded-full border border-line px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
+        <button onClick={onClose} className="min-h-9 rounded-full border border-field px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Tile label="Joined" value={<span className="text-xl">{when(d.joined)}</span>} note={`First message: ${when(d.firstMessage)}`} />
@@ -207,7 +209,7 @@ function People() {
   const rows = list.data?.people ?? []
   return (
     <Panel title="People" note="Pick someone to see how they use Impulse. Figures only: no message text, and phone numbers are masked.">
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-ink/40" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-field bg-white px-3 text-sm outline-none focus:border-ink/40" />
       {open ? <div className="mb-4"><Person id={open} onClose={() => setOpen(undefined)} /></div> : null}
       <div className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -215,7 +217,7 @@ function People() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} onClick={() => setOpen(r.id)} className={cn('cursor-pointer border-t border-line hover:bg-mist/60', open === r.id && 'bg-mist')}>
-                <td className="whitespace-nowrap py-1.5 pr-3"><button className="text-left font-medium underline-offset-2 hover:underline" onClick={() => setOpen(r.id)}>{r.name ?? 'No name yet'}</button><span className="ml-2 text-ink-faint">{r.phone}</span></td>
+                <td className="whitespace-nowrap py-1.5 pr-3"><button className="-my-1 min-h-8 text-left font-medium underline-offset-2 hover:underline" onClick={() => setOpen(r.id)}>{r.name ?? 'No name yet'}</button><span className="ml-2 text-ink-faint">{r.phone}</span></td>
                 <td className="whitespace-nowrap pr-3 text-ink-soft">{STATUS[r.status] ?? r.status}</td><td className="whitespace-nowrap pr-3">{when(r.joined)}</td><td className="whitespace-nowrap pr-3">{when(r.lastActive)}</td>
                 <td className="pl-4 text-right">{r.messages30}</td><td className="pl-4 text-right">{r.activeDays30}</td><td className="pl-4 text-right">{r.tasks}</td><td className="pl-4 text-right">{r.connectors}</td><td className="pl-4 text-right">${r.usd30}</td>
               </tr>
@@ -229,11 +231,12 @@ function People() {
 }
 
 export function Admin() {
+  useTitle('Dashboard')
   const [days, setDays] = useState(30)
   const m = useQuery({ queryKey: ['admin', days], queryFn: () => api<Metrics>(`/admin/metrics?days=${days}`), retry: false, refetchInterval: 60_000 })
-  if (m.isError) return <p className="py-10 text-ink-soft">This page isn't available.</p>
+  if (m.isError) return <div><h1 className="font-serif text-3xl">Dashboard</h1><p className="py-6 text-ink-soft">This page isn't available.</p></div>
   const d = m.data
-  if (!d) return null
+  if (!d) return <PageSkeleton />
   const series = (k: 'active' | 'signups' | 'messages' | 'usd') => d.daily.map((r) => ({ day: r.day, v: r[k] }))
   return (
     <div className="space-y-6">
@@ -244,7 +247,7 @@ export function Admin() {
         </div>
         <div className="flex rounded-full border border-line bg-white p-0.5 text-sm" role="group" aria-label="Period">
           {[30, 90, 180].map((n) => (
-            <button key={n} onClick={() => setDays(n)} className={cn('rounded-full px-3 py-1', days === n ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink')} aria-pressed={days === n}>{n} days</button>
+            <button key={n} onClick={() => setDays(n)} className={cn('min-h-8 rounded-full px-3 py-1', days === n ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink')} aria-pressed={days === n}>{n} days</button>
           ))}
         </div>
       </div>

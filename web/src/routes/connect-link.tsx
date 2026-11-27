@@ -5,7 +5,8 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
-import { AuthShell, useMe } from '@/components/shell'
+import { AuthShell, AuthSkeleton, signedOut, useMe } from '@/components/shell'
+import { useTitle } from '@/lib/page'
 import { Button } from '@/components/ui/button'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 
@@ -17,14 +18,15 @@ export function ConnectLink() {
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  if (link.isLoading || me.isLoading) return null
+  useTitle('Connect')
+  if (link.isLoading || me.isLoading) return <AuthSkeleton />
   if (link.isError) return <AuthShell title="This link has expired" subtitle="Ask for a new one." children={null} />
   const first = link.data!.name.split(' ')[0]
-  if (sent) return <AuthShell title="Request sent" subtitle={`${first}'s Impulse will ask them. You'll hear from yours when they accept.`}><CheckCircle2 className="size-10 text-good" /></AuthShell>
-  if (me.isError)
+  if (sent) return <AuthShell title="Request sent" subtitle={`${first}'s Impulse will ask them. You'll hear from yours when they accept.`}><CheckCircle2 className="size-10 text-good" aria-hidden /></AuthShell>
+  if (signedOut(me.error))
     return (
       <AuthShell title={`Connect with ${first}`} subtitle={`So your Impulse and ${first}'s can coordinate: find times, share plans, pass messages. Each of you decides what the other may see.`}>
-        <Button size="lg" className="w-full" onClick={() => navigate({ to: '/signin', search: { next: `/c/${token}` } })}>
+        <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/signin', search: { next: `/c/${token}` } })}>
           Sign in or sign up to continue
         </Button>
       </AuthShell>
@@ -36,9 +38,12 @@ export function ConnectLink() {
         <Button
           size="lg"
           className="w-full"
-          disabled={busy || link.data!.self}
+          disabled={link.data!.self}
+          aria-busy={busy}
           onClick={async () => {
+            if (busy) return
             setBusy(true)
+            setError(undefined)
             try {
               await api(`/c/${token}`, {})
               setSent(true)

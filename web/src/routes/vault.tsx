@@ -6,7 +6,11 @@ import { CreditCard, KeyRound, Bot, Plus, Trash2, UserRound } from 'lucide-react
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
+import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
+import { LoadError } from '@/components/ui/misc'
+import { attempt, toast } from '@/components/ui/toast'
+import { RowsSkeleton } from '@/components/shell'
+import { useTitle } from '@/lib/page'
 import { VaultForm, type Kind } from '@/components/vault-forms'
 
 interface Item {
@@ -25,17 +29,21 @@ const SECTIONS = [
 ] as const
 
 export function Vault() {
+  useTitle('Vault')
   const qc = useQueryClient()
   const items = useQuery({ queryKey: ['vault'], queryFn: () => api<{ items: Item[] }>('/vault') })
   const [open, setOpen] = useState<Kind>()
+  const [removing, setRemoving] = useState<Item>()
   return (
     <div className="space-y-10">
       <div>
         <h1 className="font-serif text-3xl">Vault</h1>
-        <p className="mt-1 text-ink-soft">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
+        <p className="mt-1 leading-relaxed text-ink-soft">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
       </div>
+      {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
       {SECTIONS.map((s) => {
         const list = (items.data?.items ?? []).filter((i) => i.section === s.id)
+        const what = s.id === 'login' ? 'a login' : s.id === 'card' ? 'a card' : 'personal info'
         return (
           <Section
             key={s.id}
@@ -45,15 +53,16 @@ export function Vault() {
               s.id === 'agent' ? undefined : (
                 <Dialog open={open === s.id} onOpenChange={(o) => setOpen(o ? (s.id as Kind) : undefined)}>
                   <DialogTrigger asChild>
-                    <Button size="sm" variant="outline"><Plus /> Add</Button>
+                    <Button size="sm" variant="outline" aria-label={`Add ${what}`}><Plus aria-hidden /> Add</Button>
                   </DialogTrigger>
-                  <DialogContent title={`Add ${s.id === 'login' ? 'a login' : s.id === 'card' ? 'a card' : 'personal info'}`}>
+                  <DialogContent title={`Add ${what}`}>
                     <VaultForm
                       kind={s.id as Kind}
                       onSave={async (v) => {
                         await api('/vault', { section: s.id, ...v })
                         await qc.invalidateQueries({ queryKey: ['vault'] })
                         setOpen(undefined)
+                        toast('Saved to your vault')
                       }}
                     />
                   </DialogContent>
@@ -61,20 +70,13 @@ export function Vault() {
               )
             }
           >
-            {list.length ? (
+            {!items.data && !items.isError ? (
+              <RowsSkeleton rows={1} bare />
+            ) : list.length ? (
               list.map((i) => (
-                <Row key={i.id} title={<span className="flex items-center gap-2"><s.icon className="size-4 text-ink-faint" />{i.label}</span>} detail={i.hint ?? i.sites.join(', ')}>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Delete ${i.label}`}
-                    onClick={async () => {
-                      if (!confirm(`Delete ${i.label}?`)) return
-                      await api(`/vault/${i.id}`, undefined, 'DELETE')
-                      await qc.invalidateQueries({ queryKey: ['vault'] })
-                    }}
-                  >
-                    <Trash2 />
+                <Row key={i.id} title={<span className="flex items-center gap-2"><s.icon className="size-4 shrink-0 text-ink-faint" aria-hidden />{i.label}</span>} detail={i.hint ?? i.sites.join(', ')}>
+                  <Button size="icon" variant="ghost" className="size-10" aria-label={`Delete ${i.label}`} onClick={() => setRemoving(i)}>
+                    <Trash2 aria-hidden />
                   </Button>
                 </Row>
               ))
@@ -84,6 +86,16 @@ export function Vault() {
           </Section>
         )
       })}
+      <Confirm
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(undefined)}
+        title={`Delete ${removing?.label ?? 'this'}?`}
+        description="It is removed from your vault, and Impulse can no longer use it. This can't be undone."
+        action="Delete"
+        onConfirm={async () => {
+          if (removing && (await attempt(() => api(`/vault/${removing.id}`, undefined, 'DELETE'), 'Deleted'))) await qc.invalidateQueries({ queryKey: ['vault'] })
+        }}
+      />
     </div>
   )
 }

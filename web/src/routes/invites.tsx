@@ -6,7 +6,8 @@ import { Check, Copy } from 'lucide-react'
 import { api } from '@/lib/api'
 import { DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/misc'
+import { LoadError, Progress } from '@/components/ui/misc'
+import { attempt } from '@/components/ui/toast'
 
 export function InvitesDialog() {
   const q = useQuery({ queryKey: ['invites'], queryFn: () => api<{ link: string; used: number; total: number; open?: boolean }>('/invites') })
@@ -21,24 +22,32 @@ export function InvitesDialog() {
               <span>{d.used} used</span>
               <span className="text-ink-soft">{d.total - d.used} left</span>
             </div>
-            <Progress value={(d.used / d.total) * 100} />
+            <Progress value={d.total ? (d.used / d.total) * 100 : 0} label={`Invites used: ${d.used} of ${d.total}`} />
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-1.5 pl-3">
             <span className="flex-1 truncate text-sm">{d.link}</span>
             <Button
               size="sm"
-              onClick={async () => {
-                await navigator.clipboard.writeText(d.link)
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              }}
+              onClick={() =>
+                void attempt(async () => {
+                  await navigator.clipboard.writeText(d.link)
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                }, 'Invite link copied')
+              }
             >
-              {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy link'}
+              {copied ? <Check aria-hidden /> : <Copy aria-hidden />} {copied ? 'Copied' : 'Copy link'}
             </Button>
           </div>
         </div>
+      ) : q.isError ? (
+        <LoadError what="your invites" retry={() => void q.refetch()} busy={q.isFetching} />
       ) : (
-        <div className="h-20" />
+        <div role="status" aria-busy="true" className="space-y-4">
+          <span className="sr-only">Loading</span>
+          <div className="skeleton h-2 w-full" />
+          <div className="skeleton h-11 w-full rounded-xl" />
+        </div>
       )}
     </DialogContent>
   )

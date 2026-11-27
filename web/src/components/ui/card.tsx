@@ -5,13 +5,17 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return <div className={cn('rounded-2xl border border-line bg-white', className)} {...props} />
 }
 
+/** A titled group of rows. The group is named by its heading. */
 export function Section({ title, description, action, children }: { title: string; description?: string; action?: React.ReactNode; children: React.ReactNode }) {
+  const id = React.useId()
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" aria-labelledby={id}>
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h2 className="font-serif text-xl">{title}</h2>
-          {description ? <p className="text-sm text-ink-soft">{description}</p> : null}
+          <h2 id={id} className="font-serif text-xl">
+            {title}
+          </h2>
+          {description ? <p className="text-sm leading-relaxed text-ink-soft">{description}</p> : null}
         </div>
         {action}
       </div>
@@ -20,14 +24,20 @@ export function Section({ title, description, action, children }: { title: strin
   )
 }
 
-export function Row({ title, detail, children }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode }) {
+/**
+ * One line of a card: what it is, a detail under it, and its control on the right. The detail wraps onto as
+ * many lines as it needs (it used to be cut off with "…" on a phone, mid-sentence). A value that should stay
+ * on one line, like a link, asks for `clip`. With `stack`, the control drops below the text on a narrow
+ * screen, for controls too wide to sit beside it (a form being edited).
+ */
+export function Row({ title, detail, children, clip, stack }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; clip?: boolean; stack?: boolean }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
+    <div className={cn('flex min-h-14 justify-between gap-x-4 gap-y-3 px-4 py-3', stack ? 'flex-col sm:flex-row sm:items-center' : 'items-center')}>
+      <div className="min-w-0 flex-1">
         <div className="text-[15px] font-medium">{title}</div>
-        {detail ? <div className="truncate text-sm text-ink-soft">{detail}</div> : null}
+        {detail ? <div className={cn('text-sm leading-relaxed text-ink-soft', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      {children ? <div className={cn('flex shrink-0 items-center gap-2', stack && 'max-sm:w-full')}>{children}</div> : null}
     </div>
   )
 }
