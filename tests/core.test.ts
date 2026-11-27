@@ -368,3 +368,22 @@ test('which message brought which file is kept, shown in the conversation, and s
   assert.match(all, /whatsapp \| Q1 plan\.pptx .* with: Here is the Q1 deck/)
   assert.doesNotMatch(String(await tool.run({ search: 'invoice' })), /Q1 plan/)
 })
+
+test('a message that arrives mid-turn is read before the reply goes out, and handled with this turn', async () => {
+  await wipe()
+  const { agentTurn } = await import('../src/agent/turn.ts')
+  const u = await users.create('+12025550189', { country: 'IN', timeZone: 'UTC', status: 'active', agentEmail: 'steer1@mail.impulse.you' })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w1', kind: 'text', text: 'Order one pack of wafers' })
+  const notes: Array<string | undefined> = []
+  await agentTurn(u.id, new Date(), (async (o: { interject?: (tool: string) => Promise<string | undefined> }) => {
+    notes.push(await o.interject!('web_search')) // not a speaking tool: nothing to catch up on
+    await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w2', kind: 'text', text: 'Actually make it two packs' })
+    notes.push(await o.interject!('send_message')) // about to reply: the new message comes first
+    notes.push(await o.interject!('send_message')) // already read: the reply can go now
+    return { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }
+  }) as never)
+  assert.equal(notes[0], undefined)
+  assert.match(notes[1]!, /they sent a new message[\s\S]*Actually make it two packs[\s\S]*one reply that covers everything/)
+  assert.equal(notes[2], undefined)
+  assert.equal((await events.pending(u.id)).length, 0, 'the mid-turn message is handled with this turn, not answered again')
+})

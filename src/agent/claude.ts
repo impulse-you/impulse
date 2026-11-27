@@ -93,6 +93,11 @@ export interface RunOptions {
   guard?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>
   /** Anthropic-run tools (web search), passed as-is; their results come back inside the response. */
   serverTools?: Array<Record<string, unknown>>
+  /**
+   * Checks just before a tool runs whether something new should be read first (a message that arrived
+   * mid-turn). A returned note holds the call back: the tool doesn't run and the agent reads the note instead.
+   */
+  interject?: (tool: string) => Promise<string | undefined>
   /** Stop the loop early, after the tool calls of the current turn (e.g. the agent ended its turn). */
   shouldStop?: () => boolean
 }
@@ -185,6 +190,11 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       try {
         if (!tool) throw new Error(`unknown tool ${block.name}`)
         if (repeats >= 6) throw new Error(`Not run: you have called ${block.name} with the same input ${repeats} times in a row. Do something different, or finish and say what is blocking you.`)
+        const held = await o.interject?.(block.name)
+        if (held) {
+          results.push({ type: 'tool_result', tool_use_id: block.id, content: held })
+          continue
+        }
         const blocked = await o.guard?.(block.name, block.input as Record<string, unknown>)
         if (blocked) throw new Error(`Blocked by the safety monitor: ${blocked}. Ask the person if this is really what they want.`)
         const out = await tool.run(block.input as Record<string, unknown>)
