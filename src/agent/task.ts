@@ -81,16 +81,20 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
 export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
-let browserFactory: ((userId: string) => Promise<BrowserLease>) | undefined
+let browserFactory: ((userId: string, keepCountry?: boolean) => Promise<BrowserLease>) | undefined
 /** Scenario runs drive a local Chromium instead of the person's E2B browser. */
-export function setBrowserFactory(f: ((userId: string) => Promise<BrowserLease>) | undefined) {
+export function setBrowserFactory(f: ((userId: string, keepCountry?: boolean) => Promise<BrowserLease>) | undefined) {
   browserFactory = f
 }
 
-async function acquireBrowser(userId: string): Promise<BrowserLease> {
-  if (browserFactory) return browserFactory(userId)
+/**
+ * The person's browser for a task. A new task starts in their own country; a resumed one finds the browser
+ * where it left it (`keepCountry`), which may be abroad, half-way through something.
+ */
+async function acquireBrowser(userId: string, keepCountry = false): Promise<BrowserLease> {
+  if (browserFactory) return browserFactory(userId, keepCountry)
   try {
-    return await e2b().browser(userId)
+    return await e2b().browser(userId, { keepCountry })
   } catch (err) {
     if (!/already leased/.test(String(err))) throw err
     const [fork] = await e2b().forkBrowsers(userId, 1)
@@ -137,7 +141,10 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   /** Writes where the task is paused, so a resumed run (maybe in a fresh browser) can pick up. */
   const savePlace = async (waitingFor: string) => {
     const where = session.open ? (await session.page()).url() : ''
-    await tasks.note(task.id, `[paused${where ? ` at ${where}` : ''}] waiting for: ${waitingFor}`)
+    // Abroad: say so, since the resumed run finds the browser still there.
+    const at = session.where?.() ?? {}
+    const abroad = at.country && at.home && at.country !== at.home ? `, browser online from ${at.country}` : ''
+    await tasks.note(task.id, `[paused${where ? ` at ${where}` : ''}${abroad}] waiting for: ${waitingFor}`)
   }
   const tools: Tool[] = [
     ...guarded,
@@ -401,7 +408,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   const user = await users.byId(task.userId)
   if (!user) return
   const s: RunState = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
-  const session = openSession(() => acquireBrowser(user.id))
+  const session = openSession(() => acquireBrowser(user.id, !!resume))
   const beat = setInterval(() => {
     void heartbeat()
     void tasks.byId(task.id).then((t) => {

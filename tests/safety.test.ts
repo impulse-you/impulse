@@ -56,6 +56,14 @@ test('a page that fails at the network level is tried once more after the addres
   const tools = Object.fromEntries(browserTools(session, { userId: 'u' }).map((t) => [t.name, t]))
   assert.match(String(await tools.browser_open!.run({ url: 'https://shop.example/' })), /Shop/)
   assert.deepEqual([loads, checks], [2, 1])
+  // An address that answers the check but still cannot load the page (slow, half-working): a fresh one is
+  // taken, and the page is tried a third time.
+  let tries = 0
+  let fresh = 0
+  const slow = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { if (++tries < 3) throw new Error('page.goto: net::ERR_TIMED_OUT at https://shop.example/'); return null } : bound(t, k)) })
+  const tools3 = Object.fromEntries(browserTools({ ...session, page: async () => slow, checkAddress: async () => false, freshAddress: async () => (fresh++, { moved: true, country: 'BR' }) }, { userId: 'u' }).map((t) => [t.name, t]))
+  assert.match(String(await tools3.browser_open!.run({ url: 'https://shop.example/' })), /Shop/)
+  assert.deepEqual([tries, fresh], [3, 1])
   // A site's own failure is not retried, and the address is left alone.
   const down = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { throw new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://nope.example/') } : bound(t, k)) })
   const tools2 = Object.fromEntries(browserTools({ ...session, page: async () => down }, { userId: 'u' }).map((t) => [t.name, t]))

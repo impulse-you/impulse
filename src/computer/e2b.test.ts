@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
-import { proxyFor } from './egress.ts'
+import { homeCountry, proxyFor } from './egress.ts'
 
 // A stand-in for E2B that records what was asked of it.
 function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
@@ -12,6 +12,10 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
   const killed = new Set<string>()
   /** The proxy username each sandbox goes online through. */
   const proxies = new Map<string, string>()
+  /** How many times each sandbox's Chrome was restarted: its DevTools address changes each time. */
+  const restarts = new Map<string, number>()
+  /** Whether each sandbox has the Chrome policy file. */
+  const policy = new Set<string>()
   const warnings: string[] = []
   let n = 0
   let clock = 1_000_000
@@ -25,6 +29,12 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     commands: {
       run: async (cmd, o) => {
         log.push(`run ${id}${o?.background ? ' bg' : ''} ${cmd.split(' ')[0]}`)
+        if (cmd.startsWith('cat /etc/opt/chrome/policies')) return { stdout: policy.has(id) ? '{"QuicAllowed":false,"WebRtcIPHandlingPolicy":"disable_non_proxied_udp"}' : '', stderr: '', exitCode: 0 }
+        if (cmd.includes('pkill -TERM')) {
+          restarts.set(id, (restarts.get(id) ?? 0) + 1)
+          if (cmd.includes('impulse.json')) policy.add(id)
+          log.push(`restart ${id}`)
+        }
         // The address check: answers as the proxy the sandbox is on would.
         if (cmd.startsWith('cd /tmp && rm -f .ex1')) {
           const name = proxies.get(id) ?? ''
@@ -77,6 +87,9 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     },
     // A fork carries its source's metadata, and here is listed first, so a
     // metadata search alone could mistake it for the primary.
+    async proxyOf(id) {
+      return proxies.get(id)
+    },
     async setProxy(id, proxy) {
       proxies.set(id, proxy.username ?? '')
       log.push(`proxy ${id} ${proxy.username}`)
@@ -85,6 +98,8 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
       return Array.from({ length: o.count as number }, (_, i) => {
         if (i === 1) return new Error('no capacity')
         const fid = `fork${++n}`
+        if (proxies.has(id)) proxies.set(fid, proxies.get(id)!)
+        if (policy.has(id)) policy.add(fid)
         const copy = new Map([[fid, { metadata: sandboxes.get(id)!.metadata, opts: {} }], ...sandboxes])
         sandboxes.clear()
         for (const [k, v] of copy) sandboxes.set(k, v)
@@ -95,22 +110,25 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
   const cdpCalls: Array<{ host: string; token: string | undefined }> = []
   const resolveCdp = async (host: string, token: string | undefined) => {
     cdpCalls.push({ host, token })
-    return { wsEndpoint: `wss://${host}/devtools/browser/x`, headers: trafficHeaders(token) }
+    const id = host.replace(/^\d+-/, '').replace(/\.e2b\.app$/, '')
+    return { wsEndpoint: `wss://${host}/devtools/browser/x${restarts.get(id) || ''}`, headers: trafficHeaders(token) }
   }
   const profiles = new MemoryProfileStore()
-  const machines = new E2BMachines({
+  const mk = () => new E2BMachines({
     apiKey: 'k',
     api,
     resolveCdp,
     profiles,
     now: () => clock,
+    sleep: async () => {},
     warn: (m) => void warnings.push(m),
-    cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async () => {} },
+    cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async (cdp, c) => void log.push(`cookies ${c.length} -> ${cdp.wsEndpoint.split('/').pop()}`) },
     ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh) } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
-  return { api, log, sandboxes, cdpCalls, profiles, machines, warnings, advance: (ms: number) => (clock += ms) }
+  const machines = mk()
+  return { api, log, sandboxes, cdpCalls, profiles, machines, mk, proxies, warnings, advance: (ms: number) => (clock += ms) }
 }
 
 test('the first use creates a private, auto-pausing sandbox; later uses reconnect to it', async () => {
@@ -270,7 +288,7 @@ test('user ids that could not be metadata are refused', async () => {
   await assert.rejects(f.machines.ensure('', 'computer'), /bad user id/)
 })
 
-test('an address is held for half an hour, not a day, and a browser can move to a fresh one without a restart', async () => {
+test('an address is held for half an hour, not a day, and a browser can move to a fresh one, keeping its sign-ins', async () => {
   delete process.env.IMPULSE_EGRESS_MINUTES
   const p = proxyFor('user-1', 'IN', 'socks5h://user:pw@gate.example:7000')!
   assert.equal(p.username, 'user-country-in-session-user1-sessionduration-30')
@@ -281,8 +299,10 @@ test('an address is held for half an hour, not a day, and a browser can move to 
   const lease = await machines.browser('u1')
   assert.match(String((sandboxes.get(lease.sandboxId)!.opts.network as { egressProxy: { username: string } }).egressProxy.username), /-session-u1-sessionduration-30$/)
   advance(1000)
-  assert.equal(await lease.freshAddress(), true)
-  assert.ok(log.some((l) => l.startsWith(`run ${lease.sandboxId} pkill`)), 'Chrome is restarted, ending connections on the old address')
+  const was = lease.cdp.wsEndpoint
+  assert.deepEqual(await lease.freshAddress(), { moved: true, country: 'IN' })
+  assert.notEqual(lease.cdp.wsEndpoint, was, 'Chrome was restarted, ending connections on the old address, and is found again')
+  assert.match(log.at(-1)!, /^cookies 1 -> x2$/, 'its live cookies were put back into the new Chrome')
   const moved = log.filter((l) => l.startsWith('proxy '))
   assert.equal(moved.length, 1)
   assert.match(moved[0]!, new RegExp(`^proxy ${lease.sandboxId} user-country-in-session-u1[a-z0-9]+-sessionduration-30$`))
@@ -297,31 +317,95 @@ test('a browser that goes through a proxy is made to send nothing around it, bef
   const lease = await withProxy.machines.browser('u1')
   const runs = withProxy.log.filter((l) => l.startsWith(`run ${lease.sandboxId}`))
   assert.ok(runs.some((l) => l.endsWith(' f=/etc/opt/chrome/policies/managed/impulse.json;')), `the policy is put in place: ${runs.join(' | ')}`)
+  assert.ok(withProxy.log.includes('cookies 1 -> x1'), 'the restart that applies it carries the cookies over, so a just-restored sign-in is not lost')
+  assert.match(lease.cdp.wsEndpoint, /x1$/, 'the lease points at the restarted Chrome')
   await lease.release()
+  // The policy is there now: the next lease restarts nothing.
+  const again = await withProxy.machines.browser('u1')
+  assert.equal(withProxy.log.filter((l) => l.startsWith('restart ')).length, 1)
+  await again.release()
   const without = fakeE2B()
   const plain = await without.machines.browser('u1')
   assert.ok(!without.log.some((l) => l.includes('impulse.json')), 'no proxy, nothing to protect')
   await plain.release()
 })
 
-test('a task can move the browser to the country a site serves, and the next task starts back home', async () => {
-  const { machines, log, advance } = fakeE2B({ proxy: true })
-  const first = await machines.browser('u1')
-  advance(1000)
-  assert.equal(await first.freshAddress('US'), true)
-  assert.match(log.filter((l) => l.startsWith('proxy ')).at(-1)!, /-country-us-session-u1[a-z0-9]+-/)
+test('a task can move the browser to the country a site serves; a resumed task stays there; a new task starts back home', async () => {
+  const f = fakeE2B({ proxy: true })
+  const moves = () => f.log.filter((l) => l.startsWith('proxy '))
+  const first = await f.machines.browser('u1')
+  assert.deepEqual([first.country, first.home], ['IN', 'IN'])
+  f.advance(1000)
+  assert.deepEqual(await first.freshAddress('US'), { moved: true, country: 'US' })
+  assert.match(moves().at(-1)!, /-country-us-session-u1[a-z0-9]+-/)
+  assert.equal(first.country, 'US')
   await first.release()
-  const before = log.filter((l) => l.startsWith('proxy ')).length
-  advance(1000)
-  const next = await machines.browser('u1')
-  const moves = log.filter((l) => l.startsWith('proxy ')).slice(before)
-  assert.equal(moves.length, 1, 'moved once, back home')
-  assert.match(moves[0]!, /-country-in-session-/)
+
+  // The task paused for the person's answer and is resumed: by a new process, as after a deploy. The browser
+  // is still in the US, on the page it was waiting on: no move, no restart.
+  const before = [moves().length, f.log.filter((l) => l.startsWith('restart ')).length]
+  const resumed = await f.mk().browser('u1', { keepCountry: true })
+  assert.deepEqual([resumed.country, resumed.home], ['US', 'IN'])
+  assert.deepEqual([moves().length, f.log.filter((l) => l.startsWith('restart ')).length], before)
+  await resumed.release()
+
+  // A new task: back home, also from a new process, which only knows what the sandbox itself says.
+  f.advance(1000)
+  const next = await f.mk().browser('u1')
+  assert.equal(moves().length, before[0]! + 1, 'moved once')
+  assert.match(moves().at(-1)!, /-country-in-session-/)
+  assert.equal(next.country, 'IN')
   await next.release()
   // Already home: no move.
-  const third = await machines.browser('u1')
-  assert.equal(log.filter((l) => l.startsWith('proxy ')).length, before + 1)
-  await third.release()
+  await (await f.machines.browser('u1')).release()
+  assert.equal(moves().length, before[0]! + 1)
+})
+
+test('a move is checked before the browser is put on it, and a bad one leaves the browser online where it was', async () => {
+  // Not a country: nothing is sent to the proxy, which would leave the browser with no internet.
+  const f = fakeE2B({ proxy: true })
+  const lease = await f.machines.browser('u1')
+  const n = f.log.filter((l) => l.startsWith('proxy ')).length
+  assert.deepEqual(await lease.freshAddress('ZZ'), { moved: false, country: 'IN', why: '"ZZ" is not a country code' })
+  assert.deepEqual(await lease.freshAddress('India'), { moved: false, country: 'IN', why: '"India" is not a country code' })
+  assert.equal(f.log.filter((l) => l.startsWith('proxy ')).length, n)
+  f.advance(1000)
+  assert.deepEqual(await lease.freshAddress('uk'), { moved: true, country: 'GB' }, 'UK is taken as GB')
+  await lease.release()
+
+  // A real country where no address works: three are tried, then the browser goes back to its own country.
+  const g = fakeE2B({ proxy: true, exit: (name) => ({ alive: !/-country-jp-/.test(name), country: 'IN' }) })
+  const l2 = await g.machines.browser('u1')
+  const restarts = g.log.filter((l) => l.startsWith('restart ')).length
+  g.advance(1000)
+  assert.deepEqual(await l2.freshAddress('JP'), { moved: false, country: 'IN', why: 'no working address could be had in JP' })
+  assert.match(g.proxies.get(l2.sandboxId)!, /-country-in-session-u1[a-z0-9]+b-/, 'back online in India, on a fresh address')
+  assert.equal(g.log.filter((l) => l.startsWith('restart ')).length, restarts, 'Chrome was not restarted for a move that did not happen')
+  assert.equal(l2.country, 'IN')
+  await l2.release()
+})
+
+test('a second task running alongside one that is abroad starts in the person\'s own country', async () => {
+  const f = fakeE2B({ proxy: true })
+  const first = await f.machines.browser('u1')
+  f.advance(1000)
+  await first.freshAddress('US')
+  f.advance(1000)
+  const [fork] = await f.machines.forkBrowsers('u1', 1)
+  assert.equal(fork!.country, 'IN')
+  assert.match(f.proxies.get(fork!.sandboxId)!, /-country-in-/)
+  assert.match(f.proxies.get(first.sandboxId)!, /-country-us-/, 'the first task is not disturbed')
+  await fork!.release()
+  await first.release()
+})
+
+test('country codes are checked before they reach the proxy', async () => {
+  const { countryCode, countryOfProxy } = await import('./e2b.ts')
+  assert.deepEqual(['in', 'US', ' gb ', 'UK', 'ae'].map(countryCode), ['IN', 'US', 'GB', 'GB', 'AE'])
+  assert.deepEqual(['ZZ', 'India', '', 'U', 'USA', null, undefined].map(countryCode), Array(7).fill(undefined))
+  assert.equal(countryOfProxy('user-abc-country-in-session-x-sessionduration-30'), 'IN')
+  assert.equal(countryOfProxy('plain-user'), undefined)
+  assert.equal(countryOfProxy(undefined), undefined)
 })
 
 test('a dead address is replaced before the browser is handed over; a working one is left alone', async () => {
@@ -385,5 +469,17 @@ test('the address check\'s output is read whatever the sites answered', async ()
   assert.deepEqual(parseExit('codes 0 28 28 \n@@\n{"error":{"title":"Rate limit exceeded"}}\n@@\n'), { alive: true }, 'reachable, but it did not say where')
   assert.deepEqual(parseExit('codes 35 35 35 \n@@\n\n@@\n'), { alive: false })
   assert.deepEqual(parseExit(''), { alive: true }, 'a check that printed nothing is not evidence of a dead address')
+})
+
+test('a person\'s home country is the one on their account, else their phone number\'s, else the US', () => {
+  assert.equal(homeCountry({ country: 'in', phone: '+12025550100' }), 'IN', 'the account wins: someone living in India with a US number')
+  assert.equal(homeCountry({ country: 'UK' }), 'GB')
+  assert.equal(homeCountry({ country: null, phone: '+919800000100' }), 'IN')
+  assert.equal(homeCountry({ phone: '+447400123456' }), 'GB')
+  assert.equal(homeCountry({ phone: '+447911123456' }), 'GB', 'a Guernsey number counts as the UK')
+  assert.equal(homeCountry({ phone: '+971501234567' }), 'AE')
+  assert.equal(homeCountry({ country: '', phone: 'not a number' }), 'US')
+  assert.equal(homeCountry(undefined), 'US')
+  assert.match(proxyFor('u1', 'UK', 'socks5h://user:pw@gate.example:7000')!.username!, /-country-gb-/)
 })
 

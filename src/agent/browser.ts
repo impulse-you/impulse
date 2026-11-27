@@ -6,7 +6,7 @@
 // scrubbed, and screenshots mask the fields they were typed into.
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core'
 import { chromium } from 'playwright-core'
-import type { BrowserLease } from '../computer/e2b.ts'
+import type { BrowserLease, Move } from '../computer/e2b.ts'
 import type { Tool } from './claude.ts'
 import { putObject } from '../storage/r2.ts'
 import { randomUUID } from 'node:crypto'
@@ -21,8 +21,10 @@ export interface BrowserSession {
   close(): Promise<void>
   /** True once the browser has been opened in this run. */
   readonly open: boolean
-  /** Moves the browser to a different address, in `country` or else the person's own; false when that is not possible. */
-  freshAddress?(country?: string): Promise<boolean>
+  /** Moves the browser to a different address, in `country` or else where it is now. */
+  freshAddress?(country?: string): Promise<Move>
+  /** Where the browser goes online from now, and the person's own country (two letters), when known. */
+  where?(): { country?: string; home?: string }
   /** After a page failed to load: checks the browser's address and replaces it if dead. True when replaced. */
   checkAddress?(): Promise<boolean>
 }
@@ -38,9 +40,15 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     secretFields: [],
     screenshots: [],
     async page() {
-      if (current && !current.isClosed()) return current
+      if (current && !current.isClosed() && browser?.isConnected()) return current
       lease ??= await getLease()
-      browser ??= await chromium.connectOverCDP(lease.cdp.wsEndpoint, { headers: lease.cdp.headers })
+      // Chrome went away under us (it crashed, and its start loop brought it back): find it again.
+      if (browser && !browser.isConnected()) {
+        browser = ctx = current = undefined
+        s.secretFields = []
+        await lease.refresh()
+      }
+      browser ??= await chromium.connectOverCDP(lease.cdp.wsEndpoint, { headers: lease.cdp.headers, timeout: 60_000 })
       ctx ??= browser.contexts()[0] ?? (await browser.newContext())
       current = ctx.pages().at(-1) ?? (await ctx.newPage())
       return current
@@ -57,15 +65,21 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     async checkAddress() {
       return lease ? lease.checkAddress().catch(() => false) : false
     },
+    where() {
+      return { ...(lease?.country ? { country: lease.country } : {}), ...(lease?.home ? { home: lease.home } : {}) }
+    },
     async freshAddress(country?: string) {
       lease ??= await getLease()
       const was = current && !current.isClosed() ? current.url() : undefined
-      // Chrome restarts on the move: drop the old connection and reconnect, back on the same page.
+      const move = await lease.freshAddress(country)
+      if (!move.moved) return move
+      // Chrome restarted: drop the old connection and reconnect, back on the same page. Fields that held
+      // secrets are gone with the old page.
       await browser?.close().catch(() => {})
       browser = ctx = current = undefined
-      if (!(await lease.freshAddress(country))) return false
+      s.secretFields = []
       if (was && /^https?:/.test(was)) await (await s.page()).goto(was, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {})
-      return true
+      return move
     },
   }
   return s
@@ -108,8 +122,6 @@ export const NETWORK_ERROR = /net::ERR_(TIMED_OUT|CONNECTION_\w+|TUNNEL_CONNECTI
 
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
   let moves = 0
-  /** Where the browser goes online from, when not the person's home country. */
-  let country: string | undefined
   const settle = async (page: Page) => {
     await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {})
     await page.waitForTimeout(600)
@@ -120,8 +132,8 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
       description: 'Open a URL in the user\'s browser (already signed in to the sites they use). Returns the page outline.',
       input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'], additionalProperties: false },
       async run(i) {
-        const page = await session.page()
         session.secretFields = []
+        let page = await session.page()
         const go = () => page.goto(String(i.url), { waitUntil: 'domcontentloaded', timeout: 45_000 })
         try {
           await go()
@@ -130,7 +142,15 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
           // one is replaced) and try once more.
           if (!NETWORK_ERROR.test(String(err))) throw err
           await session.checkAddress?.()
-          await go()
+          try {
+            await go()
+          } catch (again) {
+            // Still no connection through an address that answers the check: a slow or half-working one.
+            // Take a fresh address in the same country and try a last time.
+            if (!NETWORK_ERROR.test(String(again)) || !session.freshAddress || !(await session.freshAddress()).moved) throw again
+            page = await session.page()
+            await go()
+          }
         }
         await settle(page)
         return outline(page, session.secrets)
@@ -256,15 +276,15 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
             input_schema: { type: 'object', properties: { country: { type: 'string', description: 'Two-letter country code. Leave out to stay in the current country with a fresh address.' } }, additionalProperties: false },
             async run(i) {
               const asked = typeof i.country === 'string' && i.country.trim() ? i.country.trim().toUpperCase() : undefined
-              if (asked && !/^[A-Z]{2}$/.test(asked)) return 'Give the country as a two-letter code, such as IN, US or GB.'
-              if (asked && asked === country) return `The browser already goes online from ${asked}.`
+              const at = session.where?.().country
+              if (asked && (asked === at || (asked === 'UK' && at === 'GB'))) return `The browser already goes online from ${at}.`
               if (moves >= 4) return 'The browser has moved four times in this task. Tell the person what is failing instead.'
               moves++
-              const to = asked ?? country
-              if (!(await session.freshAddress!(to))) return 'Not possible here: there is no proxy to change.'
-              country = to
+              const move = await session.freshAddress!(asked)
+              const now = move.country ?? "the person's home country"
+              if (!move.moved) return `The browser did not move: ${move.why ?? 'unknown reason'}. It still goes online from ${now}.`
               const page = await session.page()
-              return `The browser now goes online from a fresh address in ${to ?? "the person's home country"}. ${await outline(page, session.secrets, 6000)}`
+              return `The browser now goes online from a fresh address in ${now}. ${await outline(page, session.secrets, 6000)}`
             },
           } satisfies Tool,
         ]
