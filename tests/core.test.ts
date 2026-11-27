@@ -483,4 +483,9 @@ test('a task the assistant starts on its own is marked; one the person asked for
   await start({ ended: false, sent: 0, origin: 'reminder', userScheduled: true }).run({ title: 'c scheduled', instructions: 'Send the recap they asked for.' })
   const rows = await q<{ title: string; instructions: string }>(`SELECT title, instructions FROM tasks WHERE user_id = $1 ORDER BY title`, [u.id])
   assert.deepEqual(rows.map((r) => [r.title, r.instructions.includes(ON_ITS_OWN)]), [['a own', true], ['b asked', false], ['c scheduled', false]])
+  // The extra caution is given to the self-started task alone, never to an ordinary one or to the worker's standing instructions.
+  const { ON_ITS_OWN_RULES } = await import('../src/agent/policy.ts')
+  const { TASK_SYSTEM } = await import('../src/agent/prompts.ts')
+  assert.deepEqual(rows.map((r) => r.instructions.includes(ON_ITS_OWN_RULES)), [true, false, false])
+  assert.ok(!TASK_SYSTEM.includes('started by the assistant on its own'))
 })
