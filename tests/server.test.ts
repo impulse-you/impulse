@@ -110,3 +110,25 @@ test('every response tells the browser what it must not do with our pages; a rou
   assert.equal(page.headers.get('x-frame-options'), 'DENY')
 })
 
+test('once the edge is the only door, a request that came round it is refused; the health check and edge traffic are not', opts, async () => {
+  const saved = { secret: process.env.IMPULSE_EDGE_SECRET, only: process.env.IMPULSE_EDGE_ONLY }
+  process.env.IMPULSE_EDGE_SECRET = 'edge-secret-for-tests-0123456789'
+  try {
+    // With the secret set but the door not yet closed, everything is still served.
+    assert.equal((await fetch(`${base}/api/config`)).status, 200)
+    process.env.IMPULSE_EDGE_ONLY = '1'
+    const round = await fetch(`${base}/api/config`)
+    assert.equal(round.status, 403)
+    assert.equal(round.headers.get('x-frame-options'), 'DENY', 'a refusal still carries the headers')
+    assert.equal((await fetch(`${base}/api/config`, { headers: { 'x-impulse-edge': 'a-wrong-secret-of-the-same-size!' } })).status, 403)
+    assert.equal((await fetch(`${base}/api/webhooks/telegram`, { method: 'POST', body: '{}' })).status, 403, 'webhooks too: providers reach us through the edge')
+    assert.equal((await fetch(`${base}/health`)).status, 200, 'the host\'s own health check comes from inside')
+    assert.equal((await fetch(`${base}/api/config`, { headers: { 'x-impulse-edge': 'edge-secret-for-tests-0123456789' } })).status, 200)
+    // Without a secret configured, the switch alone closes nothing: a typo must not lock everyone out.
+    delete process.env.IMPULSE_EDGE_SECRET
+    assert.equal((await fetch(`${base}/api/config`)).status, 200)
+  } finally {
+    for (const [k, v] of [['IMPULSE_EDGE_SECRET', saved.secret], ['IMPULSE_EDGE_ONLY', saved.only]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  }
+})
+

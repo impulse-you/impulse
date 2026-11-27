@@ -3,6 +3,7 @@
 // chat turns. Counters live in Postgres so they hold across restarts and several servers. The web
 // API also has a per-address limit kept in memory, since it is checked on every request.
 import { callingCodeOf, codeNumberRefused } from './numbers.ts'
+import { timingSafeEqual } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 
@@ -130,18 +131,33 @@ export function apiAllowed(address: string, now = Date.now()): boolean {
 }
 
 /**
+ * Whether a request came through our own edge (Cloudflare). The edge adds a header carrying a secret only it
+ * and the app know (IMPULSE_EDGE_SECRET, set by a rule at the edge). Anything that reaches the app another
+ * way, such as straight to the host's own address, cannot have it.
+ */
+export function fromEdge(headers: Record<string, string | string[] | undefined>): boolean {
+  const secret = process.env.IMPULSE_EDGE_SECRET
+  const got = Array.isArray(headers['x-impulse-edge']) ? headers['x-impulse-edge'][0] : headers['x-impulse-edge']
+  if (!secret || !got || got.length !== secret.length) return false
+  return timingSafeEqual(Buffer.from(got), Buffer.from(secret))
+}
+
+/** With IMPULSE_EDGE_ONLY=1, requests that did not come through the edge are refused. */
+export const edgeOnly = () => process.env.IMPULSE_EDGE_ONLY === '1' && !!process.env.IMPULSE_EDGE_SECRET
+
+/**
  * The caller's internet address, as the proxy in front of us reports it. Every limit by address rests on
  * this, so it only reads headers that proxy sets itself.
  *
  * Railway's edge overwrites x-real-ip and x-forwarded-for with what it saw. It passes cf-connecting-ip
- * through untouched, so while Cloudflare is not in front, a visitor can send that header with any value: it
- * was trusted first, and a new made-up address per request walked past every per-address limit (measured on
- * production: 150 requests in a burst, none refused). It is believed only when IMPULSE_BEHIND_CLOUDFLARE=1,
- * which must be set only once Cloudflare proxies the site and nothing else can reach the app.
+ * through untouched, so a visitor can send that header with any value. It is believed only on a request that
+ * proves it came through our Cloudflare edge (see fromEdge), request by request. A switch for the whole app
+ * would be wrong either way round: on before Cloudflare is in front, the header is forgeable; off after, every
+ * visitor looks like one of a few Cloudflare addresses and they share one limit.
  */
 export function clientAddress(headers: Record<string, string | string[] | undefined>, socketAddress?: string): string {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim()
-  const viaCloudflare = process.env.IMPULSE_BEHIND_CLOUDFLARE === '1' ? one(headers['cf-connecting-ip']) : undefined
+  const viaCloudflare = fromEdge(headers) ? one(headers['cf-connecting-ip']) : undefined
   return viaCloudflare || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || ''
 }
 
