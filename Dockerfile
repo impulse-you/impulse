@@ -18,4 +18,6 @@ COPY drizzle ./drizzle
 COPY scripts/migrate.ts ./scripts/migrate.ts
 EXPOSE 3100
 # Run migrations, then the server (and, unless IMPULSE_WORKER=0, the worker in the same process).
-CMD ["sh", "-c", "node scripts/migrate.ts && node src/server.ts"]
+# `exec` makes the server the container's main process: without it the shell stays in front, the host's
+# request to stop (SIGTERM) goes to the shell and never reaches the server, and the server is killed mid-work.
+CMD ["sh", "-c", "node scripts/migrate.ts && exec node src/server.ts"]

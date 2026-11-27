@@ -18,6 +18,15 @@ if (process.argv.includes('--baseline')) {
   if (!done.length) await q(`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)`, [hash, first.when])
   console.log(`baseline ${first.tag} recorded`)
 }
-await migrate(drizzle(db()), { migrationsFolder: folder })
+// Several copies of the app can start at the same moment (a deploy with more than one copy), and each runs
+// this first. A lock lets one apply what is pending while the others wait and then find nothing to do.
+const lock = await db().connect()
+try {
+  await lock.query('SELECT pg_advisory_lock(7274001)')
+  await migrate(drizzle(db()), { migrationsFolder: folder })
+} finally {
+  await lock.query('SELECT pg_advisory_unlock(7274001)').catch(() => {})
+  lock.release()
+}
 console.log('migrations applied')
 await closeDb()
