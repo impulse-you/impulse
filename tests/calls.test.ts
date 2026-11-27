@@ -457,6 +457,48 @@ test('Impulse rings the person on WhatsApp when they use it and allow it, from i
   assert.match(((await events.take(u.id))[0]!.payload as { text: string }).text, /^\(said on a WhatsApp call\) Rebook me$/)
 })
 
+test('the permission to call can never be lost to unanswered calls: after one missed call Impulse stops ringing on WhatsApp until a call connects', opts, async () => {
+  const { whatsappRingAllowed } = await import('../src/voice/calls.ts')
+  const u = await onWhatsApp('+919800000477')
+  mayCall.add('919800000477')
+  const call = await tool(u, 'call_person')
+  const wa = () => dialed.filter((d) => d.To!.startsWith('sip:')).length
+  /** A WhatsApp call with them that connected, in the given direction, just now. */
+  const connected = (direction: 'in' | 'out') => q(`INSERT INTO calls (id, user_id, medium, direction, peer, status, started_at, ended_at) VALUES (gen_random_uuid(), $1, 'whatsapp', $2, '+919800000477', 'ended', now(), now())`, [u.id, direction])
+  await call.run({ reason: 'first' })
+  assert.equal(wa(), 1, 'the first urgent call goes to WhatsApp')
+  // Nobody picked up: the call stays as dialed. The next urgent call must not ring WhatsApp again.
+  await call.run({ reason: 'second' })
+  await call.run({ reason: 'third' })
+  assert.equal(wa(), 1, 'no second WhatsApp call after one that went unanswered')
+  assert.deepEqual(dialed.slice(1).map((d) => d.To), ['+919800000477', '+919800000477'], 'they are rung on their phone number instead')
+  assert.equal(await whatsappRingAllowed(u.id), false)
+  // They ring Impulse on WhatsApp: a call has connected, so WhatsApp calls are safe again.
+  await connected('in')
+  assert.equal(await whatsappRingAllowed(u.id), true)
+  await call.run({ reason: 'fourth' })
+  assert.equal(wa(), 2)
+  assert.equal(await whatsappRingAllowed(u.id), false, 'and it stops again when that one is missed too')
+})
+
+test('even on the strictest reading of WhatsApp\'s rule, a fourth unanswered call in a row is never placed', opts, async () => {
+  const { whatsappRingAllowed, MAX_UNANSWERED_IN_A_ROW } = await import('../src/voice/calls.ts')
+  assert.equal(MAX_UNANSWERED_IN_A_ROW, 3, 'WhatsApp revokes at four')
+  const u = await onWhatsApp('+919800000478')
+  const row = (direction: string, status: string, minutesAgo: number) => q(`INSERT INTO calls (id, user_id, medium, direction, peer, status, started_at) VALUES (gen_random_uuid(), $1, 'whatsapp', $2, '+919800000478', $3, now() - ($4::int * interval '1 minute'))`, [u.id, direction, status, minutesAgo])
+  // Three of ours went unanswered, each time after they had rung Impulse themselves in between.
+  await row('out', 'dialing', 60); await row('in', 'ended', 50)
+  await row('out', 'dialing', 40); await row('in', 'ended', 30)
+  await row('out', 'dialing', 20); await row('in', 'ended', 10)
+  assert.equal(await whatsappRingAllowed(u.id), false, 'their own calls may not count for WhatsApp, so a fourth is not risked')
+  // Only a call of ours that they answer clears it for certain.
+  await row('out', 'ended', 5)
+  assert.equal(await whatsappRingAllowed(u.id), true)
+  // A call the provider refused to place never reached WhatsApp, so it is not counted as unanswered.
+  await row('out', 'failed', 4)
+  assert.equal(await whatsappRingAllowed(u.id), true)
+})
+
 test('without their permission on WhatsApp, or without WhatsApp on their account, it rings their phone number instead', opts, async () => {
   const noPermission = await onWhatsApp('+919800000472')
   await (await tool(noPermission, 'call_person')).run({ reason: 'urgent' })
