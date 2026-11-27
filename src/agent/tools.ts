@@ -7,7 +7,7 @@ import type { Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
-import { putObject } from '../storage/r2.ts'
+import { getObject, putObject } from '../storage/r2.ts'
 import { inviteFor } from '../web/api.ts'
 import { orm } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
@@ -48,6 +48,19 @@ export function localToDate(s: string, timeZone: string): Date {
 
 /** Notes of one kind after which the agent is asked to tidy up. */
 export const MEMORY_TIDY_AT = 60
+
+/** Where a person's own files live in storage (each under <prefix>/<their id>/). */
+const OWN_PREFIXES = ['inbound', 'shots', 'images', 'files', 'voice']
+
+/** The original name of a file they sent, when it came with one. */
+async function fileName(userId: string, id: string): Promise<{ name?: string }> {
+  const url = id.startsWith('r2:') ? id : `r2:${id}`
+  for (const m of await messages.withFiles(userId, 80)) {
+    const a = ((m.meta as { attachments?: Array<{ url: string; name?: string }> } | null)?.attachments ?? []).find((x) => x.url === url)
+    if (a) return a.name ? { name: a.name } : {}
+  }
+  return {}
+}
 
 export function mainTools(user: User, state: TurnState): Tool[] {
   const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
@@ -90,13 +103,37 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_image',
-      description: 'Send an image or file to the person: a screenshot id from a task, or a public URL.',
-      input_schema: { type: 'object', properties: { screenshot_id: { type: 'string' }, url: { type: 'string' }, caption: { type: 'string' }, reply_to: { type: 'string' } }, additionalProperties: false },
+      description: 'Send files to the person: photos, screenshots, PDFs or documents. Use file_ids for files already stored for them: anything they sent you (attachment ids like r2:inbound/…), screenshots from tasks, images you made, files from tasks. When they ask for a file back, send the file itself, not a description of it. Or give a public url. Each file goes as its own message; the caption goes with the first.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          file_ids: { type: 'array', items: { type: 'string' }, description: 'Stored file ids, e.g. r2:inbound/… or a screenshot id. Up to 10.' },
+          screenshot_id: { type: 'string', description: 'One task screenshot id (same as a single file_ids entry).' },
+          url: { type: 'string', description: 'A public URL of an image or PDF.' },
+          caption: { type: 'string' },
+          reply_to: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
       async run(i) {
-        const url = i.screenshot_id ? mediaUrl(String(i.screenshot_id)) : str(i.url)
-        if (!url) throw new Error('Give screenshot_id or url.')
-        const mime = /\.pdf($|\?)/i.test(url) ? 'application/pdf' : 'image/png'
-        return sentText(await send({ kind: 'text', text: str(i.caption) ?? '', attachments: [{ url, mime }], ...(i.reply_to ? { replyTo: String(i.reply_to) } : {}) }))
+        const ids = [...(Array.isArray(i.file_ids) ? i.file_ids.map(String) : []), ...(i.screenshot_id ? [String(i.screenshot_id)] : [])].slice(0, 10)
+        type Out = { url: string; mime: string; name?: string }
+        const files: Out[] = []
+        for (const id of ids) {
+          const key = id.replace(/^r2:/, '')
+          // Only this person's own files: a signed link opens without a login, so another person's file must never get one.
+          if (!OWN_PREFIXES.some((p) => key.startsWith(`${p}/${user.id}/`))) throw new Error(`${id} is not one of their files.`)
+          const o = await getObject(key)
+          if (!o) throw new Error(`${id} is no longer stored.`)
+          files.push({ url: mediaUrl(key), mime: o.contentType || 'application/octet-stream', ...(await fileName(user.id, id)) })
+        }
+        if (str(i.url)) files.push({ url: str(i.url)!, mime: /\.pdf($|\?)/i.test(str(i.url)!) ? 'application/pdf' : 'image/png' })
+        if (!files.length) throw new Error('Give file_ids, screenshot_id or url.')
+        const sent: string[] = []
+        for (const [n, f] of files.entries()) {
+          sent.push(sentText(await send({ kind: 'text', text: n === 0 ? (str(i.caption) ?? '') : '', attachments: [f], ...(n === 0 && i.reply_to ? { replyTo: String(i.reply_to) } : {}) })))
+        }
+        return files.length === 1 ? sent[0]! : `Sent ${files.length} files. ${sent.join(' ')}`
       },
     },
     {
