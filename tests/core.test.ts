@@ -436,3 +436,25 @@ test('a reply to one photo of an album also tells the agent about the rest of th
   assert.match(ctx, /part of a set with 2 more files .*sofa-1\.jpg.*sofa-3\.jpg/)
   assert.doesNotMatch(ctx.slice(ctx.indexOf('## What just happened')), /unrelated\.jpg/, 'a photo sent ten minutes later is not part of the set')
 })
+
+test('a bare WhatsApp message is told about recent albums, since replies to albums carry no link', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const u = await users.create('+12025550193', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'album2@mail.impulse.you' })
+  const t0 = Date.now() - 2 * 3600_000
+  const photo = (id: string, name: string, at: number, body = '') =>
+    q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, provider_id, meta, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'text', $5, $2, $3, $4)`, [u.id, id, JSON.stringify({ attachments: [{ url: `r2:inbound/${u.id}/${name}`, mime: 'image/png', name }] }), new Date(at), body])
+  await photo('wamid.A', 'shot-1.png', t0, 'These are screenshots.')
+  await photo('wamid.B', 'shot-2.png', t0 + 900)
+  await photo('wamid.C', 'single.png', t0 + 3600_000)
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.R', kind: 'text', text: 'What is this?' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /may be a reply to one of their recent albums: .*2 files with "These are screenshots\.": shot-1\.png .*; shot-2\.png[\s\S]*Never guess silently\. There is one candidate[\s\S]*say plainly which photos/)
+  await photo('wamid.D', 'menu-1.png', t0 + 5400_000)
+  await photo('wamid.E', 'menu-2.png', t0 + 5401_000)
+  assert.match(await buildContext((await users.byId(u.id))!, await events.pending(u.id)), /more than one candidate, so ask which they mean/)
+  assert.doesNotMatch(ctx.slice(ctx.indexOf('## What just happened')), /single\.png/, 'a lone photo is not an album')
+  await events.consume((await events.pending(u.id)).map((e) => e.id))
+  await events.add(u.id, 'message', { channel: 'telegram', providerId: '9:1', kind: 'text', text: 'What is this?' })
+  assert.doesNotMatch(await buildContext((await users.byId(u.id))!, await events.pending(u.id)), /recent albums/, 'only WhatsApp drops the link')
+})

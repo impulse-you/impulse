@@ -121,7 +121,16 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   for (const e of evs) {
     let line = describeEvent(e, tz)
     // A reply to a particular message: show which one, so "yes" or "that one" is read against it.
-    const rp = e.payload as { replyTo?: string; channel?: string }
+    const rp = e.payload as { replyTo?: string; channel?: string; attachments?: unknown[] }
+    // WhatsApp sends no reply link for a reply to an album, so a bare "what is this?" may point at one.
+    if (e.kind === 'message' && rp.channel === 'whatsapp' && !rp.replyTo && !rp.attachments?.length) {
+      const albums = await messages.recentAlbums(user.id, 'whatsapp', new Date(e.createdAt.getTime() - 7 * 86400_000))
+      const before = albums.filter((a) => a.at < e.createdAt)
+      if (before.length) {
+        const list = before.map((a) => `${localTime(a.at, tz)}, ${a.files.length} files${a.text ? ` with "${a.text.replace(/\\s+/g, ' ').slice(0, 60)}"` : ''}: ${a.files.map((f) => `${f.name ?? f.mime} ${f.url}`).join('; ')}`).join(' | ')
+        line += `\n(WhatsApp doesn't tell you when a message is a reply to an album of photos. If this message refers to photos or files it doesn't include, it may be a reply to one of their recent albums: ${list}. Never guess silently. ${before.length === 1 ? 'There is one candidate: look at it (read_attachment) and answer, and say plainly which photos you are answering about and when they sent them, so they can correct you.' : 'There is more than one candidate, so ask which they mean, naming each by when it was sent and what it shows; do not pick one yourself.'} If the message clearly isn't about earlier photos, ignore this note.)`
+      }
+    }
     if (e.kind === 'message' && rp.replyTo && rp.channel) {
       const q = await messages.replied(user.id, rp.channel, rp.replyTo)
       type F = { url: string; mime: string; name?: string }

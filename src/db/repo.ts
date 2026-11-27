@@ -102,6 +102,27 @@ export const messages = {
     )).orderBy(asc(t.messages.createdAt)).limit(20)) as StoredMessage[]
     return rows.filter((r) => r.id !== m.id)
   },
+  /**
+   * The person's recent albums: two or more files they sent together (within 15 seconds), newest first.
+   * WhatsApp gives no reply link for a reply to an album, so these are the likely things such a reply means.
+   */
+  async recentAlbums(userId: string, channel: string, since: Date, limit = 3): Promise<Array<{ at: Date; files: Array<{ url: string; mime: string; name?: string }>; text: string }>> {
+    const rows = (await orm().select().from(t.messages).where(and(
+      eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'in'), gte(t.messages.createdAt, since),
+      sql`jsonb_array_length(coalesce(${t.messages.meta}->'attachments', '[]'::jsonb)) > 0`,
+    )).orderBy(asc(t.messages.createdAt)).limit(200)) as StoredMessage[]
+    const groups: Array<{ at: Date; last: number; files: Array<{ url: string; mime: string; name?: string }>; text: string }> = []
+    for (const r of rows) {
+      const files = ((r.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
+      const g = groups[groups.length - 1]
+      if (g && r.createdAt.getTime() - g.last <= 15_000) {
+        g.files.push(...files)
+        g.last = r.createdAt.getTime()
+        if (r.body) g.text = g.text || r.body
+      } else groups.push({ at: r.createdAt, last: r.createdAt.getTime(), files, text: r.body ?? '' })
+    }
+    return groups.filter((g) => g.files.length >= 2).reverse().slice(0, limit).map(({ at, files, text }) => ({ at, files, text }))
+  },
   byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
