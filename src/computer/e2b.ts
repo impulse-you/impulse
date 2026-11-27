@@ -41,6 +41,40 @@ const COOKIE_FILE = `${PROFILE_DIR}/impulse-cookies.json`
  */
 export const CHROME_POLICY = JSON.stringify({ QuicAllowed: false, WebRtcIPHandlingPolicy: 'disable_non_proxied_udp' })
 const POLICY_FILE = '/etc/opt/chrome/policies/managed/impulse.json'
+/**
+ * Asks three unrelated sites, at once, whether the sandbox can reach the internet, and two of them where it
+ * appears to be. Prints each curl's exit code, then the two answers. Bounded at about seven seconds.
+ */
+const EXIT_CHECK = [
+  'cd /tmp && rm -f .ex1 .ex2 .ex1c .ex2c .ex3c',
+  '(curl -s -m 7 https://ipinfo.io/json > .ex1 2>/dev/null; echo $? > .ex1c) & (curl -s -m 7 https://ip.decodo.com/json > .ex2 2>/dev/null; echo $? > .ex2c) & (curl -s -m 7 -o /dev/null https://www.gstatic.com/generate_204 2>/dev/null; echo $? > .ex3c) & wait',
+  'echo "codes $(cat .ex1c .ex2c .ex3c | tr "\\n" " ")"; echo "@@"; cat .ex1; echo; echo "@@"; cat .ex2; true',
+].join('; ')
+
+/** Where a sandbox goes online from, as far as could be told. */
+export interface Exit {
+  /** False only when none of the three sites could be reached: the address is dead. */
+  alive: boolean
+  country?: string
+  timeZone?: string
+  ip?: string
+}
+
+/** Reads EXIT_CHECK's output. */
+export function parseExit(stdout: string): Exit {
+  const [head = '', a = '', b = ''] = stdout.split('@@')
+  const codes = (head.match(/codes\s+([\d\s]*)/)?.[1] ?? '').trim().split(/\s+/).filter(Boolean)
+  // Dead only on evidence: all three sites were tried and none answered. Anything less says nothing.
+  const alive = !(codes.length >= 3 && codes.every((c) => c !== '0'))
+  const json = (t: string) => { try { return JSON.parse(t) as Record<string, any> } catch { return undefined } }
+  const one = json(a)
+  const two = json(b)
+  const country = [one?.country, two?.country?.code].find((c) => typeof c === 'string' && /^[A-Za-z]{2}$/.test(c))?.toUpperCase()
+  const timeZone = [one?.timezone, two?.city?.time_zone].find((z) => typeof z === 'string' && z.includes('/'))
+  const ip = [one?.ip, two?.proxy?.ip].find((i) => typeof i === 'string')
+  return { alive, ...(country ? { country } : {}), ...(timeZone ? { timeZone } : {}), ...(ip ? { ip } : {}) }
+}
+
 // Restarts Chrome on the same profile (its start loop brings it back): open connections end with it.
 const RESTART_CHROME = `pkill -TERM -f -- '[-]-user-data-dir=${PROFILE_DIR}'; true`
 // Puts the policy in place if it is missing or different, and then restarts Chrome (its start loop brings it
@@ -197,6 +231,8 @@ export interface BrowserLease {
   /** Moves this browser to a different address, in `country` (two-letter code) or else the user's own,
    *  restarting Chrome (sign-ins kept), and updates `cdp`, so callers must reconnect. False when there is no proxy. */
   freshAddress(country?: string): Promise<boolean>
+  /** Checks that the address still works, replacing it if it is dead. True when it was replaced. */
+  checkAddress(): Promise<boolean>
   /** Ends the lease: exports and pauses the primary, or destroys a fork. Safe to call twice. */
   release(): Promise<void>
 }
@@ -251,6 +287,10 @@ export class E2BMachines {
   private readonly heldPrimaries = new Set<string>()
   /** Open fork leases per user, to hold the line at MAX_BROWSER_LEASES. */
   private readonly forks = new Map<string, number>()
+  /** How many times each sandbox's address was replaced by a check. */
+  private readonly moves = new Map<string, number>()
+  /** When each computer sandbox's address was last checked. */
+  private readonly checkedAt = new Map<string, number>()
   /** One ensure in flight per user and kind within this process. */
   private readonly inflight = new Map<string, Promise<SandboxLike>>()
 
@@ -350,6 +390,7 @@ export class E2BMachines {
     try {
       const sbx = await this.ensure(userId, 'browser')
       await this.keepTrafficOnProxy(sbx)
+      await this.workingAddress(userId, sbx)
       const lease = await this.lease(sbx, true, userId, async () => {
         try {
           await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
@@ -387,6 +428,7 @@ export class E2BMachines {
         continue
       }
       if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken)
+      await this.workingAddress(userId, r).catch((err) => this.warn('could not check a fork\'s address', err))
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
@@ -404,6 +446,11 @@ export class E2BMachines {
   /** Runs a command in the user's computer. */
   async exec(userId: string, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}) {
     const sbx = await this.ensure(userId, 'computer')
+    // The computer goes online through the same kind of address; check it now and then, not on every command.
+    if (this.now() - (this.checkedAt.get(sbx.sandboxId) ?? 0) > 10 * 60_000) {
+      this.checkedAt.set(sbx.sandboxId, this.now())
+      await this.workingAddress(userId, sbx).catch((err) => this.warn('could not check the computer\'s address', err))
+    }
     return sbx.commands.run(cmd, {
       ...(opts.root ? { user: 'root' } : {}),
       ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
@@ -457,6 +504,38 @@ export class E2BMachines {
     return true
   }
 
+  /**
+   * Makes sure a sandbox's address works before it is used. A residential address is someone's home
+   * connection: it can go dead and stay dead for as long as the proxy keeps handing it out under the same
+   * session name. One person's browser was pinned to such an address and could not load a page for a day.
+   *
+   * The address is replaced only on positive evidence: none of three unrelated sites answers, or the address
+   * is in another country than asked. If the check itself cannot run, or says nothing, the sandbox is used
+   * as it is. `country` is the one the proxy was asked for (two letters), when the caller knows it.
+   */
+  async workingAddress(userId: string, sbx: SandboxLike, country?: string): Promise<Exit | undefined> {
+    if (!this.egress) return undefined
+    let exit: Exit | undefined
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = (await sbx.commands.run(EXIT_CHECK, { timeoutMs: 20_000 })) as RunResult
+        exit = parseExit(r.stdout)
+      } catch (err) {
+        this.warn('could not check the address', err)
+        return exit
+      }
+      const wrongPlace = !!country && !!exit.country && exit.country !== country.toUpperCase()
+      if (exit.alive && !wrongPlace) return exit
+      this.warn(`the address of ${userId} is ${exit.alive ? `in ${exit.country}, not ${country}` : 'dead'}; taking a fresh one`, new Error(`attempt ${attempt + 1}`))
+      const proxy = await this.egress(userId, `${this.now().toString(36)}${attempt}`, country)
+      if (!proxy) return exit
+      await this.api.setProxy(sbx.sandboxId, proxy)
+      this.moves.set(sbx.sandboxId, (this.moves.get(sbx.sandboxId) ?? 0) + 1)
+    }
+    this.warn(`no working address found for ${userId} after three tries; going on with the last`, new Error('proxy'))
+    return exit
+  }
+
   /** Makes sure the browser's Chrome sends nothing around the proxy (see CHROME_POLICY). */
   private async keepTrafficOnProxy(sbx: SandboxLike): Promise<void> {
     if (!this.egress) return
@@ -505,6 +584,11 @@ export class E2BMachines {
         if (!next) return false
         lease.cdp = next
         return true
+      },
+      checkAddress: async () => {
+        const before = this.moves.get(sbx.sandboxId) ?? 0
+        await this.workingAddress(userId, sbx)
+        return (this.moves.get(sbx.sandboxId) ?? 0) > before
       },
       release: async () => {
         if (released) return
