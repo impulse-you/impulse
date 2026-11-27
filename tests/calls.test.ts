@@ -401,12 +401,15 @@ test('Impulse can phone the person for something urgent, in any country it dials
 })
 
 test('Impulse speaks English in the accent of the person\'s country, and of the business it rings', opts, async () => {
-  const { accentFor } = await import('../src/voice/accent.ts')
+  const { accentFor, voiceNoteStyle } = await import('../src/voice/accent.ts')
   assert.equal(accentFor('IN'), 'an Indian')
   assert.equal(accentFor('gb'), 'a British')
   assert.equal(accentFor(null, '+919800000140'), 'an Indian', 'worked out from the number when the country is not known')
   assert.equal(accentFor('CA', '+14165550140'), 'a Canadian', 'the country they gave comes before the dial code')
   assert.equal(accentFor(null, '+33612345678'), undefined, 'no guess where English has no local accent we know')
+  // A voice note with no style asked for: the accent is for English only, so a Hindi note is not spoken like an American.
+  assert.match(voiceNoteStyle('IN')!, /^If the words are English, speak them with an Indian accent.* Otherwise speak the language as its own speakers do\.$/)
+  assert.equal(voiceNoteStyle(null, '+33612345678'), undefined)
 
   // A person in India hears Indian English, when they call and when Impulse calls them.
   const india = await person('+919800000141')
@@ -419,9 +422,13 @@ test('Impulse speaks English in the accent of the person\'s country, and of the 
   // A person in the US hears American English, unless a standing instruction of theirs says otherwise.
   const us = await person('+12025550142')
   await memory.add(us.id, 'rule', 'Speak to me in a British accent on calls')
-  const theirs = (await stream(callId((await ring('+12025550142')).xml))).model!.session.instructions
+  const theirs = (await stream(callId((await ring('+12025550142', { StirVerstat: 'TN-Validation-Passed-A' })).xml))).model!.session.instructions
   assert.match(theirs, /speak it with an American accent/)
   assert.match(theirs, /Their standing instructions, which come before the defaults above: Speak to me in a British accent on calls/)
+  // A caller the network does not vouch for could be anyone: their instructions are private and stay out.
+  const unknown = (await stream(callId((await ring('+12025550142')).xml))).model!.session.instructions
+  assert.match(unknown, /speak it with an American accent/)
+  assert.doesNotMatch(unknown, /standing instructions|British/)
 
   // Ringing a business, Impulse sounds local to the business, whoever it is calling for.
   await (await tool(us, 'call_business')).run({ phone: '+912265550143', purpose: 'Book a table', details: '2 people, 8pm' })

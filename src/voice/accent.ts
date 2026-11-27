@@ -12,3 +12,9 @@ export function accentFor(country: string | null | undefined, phone?: string): s
   const name = code ? ACCENTS[code] : undefined
   return name ? `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}` : undefined
 }
+
+/** How a voice note should sound when no style was asked for: English in their accent, any other language as its own. */
+export function voiceNoteStyle(country: string | null | undefined, phone?: string): string | undefined {
+  const accent = accentFor(country, phone)
+  return accent ? `If the words are English, speak them with ${accent} accent, as a well-spoken person there does. Otherwise speak the language as its own speakers do.` : undefined
+}

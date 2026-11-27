@@ -446,8 +446,10 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const { connectedProviders } = await import('../connect/oauth.ts')
   const has = [...(await connectedProviders(u.id))]
   const facts = has.length ? `Accounts they have connected to Impulse: ${has.join(', ')}.` : 'They have not connected any account to Impulse yet, so it cannot see their email or calendar. If something needs those, say so and offer to send the link to connect them.'
-  // Their standing instructions hold on a call as they do in chat ("speak to me in a British accent").
-  const rules = p.person || c.direction === 'in' ? await memory.rules(u.id) : []
+  // Their standing instructions hold on a call as they do in chat ("speak to me in a British accent"). They are
+  // private, so only where we know it is them: a call we placed to them, or a caller the network vouches for.
+  const itIsThem = c.direction === 'in' ? p.verified === true : p.person === true
+  const rules = itIsThem ? await memory.rules(u.id) : []
   const known = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
   // They rang us: answer like a person picking up.
   if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, known), greet: true, maxMinutes }
