@@ -199,7 +199,8 @@ function publicUser(u: User) {
 route('GET', '/api/me', async (_req, res, ctx) => {
   const u = requireUser(ctx)
   const ids = await identities.forUser(u.id)
-  json(res, 200, { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: await numbers().catch(() => ({})) })
+  const { isAdmin } = await import('./web/admin.ts')
+  json(res, 200, { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: await numbers().catch(() => ({})), ...(isAdmin(u.phone) ? { admin: true } : {}) })
 })
 
 route('POST', '/api/me/profile', async (_req, res, ctx) => {

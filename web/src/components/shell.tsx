@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
+import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
@@ -103,6 +103,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 <div className="font-medium">{u?.name}</div>
                 <div className="text-ink-soft">{u?.phone}</div>
               </div>
+              {me.data?.admin ? (
+                <MenuItem onSelect={() => navigate({ to: '/admin' })}>
+                  <BarChart3 className="size-4" /> Dashboard
+                </MenuItem>
+              ) : null}
               <MenuItem
                 onSelect={async () => {
                   await api('/auth/signout', {})

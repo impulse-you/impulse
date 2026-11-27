@@ -18,6 +18,8 @@ import { WorkspaceShell } from './components/shell'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
 
+import { Admin } from './routes/admin'
+import { pageChanged } from './lib/analytics'
 const root = createRootRoute({ component: Outlet })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
 const start = createRoute({ getParentRoute: () => root, path: '/start', component: () => <SignIn mode="start" /> })
@@ -41,9 +43,14 @@ const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: (
 const settings = createRoute({ getParentRoute: () => workspace, path: '/settings', component: Settings })
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
+const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections, admin])])
 export const router = createRouter({ routeTree, defaultPreload: 'intent' })
+
+// Analytics on public pages only (see lib/analytics.ts).
+pageChanged(location.pathname)
+router.subscribe('onResolved', ({ toLocation }) => pageChanged(toLocation.pathname))
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell, useMe } from '@/components/shell'
 import { CountryPicker } from '@/components/country-picker'
+import { track } from '@/lib/analytics'
 
 interface AppConfig {
   turnstileSiteKey: string | null
@@ -110,6 +111,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
     setError(undefined)
     try {
       await api('/auth/code', { phone: e164, turnstile: ts.token })
+      track('code_requested')
       setStep('code')
       setWait(30)
     } catch (e) {
@@ -124,7 +126,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
     setBusy(true)
     setError(undefined)
     try {
-      const r = await api<{ needsProfile: boolean; status: string }>('/auth/verify', {
+      const r = await api<{ needsProfile: boolean; status: string; isNew?: boolean }>('/auth/verify', {
         phone: e164,
         code: value,
         country,
@@ -132,6 +134,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
         invite: sessionStorage.getItem('impulse-invite') ?? undefined,
       })
       sessionStorage.removeItem('impulse-invite')
+      track('signed_in', { new_account: !!r.isNew })
       if (r.needsProfile) navigate({ to: '/profile' })
       else window.location.href = afterSignIn(search.next)
     } catch (e) {
