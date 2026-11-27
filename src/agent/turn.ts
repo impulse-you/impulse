@@ -97,17 +97,42 @@ async function monitorBackground(userId: string, evs: AgentEvent[]) {
 }
 
 /** Images and PDFs the person just sent, as content the model can see (at most 4, each under 5 MB). */
-export async function withAttachments(text: string, evs: AgentEvent[]): Promise<string | Array<Record<string, unknown>>> {
-  const files = evs.flatMap((e) => ((e.payload as { attachments?: Array<{ url: string; mime: string }> }).attachments ?? []).filter((a) => a.url.startsWith('r2:')))
+export async function withAttachments(text: string, evs: AgentEvent[], userId?: string): Promise<string | Array<Record<string, unknown>>> {
+  type File = { url: string; mime: string; name?: string }
+  // Each file is labelled with where it came from, so a reply's files and the replied-to message's files stay apart.
+  const files: Array<File & { from: string }> = evs.flatMap((e) =>
+    ((e.payload as { attachments?: File[] }).attachments ?? []).filter((a) => a.url.startsWith('r2:')).map((a) => ({ ...a, from: 'a file they sent in this message' })),
+  )
+  // Files on a message they replied to count too ("is this the right one?" on a photo from yesterday).
+  if (userId) {
+    for (const e of evs) {
+      const p = e.payload as { replyTo?: string; channel?: string }
+      if (e.kind !== 'message' || !p.replyTo || !p.channel) continue
+      const q = await messages.replied(userId, p.channel, p.replyTo)
+      const whose = q?.direction === 'out' ? 'your earlier message' : 'their earlier message'
+      for (const a of ((q?.meta as { attachments?: File[] } | null)?.attachments ?? [])) {
+        if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push({ ...a, from: `a file from ${whose} that they replied to` })
+      }
+      // The rest of an album the replied-to photo belonged to.
+      for (const m of q ? await messages.sentWith(q) : []) {
+        for (const a of ((m.meta as { attachments?: File[] } | null)?.attachments ?? [])) {
+          if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push({ ...a, from: `a file sent in the same set as ${whose} that they replied to` })
+        }
+      }
+    }
+  }
   const blocks: Array<Record<string, unknown>> = []
-  for (const a of files.slice(0, 4)) {
+  const MAX_SHOWN = 6
+  for (const a of files.slice(0, MAX_SHOWN)) {
     const kind = a.mime.startsWith('image/') && /png|jpeg|gif|webp/.test(a.mime) ? 'image' : a.mime === 'application/pdf' ? 'document' : undefined
     if (!kind) continue
     const o = await getObject(a.url.slice(3)).catch(() => undefined)
     if (!o || o.data.length > 5 * 1024 * 1024) continue
     blocks.push({ type: kind, source: { type: 'base64', media_type: a.mime, data: Buffer.from(o.data).toString('base64') } })
-    blocks.push({ type: 'text', text: `(above: the attachment ${a.url})` })
+    blocks.push({ type: 'text', text: `(above: ${a.from}${a.name ? `, ${a.name}` : ''}, ${a.url})` })
   }
+  const rest = files.slice(MAX_SHOWN)
+  if (rest.length) blocks.push({ type: 'text', text: `(${rest.length} more file${rest.length > 1 ? 's are' : ' is'} not shown here: ${rest.map((a) => `${a.from}, ${a.name ?? a.mime}, ${a.url}`).join('; ')}. Open any of them with read_attachment.)` })
   return blocks.length ? [{ type: 'text', text }, ...blocks] : text
 }
 
@@ -197,7 +222,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
       if (tool === 'agent_email_send' && ownAddresses.has(bareEmail(String(input.to ?? ''))) && !(Array.isArray(input.cc) && input.cc.length)) return undefined
       return reviewed(tool, input)
     },
-    input: (await withAttachments(context, evs)) as Parameters<typeof runAgent>[0]['input'],
+    input: (await withAttachments(context, evs, userId)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,
     interject: (tool) => steer(userId, user.timeZone, evs, tool),

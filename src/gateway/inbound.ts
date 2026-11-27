@@ -156,7 +156,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
   await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
-    replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
+    replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
     meta: {
       ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
@@ -187,7 +187,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     providerId: e.id,
     kind: e.kind,
     text: bodyOf(e),
-    ...(e.kind === 'text' && e.replyTo ? { replyTo: e.replyTo } : {}),
+    ...((e.kind === 'text' || e.kind === 'voice_note') && e.replyTo ? { replyTo: e.replyTo } : {}),
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
     ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
     ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),

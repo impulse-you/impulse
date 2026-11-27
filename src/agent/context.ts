@@ -120,6 +120,22 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const happened: string[] = []
   for (const e of evs) {
     let line = describeEvent(e, tz)
+    // A reply to a particular message: show which one, so "yes" or "that one" is read against it.
+    const rp = e.payload as { replyTo?: string; channel?: string }
+    if (e.kind === 'message' && rp.replyTo && rp.channel) {
+      const q = await messages.replied(user.id, rp.channel, rp.replyTo)
+      type F = { url: string; mime: string; name?: string }
+      const filesOf = (m: { meta: unknown } | undefined) => ((m?.meta as { attachments?: F[] } | null)?.attachments ?? [])
+      const list = (fs: F[]) => fs.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')
+      const files = filesOf(q)
+      const set = q ? (await messages.sentWith(q)).flatMap((m) => filesOf(m)) : []
+      const carried = (files.length ? ` It carried ${files.length} file${files.length > 1 ? 's' : ''}: ${list(files)}.` : '')
+        + (set.length ? ` It was sent as part of a set with ${set.length} more file${set.length > 1 ? 's' : ''} (an album arrives as separate messages): ${list(set)}. The reply may mean the one it points at or the whole set; if it matters and isn't clear, ask.` : '')
+        + (files.length || set.length ? ' Photos and small PDFs are shown to you below, labelled; open anything else with read_attachment.' : '')
+      line += q
+        ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400) || '(no text)'}".${carried} Read what they wrote as about that message.)`
+        : `\n(They replied to an older message that is no longer on record; if it isn't clear what they mean, ask.)`
+    }
     if (e.kind === 'task_done' || e.kind === 'task_failed') {
       const tk = await tasks.byId(String((e.payload as { taskId?: string }).taskId ?? ''))
       const m = tk?.instructions?.match(/\[for group (\S+) asked (\S+)\]/)
