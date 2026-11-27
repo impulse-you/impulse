@@ -391,3 +391,8 @@ export async function advanceSchedule(id: string, cron: string | null, timeZone:
   await schedules.advance(id, next)
 }
 
+/** Moves a due schedule on if nobody else has yet; true when this caller is the one to fire it. */
+export async function claimSchedule(id: string, wasDueAt: Date, cron: string | null, timeZone: string, after = new Date()): Promise<boolean> {
+  return schedules.claim(id, wasDueAt, cron ? nextRun(cron, timeZone, after) : undefined)
+}
+

@@ -43,6 +43,13 @@
       "when": 1795773553518,
       "tag": "0005_abuse_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795815444298,
+      "tag": "0006_multi_copy",
+      "breakpoints": true
     }
   ]
 }

@@ -196,6 +196,12 @@ export const jobs = {
            AND NOT (j.kind = 'task_run' AND (
              SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
+           -- A card's security code lives only in the memory of the copy that received it. While another
+           -- copy that is alive and taking work holds one for this person, their task is left for that copy.
+           AND NOT (j.kind = 'task_run' AND EXISTS (
+             SELECT 1 FROM cvv_holders h JOIN replicas r ON r.id = h.replica
+             WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
+               AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))
          ORDER BY j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
@@ -208,6 +214,11 @@ export const jobs = {
   orphanedTasks: async () =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.kind, 'task_run'), isNull(t.jobs.doneAt), isNotNull(t.jobs.lockedAt), lt(t.jobs.heartbeatAt, STALE)))) as Job[],
   done: (id: string) => orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(eq(t.jobs.id, id)),
+  /** Closes a job, but only if it is still open: true for the one caller that did. */
+  async close(id: string): Promise<boolean> {
+    const rows = await orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(and(eq(t.jobs.id, id), isNull(t.jobs.doneAt))).returning({ id: t.jobs.id })
+    return rows.length > 0
+  },
   failed: (id: string, error: string, retryInMs: number) =>
     orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
   pending: async (userId: string, kind: string) =>
@@ -235,6 +246,11 @@ export const tasks = {
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
   /** Tasks blocked on the user for over `ms`, not yet nudged (R9.10). */
+  /** Marks a waiting task as nudged, but only if it has not been: true for the one caller that did. */
+  async claimNudge(id: string): Promise<boolean> {
+    const rows = await orm().update(t.tasks).set({ nudgedAt: new Date() }).where(and(eq(t.tasks.id, id), isNull(t.tasks.nudgedAt))).returning({ id: t.tasks.id })
+    return rows.length > 0
+  },
   needingNudge: async (ms: number) =>
     (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), isNull(t.tasks.nudgedAt), lt(t.tasks.updatedAt, new Date(Date.now() - ms))))) as Task[],
 }
@@ -300,6 +316,20 @@ export class PgSandboxRegistry implements SandboxRegistry {
   async setPrimary(userId: string, kind: MachineKind, sandboxId: string) {
     await orm().update(t.sandboxes).set({ primary: false }).where(and(eq(t.sandboxes.userId, userId), eq(t.sandboxes.kind, kind)))
     await orm().insert(t.sandboxes).values({ id: sandboxId, userId, kind, primary: true }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId, kind, primary: true } })
+  }
+  async lease(userId: string, holder: string, staleMs: number) {
+    const rows = await orm().execute(sql`
+      INSERT INTO browser_leases (user_id, holder, heartbeat_at) VALUES (${userId}, ${holder}, now())
+      ON CONFLICT (user_id) DO UPDATE SET holder = ${holder}, heartbeat_at = now()
+        WHERE browser_leases.heartbeat_at < now() - ${`${Math.round(staleMs / 1000)} seconds`}::interval
+      RETURNING user_id`)
+    return ((rows as unknown as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])).length > 0
+  }
+  async renew(userId: string, holder: string) {
+    await orm().update(t.browserLeases).set({ heartbeatAt: sql`now()` }).where(and(eq(t.browserLeases.userId, userId), eq(t.browserLeases.holder, holder)))
+  }
+  async unlease(userId: string, holder: string) {
+    await orm().delete(t.browserLeases).where(and(eq(t.browserLeases.userId, userId), eq(t.browserLeases.holder, holder)))
   }
   /** Every sandbox a person has had (to destroy them when the account is deleted). */
   async all(userId: string) {
@@ -433,12 +463,20 @@ export const schedules = {
   cancel: (userId: string, id: string) => orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId))),
   /** Records a run and sets the next one (a one-off ends). */
   advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
+  /**
+   * Moves a due schedule on, but only if nobody else has: true for the one caller that did. Two copies of
+   * the app that both saw it due cannot both fire it.
+   */
+  async claim(id: string, wasDueAt: Date, next: Date | undefined): Promise<boolean> {
+    const rows = await orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(and(eq(t.schedules.id, id), eq(t.schedules.active, true), eq(t.schedules.nextRunAt, wasDueAt))).returning({ id: t.schedules.id })
+    return rows.length > 0
+  },
   active: (userId: string, limit = 15) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
   /** Schedules due now, of active people, with their time zone. */
   due: (now: Date) =>
     orm()
-      .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone })
+      .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone, nextRunAt: t.schedules.nextRunAt })
       .from(t.schedules)
       .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
       .where(and(eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))

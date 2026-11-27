@@ -7,7 +7,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
-import { vaultItems } from '../db/schema.ts'
+import { cvvHolders, vaultItems } from '../db/schema.ts'
+import { REPLICA } from '../replica.ts'
 import { seal, unseal } from './kms.ts'
 import { totp } from './totp.ts'
 import { siteMatches } from '../safety/monitor.ts'
@@ -165,12 +166,20 @@ export const vault = {
 }
 
 // ---- CVVs: memory only, one checkout, 30 minutes --------------------------
+//
+// A card's security code is never stored: it lives in the memory of the copy of the app that received it,
+// until the checkout it was given for. With several copies running, the task that pays must therefore run on
+// that same copy. So the database is told which copy holds a code for which person and card, and until when
+// (never the code), and tasks for that person are left for that copy to pick up (see jobs.claim). If that copy
+// is gone, the code is gone with it, and the person is asked for it again.
 
 const cvvs = new Map<string, { cvv: string; until: number }>()
 
-export function holdCvv(userId: string, cardId: string, cvv: string, ttlMs = 30 * 60_000) {
+export async function holdCvv(userId: string, cardId: string, cvv: string, ttlMs = 30 * 60_000) {
   if (!/^\d{3,4}$/.test(cvv)) throw new VaultError('Enter the 3 or 4 digit security code.')
   cvvs.set(`${userId}:${cardId}`, { cvv, until: Date.now() + ttlMs })
+  const row = { replica: REPLICA, until: new Date(Date.now() + ttlMs) }
+  await orm().insert(cvvHolders).values({ userId, cardId, ...row }).onConflictDoUpdate({ target: [cvvHolders.userId, cvvHolders.cardId], set: row })
 }
 
 function heldCvv(userId: string, cardId: string): string | undefined {
@@ -185,6 +194,7 @@ function heldCvv(userId: string, cardId: string): string | undefined {
 
 export function dropCvv(userId: string, cardId: string) {
   cvvs.delete(`${userId}:${cardId}`)
+  void orm().delete(cvvHolders).where(and(eq(cvvHolders.userId, userId), eq(cvvHolders.cardId, cardId))).catch(() => {})
 }
 
 /** What a task sees: names, hints and ids, never values. */
