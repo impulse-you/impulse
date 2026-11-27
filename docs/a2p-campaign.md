@@ -1,4 +1,6 @@
-# US A2P 10DLC campaign (resubmitted 2026-11-27, in carrier review)
+# US A2P 10DLC campaign (approved 2026-11-27)
+
+**Approved and registered with carriers on 2026-11-27** (status `VERIFIED`; AT&T 1.25 messages per second, T-Mobile brand tier LOW). The number +1 659-215-7624 is on the messaging service, so texts to US numbers from it are now sanctioned. Carrier SID `CM4b90323b2899890e75164a6e8466ac9d`.
 
 Campaign `QE2c6890da8086d771620e9b13fadeba0b`. First submission rejected (errors 30908 and 30882): the request left the `PrivacyPolicyUrl` and `TermsAndConditionsUrl` fields empty (they are required since 30 June 2026, and only read back with the header `X-Twilio-Api-Version: v1.2`). Resubmitted the same day with both fields, `AgeGated=false` and `DirectLending=false`, after the website's privacy policy, SMS terms and terms gained the carrier no-sharing statement and named HIRE WIN (the registered brand) as the operator.
 
