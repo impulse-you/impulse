@@ -121,6 +121,10 @@ export const ceilings = {
   strangerCallsPerDay: () => total('IMPULSE_STRANGER_CALLS_PER_DAY'),
   /** Call-audio connections that have not yet named their call. Real ones do so at once; a flood of idle ones is refused. */
   unclaimedSockets: () => num('IMPULSE_UNCLAIMED_SOCKETS', 2000),
+  /** Connection requests one person may send to other people in a day. A person links with family and a few friends; a script spams strangers. */
+  connectionRequestsPerPersonPerDay: () => num('IMPULSE_CONNECTION_REQUESTS_PER_PERSON_PER_DAY', 10),
+  /** Forged provider messages (a bad signature) from one network in a minute before it is refused unread for the rest of that minute. A real provider never sends one. */
+  forgedWebhooksPerMinute: () => num('IMPULSE_FORGED_WEBHOOKS_PER_MINUTE', 20),
   /** Requests a minute to the web API from one internet address. */
   apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 600),
 }
@@ -227,6 +231,27 @@ const alert = async (key: string, text: string) => (await import('./alerts.ts'))
 // ---- Per-address limit for the web API (in memory) --------------------------
 
 const hits = new Map<string, { n: number; until: number }>()
+
+/**
+ * Provider messages are exempt from rate limits, at the edge and here, because every real one comes from a
+ * few provider addresses. That exemption is what a flood of forged ones would use: each makes the app read up
+ * to 5 MB and compute a signature before it is refused. So a network that sends forged ones is counted, and
+ * past a few it is refused before its body is read. A real provider never fails the check, so it is never
+ * counted.
+ */
+const forged = new Map<string, { n: number; until: number }>()
+export function noteForged(address: string, now = Date.now()) {
+  if (!address) return
+  const f = forged.get(address)
+  if (!f || f.until <= now) {
+    forged.set(address, { n: 1, until: now + 60_000 })
+    if (forged.size > 50_000) for (const [k, v] of forged) if (v.until <= now) forged.delete(k)
+  } else f.n++
+}
+export function forgedBlocked(address: string, now = Date.now()): boolean {
+  const f = forged.get(address)
+  return !!f && f.until > now && f.n >= ceilings.forgedWebhooksPerMinute()
+}
 
 /** True if this address is within its per-minute budget for the web API. */
 export function apiAllowed(address: string, now = Date.now()): boolean {

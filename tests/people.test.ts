@@ -99,3 +99,22 @@ test('owners hear about every use of a grant and every refused request (R10.15, 
   assert.match(said, /shared your free times on Saturday with Asha's Impulse/)
   assert.match(said, /Asha's Impulse asked for your passport number.*said no/)
 })
+
+test('one person can send only so many connection requests a day', opts, async () => {
+  await import('../src/people/wire.ts') // registers the people tools
+  const { allMainTools } = await import('../src/agent/turn.ts')
+  const me = await users.create('+12025550801', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'conn1@mail.impulse.you' })
+  const connect = (await allMainTools(me, { ended: false, sent: 0, origin: 'reply' })).find((t) => t.name === 'connect_person')!
+  process.env.IMPULSE_CONNECTION_REQUESTS_PER_PERSON_PER_DAY = '3'
+  delete process.env.IMPULSE_LIMITS
+  try {
+    const out: string[] = []
+    for (let i = 0; i < 5; i++) out.push(String(await connect.run({ phone: `+1202555081${i}` })))
+    assert.equal(out.slice(0, 3).every((o) => /don't use Impulse yet|Request sent/.test(o)), true)
+    assert.match(out[3]!, /Not sent: today's limit of 3 connection requests is used up/)
+    assert.match(out[4]!, /Not sent/)
+  } finally {
+    delete process.env.IMPULSE_CONNECTION_REQUESTS_PER_PERSON_PER_DAY
+  }
+})
+
