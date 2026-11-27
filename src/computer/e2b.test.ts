@@ -94,7 +94,7 @@ function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThr
     now: () => clock,
     warn: (m) => void warnings.push(m),
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async () => {} },
-    ...(opts.proxy ? { egress: async (userId: string, fresh?: string) => proxyFor(userId, 'IN', 'socks5h://user:pw@gate.example:7000', fresh) } : {}),
+    ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh) } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -290,5 +290,25 @@ test('a browser that goes through a proxy is made to send nothing around it, bef
   const plain = await without.machines.browser('u1')
   assert.ok(!without.log.some((l) => l.includes('impulse.json')), 'no proxy, nothing to protect')
   await plain.release()
+})
+
+test('a task can move the browser to the country a site serves, and the next task starts back home', async () => {
+  const { machines, log, advance } = fakeE2B({ proxy: true })
+  const first = await machines.browser('u1')
+  advance(1000)
+  assert.equal(await first.freshAddress('US'), true)
+  assert.match(log.filter((l) => l.startsWith('proxy ')).at(-1)!, /-country-us-session-u1[a-z0-9]+-/)
+  await first.release()
+  const before = log.filter((l) => l.startsWith('proxy ')).length
+  advance(1000)
+  const next = await machines.browser('u1')
+  const moves = log.filter((l) => l.startsWith('proxy ')).slice(before)
+  assert.equal(moves.length, 1, 'moved once, back home')
+  assert.match(moves[0]!, /-country-in-session-/)
+  await next.release()
+  // Already home: no move.
+  const third = await machines.browser('u1')
+  assert.equal(log.filter((l) => l.startsWith('proxy ')).length, before + 1)
+  await third.release()
 })
 

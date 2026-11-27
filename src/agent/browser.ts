@@ -21,8 +21,8 @@ export interface BrowserSession {
   close(): Promise<void>
   /** True once the browser has been opened in this run. */
   readonly open: boolean
-  /** Moves the browser to a different address in the person's country; false when that is not possible. */
-  freshAddress?(): Promise<boolean>
+  /** Moves the browser to a different address, in `country` or else the person's own; false when that is not possible. */
+  freshAddress?(country?: string): Promise<boolean>
 }
 
 /** A browser session; the lease (a sandbox) is taken on first use and released on close. */
@@ -52,13 +52,13 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     get open() {
       return !!browser
     },
-    async freshAddress() {
+    async freshAddress(country?: string) {
       lease ??= await getLease()
       const was = current && !current.isClosed() ? current.url() : undefined
       // Chrome restarts on the move: drop the old connection and reconnect, back on the same page.
       await browser?.close().catch(() => {})
       browser = ctx = current = undefined
-      if (!(await lease.freshAddress())) return false
+      if (!(await lease.freshAddress(country))) return false
       if (was && /^https?:/.test(was)) await (await s.page()).goto(was, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {})
       return true
     },
@@ -100,6 +100,8 @@ export type VaultFill = (itemId: string, field: string, pageUrl: string) => Prom
 /** The browser tools a task agent gets. `fill` resolves a vault field server-side. */
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
   let moves = 0
+  /** Where the browser goes online from, when not the person's home country. */
+  let country: string | undefined
   const settle = async (page: Page) => {
     await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {})
     await page.waitForTimeout(600)
@@ -233,14 +235,19 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
           {
             name: 'browser_new_address',
             description:
-              "Move the browser to a different internet address in the person's country. The browser restarts and reopens the current page; sign-ins are kept, but anything typed into a form must be entered again. Use it when a site keeps failing in a way that is not the person's doing: a button that spins and then says \"Something went wrong\", pages that time out or won't load, \"Too many requests\" or \"Access denied\". At most twice per task.",
-            input_schema: { type: 'object', properties: {}, additionalProperties: false },
-            async run() {
-              if (moves >= 2) return 'Already moved twice in this task. Tell the person what is failing instead.'
+              "Choose where the browser goes online from. It starts in the person's home country. A site that serves one country (a delivery or grocery app, a local shop, a bank, a government or transport site) expects visitors from that country and may fail or show the wrong prices otherwise: before using one, pass its country (two-letter code, e.g. IN for Zepto, US for 7-Eleven). Also use it with no country when a site keeps failing in a way that is not the person's doing (a button that spins and then says \"Something went wrong\", pages that time out, \"Too many requests\", \"Access denied\"): that gets a fresh address in the same country. The browser restarts and reopens the current page; sign-ins are kept, but anything typed into a form must be entered again.",
+            input_schema: { type: 'object', properties: { country: { type: 'string', description: 'Two-letter country code. Leave out to stay in the current country with a fresh address.' } }, additionalProperties: false },
+            async run(i) {
+              const asked = typeof i.country === 'string' && i.country.trim() ? i.country.trim().toUpperCase() : undefined
+              if (asked && !/^[A-Z]{2}$/.test(asked)) return 'Give the country as a two-letter code, such as IN, US or GB.'
+              if (asked && asked === country) return `The browser already goes online from ${asked}.`
+              if (moves >= 4) return 'The browser has moved four times in this task. Tell the person what is failing instead.'
               moves++
-              if (!(await session.freshAddress!())) return 'Not possible here: there is no proxy to change.'
+              const to = asked ?? country
+              if (!(await session.freshAddress!(to))) return 'Not possible here: there is no proxy to change.'
+              country = to
               const page = await session.page()
-              return `On a fresh address now. ${await outline(page, session.secrets, 6000)}`
+              return `The browser now goes online from a fresh address in ${to ?? "the person's home country"}. ${await outline(page, session.secrets, 6000)}`
             },
           } satisfies Tool,
         ]
