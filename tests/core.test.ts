@@ -523,3 +523,27 @@ test('the chat agent is shown each open task\'s own latest progress, and is told
   assert.match(TASK_SYSTEM, /they are all the assistant talking to the person knows about how it is going/)
 })
 
+test('one person\'s tasks hold at most two workers at once, so other people\'s work is still picked up', async () => {
+  await wipe()
+  const a = await users.create('+12025550183', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'fair1@mail.impulse.you' })
+  const b = await users.create('+12025550184', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'fair2@mail.impulse.you' })
+  const at = (s: number) => new Date(Date.now() - 60_000 + s * 1000)
+  const a1 = await jobs.add('task_run', a.id, { taskId: 'a1' }, at(1))
+  const a2 = await jobs.add('task_run', a.id, { taskId: 'a2' }, at(2))
+  const a3 = await jobs.add('task_run', a.id, { taskId: 'a3' }, at(3))
+  const b1 = await jobs.add('task_run', b.id, { taskId: 'b1' }, at(4))
+  const turn = await jobs.add('agent_turn', a.id, {}, at(5))
+  assert.equal((await jobs.claim('w'))?.id, a1)
+  assert.equal((await jobs.claim('w'))?.id, a2)
+  assert.equal((await jobs.claim('w'))?.id, b1, 'the first person\'s third task waits; the second person is served')
+  assert.equal((await jobs.claim('w'))?.id, turn, 'and the first person can still be talked to')
+  assert.equal(await jobs.claim('w'), undefined, 'their third task is not started while two are running')
+  await jobs.done(a1)
+  assert.equal((await jobs.claim('w'))?.id, a3, 'it starts as soon as one of theirs finishes')
+  // A task whose worker died does not hold a place for ever.
+  const a4 = await jobs.add('task_run', a.id, { taskId: 'a4' }, at(6))
+  assert.equal(await jobs.claim('w'), undefined)
+  await q(`UPDATE jobs SET heartbeat_at = now() - interval '5 minutes' WHERE id = $1`, [a2])
+  assert.equal((await jobs.claim('w'))?.id, a4)
+})
+

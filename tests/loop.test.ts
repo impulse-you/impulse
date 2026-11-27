@@ -17,6 +17,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   uninstall()
+  delete process.env.IMPULSE_SPEND_CAP_DAY_USD
   if (savedCap === undefined) delete process.env.IMPULSE_SPEND_CAP_USD
   else process.env.IMPULSE_SPEND_CAP_USD = savedCap
 })
@@ -168,6 +169,7 @@ test('the run stops after the current calls once the agent has ended its turn', 
 
 test('past the monthly spend cap no model call is made at all', opts, async () => {
   process.env.IMPULSE_SPEND_CAP_USD = '40'
+  process.env.IMPULSE_SPEND_CAP_DAY_USD = '1000' // the day's cap has its own test
   await q(`INSERT INTO spend (id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), 'm', 'x', 0, 0, 0, 0, 40)`)
   const m = new ScriptedModel([{ text: 'should not be asked' }], [{ worth: true }]).install()
   await assert.rejects(runAgent({ ...base, tools: [] }), SpendCapReached)
@@ -175,6 +177,47 @@ test('past the monthly spend cap no model call is made at all', opts, async () =
   assert.equal(m.requests.length + m.decisions.length, 0)
   process.env.IMPULSE_SPEND_CAP_USD = '41'
   assert.equal((await runAgent({ ...base, tools: [] })).text, 'should not be asked', 'under the cap it runs')
+})
+
+test('a day\'s spending has its own cap, and the people who run Impulse are told before and when it is reached, once', opts, async () => {
+  const { identities, users } = await import('../src/db/repo.ts')
+  const { FakeChannel } = await import('../src/gateway/fake.ts')
+  const { setChannels } = await import('../src/gateway/channels.ts')
+  const wa = new FakeChannel('whatsapp')
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  const owner = await users.create('+12025550190', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'cap1@mail.impulse.you' })
+  await identities.upsert(owner.id, 'whatsapp', '+12025550190')
+  await q(`UPDATE users SET last_user_msg_at = now(), home_channel = 'whatsapp' WHERE id = $1`, [owner.id])
+  const saved = { day: process.env.IMPULSE_SPEND_CAP_DAY_USD, admins: process.env.IMPULSE_ADMIN_PHONES, limits: process.env.IMPULSE_LIMITS }
+  process.env.IMPULSE_SPEND_CAP_USD = '1000'
+  process.env.IMPULSE_SPEND_CAP_DAY_USD = '10'
+  process.env.IMPULSE_ADMIN_PHONES = '+12025550190'
+  delete process.env.IMPULSE_LIMITS
+  const spendToday = (usd: number) => q(`INSERT INTO spend (id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), 'm', 'x', 0, 0, 0, 0, $1)`, [usd])
+  const alerts = () => wa.sent.map((m) => String((m.message as { text?: string }).text ?? '')).filter((t) => /Impulse alert/.test(t))
+  try {
+    // Yesterday's spending does not count against today.
+    await q(`INSERT INTO spend (id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), 'm', 'x', 0, 0, 0, 0, 50, now() - interval '2 days')`)
+    await spendToday(5)
+    new ScriptedModel([{ text: 'one' }, { text: 'two' }, { text: 'three' }]).install()
+    assert.equal((await runAgent({ ...base, tools: [] })).text, 'one')
+    assert.equal(alerts().length, 0, 'half way: nothing to say')
+    await spendToday(3.5)
+    assert.equal((await runAgent({ ...base, tools: [] })).text, 'two', 'at 85% it still runs')
+    await new Promise((r) => setTimeout(r, 150))
+    assert.equal(alerts().length, 1)
+    assert.match(alerts()[0]!, /model spending today is at US\$8\.50 of the US\$10 cap/)
+    await runAgent({ ...base, tools: [] })
+    await new Promise((r) => setTimeout(r, 150))
+    assert.equal(alerts().length, 1, 'told once, not on every reply')
+    await spendToday(2)
+    await assert.rejects(runAgent({ ...base, tools: [] }), /spend cap of US\$10 today reached/)
+    await assert.rejects(runAgent({ ...base, tools: [] }), SpendCapReached)
+    assert.equal(alerts().length, 2)
+    assert.match(alerts()[1]!, /the model budget for today \(US\$10\) is used up/)
+  } finally {
+    for (const [k, v] of [['IMPULSE_SPEND_CAP_DAY_USD', saved.day], ['IMPULSE_ADMIN_PHONES', saved.admins], ['IMPULSE_LIMITS', saved.limits]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  }
 })
 
 test('computer actions run in order, and after one fails the rest of that reply are not carried out', opts, async () => {

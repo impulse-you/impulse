@@ -25,6 +25,12 @@ export async function allow(key: string, max: number, windowMs: number): Promise
   return count <= max
 }
 
+/** How many of `key` have been counted in its current window, without counting one more. */
+export async function used(key: string): Promise<number> {
+  const rows = await orm().execute(sql`SELECT count FROM limits WHERE key = ${key} AND reset_at > now()`)
+  return Number((rows as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? (rows as unknown as Array<{ count: number }>)[0]?.count ?? 0)
+}
+
 /** Removes counters whose window has passed (called now and then by the worker). */
 export async function sweepLimits() {
   await orm().execute(sql`DELETE FROM limits WHERE reset_at < now() - interval '1 day'`)

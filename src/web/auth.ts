@@ -2,7 +2,7 @@
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
 // "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
 // hashes of codes and session tokens are stored.
-import { admit, letsInNow } from './admit.ts'
+import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, sessions, signInCodes } from '../db/schema.ts'
@@ -111,6 +111,7 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
       agentEmail: await uniqueMailbox(),
     })
     isNew = true
+    if (user.status === 'active') await countAdmission()
     // Connection requests sent to this number before they joined reach them now (R10.3).
     const { claimPendingRequests } = await import('../people/people.ts')
     await claimPendingRequests(user)

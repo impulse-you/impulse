@@ -35,7 +35,11 @@ export async function runJob(job: Job): Promise<void> {
     await jobs.done(job.id)
   } catch (err) {
     console.error(`[worker] ${job.kind} ${job.id} failed:`, err)
-    if (err instanceof SpendCapReached) await jobs.failed(job.id, String(err), 3600_000)
+    if (err instanceof SpendCapReached) {
+      await jobs.failed(job.id, String(err), 3600_000)
+      // Not silence: one plain line a day, sent without a model, so they know it is us and not them.
+      if (job.userId && (job.kind === 'agent_turn' || job.kind === 'task_run')) await busyNotice(job.userId)
+    }
     else await jobs.failed(job.id, String(err), 30_000 * 2 ** job.attempts)
   } finally {
     clearInterval(timer)
@@ -120,6 +124,20 @@ async function initiativeCheck(userId: string, now: Date): Promise<{ worth: bool
 export { onTick }
 
 let stopping = false
+
+/** Tells a person, at most once a day, that Impulse is over its budget and will answer later. */
+async function busyNotice(userId: string) {
+  try {
+    const { allow, windows } = await import('./safety/limits.ts')
+    if (!(await allow(`busy:${userId}`, 1, windows.DAY))) return
+    const u = await users.byId(userId)
+    if (!u) return
+    const { sendToUser } = await import('./agent/outbox.ts')
+    await sendToUser(u, { kind: 'text', text: "I'm at my limit for the moment, so I'm slower than usual. I have your message and will get to it as soon as I can." }, { origin: 'reply' })
+  } catch (e) {
+    console.error('[worker] busy notice not sent:', String(e).slice(0, 160))
+  }
+}
 
 export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS ?? 4)) {
   const running = new Set<Promise<void>>()
