@@ -41,10 +41,10 @@ async function lookup(): Promise<Numbers> {
   return out
 }
 
-/** The number to phone Impulse on, once live calls are set up (the phone number, the voice project and its call webhook). */
+/** The number to phone Impulse on, once live calls are set up (the phone number and the voice model's key). */
 export function callNumber(): string | undefined {
   const set = (v: string | undefined) => !!v && v !== 'REPLACE_ME'
-  return set(config.twilio.from) && set(config.twilio.token) && set(config.openaiProject) && set(process.env.OPENAI_WEBHOOK_SECRET) ? config.twilio.from! : undefined
+  return set(config.twilio.from) && set(config.twilio.token) && set(process.env.OPENAI_API_KEY) ? config.twilio.from! : undefined
 }
 
 export function numbers(): Promise<Numbers> {

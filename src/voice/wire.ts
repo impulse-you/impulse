@@ -1,10 +1,10 @@
-// Calls in the app: OpenAI's call webhook, Twilio's voice webhook, WhatsApp
-// calls from the gateway, and the Concierge tool.
-import { route, json } from '../server.ts'
+// Calls in the app: the phone provider's voice webhook and audio stream,
+// WhatsApp calls from the gateway, and the Concierge tool.
+import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
-import { verifyStandardWebhook, verifyTwilio } from '../gateway/verify.ts'
+import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools } from '../agent/turn.ts'
-import { callBusiness, callCountries, callPerson, callable, onIncomingSip, onWhatsAppCall, ringing, sipUri } from './calls.ts'
+import { STREAM_PATH, callBusiness, callCountries, callPerson, callable, onWhatsAppCall, relay, ringing, streamTwiml } from './calls.ts'
 import { users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
@@ -13,16 +13,7 @@ import { featureAccess } from '../db/schema.ts'
 import { and, eq } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 
-route('POST', '/api/webhooks/openai', async (req, res, { raw }) => {
-  const secret = process.env.OPENAI_WEBHOOK_SECRET
-  const h = { id: String(req.headers['webhook-id'] ?? ''), timestamp: String(req.headers['webhook-timestamp'] ?? ''), signature: String(req.headers['webhook-signature'] ?? '') }
-  if (!secret || secret === 'REPLACE_ME' || !verifyStandardWebhook(raw, h, secret)) return json(res, 401, { error: 'bad signature' })
-  json(res, 200, { ok: true })
-  const ev = JSON.parse(raw) as { type: string; data: { call_id: string; sip_headers?: Array<{ name: string; value: string }> } }
-  if (ev.type === 'realtime.call.incoming') void onIncomingSip(ev.data).catch((e) => console.error('[call]', e))
-})
-
-/** Someone calls the Twilio number: bridge to the voice model over SIP, with the caller's number. */
+/** Someone calls the phone number: their audio is streamed to our server, which relays it to the voice model. */
 route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
   const url = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/voice`
@@ -35,9 +26,11 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return void res.end('<Response><Reject reason="busy"/></Response>')
   // The phone network vouches for some caller IDs (full attestation); others can be faked, and such a caller is told nothing private.
   const verified = form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
-  const sip = sipUri({ 'X-Impulse-Call': await ringing(u, from, verified) }).replace(/&/g, '&amp;')
-  res.end(`<Response><Dial><Sip>${sip}</Sip></Dial></Response>`)
+  res.end(streamTwiml(await ringing(u, from, verified)))
 })
+
+/** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */
+socket(STREAM_PATH, (ws) => void relay(ws))
 
 /** A WhatsApp call (from the gateway): only people with an account are answered. */
 export async function whatsappCall(callId: string, sdp: string | undefined, user: User | undefined) {
