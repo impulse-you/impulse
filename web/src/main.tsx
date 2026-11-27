@@ -19,8 +19,9 @@ import { WorkspaceShell } from './components/shell'
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
 
 import { Admin } from './routes/admin'
+import { NotFound } from './routes/not-found'
 import { pageChanged } from './lib/analytics'
-const root = createRootRoute({ component: Outlet })
+const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
 const start = createRoute({ getParentRoute: () => root, path: '/start', component: () => <SignIn mode="start" /> })
 const profile = createRoute({ getParentRoute: () => root, path: '/profile', component: Profile })
