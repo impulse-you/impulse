@@ -3,7 +3,7 @@
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge } from './safety/limits.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
@@ -342,6 +342,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
+  // Once the edge is the only door (IMPULSE_EDGE_ONLY=1), anything that came round it is refused before any
+  // work is done. The host's own health check comes from inside and is let through.
+  if (edgeOnly() && !fromEdge(req.headers) && url.pathname !== '/health') return send(res, 403, 'Forbidden', 'text/plain')
   try {
     const method = req.method ?? 'GET'
     const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)
@@ -401,7 +404,7 @@ export async function start(port = config.port) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
   server.on('upgrade', (req, sock, head) => {
     const handler = sockets.get(new URL(req.url ?? '/', 'http://x').pathname)
-    if (!handler) return void sock.destroy()
+    if (!handler || (edgeOnly() && !fromEdge(req.headers))) return void sock.destroy()
     wss.handleUpgrade(req, sock, head, (ws) => handler(ws as unknown as Socket, req))
   })
   await new Promise<void>((r) => server.listen(port, r))
