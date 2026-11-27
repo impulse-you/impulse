@@ -487,6 +487,9 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
 /** Call-audio connections open now that have not named their call. */
 let unclaimed = 0
 export const unclaimedNow = () => unclaimed
+/** Calls in progress on this copy: a copy asked to stop waits for them to end. */
+let live = 0
+export const liveCalls = () => live
 
 /** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
 export interface StreamSocket {
@@ -579,6 +582,11 @@ export function relay(
       if (m.event !== 'start' || streamSid) return
       clearTimeout(idle)
       named()
+      live++
+      const ended = () => { if (inCall) { inCall = false; live-- } }
+      let inCall = true
+      phone.on('close', ended)
+      phone.on('error', ended)
       streamSid = m.start?.streamSid ?? ''
       void claimCall(String(m.start?.customParameters?.call ?? '')).then((plan) => {
         if (!plan || over) return end()

@@ -2,7 +2,7 @@
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
 import { onTick, ticks } from './ticks.ts'
-import { hostname } from 'node:os'
+import { REPLICA } from './replica.ts'
 import { events, jobs, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
@@ -11,7 +11,7 @@ import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour } from './agent/policy.ts'
 import { config } from './config.ts'
 
-const WORKER = `${hostname()}:${process.pid}`
+const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
 const INITIATIVE_QUIET_MS = 4 * 3600_000
 
@@ -166,7 +166,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     if (running.size < concurrency) {
       const job = await jobs.claim(WORKER)
       if (job) {
-        const p = runJob(job).finally(() => running.delete(p))
+        busy++
+        const p = runJob(job).finally(() => { running.delete(p); busy-- })
         running.add(p)
         continue
       }
@@ -179,6 +180,10 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
 export function stopWorker() {
   stopping = true
 }
+
+/** How many jobs this copy is running right now. */
+let busy = 0
+export const runningJobs = () => busy
 
 
 if (import.meta.main) {

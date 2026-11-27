@@ -2,6 +2,7 @@
 // API, public pages, media links, and the built workspace (web/dist). One
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
+import { REPLICA, STARTED_AT } from './replica.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
@@ -293,7 +294,7 @@ route('GET', '/health', async (req, res) => {
   await one('SELECT 1')
   // `edge` says whether this request came through our Cloudflare edge: a yes or no, to check the edge is set
   // up right before it is made the only door.
-  json(res, 200, { ok: true, edge: fromEdge(req.headers) })
+  json(res, 200, { ok: true, edge: fromEdge(req.headers), replica: REPLICA.slice(0, 8), up: Math.round((Date.now() - STARTED_AT) / 1000) })
 })
 
 // ---- The workspace (static single-page app) ------------------------------
@@ -454,10 +455,33 @@ export async function start(port = config.port) {
   })
   await new Promise<void>((r) => server.listen(port, r))
   console.log(`[server] listening on :${port} (public ${config.publicUrl})`)
+  let loop: Promise<void> | undefined
   if (process.env.IMPULSE_WORKER !== '0') {
     const { workLoop } = await import('./worker.ts')
-    void workLoop()
+    loop = workLoop()
   }
+  // Asked to stop (a deploy, or this copy being removed when load falls): take no new work, finish what is
+  // running, then go. The host waits for a set time before it stops the process by force.
+  let leaving = false
+  const leave = async (signal: string) => {
+    if (leaving) return
+    leaving = true
+    const t0 = Date.now()
+    const { stopWorker, runningJobs } = await import('./worker.ts')
+    console.log(`[shutdown] ${signal} received by ${REPLICA.slice(0, 8)}; ${runningJobs()} job(s) running, finishing them`)
+    stopWorker()
+    const tick = setInterval(() => console.log(`[shutdown] still here after ${Math.round((Date.now() - t0) / 1000)} s; ${runningJobs()} job(s) running`), 5000)
+    tick.unref?.()
+    await loop?.catch(() => {})
+    // Phone calls being carried by this copy are people mid-sentence: wait for them to hang up too.
+    const { liveCalls } = await import('./voice/calls.ts')
+    while (liveCalls() > 0) await new Promise((r) => setTimeout(r, 1000))
+    clearInterval(tick)
+    console.log(`[shutdown] done after ${Math.round((Date.now() - t0) / 1000)} s`)
+    process.exit(0)
+  }
+  process.on('SIGTERM', () => void leave('SIGTERM'))
+  process.on('SIGINT', () => void leave('SIGINT'))
   return server
 }
 
