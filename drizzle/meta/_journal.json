@@ -50,6 +50,13 @@
       "when": 1795815444298,
       "tag": "0006_multi_copy",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795816115670,
+      "tag": "0007_scaling",
+      "breakpoints": true
     }
   ]
 }
