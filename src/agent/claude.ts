@@ -40,12 +40,20 @@ export function costOf(model: string, u: { input_tokens: number; output_tokens: 
 export class SpendCapReached extends Error {}
 
 /**
- * What Impulse may spend on models, across everyone: per calendar month and per day (both UTC). The day's cap
- * is what stops a burst (a bug, a flood of new accounts) from using up the month in an afternoon; reaching it
- * pauses replies until midnight UTC, not for the rest of the month.
+ * What Impulse may spend on models across everyone, per calendar month and per day (both UTC). Neither is set
+ * unless its variable is: Impulse is meant to grow as fast as people come, and each person is already held to
+ * their own daily allowance. The switches are for the day a hard stop is wanted; reaching one pauses replies.
+ * Without them, spending is watched instead: the people who run Impulse are told as each day passes a
+ * milestone (SPEND_MILESTONES), so a runaway shows up within the hour and not on the invoice.
  */
-export const spendCapUsd = () => Number(process.env.IMPULSE_SPEND_CAP_USD ?? 300)
-export const spendCapDayUsd = () => Number(process.env.IMPULSE_SPEND_CAP_DAY_USD ?? 25)
+const optionalCap = (name: string) => {
+  const n = Number(process.env[name])
+  return Number.isFinite(n) && n > 0 ? n : Infinity
+}
+export const spendCapUsd = () => optionalCap('IMPULSE_SPEND_CAP_USD')
+export const spendCapDayUsd = () => optionalCap('IMPULSE_SPEND_CAP_DAY_USD')
+/** A day's model spending is announced as it passes each of these (US dollars). */
+export const SPEND_MILESTONES = [100, 500, 1_000, 5_000, 10_000, 50_000, 100_000, 500_000, 1_000_000]
 
 const monthStart = () => {
   const d = new Date()
@@ -79,9 +87,16 @@ const dayStart = () => {
 }
 
 async function checkCap() {
-  const month = ledgerTotal(monthStart()) ?? (await spend.total(monthStart()))
   const day = ledgerTotal(dayStart()) ?? (await spend.total(dayStart()))
-  for (const [what, spent, cap] of [['this month', month, spendCapUsd()], ['today', day, spendCapDayUsd()]] as const) {
+  const passed = SPEND_MILESTONES.filter((m) => day >= m).at(-1)
+  if (passed) {
+    const { alertOwner } = await import('../safety/alerts.ts')
+    void alertOwner(`spend:day:${passed}`, `model spending today has passed US$${passed.toLocaleString('en-US')} (now US$${day.toFixed(2)}). Nothing is paused; this is to keep you informed.`)
+  }
+  const caps: Array<[string, number, number]> = [['today', day, spendCapDayUsd()]]
+  if (Number.isFinite(spendCapUsd())) caps.push(['this month', ledgerTotal(monthStart()) ?? (await spend.total(monthStart())), spendCapUsd()])
+  for (const [what, spent, cap] of caps) {
+    if (!Number.isFinite(cap)) continue
     if (spent >= cap) {
       const { alertOwner } = await import('../safety/alerts.ts')
       await alertOwner(`spend:${what}:100`, `the model budget for ${what} (US$${cap}) is used up, at US$${spent.toFixed(2)}. Replies are paused until it resets or the cap is raised (IMPULSE_SPEND_CAP_${what === 'today' ? 'DAY_' : ''}USD).`)

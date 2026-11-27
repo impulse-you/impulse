@@ -2,6 +2,7 @@
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
 // "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
 // hashes of codes and session tokens are stored.
+import { codeEntered } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
@@ -122,6 +123,7 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
   }
   if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
   const token = newToken(32)
+  await codeEntered(phone)
   await orm().insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) })
   return { token, user, isNew }
 }

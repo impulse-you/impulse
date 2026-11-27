@@ -12,22 +12,31 @@ import { allow, used, windows } from '../safety/limits.ts'
 /** Sign-up is open to everyone unless IMPULSE_OPEN_SIGNUP=0 brings the waitlist back. */
 export const signupOpen = () => process.env.IMPULSE_OPEN_SIGNUP !== '0'
 
-/** How many more people Impulse has room for (IMPULSE_CAPACITY people with access, default 100,000). */
+/** A ceiling that is off (no limit) unless its variable is set to a number. */
+const optional = (name: string) => {
+  const n = Number(process.env[name])
+  return Number.isFinite(n) && n > 0 ? n : Infinity
+}
+
+/** How many more people Impulse has room for. No limit unless IMPULSE_CAPACITY sets one. */
 export async function room(): Promise<number> {
+  const capacity = optional('IMPULSE_CAPACITY')
+  if (!Number.isFinite(capacity)) return Infinity
   const [row] = await orm().select({ n: count() }).from(table).where(eq(table.status, 'active'))
-  return Math.max(0, Number(process.env.IMPULSE_CAPACITY ?? 100_000) - Number(row?.n ?? 0))
+  return Math.max(0, capacity - Number(row?.n ?? 0))
 }
 
 /**
- * How many people may be let in per day (IMPULSE_ADMIT_PER_DAY, default 300). Every account costs money from
- * its first message (its allowance, a cloud computer, a mail address), so a flood of sign-ups is the cheapest
- * way to run up the bill. Past the ceiling, new people wait a day in the queue instead; nobody is turned away.
+ * How many people may be let in per day. No limit unless IMPULSE_ADMIT_PER_DAY sets one: Impulse is meant to
+ * take on as many people as come. The switch is for the day it is needed; past it, new people wait a day in
+ * the queue and nobody is turned away.
  */
-export const admitPerDay = () => Number(process.env.IMPULSE_ADMIT_PER_DAY ?? 300)
+export const admitPerDay = () => optional('IMPULSE_ADMIT_PER_DAY')
 const ADMITTED = 'admit:day'
 
 /** How many more people may be let in today. */
 export async function roomToday(): Promise<number> {
+  if (!Number.isFinite(admitPerDay())) return Infinity
   const n = Math.max(0, admitPerDay() - (await used(ADMITTED)))
   if (n === 0) {
     const { alertOwner } = await import('../safety/alerts.ts')
