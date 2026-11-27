@@ -132,3 +132,23 @@ test('once the edge is the only door, a request that came round it is refused; t
   }
 })
 
+test('the sign-in page\'s browser is handed a signed cookie once, and a code asked for the instant it loads is refused', opts, async () => {
+  const first = await fetch(`${base}/api/config`)
+  const cookie = (first.headers.get('set-cookie') ?? '').split(';')[0]!
+  assert.match(cookie, /^imp_d=[\w-]+\.\d+\.[\w-]+$/)
+  assert.match(first.headers.get('set-cookie')!, /HttpOnly; Secure; SameSite=Lax/)
+  const again = await fetch(`${base}/api/config`, { headers: { cookie } })
+  assert.equal(again.headers.get('set-cookie'), null, 'a browser that has one is not given another')
+  // A script that loads the page and asks for a code in the same instant (the human check is off here).
+  const { config } = await import('../src/config.ts')
+  const savedSecret = config.turnstile.secret
+  config.turnstile.secret = undefined
+  const tooQuick = await fetch(`${base}/api/auth/code`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ phone: '+919800000411' }) })
+  assert.equal(tooQuick.status, 429)
+  assert.deepEqual(await tooQuick.json(), { error: 'Please try again in a moment.' })
+  config.turnstile.secret = savedSecret
+  // A forged cookie is no cookie.
+  const forged = await fetch(`${base}/api/config`, { headers: { cookie: 'imp_d=abc.1700000000.def' } })
+  assert.match(forged.headers.get('set-cookie') ?? '', /^imp_d=/)
+})
+

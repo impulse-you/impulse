@@ -3,7 +3,8 @@
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused } from './safety/limits.ts'
+import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
@@ -175,7 +176,11 @@ export async function receiveEmail(id: string) {
 route('GET', '/api/config', async (req, res) => {
   const n = await numbers().catch(() => ({}))
   // Cloudflare tells us the visitor's country, for the sign-in country picker.
-  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl })
+  // The sign-in page's browser is handed a signed cookie, which the limits on sign-in codes count against
+  // (see safety/device.ts). A network is only handed so many new ones an hour.
+  const from = clientAddress(req.headers, req.socket.remoteAddress)
+  const fresh = !readDevice(cookies(req)[DEVICE_COOKIE]) && (await allow(`dev:new:${from}`, ceilings.devicesPerNetworkPerHour(), windows.HOUR)) ? newDevice() : undefined
+  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl }, fresh ? { 'set-cookie': deviceCookie(fresh) } : {})
 })
 
 route('POST', '/api/auth/code', async (req, res, ctx) => {
@@ -183,7 +188,7 @@ route('POST', '/api/auth/code', async (req, res, ctx) => {
   const phone = normalisePhone(String(b.phone ?? ''))
   const from = clientAddress(req.headers, req.socket.remoteAddress)
   if (!(await verifyTurnstile(b.turnstile, from))) throw new AuthError('Please complete the check and try again.', 403)
-  const refused = await codeRefused(from, phone)
+  const refused = await codeRefused(from, phone, readDevice(cookies(req)[DEVICE_COOKIE]) ?? null)
   if (refused) throw new AuthError(refused.message, refused.status)
   json(res, 200, await sendCode(phone))
 })
@@ -193,11 +198,17 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
   // Guessing codes across many numbers from one place is cut off (each number also allows only a few tries).
   const from = clientAddress(req.headers, req.socket.remoteAddress)
   if (from && !(await allow(`verify:addr:${from}`, ceilings.wrongCodesPerAddressPerHour(), windows.HOUR))) throw new AuthError('Too many tries. Please try again later.', 429)
+  // One browser creates an account or two a day, not hundreds.
+  const device = readDevice(cookies(req)[DEVICE_COOKIE])
+  const known = await users.byPhone(normalisePhone(String(b.phone ?? '')))
+  if (!known && (await newAccountRefused(from, device?.id))) throw new AuthError('Too many new accounts from this device today. Please try again tomorrow.', 429)
   const r = await verifyCode(normalisePhone(String(b.phone ?? '')), String(b.code ?? ''), {
     ...(b.country ? { country: b.country } : {}),
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
     ...(b.invite ? { invite: b.invite } : {}),
   })
+  await codeEnteredBy(from, device?.id)
+  if (r.isNew) await newAccountCounted(from, device?.id)
   json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, 30 * 24 * 3600) })
 })
 

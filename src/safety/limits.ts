@@ -14,6 +14,8 @@ import { sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 
 const HOUR = 3600_000
+/** How long a sign-in code is given before it is expected to have been entered. */
+const FRESH = Number(process.env.IMPULSE_CODE_FRESH_MS ?? 120_000)
 const DAY = 24 * HOUR
 
 /**
@@ -66,6 +68,22 @@ export const ceilings = {
   /** The breaker on one country's codes: once this many were sent in the hour, at least this share must have been entered, or codes to that country pause. Real people enter their code; pumped numbers never do. */
   codeBreakerAfter: () => num('IMPULSE_CODE_BREAKER_AFTER', 150),
   codeBreakerShare: () => num('IMPULSE_CODE_BREAKER_SHARE', 0.08),
+  /** Different phone numbers one browser may ask codes for in a day, and codes in all. A person uses their own number; a script loops through many. */
+  codeNumbersPerDevicePerDay: () => num('IMPULSE_CODE_NUMBERS_PER_DEVICE_PER_DAY', 4),
+  codesPerDevicePerDay: () => num('IMPULSE_CODES_PER_DEVICE_PER_DAY', 12),
+  /** A browser that has asked for this many codes without one ever being entered gets no more that day. */
+  codesUnenteredPerDevice: () => num('IMPULSE_CODES_UNENTERED_PER_DEVICE', 6),
+  /** Codes an hour to requests that carry no device cookie, per network. Real browsers always carry one. */
+  codesWithoutDevicePerHour: () => num('IMPULSE_CODES_WITHOUT_DEVICE_PER_HOUR', 5),
+  /** The quickest a person can load the page, type a number and pass the check, in milliseconds. Faster is a script. */
+  codeAfterMs: () => num('IMPULSE_CODE_AFTER_MS', 2000),
+  /** New device cookies handed to one network in an hour: what stops a script from taking a fresh one each time. */
+  devicesPerNetworkPerHour: () => num('IMPULSE_DEVICES_PER_NETWORK_PER_HOUR', 120),
+  /** The breaker on one network's codes: once this many were sent to it in a day, at least this share must have been entered. */
+  networkBreakerAfter: () => num('IMPULSE_NETWORK_BREAKER_AFTER', 12),
+  networkBreakerShare: () => num('IMPULSE_NETWORK_BREAKER_SHARE', 0.1),
+  /** Accounts one browser may create in a day. */
+  accountsPerDevicePerDay: () => num('IMPULSE_ACCOUNTS_PER_DEVICE_PER_DAY', 3),
   /** Sign-in codes sent in total per day. Off unless set. */
   codesPerDay: () => total('IMPULSE_CODES_PER_DAY'),
   /** Wrong sign-in codes from one internet address per hour. */
@@ -113,9 +131,14 @@ export const windows = { HOUR, DAY }
  * Each sign-in code is a paid text, so asking for them is rationed: by who asks, by number, and in total.
  * Returns why a request is refused, or nothing if a code may be sent.
  */
-export async function codeRefused(address: string, phone: string): Promise<{ status: number; message: string } | undefined> {
+/** `device` is the browser asking: its cookie, `null` for a request that carried none, or left out by callers that are not the sign-in page. */
+export async function codeRefused(address: string, phone: string, device?: { id: string; ageMs: number } | null): Promise<{ status: number; message: string } | undefined> {
   const tooMany = { status: 429, message: 'Too many codes requested. Please try again later.' }
   const later = { status: 503, message: "We can't send codes right now. Please try again in a little while." }
+  if (device !== undefined) {
+    const refused = await byBrowser(address, phone, device ?? undefined, tooMany)
+    if (refused) return refused
+  }
   if (address && !(await allow(`code:addr:h:${address}`, ceilings.codesPerAddressPerHour(), HOUR))) return tooMany
   if (address && !(await allow(`code:addr:d:${address}`, ceilings.codesPerAddressPerDay(), DAY))) return tooMany
   const no = codeNumberRefused(phone)
@@ -129,7 +152,8 @@ export async function codeRefused(address: string, phone: string): Promise<{ sta
   }
   // One country: lots of codes sent and almost none entered is fraud, whatever addresses it comes from.
   const cc = callingCodeOf(phone)
-  const sent = await used(`code:sent:${cc}`)
+  // Codes sent in the last two minutes are left out: nobody has had time to enter those yet.
+  const sent = (await used(`code:sent:${cc}`)) - (await used(`code:fresh:${cc}`))
   if (sent >= ceilings.codeBreakerAfter() && (await used(`code:entered:${cc}`)) / sent < ceilings.codeBreakerShare()) {
     void alert(`codes:country:${cc}`, `sign-in codes to +${cc} numbers are paused for up to an hour: ${sent} were sent in the last hour and fewer than ${Math.round(ceilings.codeBreakerShare() * 100)}% were entered. Real sign-ups enter their code; this pattern is text-pumping fraud.`)
     return later
@@ -139,8 +163,61 @@ export async function codeRefused(address: string, phone: string): Promise<{ sta
     return later
   }
   await allow(`code:sent:${cc}`, Number.MAX_SAFE_INTEGER, HOUR)
+  await allow(`code:fresh:${cc}`, Number.MAX_SAFE_INTEGER, FRESH)
+  if (address) {
+    await allow(`code:net:sent:${address}`, Number.MAX_SAFE_INTEGER, DAY)
+    await allow(`code:net:fresh:${address}`, Number.MAX_SAFE_INTEGER, FRESH)
+  }
+  if (device) await allow(`code:dev:sent:${device.id}`, Number.MAX_SAFE_INTEGER, DAY)
   return undefined
 }
+
+/**
+ * The checks on who is asking, as opposed to which number is asked for. They are what catch a script in a
+ * loop: it is too quick, it has no cookie or a brand-new one each time, it asks for number after number, and
+ * the codes it asks for are never entered.
+ */
+async function byBrowser(address: string, phone: string, device: { id: string; ageMs: number } | undefined, tooMany: { status: number; message: string }) {
+  if (!device) {
+    // No cookie: not a browser that loaded the sign-in page. A handful an hour per network, for the odd real case.
+    return (await allow(`code:nodev:${address}`, ceilings.codesWithoutDevicePerHour(), HOUR)) ? undefined : tooMany
+  }
+  // Nobody loads the page, types a phone number and passes the human check in under two seconds.
+  if (device.ageMs < ceilings.codeAfterMs()) return { status: 429, message: 'Please try again in a moment.' }
+  if (!(await allow(`code:dev:${device.id}`, ceilings.codesPerDevicePerDay(), DAY))) return tooMany
+  // A new number for this browser counts against how many different numbers it may ask for; the same one again does not.
+  if ((await allow(`code:dev:num:${device.id}:${phone}`, 1, DAY)) && !(await allow(`code:dev:nums:${device.id}`, ceilings.codeNumbersPerDevicePerDay(), DAY))) {
+    void alert(`codes:device:${device.id}`, `one browser asked for sign-in codes for more than ${ceilings.codeNumbersPerDevicePerDay()} different numbers today and was stopped (network ${address || 'unknown'}). That is a script looping through numbers.`)
+    return tooMany
+  }
+  if ((await used(`code:dev:sent:${device.id}`)) >= ceilings.codesUnenteredPerDevice() && (await used(`code:dev:entered:${device.id}`)) === 0) return tooMany
+  // The network: generous in number, since many people share one, but not when its codes are never entered.
+  // As with countries, codes sent in the last two minutes do not count yet: a crowd signing up at the same
+  // moment from one shared address has not had time to enter them.
+  const sent = address ? (await used(`code:net:sent:${address}`)) - (await used(`code:net:fresh:${address}`)) : 0
+  if (sent >= ceilings.networkBreakerAfter() && (await used(`code:net:entered:${address}`)) / sent < ceilings.networkBreakerShare()) {
+    void alert(`codes:network:${address}`, `sign-in codes to the network ${address} are paused for the day: ${sent} were sent to it and fewer than ${Math.round(ceilings.networkBreakerShare() * 100)}% were entered.`)
+    return tooMany
+  }
+  return undefined
+}
+
+/** A code was entered correctly by this browser on this network: counted against the codes they asked for. */
+export async function codeEnteredBy(address: string, deviceId: string | undefined): Promise<void> {
+  if (address) await allow(`code:net:entered:${address}`, Number.MAX_SAFE_INTEGER, DAY).catch(() => {})
+  if (deviceId) await allow(`code:dev:entered:${deviceId}`, Number.MAX_SAFE_INTEGER, DAY).catch(() => {})
+}
+
+/**
+ * Whether this browser may create one more account today. A person makes one, perhaps a second for someone
+ * at home; an account farm makes them by the hundred. Without a cookie, the network's small allowance applies.
+ */
+export async function newAccountRefused(address: string, deviceId: string | undefined): Promise<boolean> {
+  if (deviceId) return (await used(`acct:dev:${deviceId}`)) >= ceilings.accountsPerDevicePerDay()
+  return !!address && (await used(`acct:nodev:${address}`)) >= ceilings.codesWithoutDevicePerHour()
+}
+export const newAccountCounted = (address: string, deviceId: string | undefined) =>
+  allow(deviceId ? `acct:dev:${deviceId}` : `acct:nodev:${address}`, Number.MAX_SAFE_INTEGER, DAY).then(() => undefined, () => undefined)
 
 /** A sign-in code was entered correctly: counted for its country, against the codes sent there. */
 export const codeEntered = (phone: string) => allow(`code:entered:${callingCodeOf(phone)}`, Number.MAX_SAFE_INTEGER, HOUR).then(() => undefined, () => undefined)
