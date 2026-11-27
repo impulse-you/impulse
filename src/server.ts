@@ -322,29 +322,68 @@ const MIME: Record<string, string> = {
 /** Where the built workspace is. Tests point this at a stand-in. */
 const dist = () => process.env.IMPULSE_WEB_DIST ?? join(import.meta.dirname, '..', 'web', 'dist')
 
-async function serveStatic(res: ServerResponse, pathname: string) {
+async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string) {
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
   const file = join(dist(), safe)
-  if (!(await stat(file).catch(() => undefined))?.isFile()) return send(res, 404, 'Not found', 'text/plain')
+  const info = await stat(file).catch(() => undefined)
+  if (!info?.isFile() || safe.startsWith('/.vite/')) return send(res, 404, 'Not found', 'text/plain')
+  // A file whose name carries its own fingerprint never changes: keep it for a year. Any other (the logo, the
+  // icons) is kept for a day and then checked against its tag, which costs a few bytes when it has not changed.
+  const hashed = safe.startsWith('/assets/')
+  const etag = `"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"`
+  const headers = { 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800', etag }
+  if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
   const data = await readFile(file).catch(() => undefined)
   if (!data) return send(res, 404, 'Not found', 'text/plain')
-  send(res, 200, data, MIME[extname(file)] ?? 'application/octet-stream', { 'cache-control': safe.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
+  send(res, 200, data, MIME[extname(file)] ?? 'application/octet-stream', headers)
 }
 
-/** The app's page, read once per build, with the two typefaces every page uses fetched alongside it. */
-let template: { html: string; mtime: number; file: string } | undefined
-async function pageTemplate(): Promise<string | undefined> {
+/** Which file of the app's code each page needs (see `lazyRouteComponent` in web/src/main.tsx). */
+const PAGE_CODE: Array<[RegExp, string]> = [
+  [/^\/(signin|start)\/?$/, 'src/routes/signin.tsx'],
+  [/^\/settings\/?$/, 'src/routes/settings.tsx'],
+  [/^\/vault\/?$/, 'src/routes/vault.tsx'],
+  [/^\/connections\/?$/, 'src/routes/connections.tsx'],
+  [/^\/admin\/?$/, 'src/routes/admin.tsx'],
+  [/^\/profile\/?$/, 'src/routes/profile.tsx'],
+  [/^\/get-started\/?$/, 'src/routes/get-started.tsx'],
+  [/^\/shortcut\/?$/, 'src/routes/shortcut.tsx'],
+  [/^\/connect\/whatsapp\/?$/, 'src/routes/connect-whatsapp.tsx'],
+  [/^\/invite\/[^/]+\/?$/, 'src/routes/invite.tsx'],
+  [/^\/s\/[^/]+\/?$/, 'src/routes/secure.tsx'],
+  [/^\/c\/[^/]+\/?$/, 'src/routes/connect-link.tsx'],
+]
+interface Built { file: string; imports?: string[]; isEntry?: boolean }
+
+/**
+ * The app's page, read once per build. Two things are added so the browser can fetch them alongside the page
+ * and not discover them one after another: the two typefaces every page uses, and (per page) that page's own
+ * code. Without the second, a page's code is asked for only after the app's main file has arrived and run.
+ */
+let template: { html: string; mtime: number; file: string; manifest: Record<string, Built> } | undefined
+async function pageTemplate(pathname: string): Promise<string | undefined> {
   const file = join(dist(), 'index.html')
   const at = (await stat(file).catch(() => undefined))?.mtimeMs
   if (!at) return undefined
-  if (template?.mtime === at && template.file === file) return template.html
-  let html = await readFile(file, 'utf8')
-  // Without this the browser finds out it needs a typeface only after it has the stylesheet and has laid the
-  // page out, and text is redrawn when the file lands.
-  const fonts = (await readdir(join(dist(), 'assets')).catch(() => [])).filter((f) => /^(geist|newsreader)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
-  html = html.replace('</head>', `${fonts.map((f) => `<link rel="preload" href="/assets/${f}" as="font" type="font/woff2" crossorigin>`).join('')}</head>`)
-  template = { html, mtime: at, file }
-  return html
+  if (template?.mtime !== at || template.file !== file) {
+    let html = await readFile(file, 'utf8')
+    const fonts = (await readdir(join(dist(), 'assets')).catch(() => [])).filter((f) => /^(geist|newsreader)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
+    html = html.replace('</head>', `${fonts.map((f) => `<link rel="preload" href="/assets/${f}" as="font" type="font/woff2" crossorigin>`).join('')}</head>`)
+    const manifest = JSON.parse(await readFile(join(dist(), '.vite', 'manifest.json'), 'utf8').catch(() => '{}')) as Record<string, Built>
+    template = { html, mtime: at, file, manifest }
+  }
+  const source = PAGE_CODE.find(([p]) => p.test(pathname))?.[1]
+  if (!source || !template.manifest[source]) return template.html
+  // The page's own file and everything it imports, except the main file, which the page already asks for.
+  const files = new Set<string>()
+  const walk = (key: string) => {
+    const b = template!.manifest[key]
+    if (!b || b.isEntry || files.has(b.file)) return
+    files.add(b.file)
+    for (const i of b.imports ?? []) walk(i)
+  }
+  walk(source)
+  return template.html.replace('</head>', `${[...files].map((f) => `<link rel="modulepreload" href="/${f}">`).join('')}</head>`)
 }
 
 /**
@@ -352,17 +391,21 @@ async function pageTemplate(): Promise<string | undefined> {
  * should be (signed in or not), and what a signed-in page shows. See web/boot.ts.
  */
 async function servePage(res: ServerResponse, url: URL, token: string | undefined) {
-  const html = await pageTemplate()
+  const html = await pageTemplate(url.pathname)
   if (!html) return send(res, 503, 'The workspace has not been built yet (npm run web:build).', 'text/plain')
   const { bootFor, embed, isPage, pageRedirect } = await import('./web/boot.ts')
   const type = 'text/html; charset=utf-8'
   // An address the app does not have: its own "not found" page, said as such to browsers and crawlers.
   if (!isPage(url.pathname)) return send(res, 404, html, type, { 'cache-control': 'no-cache' })
   // If the database cannot be asked, the plain page still goes out and the app asks for itself.
-  const user = token ? await sessionUser(token).catch(() => undefined) : undefined
-  const to = pageRedirect(url, user)
+  let known = true
+  const user = token ? await sessionUser(token).catch(() => void (known = false)) : undefined
+  // When the database could not be asked, nobody is sent anywhere: the plain page goes out and the app asks.
+  const to = known ? pageRedirect(url, user) : undefined
   if (to) return void res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end()
-  if (!user) return send(res, 200, html, type, { 'cache-control': 'no-cache' })
+  // Nobody is signed in, and the page says so, so the app does not ask (and a "not signed in" error is not
+  // logged in every visitor's browser). If the database could not be asked, the page says nothing either way.
+  if (!user) return send(res, 200, known ? embed(html, { me: null }) : html, type, { 'cache-control': 'no-cache' })
   const boot = await bootFor(user, token, url.pathname).catch((err) => void console.error('[page] boot data', String(err).slice(0, 200)))
   // A page with a person's details in it is never kept by a browser or anything between.
   send(res, 200, boot ? embed(html, boot) : html, type, { 'cache-control': 'private, no-store' })
@@ -478,7 +521,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       return await r.handler(req, res, ctx)
     }
     if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
-    if (method === 'GET' || method === 'HEAD') return /\.[a-z0-9]+$/i.test(url.pathname) ? await serveStatic(res, url.pathname) : await servePage(res, url, token)
+    if (method === 'GET' || method === 'HEAD') return /\.[a-z0-9]+$/i.test(url.pathname) ? await serveStatic(req, res, url.pathname) : await servePage(res, url, token)
     json(res, 405, { error: 'method not allowed' })
   } catch (err) {
     if (res.headersSent) return void console.error('[server]', err)

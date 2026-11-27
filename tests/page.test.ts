@@ -24,7 +24,17 @@ before(async () => {
   const dist = mkdtempSync(join(tmpdir(), 'impulse-dist-'))
   mkdirSync(join(dist, 'assets'))
   writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="en"><head><title>Impulse</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>')
-  for (const f of ['index-abc123.js', 'geist-latin-wght-normal-Xy12.woff2', 'newsreader-latin-wght-normal-Zz9_.woff2', 'geist-cyrillic-wght-normal-Qq11.woff2']) writeFileSync(join(dist, 'assets', f), 'x')
+  for (const f of ['index-abc123.js', 'settings-s1.js', 'card-c1.js', 'signin-g1.js', 'geist-latin-wght-normal-Xy12.woff2', 'newsreader-latin-wght-normal-Zz9_.woff2', 'geist-cyrillic-wght-normal-Qq11.woff2']) writeFileSync(join(dist, 'assets', f), 'x')
+  mkdirSync(join(dist, 'brand'))
+  writeFileSync(join(dist, 'brand', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  // What the build says about which file each page's code is in.
+  mkdirSync(join(dist, '.vite'))
+  writeFileSync(join(dist, '.vite', 'manifest.json'), JSON.stringify({
+    'index.html': { file: 'assets/index-abc123.js', isEntry: true },
+    'src/routes/settings.tsx': { file: 'assets/settings-s1.js', imports: ['index.html', '_card-c1.js'] },
+    '_card-c1.js': { file: 'assets/card-c1.js', imports: ['index.html'] },
+    'src/routes/signin.tsx': { file: 'assets/signin-g1.js', imports: ['index.html'] },
+  }))
   process.env.IMPULSE_WEB_DIST = dist
   process.env.IMPULSE_LIMITS = '0'
   server = createServer((req, res) => void handle(req, res))
@@ -102,11 +112,33 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   // Nobody signed in: the plain page, which a browser may keep and check.
   const anon = await get('/signin')
   assert.equal(anon.headers.get('cache-control'), 'no-cache')
-  assert.equal(bootOf(await anon.text()), undefined)
+  // ...and it says that nobody is signed in, so the app does not make a trip to the server to be told so.
+  assert.deepEqual(bootOf(await anon.text()), { me: null })
   // The two typefaces every page uses are fetched with the page, and only those.
   assert.match(html, /<link rel="preload" href="\/assets\/geist-latin-wght-normal-Xy12\.woff2" as="font" type="font\/woff2" crossorigin>/)
   assert.match(html, /newsreader-latin-wght-normal-Zz9_\.woff2/)
   assert.doesNotMatch(html, /cyrillic/)
+})
+
+test('a page is sent with its own code already on the way; files that never change are kept, others are checked cheaply', opts, async () => {
+  const { cookie } = await person()
+  const preloads = (html: string) => [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1])
+  // Settings: its own file and the one it shares, not the main file (the page asks for that itself).
+  assert.deepEqual(preloads(await (await get('/settings', cookie)).text()), ['/assets/settings-s1.js', '/assets/card-c1.js'])
+  assert.deepEqual(preloads(await (await get('/signin')).text()), ['/assets/signin-g1.js'])
+  assert.deepEqual(preloads(await (await get('/vault', cookie)).text()), [], 'a page the build has no entry for gets none, and still works')
+  // The build's own notes are not for visitors.
+  assert.equal((await get('/.vite/manifest.json')).status, 404)
+  // A file without a fingerprint in its name: kept for a day, then checked against its tag.
+  const logo = await get('/brand/logo.svg')
+  assert.equal(logo.status, 200)
+  assert.equal(logo.headers.get('cache-control'), 'public, max-age=86400, stale-while-revalidate=604800')
+  const tag = logo.headers.get('etag')!
+  assert.match(tag, /^"[a-z0-9]+-[a-z0-9]+"$/)
+  const again = await fetch(base + '/brand/logo.svg', { headers: { 'if-none-match': tag } })
+  assert.equal(again.status, 304)
+  assert.equal(await again.text(), '')
+  assert.equal((await fetch(base + '/brand/logo.svg', { headers: { 'if-none-match': '"something-else"' } })).status, 200)
 })
 
 test('nothing a person typed can break out of the data in the page', opts, async () => {

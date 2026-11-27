@@ -1,24 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
 import { startFromPage } from './lib/boot'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
 import { Toaster } from './components/ui/toast'
 import { Button } from './components/ui/button'
-import { SignIn } from './routes/signin'
-import { Profile } from './routes/profile'
-import { GetStarted } from './routes/get-started'
-import { Invite } from './routes/invite'
-import { Settings } from './routes/settings'
-import { Vault } from './routes/vault'
-import { Connections } from './routes/connections'
-import { Secure } from './routes/secure'
-import { ConnectLink } from './routes/connect-link'
-import { ConnectWhatsApp } from './routes/connect-whatsapp'
-import { Shortcut } from './routes/shortcut'
 import { WorkspaceShell } from './components/shell'
 
 const queryClient = new QueryClient({
@@ -36,9 +25,25 @@ const queryClient = new QueryClient({
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 
-import { Admin } from './routes/admin'
 import { NotFound } from './routes/not-found'
 import { pageChanged } from './lib/analytics'
+// Each page's code is fetched when that page is opened, not all of it up front: the sign-in page does not
+// carry the dashboard's charts, and Settings does not carry the country list. The server sends a page with
+// its own code already on the way, and the pages of the workspace are fetched in the background once it is up.
+const SignInPage = lazyRouteComponent(() => import('./routes/signin'), 'SignIn')
+const SignIn = (p: { mode: 'signin' | 'start' }) => <SignInPage {...p} />
+const Profile = lazyRouteComponent(() => import('./routes/profile'), 'Profile')
+const GetStarted = lazyRouteComponent(() => import('./routes/get-started'), 'GetStarted')
+const Invite = lazyRouteComponent(() => import('./routes/invite'), 'Invite')
+const Settings = lazyRouteComponent(() => import('./routes/settings'), 'Settings')
+const Vault = lazyRouteComponent(() => import('./routes/vault'), 'Vault')
+const Connections = lazyRouteComponent(() => import('./routes/connections'), 'Connections')
+const Secure = lazyRouteComponent(() => import('./routes/secure'), 'Secure')
+const ConnectLink = lazyRouteComponent(() => import('./routes/connect-link'), 'ConnectLink')
+const ConnectWhatsApp = lazyRouteComponent(() => import('./routes/connect-whatsapp'), 'ConnectWhatsApp')
+const Shortcut = lazyRouteComponent(() => import('./routes/shortcut'), 'Shortcut')
+const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
+
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
 const start = createRoute({ getParentRoute: () => root, path: '/start', component: () => <SignIn mode="start" /> })

@@ -3,7 +3,7 @@
 // countdown and "change number". New accounts go on to the profile form.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js'
 import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
@@ -17,6 +17,7 @@ import { track } from '@/lib/analytics'
 import { reason } from '@/components/ui/toast'
 import { useTitle } from '@/lib/page'
 import { contentShown } from '@/lib/rum'
+import { visitor } from '@/lib/boot'
 
 interface AppConfig {
   turnstileSiteKey: string | null
@@ -38,8 +39,18 @@ function useTurnstile(siteKey: string | null | undefined) {
   const ref = useRef<HTMLDivElement>(null)
   const [token, setToken] = useState<string>()
   const id = useRef<string | undefined>(undefined)
+  // The check is over a megabyte of someone else's code. It is fetched when the person first types or taps,
+  // which is seconds before they can press Send, and not while the page is still drawing.
+  const [wanted, setWanted] = useState(false)
   useEffect(() => {
-    if (!siteKey || !ref.current) return
+    if (wanted) return
+    const want = () => setWanted(true)
+    const events = ['keydown', 'pointerdown', 'input'] as const
+    for (const e of events) window.addEventListener(e, want, { once: true, passive: true })
+    return () => events.forEach((e) => window.removeEventListener(e, want))
+  }, [wanted])
+  useEffect(() => {
+    if (!siteKey || !ref.current || !wanted) return
     const mount = () => {
       if (!window.turnstile || !ref.current || id.current) return
       id.current = window.turnstile.render(ref.current, { sitekey: siteKey, callback: setToken, 'expired-callback': () => setToken(undefined), 'error-callback': () => setToken(undefined), appearance: 'interaction-only' })
@@ -52,7 +63,7 @@ function useTurnstile(siteKey: string | null | undefined) {
       s.onload = mount
       document.head.appendChild(s)
     }
-  }, [siteKey])
+  }, [siteKey, wanted])
   return { ref, token, needed: !!siteKey, reset: () => (setToken(undefined), window.turnstile?.reset(id.current)) }
 }
 
@@ -75,6 +86,7 @@ function afterSignIn(next: string | undefined): string {
 
 export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const search = useSearch({ strict: false }) as { next?: string }
   // Already signed in: skip the form and go where they were headed.
   const me = useMe()
@@ -142,6 +154,8 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
         invite: sessionStorage.getItem('impulse-invite') ?? undefined,
       })
       sessionStorage.removeItem('impulse-invite')
+      visitor.signedOut = false
+      await qc.resetQueries({ queryKey: ['me'] })
       track('signed_in', { new_account: !!r.isNew })
       if (r.needsProfile) void navigate({ to: '/profile' })
       else window.location.href = afterSignIn(search.next)
@@ -204,6 +218,8 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
                   const { key, options } = await api<{ key: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('/auth/passkey/options', {})
                   const response = await startAuthentication({ optionsJSON: options })
                   const r = await api<{ needsProfile: boolean }>('/auth/passkey/verify', { key, response })
+                  visitor.signedOut = false
+                  await qc.resetQueries({ queryKey: ['me'] })
                   if (r.needsProfile) void navigate({ to: '/profile' })
                   else window.location.href = afterSignIn(search.next)
                 } catch (e) {
@@ -248,7 +264,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
         </div>
       )}
       {/* The human check lives outside both steps, so it is still there to answer for a resend. It only shows itself when it needs a tap. */}
-      <div ref={ts.ref} className="mt-4 flex justify-center empty:hidden" />
+      <div ref={ts.ref} className="flex justify-center [&_iframe]:mt-4" />
       {waitingForCheck && e164 ? <p role="status" className="mt-2 text-center text-xs text-ink-faint">Checking that you're human. If a box appears above, tap it.</p> : null}
       {step === 'phone' ? (
         <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">

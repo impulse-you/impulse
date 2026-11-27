@@ -10,5 +10,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': `${import.meta.dirname}/src` } },
   server: { port: 5173, proxy: { '/api': app, '/p/': app, '/m/': app } },
-  build: { outDir: 'dist', emptyOutDir: true },
+  // The manifest lists which file each page's code ended up in, so the server can send a page with its own
+  // code already on the way (see pageTemplate in src/server.ts).
+  build: { outDir: 'dist', emptyOutDir: true, manifest: true },
 })

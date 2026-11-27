@@ -19,10 +19,16 @@ function load() {
   loaded = true
   window.dataLayer = window.dataLayer || []
   window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' })
-  const s = document.createElement('script')
-  s.async = true
-  s.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`
-  document.head.appendChild(s)
+  // Fetched once the page has drawn and the browser is idle: counting visits must not slow the visit.
+  const add = () => {
+    const s = document.createElement('script')
+    s.async = true
+    s.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`
+    document.head.appendChild(s)
+  }
+  const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (idle) idle(add, { timeout: 4000 })
+  else setTimeout(add, 2000)
 }
 
 /** Call on every page change. */

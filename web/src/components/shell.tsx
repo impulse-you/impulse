@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
+import { visitor } from '@/lib/boot'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
@@ -52,7 +53,8 @@ export function AuthSkeleton() {
 }
 
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me'), retry: false })
+  // When the server has already said nobody is signed in, that is the answer, without a second trip to hear it.
+  return useQuery({ queryKey: ['me'], queryFn: () => (visitor.signedOut ? Promise.reject(new ApiError('Please sign in.', 401, {})) : api<Me>('/me')), retry: false })
 }
 /** Whether an error means "not signed in", as opposed to the server not answering. */
 export const signedOut = (err: unknown) => err instanceof ApiError && err.status === 401
@@ -135,6 +137,20 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (u) contentShown()
   }, [u])
+  // Once the page is up and the browser is idle, fetch the other pages' code and data, so moving between
+  // Vault, Connections and Settings is instant.
+  const router = useRouter()
+  const signedIn = !!u
+  useEffect(() => {
+    if (!signedIn) return
+    const warm = () => {
+      for (const to of ['/settings', '/vault', '/connections'] as const) void router.preloadRoute({ to }).catch(() => {})
+      for (const key of ['vault', 'connections', 'groups', 'passkeys', 'usage', 'connectors']) void qc.prefetchQuery({ queryKey: [key], queryFn: () => api(`/${key}`), staleTime: 60_000 })
+    }
+    const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    const t = idle ? idle(warm, { timeout: 3000 }) : window.setTimeout(warm, 1200)
+    return () => (idle ? (window as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback?.(t) : window.clearTimeout(t))
+  }, [signedIn, router, qc])
   if (out || needsProfile) return null
   return (
     <div className="min-h-dvh">
