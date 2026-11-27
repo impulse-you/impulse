@@ -201,6 +201,6 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
  * a moment so they are read and answered together, once.
  */
 function debounceMs(): number {
-  const n = Number(process.env.IMPULSE_DEBOUNCE_MS ?? 1500)
+  const n = Number(process.env.IMPULSE_DEBOUNCE_MS ?? 1000)
   return Number.isFinite(n) && n > 0 ? Math.min(n, 10_000) : 0
 }

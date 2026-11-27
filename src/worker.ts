@@ -149,7 +149,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
         continue
       }
     }
-    await new Promise((r) => setTimeout(r, running.size >= concurrency ? 500 : 1000))
+    await new Promise((r) => setTimeout(r, running.size >= concurrency ? 500 : 250))
   }
   await Promise.allSettled(running)
 }

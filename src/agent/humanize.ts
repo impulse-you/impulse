@@ -36,9 +36,13 @@ export function bubbles(text: string, max = 3): string[] {
   return merged
 }
 
-/** How long a person would take to type this (ms), capped; 0 when disabled (tests). */
-export function typingPause(text: string): number {
+/**
+ * How much longer to wait before sending (ms), so a reply doesn't land faster than a person could type it;
+ * 0 when disabled (tests). Time already spent since the last message either way counts as typing time, so a
+ * reply that took a few seconds to work out goes straight away and only an instant one is held briefly.
+ */
+export function typingPause(text: string, alreadyMs = 0): number {
   const scale = Number(process.env.IMPULSE_TYPING_DELAY ?? 1)
   if (!scale) return 0
-  return Math.round(Math.min(4000, 600 + text.length * 25) * scale)
+  return Math.max(0, Math.round(Math.min(2500, 500 + text.length * 15) * scale) - Math.max(0, alreadyMs))
 }

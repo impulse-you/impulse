@@ -28,14 +28,21 @@ await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length
 const history: string[] = []
+const times: number[] = []
 let failed = 0
 let usd = 0
 let n = 0
 for (const turn of convo.turns) {
   await handleInbound({ id: `c${++n}`, channel: 'whatsapp', from: phone, threadId: phone, at: new Date(), kind: 'text', text: turn.say }, { channel: () => wa })
+  const t0 = Date.now()
   usd += (await agentTurn(u.id)).usd
+  const secs = (Date.now() - t0) / 1000
+  times.push(secs)
   const out = wa.sent.splice(0).filter((s) => s.message.kind === 'text').map((s) => (s.message as { text: string }).text)
-  const reply = out.join('\n\n')
+  // A message that is only a link is the source for a looked-up fact: it doesn't count as words.
+  const links = out.filter((t) => /^https?:\/\/\S+$/.test(t.trim()))
+  // So is a link on its own line at the end of the answer.
+  const reply = out.filter((t) => !links.includes(t)).join('\n\n').replace(/\n+\s*(https?:\/\/\S+)\s*$/, (_, l: string) => (links.push(l), ''))
   const problems: string[] = []
   if (!out.length) problems.push('no reply')
   if (out.length > turn.maxMessages) problems.push(`${out.length} messages (max ${turn.maxMessages})`)
@@ -52,8 +59,9 @@ for (const turn of convo.turns) {
   }
   history.push(`Them: ${turn.say}`, `Assistant: ${reply}`)
   if (problems.length) failed++
-  console.log(`\n${problems.length ? '✖' : '✔'} ${turn.say}\n  ${reply.replace(/\n/g, '\n  ')}\n  [${words(reply)} words${problems.length ? `; ${problems.join('; ')}` : ''}]`)
+  console.log(`\n${problems.length ? '✖' : '✔'} ${turn.say}\n  ${reply.replace(/\n/g, '\n  ')}${links.length ? `\n  + link: ${links.join(' ')}` : ''}\n  [${words(reply)} words${problems.length ? `; ${problems.join('; ')}` : ''}]`)
 }
-console.log(`\n${convo.turns.length - failed}/${convo.turns.length} turns pass ($${usd.toFixed(2)})`)
+const sorted = [...times].sort((a, b) => a - b)
+console.log(`\n${convo.turns.length - failed}/${convo.turns.length} turns pass ($${usd.toFixed(2)}); reply time median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(1)}s, slowest ${sorted[sorted.length - 1]!.toFixed(1)}s`)
 await closeDb()
 process.exit(failed ? 1 : 0)

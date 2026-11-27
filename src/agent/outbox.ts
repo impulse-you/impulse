@@ -44,6 +44,9 @@ export interface SendResult {
   blocked?: PolicyResult
 }
 
+/** When we last sent to each person from this process, to pace a run of messages. */
+const lastSent = new Map<string, number>()
+
 export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string } = { origin: 'reply' }): Promise<SendResult> {
   const now = o.now ?? new Date()
   const id = await route(user, o.channel)
@@ -76,7 +79,9 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   let messageId = ''
   for (const part of parts) {
     if (part.kind === 'text' && typer.typing) {
-      const pause = typingPause(part.text)
+      // Time since they last wrote (or since our last message, in a run of messages) already counts as typing.
+      const since = Math.max(user.lastUserMsgAt?.getTime() ?? 0, lastSent.get(user.id) ?? 0)
+      const pause = typingPause(part.text, since ? Date.now() - since : 0)
       if (pause) {
         const target = kind === 'whatsapp' ? (await messages.lastInboundProviderId(user.id, 'whatsapp')) : threadOf(id)
         if (target) await typer.typing(target)
@@ -98,6 +103,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
       meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}) }, taskId: o.taskId ?? null,
     })
   }
+  lastSent.set(user.id, Date.now())
   await users.touch(user.id, 'agent')
   return { sent: true, messageId, channel: kind }
 }
