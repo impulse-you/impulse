@@ -2,6 +2,7 @@
 // (never a replay of earlier reasoning): who the person is, their house rules,
 // relevant memories and observations, the recent conversation, open tasks,
 // schedules, and the new events that woke it.
+import { callText, recentCalls } from '../voice/history.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { identities, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { localDay } from './policy.ts'
@@ -126,6 +127,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   // The task's own latest note is all that is known of how it is going: without it, a question like "why is it
   // taking so long?" was answered with a guess ("still adding both items", when it had not managed to log in).
+  // What was said on recent phone calls: it is the same conversation, carried on by voice.
+  const phoned = reset ? [] : await recentCalls(user.id, 3, 14, now)
+  if (phoned.length) lines.push(`\n## Recent phone calls with them (you are "Impulse"; what was said there counts as said to you, so don't ask for it again)\n${phoned.reverse().map((c) => callText(c, localTime(c.at, tz), 2500)).join('\n\n')}`)
   if (open.length) lines.push(`\n## Open tasks (the progress shown is all you know of each; never describe progress beyond it)\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}; started ${ago(t.createdAt, now)} ago; ${progressOf(t.notes)}`).join('\n')}`)
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
