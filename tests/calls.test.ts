@@ -14,7 +14,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { events, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { allMainTools } from '../src/agent/turn.ts'
-import { STREAM_PATH, callable, relay } from '../src/voice/calls.ts'
+import { STREAM_PATH, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
 import { start } from '../src/server.ts'
 import WebSocketClient from 'ws'
 import { callNumber } from '../src/gateway/numbers.ts'
@@ -28,6 +28,9 @@ let base = ''
 
 /** Calls the code asked the phone provider to place. */
 let dialed: Array<Record<string, string>> = []
+/** WebRTC calls the code opened with the voice model (WhatsApp calls). */
+let webrtc: Array<{ sdp: string; session: { instructions: string; tools: Array<{ name: string }> } }> = []
+const RealWebSocket = globalThis.WebSocket
 
 /** The voice model's side of a live call, as the code sees it. */
 class FakeModel {
@@ -108,7 +111,9 @@ beforeEach(async () => {
   if (hasDb) await wipe()
   for (const k of ENV) delete process.env[k]
   dialed = []
+  webrtc = []
   FakeModel.open = []
+  globalThis.WebSocket = FakeModel as unknown as typeof WebSocket
   globalThis.fetch = (async (input: any, init?: any) => {
     const url = String(input)
     if (url.startsWith(base)) return realFetch(input, init)
@@ -116,11 +121,16 @@ beforeEach(async () => {
       dialed.push(Object.fromEntries(new URLSearchParams(String(init.body))))
       return new Response('{"sid":"CAtest"}', { status: 201 })
     }
+    if (url === 'https://api.openai.com/v1/realtime/calls') {
+      webrtc.push({ sdp: String((init.body as FormData).get('sdp')), session: JSON.parse(String((init.body as FormData).get('session'))) })
+      return new Response('v=0 ANSWER', { status: 201, headers: { location: '/v1/realtime/calls/rtc_42' } })
+    }
     throw new Error(`calls.test: unexpected request to ${url}`)
   }) as typeof fetch
 })
 afterEach(() => {
   globalThis.fetch = realFetch
+  globalThis.WebSocket = RealWebSocket
   for (const k of ENV) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])
 })
 after(async () => {
@@ -367,6 +377,22 @@ test('if the voice model drops the connection, the phone call is ended too', opt
   model!.close()
   await over
   assert.equal(phone.closed, true)
+})
+
+test('a WhatsApp call is answered with the voice model\'s own answer, and Impulse speaks first so the sound starts', opts, async () => {
+  const u = await person('+12025550121')
+  const accepted: string[] = []
+  await onWhatsAppCall(u, 'wacid.1', 'v=0 OFFER', async (answer) => void accepted.push(answer))
+  assert.deepEqual(webrtc.map((w) => w.sdp), ['v=0 OFFER'], 'WhatsApp\'s offer goes to the voice model unchanged')
+  assert.deepEqual(accepted, ['v=0 ANSWER'], 'and its answer goes back to WhatsApp')
+  assert.deepEqual(webrtc[0]!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'WhatsApp vouches for the caller, so nothing is held back')
+  const model = FakeModel.open.at(-1) as FakeModel
+  assert.match(model.url, /call_id=rtc_42$/)
+  assert.equal(model.sent.length, 0)
+  model.ready()
+  assert.deepEqual(model.sent, [{ type: 'response.create' }], 'it greets without waiting for the caller')
+  const [c] = await q<{ medium: string; status: string; purpose: string }>(`SELECT medium, status, purpose FROM calls WHERE user_id = $1`, [u.id])
+  assert.deepEqual([c!.medium, c!.status, c!.purpose], ['whatsapp', 'connected', 'wa:wacid.1 oa:rtc_42'])
 })
 
 test('the number to phone is shown once the phone line and the voice model are both set up', opts, async () => {
