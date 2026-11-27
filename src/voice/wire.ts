@@ -95,16 +95,23 @@ addMainTools((user, state) => [
 ])
 
 /**
- * WhatsApp only lets a business ring someone who has allowed it. Once, after Impulse first answers someone
- * on WhatsApp, it asks: WhatsApp shows them the choice (always, for a week, or not now) inside the chat.
+ * WhatsApp only lets a business ring someone who has allowed it. After Impulse first answers someone on
+ * WhatsApp it asks: WhatsApp shows them the choice (always, for a week, or not now) inside the chat. Until
+ * they allow calls for good it asks again after a later reply, at widening intervals, never out of the blue.
  */
-export async function askCallPermission(user: User, channel: string | undefined): Promise<boolean> {
+/** Days to wait before asking again, given how many times they have been asked: 7, then 15, then 30 each time. */
+export const askAgainAfterDays = (timesAsked: number) => (timesAsked <= 1 ? 7 : timesAsked === 2 ? 15 : 30)
+
+export async function askCallPermission(user: User, channel: string | undefined, now = new Date()): Promise<boolean> {
   const wa = config.whatsapp
   if (channel !== 'whatsapp' || !wa.token || !wa.phoneNumberId || !process.env.WHATSAPP_SIP_PASSWORD || !process.env.TWILIO_WA_SIP_DOMAIN_SID) return false
   const to = (await identities.forUser(user.id)).find((i) => i.channel === 'whatsapp' && /^\+\d{7,15}$/.test(i.externalId))?.externalId
   if (!to) return false
-  const [asked] = await orm().select({ id: messagesTable.id }).from(messagesTable).where(and(eq(messagesTable.userId, user.id), sql`${messagesTable.meta}->>'notice' = 'call_permission'`)).limit(1)
-  if (asked) return false
+  // Asked again while they have not said yes for good, less and less often: a week after the first time,
+  // fifteen days after the second, then every thirty days.
+  const [past] = await orm().select({ n: sql<number>`count(*)`, last: sql<Date | null>`max(${messagesTable.createdAt})`.mapWith(messagesTable.createdAt) }).from(messagesTable).where(and(eq(messagesTable.userId, user.id), sql`${messagesTable.meta}->>'notice' = 'call_permission'`))
+  const times = Number(past?.n ?? 0)
+  if (times > 0 && past?.last && now.getTime() - new Date(past.last).getTime() < askAgainAfterDays(times) * 86400_000) return false
   const h = { authorization: `Bearer ${wa.token}`, 'content-type': 'application/json' }
   // Not if they have already said yes for good, or if WhatsApp would refuse the request (it rations them).
   const state = (await (await fetch(`https://graph.facebook.com/v23.0/${wa.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: h })).json().catch(() => ({}))) as { permission?: { status?: string }; actions?: Array<{ action_name: string; can_perform_action: boolean }> }

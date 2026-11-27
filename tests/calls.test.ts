@@ -506,6 +506,10 @@ test('calls have a daily allowance of minutes, in and out together, that resets 
   assert.equal(t.resetsAt.toISOString(), new Date(noon.getTime() + 12 * 3600_000).toISOString(), 'at their midnight')
   process.env.IMPULSE_CALL_MINUTES_PER_DAY = '6'
   assert.equal((await callTime(u, noon)).over, true)
+  delete process.env.IMPULSE_CALL_MINUTES_PER_DAY
+  // A call still in progress counts for as long as it has run so far.
+  await q(`INSERT INTO calls (id, user_id, medium, direction, peer, status, started_at) VALUES (gen_random_uuid(), $1, 'pstn', 'in', '+1', 'connected', $2::timestamptz - interval '3 minutes')`, [u.id, noon])
+  assert.equal(Math.round((await callTime(u, noon)).used), 9)
 })
 
 test('past the calling allowance calls stop altogether until it resets: in, to a business, and to the person', opts, async () => {
@@ -522,7 +526,7 @@ test('past the calling allowance calls stop altogether until it resets: in, to a
   assert.match((await ring('+12025550128')).xml, /<Stream /, 'someone with time left is put through')
 })
 
-test('once, after Impulse first answers someone on WhatsApp, it asks whether it may call them', opts, async () => {
+test('after Impulse first answers someone on WhatsApp, it asks whether it may call them, and not again straight away', opts, async () => {
   const wa = new FakeChannel('whatsapp')
   setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
   const u = await onWhatsApp('+919800000474')
@@ -538,8 +542,35 @@ test('once, after Impulse first answers someone on WhatsApp, it asks whether it 
   const kept = await q<{ body: string; notice: string; provider_id: string }>(`SELECT body, meta->>'notice' AS notice, provider_id FROM messages WHERE user_id = $1 AND meta->>'notice' = 'call_permission'`, [u.id])
   assert.deepEqual(kept, [{ body: asked[0]!.text, notice: 'call_permission', provider_id: 'wamid.P1' }], 'it is kept in the conversation')
   await reply('thanks', 'p2')
-  assert.equal(asked.length, 1, 'never a second time')
+  assert.equal(asked.length, 1, 'not again on the next reply')
   setChannels(undefined)
+})
+
+test('until they allow calls for good it asks again: after 7 days, then 15, then every 30', opts, async () => {
+  const { askAgainAfterDays } = await import('../src/voice/wire.ts')
+  assert.deepEqual([1, 2, 3, 4, 9].map(askAgainAfterDays), [7, 15, 30, 30, 30])
+  const u = await onWhatsApp('+919800000476')
+  const day = 86400_000
+  const t0 = new Date('2027-01-01T10:00:00Z')
+  /** Asks on the given day; each request that goes out is dated then. */
+  const on = async (days: number) => {
+    const at = new Date(t0.getTime() + days * day)
+    const sent = await askCallPermission(u, 'whatsapp', at)
+    if (sent) await q(`UPDATE messages SET created_at = $2 WHERE user_id = $1 AND meta->>'notice' = 'call_permission' AND created_at > now() - interval '1 minute'`, [u.id, at])
+    return sent
+  }
+  assert.equal(await on(0), true, 'the first time')
+  assert.deepEqual([await on(1), await on(6.9)], [false, false], 'not within a week')
+  assert.equal(await on(7), true, 'a week later')
+  assert.deepEqual([await on(8), await on(21.9)], [false, false], 'then not for fifteen days')
+  assert.equal(await on(22), true)
+  assert.deepEqual([await on(40), await on(51.9)], [false, false], 'then not for thirty')
+  assert.equal(await on(52), true)
+  assert.equal(await on(81.9), false)
+  assert.equal(await on(82), true, 'and every thirty days after that')
+  assert.equal(asked.length, 5)
+  always.add('919800000476')
+  assert.equal(await on(200), false, 'never again once they allow calls for good')
 })
 
 test('the request is not sent where it has no use or is not allowed', opts, async () => {
