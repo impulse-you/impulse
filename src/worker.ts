@@ -103,14 +103,14 @@ async function initiativeCheck(userId: string, now: Date): Promise<{ worth: bool
   const mem = await memory.latest(userId, 25)
   const recent = (await messages.recent(userId, 12)).reverse()
   const sched = await schedules.active(userId, 10)
-  const local = new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(now)
+  const local = new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now)
   return decide<{ worth: boolean; reason: string }>({
     userId,
     purpose: 'initiative_check',
     model: config.models.fast,
-    system: 'You decide whether a personal assistant should message its person right now, unprompted. Say worth=true only for something concrete and useful now: a timely offer that fits what is known about them and the moment (their local day and time), a finding, a deadline, something they would thank you for. Not small talk, not repeating what was just discussed. Most of the time the answer is false.',
+    system: 'You decide whether a personal assistant should act or message its person right now, unprompted. Say worth=true only for something concrete and useful now: something of theirs that is due today or very soon and that the assistant could get done or must warn them about, a timely offer that fits what is known about them and the moment (their local day and time), a finding, something they would thank you for. Not small talk, not repeating what was just discussed or already handled. Most of the time the answer is false.',
     input: `Local time: ${local}.\nMemory:\n${mem.map((m) => `- [${m.kind}] ${m.text}`).join('\n') || '(none)'}\nSchedules:\n${sched.map((s) => `- ${s.title}`).join('\n') || '(none)'}\nRecent messages (newest first):\n${recent.map((m) => `- ${m.direction === 'in' ? 'Them' : 'Assistant'}: ${(m.body ?? '').slice(0, 200)}`).join('\n')}`,
-    schema: { type: 'object', properties: { worth: { type: 'boolean' }, reason: { type: 'string', description: 'What to raise, in one line, or why not.' } }, required: ['worth', 'reason'], additionalProperties: false },
+    schema: { type: 'object', properties: { worth: { type: 'boolean' }, reason: { type: 'string', description: 'What to do or raise, in one line, or why not.' } }, required: ['worth', 'reason'], additionalProperties: false },
   })
 }
 

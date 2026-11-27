@@ -9,6 +9,9 @@
 //   message; beyond it a message needs an approved template (blocked today).
 // - Linq: no links in the first message of a new chat.
 
+/** Added to a task the assistant started by itself, ahead of a deadline. The task worker and the monitor read it. */
+export const ON_ITS_OWN = '[Started by the assistant on its own, ahead of a deadline. The person has not asked for this yet.]'
+
 export type Origin = 'reply' | 'task' | 'nudge' | 'reminder' | 'brief' | 'checkin' | 'finding'
 
 export interface PolicyInput {

@@ -471,3 +471,16 @@ test('the agent is told where the person is: home if known, and the last locatio
   await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'location', '[location]', '{"lat":23.0225,"lon":72.5714}')`, [u.id])
   assert.match(await ctx(), /Where they are: home: Lives in Ahmedabad, India; last shared location 23\.023, 72\.571 on /)
 })
+
+test('a task the assistant starts on its own is marked; one the person asked for or scheduled is not', opts, async () => {
+  const u = await activeUser()
+  const { mainTools } = await import('../src/agent/tools.ts')
+  const { ON_ITS_OWN } = await import('../src/agent/policy.ts')
+  const me = (await users.byId(u.id))!
+  const start = (state: Parameters<typeof mainTools>[1]) => mainTools(me, state).find((x) => x.name === 'start_task')!
+  await start({ ended: false, sent: 0, origin: 'checkin' }).run({ title: 'a own', instructions: 'Fill in and submit the form that is due today.' })
+  await start({ ended: false, sent: 0, origin: 'reply' }).run({ title: 'b asked', instructions: 'Order wafers.', reply_to: 'm1' })
+  await start({ ended: false, sent: 0, origin: 'reminder', userScheduled: true }).run({ title: 'c scheduled', instructions: 'Send the recap they asked for.' })
+  const rows = await q<{ title: string; instructions: string }>(`SELECT title, instructions FROM tasks WHERE user_id = $1 ORDER BY title`, [u.id])
+  assert.deepEqual(rows.map((r) => [r.title, r.instructions.includes(ON_ITS_OWN)]), [['a own', true], ['b asked', false], ['c scheduled', false]])
+})

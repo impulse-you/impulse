@@ -42,10 +42,10 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'task_failed':
       return `[${at}] Task "${p.title}" (${p.taskId}) could not finish: ${p.error}`
     case 'timer':
-      if (p.kind === 'anticipate') return `[${at}] From their habits (nobody asked yet): ${p.instructions}`
+      if (p.kind === 'anticipate') return `[${at}] Planned ahead (nobody asked yet): ${p.instructions}`
       return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}`
     case 'initiative':
-      return `[${at}] Initiative check: nothing from the person. ${p.reason ?? ''} Decide whether anything is worth saying now; usually it is not.`
+      return `[${at}] Initiative check: nothing from the person. ${p.reason ?? ''} Decide whether anything is worth doing or saying now; usually it is not.`
     case 'nudge':
       return `[${at}] Task "${p.title}" (${p.taskId}) has been waiting ~30 minutes for: ${p.waitingFor}. Send ONE short reminder that says exactly what you need and what you will do next (reply_to ${p.replyTo ?? 'the original request'}).`
     case 'connection':
