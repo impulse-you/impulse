@@ -42,6 +42,27 @@ test('the vault refuses to fill a login into a look-alike page (R15)', { skip: h
   assert.equal(await vault.reveal(u.id, item.id, 'password', 'https://www.blinkit.com/login'), 'pw-123456')
 })
 
+test('a page that fails at the network level is tried once more after the address is checked', { skip: exe ? false : 'no local Chromium' }, async () => {
+  const { NETWORK_ERROR } = await import('../src/agent/browser.ts')
+  for (const e of ['net::ERR_TIMED_OUT at https://x', 'net::ERR_CONNECTION_CLOSED', 'net::ERR_TUNNEL_CONNECTION_FAILED', 'net::ERR_PROXY_CONNECTION_FAILED']) assert.match(e, NETWORK_ERROR)
+  for (const e of ['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED', 'Timeout 45000ms exceeded', 'net::ERR_CERT_DATE_INVALID']) assert.doesNotMatch(e, NETWORK_ERROR)
+  const bound = (t: object, k: string | symbol) => { const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v }
+  // A page stand-in whose first load dies as a dead proxy does, and whose second works.
+  let loads = 0
+  let checks = 0
+  await page.setContent('<h1>Shop</h1>')
+  const flaky = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { if (++loads === 1) throw new Error('page.goto: net::ERR_CONNECTION_CLOSED at https://shop.example/'); return null } : bound(t, k)) })
+  const session: BrowserSession = { page: async () => flaky, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true, checkAddress: async () => (checks++, true) }
+  const tools = Object.fromEntries(browserTools(session, { userId: 'u' }).map((t) => [t.name, t]))
+  assert.match(String(await tools.browser_open!.run({ url: 'https://shop.example/' })), /Shop/)
+  assert.deepEqual([loads, checks], [2, 1])
+  // A site's own failure is not retried, and the address is left alone.
+  const down = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { throw new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://nope.example/') } : bound(t, k)) })
+  const tools2 = Object.fromEntries(browserTools({ ...session, page: async () => down }, { userId: 'u' }).map((t) => [t.name, t]))
+  await assert.rejects(tools2.browser_open!.run({ url: 'https://nope.example/' }), /ERR_NAME_NOT_RESOLVED/)
+  assert.equal(checks, 1)
+})
+
 test('a typed secret never reaches the model, even when the page echoes it (R5.3)', { skip: exe ? false : 'no local Chromium' }, async () => {
   await page.setContent(`<label>Password <input id="pw" oninput="document.getElementById('echo').textContent='You typed: ' + this.value"></label><p id="echo"></p>`)
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }

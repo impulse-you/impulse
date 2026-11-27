@@ -5,11 +5,13 @@ import { trafficHeaders } from './cdp.ts'
 import { proxyFor } from './egress.ts'
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
   const killed = new Set<string>()
+  /** The proxy username each sandbox goes online through. */
+  const proxies = new Map<string, string>()
   const warnings: string[] = []
   let n = 0
   let clock = 1_000_000
@@ -23,6 +25,13 @@ function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThr
     commands: {
       run: async (cmd, o) => {
         log.push(`run ${id}${o?.background ? ' bg' : ''} ${cmd.split(' ')[0]}`)
+        // The address check: answers as the proxy the sandbox is on would.
+        if (cmd.startsWith('cd /tmp && rm -f .ex1')) {
+          const name = proxies.get(id) ?? ''
+          const e = opts.exit?.(name) ?? { alive: true, country: name.match(/-country-([a-z]{2})-/)?.[1]?.toUpperCase() }
+          if (e === 'broken') throw new Error('command failed')
+          return { stdout: e.alive ? `codes 0 0 0 \n@@\n${JSON.stringify({ ip: '1.2.3.4', country: e.country, timezone: 'Asia/Kolkata' })}\n@@\n{}` : 'codes 35 35 35 \n@@\n\n@@\n', stderr: '', exitCode: 0 }
+        }
         if (cmd.startsWith('/usr/local/bin/impulse-profile export')) {
           if (opts.exportFails) return { stdout: '', stderr: 'disk full', exitCode: 2 }
           files.set(`${id}:/tmp/impulse-profile.tgz`, new TextEncoder().encode(`profile-of-${id}`))
@@ -42,6 +51,8 @@ function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThr
     async create(template, o) {
       const id = `sbx${++n}`
       sandboxes.set(id, { metadata: o.metadata as Record<string, string>, opts: o })
+      const px = (o.network as { egressProxy?: { username?: string } } | undefined)?.egressProxy?.username
+      if (px) proxies.set(id, px)
       log.push(`create ${template} ${id}`)
       return make(id, `tok-${id}`)
     },
@@ -67,6 +78,7 @@ function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThr
     // A fork carries its source's metadata, and here is listed first, so a
     // metadata search alone could mistake it for the primary.
     async setProxy(id, proxy) {
+      proxies.set(id, proxy.username ?? '')
       log.push(`proxy ${id} ${proxy.username}`)
     },
     async fork(id, o) {
@@ -310,5 +322,68 @@ test('a task can move the browser to the country a site serves, and the next tas
   const third = await machines.browser('u1')
   assert.equal(log.filter((l) => l.startsWith('proxy ')).length, before + 1)
   await third.release()
+})
+
+test('a dead address is replaced before the browser is handed over; a working one is left alone', async () => {
+  // The address the proxy hands out under this person's usual session name is dead, as one was for a day.
+  const dead = fakeE2B({ proxy: true, exit: (name) => ({ alive: !/-session-u1-/.test(name), country: 'IN' }) })
+  const lease = await dead.machines.browser('u1')
+  const moves = dead.log.filter((l) => l.startsWith('proxy '))
+  assert.equal(moves.length, 1, 'one fresh address was enough')
+  assert.match(moves[0]!, /^proxy sbx1 user-country-in-session-u1[a-z0-9]+-sessionduration-30$/)
+  assert.ok(dead.warnings.some((w) => /is dead; taking a fresh one/.test(w)))
+  await lease.release()
+
+  const fine = fakeE2B({ proxy: true })
+  await (await fine.machines.browser('u1')).release()
+  assert.equal(fine.log.filter((l) => l.startsWith('proxy ')).length, 0)
+  assert.equal(fine.warnings.length, 0)
+})
+
+test('an address in the wrong country is replaced; a check that cannot tell changes nothing', async () => {
+  let n = 0
+  const wrong = fakeE2B({ proxy: true, exit: () => ({ alive: true, country: n++ === 0 ? 'US' : 'IN' }) })
+  const sbx = await wrong.machines.ensure('u1', 'browser')
+  assert.deepEqual(await wrong.machines.workingAddress('u1', sbx, 'in'), { alive: true, country: 'IN', timeZone: 'Asia/Kolkata', ip: '1.2.3.4' })
+  assert.equal(wrong.log.filter((l) => l.startsWith('proxy ')).length, 1)
+
+  // The check's sites answer but don't say where the address is: nothing to act on.
+  const silent = fakeE2B({ proxy: true, exit: () => ({ alive: true }) })
+  await silent.machines.workingAddress('u1', await silent.machines.ensure('u1', 'browser'), 'IN')
+  assert.equal(silent.log.filter((l) => l.startsWith('proxy ')).length, 0)
+
+  // The check itself cannot run: the browser is used as it is, and the lease still succeeds.
+  const broken = fakeE2B({ proxy: true, exit: () => 'broken' })
+  await (await broken.machines.browser('u1')).release()
+  assert.equal(broken.log.filter((l) => l.startsWith('proxy ')).length, 0)
+  assert.ok(broken.warnings.some((w) => /could not check the address/.test(w)))
+})
+
+test('when no address works, three are tried and the browser is still handed over', async () => {
+  const none = fakeE2B({ proxy: true, exit: () => ({ alive: false }) })
+  const lease = await none.machines.browser('u1')
+  assert.equal(none.log.filter((l) => l.startsWith('proxy ')).length, 3)
+  assert.ok(none.warnings.some((w) => /no working address found/.test(w)))
+  await lease.release()
+})
+
+test('the computer\'s address is checked now and then, not on every command', async () => {
+  const f = fakeE2B({ proxy: true, exit: (name) => ({ alive: !/-session-u1-/.test(name), country: 'IN' }) })
+  await f.machines.exec('u1', 'echo one')
+  await f.machines.exec('u1', 'echo two')
+  assert.equal(f.log.filter((l) => l.includes(' cd')).length, 2, 'checked once, found dead, checked the fresh one')
+  assert.equal(f.log.filter((l) => l.startsWith('proxy ')).length, 1)
+  f.advance(11 * 60_000)
+  await f.machines.exec('u1', 'echo three')
+  assert.equal(f.log.filter((l) => l.includes(' cd')).length, 3)
+})
+
+test('the address check\'s output is read whatever the sites answered', async () => {
+  const { parseExit } = await import('./e2b.ts')
+  assert.deepEqual(parseExit('codes 0 0 0 \n@@\n{"ip":"1.1.1.1","country":"IN","timezone":"Asia/Kolkata"}\n@@\n{"country":{"code":"IN"}}'), { alive: true, country: 'IN', timeZone: 'Asia/Kolkata', ip: '1.1.1.1' })
+  assert.deepEqual(parseExit('codes 28 0 35 \n@@\n\n@@\n{"proxy":{"ip":"2.2.2.2"},"country":{"code":"gb"},"city":{"time_zone":"Europe/London"}}'), { alive: true, country: 'GB', timeZone: 'Europe/London', ip: '2.2.2.2' })
+  assert.deepEqual(parseExit('codes 0 28 28 \n@@\n{"error":{"title":"Rate limit exceeded"}}\n@@\n'), { alive: true }, 'reachable, but it did not say where')
+  assert.deepEqual(parseExit('codes 35 35 35 \n@@\n\n@@\n'), { alive: false })
+  assert.deepEqual(parseExit(''), { alive: true }, 'a check that printed nothing is not evidence of a dead address')
 })
 

@@ -23,6 +23,8 @@ export interface BrowserSession {
   readonly open: boolean
   /** Moves the browser to a different address, in `country` or else the person's own; false when that is not possible. */
   freshAddress?(country?: string): Promise<boolean>
+  /** After a page failed to load: checks the browser's address and replaces it if dead. True when replaced. */
+  checkAddress?(): Promise<boolean>
 }
 
 /** A browser session; the lease (a sandbox) is taken on first use and released on close. */
@@ -51,6 +53,9 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     },
     get open() {
       return !!browser
+    },
+    async checkAddress() {
+      return lease ? lease.checkAddress().catch(() => false) : false
     },
     async freshAddress(country?: string) {
       lease ??= await getLease()
@@ -98,6 +103,9 @@ export async function outline(page: Page, secrets: Set<string>, max = 14000): Pr
 export type VaultFill = (itemId: string, field: string, pageUrl: string) => Promise<string>
 
 /** The browser tools a task agent gets. `fill` resolves a vault field server-side. */
+/** Chrome errors that mean the connection failed before the site could answer. */
+export const NETWORK_ERROR = /net::ERR_(TIMED_OUT|CONNECTION_\w+|TUNNEL_CONNECTION_FAILED|PROXY_\w+|SOCKS_\w+|EMPTY_RESPONSE|NETWORK_CHANGED|SSL_PROTOCOL_ERROR|ADDRESS_UNREACHABLE)/
+
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
   let moves = 0
   /** Where the browser goes online from, when not the person's home country. */
@@ -114,7 +122,16 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
       async run(i) {
         const page = await session.page()
         session.secretFields = []
-        await page.goto(String(i.url), { waitUntil: 'domcontentloaded', timeout: 45_000 })
+        const go = () => page.goto(String(i.url), { waitUntil: 'domcontentloaded', timeout: 45_000 })
+        try {
+          await go()
+        } catch (err) {
+          // The connection itself failed, not the site: the browser's address may have died. Check it (a dead
+          // one is replaced) and try once more.
+          if (!NETWORK_ERROR.test(String(err))) throw err
+          await session.checkAddress?.()
+          await go()
+        }
         await settle(page)
         return outline(page, session.secrets)
       },
