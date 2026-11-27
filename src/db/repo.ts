@@ -180,7 +180,7 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<Job | undefined> {
     return one<Job>(
       `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
        WHERE id = (
@@ -191,11 +191,16 @@ export const jobs = {
            AND NOT (j.kind = 'agent_turn' AND EXISTS (
              SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
+           -- One person's tasks may hold only so many workers at once, or one account could keep everyone
+           -- else waiting. A task whose worker died (stale heartbeat) does not count, as above.
+           AND NOT (j.kind = 'task_run' AND (
+             SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
+               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
          ORDER BY j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
        RETURNING id, kind, user_id as "userId", payload, attempts`,
-      [worker],
+      [worker, tasksAtOnce],
     )
   },
   heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),

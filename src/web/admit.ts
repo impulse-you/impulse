@@ -7,6 +7,7 @@ import { asc, count, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { users as table } from '../db/schema.ts'
 import { events, users } from '../db/repo.ts'
+import { allow, used, windows } from '../safety/limits.ts'
 
 /** Sign-up is open to everyone unless IMPULSE_OPEN_SIGNUP=0 brings the waitlist back. */
 export const signupOpen = () => process.env.IMPULSE_OPEN_SIGNUP !== '0'
@@ -17,19 +18,41 @@ export async function room(): Promise<number> {
   return Math.max(0, Number(process.env.IMPULSE_CAPACITY ?? 100_000) - Number(row?.n ?? 0))
 }
 
-/** Whether someone signing up now gets in straight away, with no invite. */
-export const letsInNow = async () => signupOpen() && (await room()) > 0
+/**
+ * How many people may be let in per day (IMPULSE_ADMIT_PER_DAY, default 300). Every account costs money from
+ * its first message (its allowance, a cloud computer, a mail address), so a flood of sign-ups is the cheapest
+ * way to run up the bill. Past the ceiling, new people wait a day in the queue instead; nobody is turned away.
+ */
+export const admitPerDay = () => Number(process.env.IMPULSE_ADMIT_PER_DAY ?? 300)
+const ADMITTED = 'admit:day'
 
-/** While sign-up is open, people still on the waitlist are let in as room allows (the worker runs this now and then). */
+/** How many more people may be let in today. */
+export async function roomToday(): Promise<number> {
+  const n = Math.max(0, admitPerDay() - (await used(ADMITTED)))
+  if (n === 0) {
+    const { alertOwner } = await import('../safety/alerts.ts')
+    void alertOwner('admit:day', `${admitPerDay()} people were let in today, the daily ceiling. New sign-ups wait in the queue until tomorrow (IMPULSE_ADMIT_PER_DAY).`)
+  }
+  return n
+}
+
+/** Counts one more person let in today. */
+export const countAdmission = () => allow(ADMITTED, Number.MAX_SAFE_INTEGER, windows.DAY)
+
+/** Whether someone signing up now gets in straight away, with no invite. Asking does not count anyone. */
+export const letsInNow = async () => signupOpen() && (await room()) > 0 && (await roomToday()) > 0
+
+/** While sign-up is open, people still on the waitlist are let in as room, and the day's ceiling, allow (the worker runs this now and then). */
 export async function drainWaitlist(max = 50): Promise<number> {
   if (!signupOpen()) return 0
-  return admitNext(Math.min(max, await room()))
+  return admitNext(Math.min(max, await room(), await roomToday()))
 }
 
 export async function admit(userId: string): Promise<boolean> {
   const u = await users.byId(userId)
   if (!u || u.status !== 'waitlist') return false
   await users.update(u.id, { status: 'active' })
+  await countAdmission()
   await events.add(u.id, 'admitted', {})
   return true
 }

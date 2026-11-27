@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, users } from '../src/db/repo.ts'
 import { sendCode, verifyCode } from '../src/web/auth.ts'
-import { drainWaitlist, letsInNow, room, signupOpen } from '../src/web/admit.ts'
+import { drainWaitlist, letsInNow, room, roomToday, signupOpen } from '../src/web/admit.ts'
 import { inviteFor } from '../src/web/api.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -116,3 +116,30 @@ test('the invite popup and the invite page say whether an invite is needed', opt
   process.env.IMPULSE_OPEN_SIGNUP = '0'
   assert.equal((await inviteFor(owner.id)).open, false)
 })
+
+test('only so many people are let in per day: the rest wait in the queue until tomorrow, and nobody is turned away', opts, async () => {
+  delete process.env.IMPULSE_LIMITS
+  process.env.IMPULSE_ADMIT_PER_DAY = '2'
+  try {
+    assert.equal(await roomToday(), 2)
+    assert.equal(await letsInNow(), true)
+    assert.equal(await roomToday(), 2, 'asking whether there is room lets nobody in')
+    assert.equal((await signIn('+12025550171')).user.status, 'active')
+    assert.equal((await signIn('+12025550172')).user.status, 'active')
+    assert.equal(await roomToday(), 0)
+    const third = (await signIn('+12025550173')).user
+    assert.equal(third.status, 'waitlist', 'the third person today waits')
+    assert.equal(await drainWaitlist(), 0, 'and the queue does not let them in behind the ceiling\'s back')
+    assert.equal((await signIn('+12025550173')).user.status, 'waitlist', 'signing in again today changes nothing')
+    // Tomorrow the count starts again, and the queue lets them in.
+    await q(`UPDATE limits SET reset_at = now() - interval '1 minute' WHERE key = 'admit:day'`)
+    assert.equal(await roomToday(), 2)
+    assert.equal(await drainWaitlist(), 1)
+    assert.equal((await users.byId(third.id))!.status, 'active')
+    assert.equal(await roomToday(), 1, 'people let in from the queue count too')
+  } finally {
+    delete process.env.IMPULSE_ADMIT_PER_DAY
+    process.env.IMPULSE_LIMITS = '0'
+  }
+})
+

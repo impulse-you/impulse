@@ -39,8 +39,13 @@ export function costOf(model: string, u: { input_tokens: number; output_tokens: 
 
 export class SpendCapReached extends Error {}
 
-/** The model spend cap per calendar month (UTC), across everyone. */
-export const spendCapUsd = () => Number(process.env.IMPULSE_SPEND_CAP_USD ?? 40)
+/**
+ * What Impulse may spend on models, across everyone: per calendar month and per day (both UTC). The day's cap
+ * is what stops a burst (a bug, a flood of new accounts) from using up the month in an afternoon; reaching it
+ * pauses replies until midnight UTC, not for the rest of the month.
+ */
+export const spendCapUsd = () => Number(process.env.IMPULSE_SPEND_CAP_USD ?? 300)
+export const spendCapDayUsd = () => Number(process.env.IMPULSE_SPEND_CAP_DAY_USD ?? 25)
 
 const monthStart = () => {
   const d = new Date()
@@ -68,10 +73,25 @@ export function recordToLedger(usd: number) {
   if (path && path !== 'REPLACE_ME' && usd > 0) appendFileSync(path, `${new Date().toISOString()} ${usd.toFixed(6)}` + String.fromCharCode(10))
 }
 
+const dayStart = () => {
+  const d = new Date()
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
 async function checkCap() {
-  const since = monthStart()
-  const total = ledgerTotal(since) ?? (await spend.total(since))
-  if (total >= spendCapUsd()) throw new SpendCapReached(`spend cap of US$${spendCapUsd()} this month reached (spent US$${total.toFixed(2)})`)
+  const month = ledgerTotal(monthStart()) ?? (await spend.total(monthStart()))
+  const day = ledgerTotal(dayStart()) ?? (await spend.total(dayStart()))
+  for (const [what, spent, cap] of [['this month', month, spendCapUsd()], ['today', day, spendCapDayUsd()]] as const) {
+    if (spent >= cap) {
+      const { alertOwner } = await import('../safety/alerts.ts')
+      await alertOwner(`spend:${what}:100`, `the model budget for ${what} (US$${cap}) is used up, at US$${spent.toFixed(2)}. Replies are paused until it resets or the cap is raised (IMPULSE_SPEND_CAP_${what === 'today' ? 'DAY_' : ''}USD).`)
+      throw new SpendCapReached(`spend cap of US$${cap} ${what} reached (spent US$${spent.toFixed(2)})`)
+    }
+    if (spent >= cap * 0.8) {
+      const { alertOwner } = await import('../safety/alerts.ts')
+      void alertOwner(`spend:${what}:80`, `model spending ${what} is at US$${spent.toFixed(2)} of the US$${cap} cap. At the cap, replies pause.`)
+    }
+  }
 }
 
 export interface Tool<I = Record<string, unknown>> {
