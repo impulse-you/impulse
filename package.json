@@ -27,6 +27,7 @@
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "e2b": "^2.64.0",
+    "libphonenumber-js": "^1.13.17",
     "pg": "^8.23.1",
     "playwright-core": "^1.65.1",
     "ws": "^8.23.0"
@@ -55,7 +56,6 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "drizzle-kit": "^0.31.11",
-    "libphonenumber-js": "^1.13.17",
     "lucide-react": "^1.81.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
