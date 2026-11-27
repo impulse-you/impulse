@@ -376,14 +376,14 @@ test('a message that arrives mid-turn is read before the reply goes out, and han
   await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w1', kind: 'text', text: 'Order one pack of wafers' })
   const notes: Array<string | undefined> = []
   await agentTurn(u.id, new Date(), (async (o: { interject?: (tool: string) => Promise<string | undefined> }) => {
-    notes.push(await o.interject!('web_search')) // not a speaking tool: nothing to catch up on
+    notes.push(await o.interject!('send_message')) // nothing new yet: the reply can go
     await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'w2', kind: 'text', text: 'Actually make it two packs' })
     notes.push(await o.interject!('send_message')) // about to reply: the new message comes first
     notes.push(await o.interject!('send_message')) // already read: the reply can go now
     return { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }
   }) as never)
   assert.equal(notes[0], undefined)
-  assert.match(notes[1]!, /they sent a new message[\s\S]*Actually make it two packs[\s\S]*one reply that covers everything/)
+  assert.match(notes[1]!, /they sent a new message[\s\S]*Actually make it two packs[\s\S]*send_message call was not made[\s\S]*one reply that covers it all/)
   assert.equal(notes[2], undefined)
   assert.equal((await events.pending(u.id)).length, 0, 'the mid-turn message is handled with this turn, not answered again')
 })
