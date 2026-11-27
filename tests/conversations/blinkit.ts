@@ -16,5 +16,6 @@ export const blinkit: Conversation = {
     { say: 'Does Swiggy have a wallet as well?', maxWords: 65, maxMessages: 1, expect: 'Starts with yes: Swiggy Money, a wallet they top up. Does not steer back to the Blinkit order.' },
     { say: 'Once you login my Blinkit, you\'ll keep it logged in forever, right?', maxWords: 65, maxMessages: 1, expect: 'It stays logged in between orders; if Blinkit expires the session, it asks for a fresh code. Does not ask about the order again.' },
     { say: 'Can you make payments on my behalf without my explicit approval, or would you always need my approval before you make a payment?', maxWords: 95, maxMessages: 1, expect: 'Starts with always their approval: it shows the exact total and waits for yes. Mentions the one optional exception: a per-purchase limit they can set for a prepaid balance. May add in one short clause that the wafer order waits for their go-ahead.' },
+    { say: "How's the weather in Ahmedabad?", maxWords: 75, maxMessages: 2, expect: 'Current conditions and temperature, today\'s high and low, a line on the next few days, and anything worth acting on such as rain or air quality. A second message with only a source link is expected and fine. Does not mention the wafer order.' },
   ],
 }
