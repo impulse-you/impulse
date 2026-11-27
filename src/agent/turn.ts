@@ -97,8 +97,18 @@ async function monitorBackground(userId: string, evs: AgentEvent[]) {
 }
 
 /** Images and PDFs the person just sent, as content the model can see (at most 4, each under 5 MB). */
-export async function withAttachments(text: string, evs: AgentEvent[]): Promise<string | Array<Record<string, unknown>>> {
-  const files = evs.flatMap((e) => ((e.payload as { attachments?: Array<{ url: string; mime: string }> }).attachments ?? []).filter((a) => a.url.startsWith('r2:')))
+export async function withAttachments(text: string, evs: AgentEvent[], userId?: string): Promise<string | Array<Record<string, unknown>>> {
+  type File = { url: string; mime: string }
+  const files: File[] = evs.flatMap((e) => ((e.payload as { attachments?: File[] }).attachments ?? []).filter((a) => a.url.startsWith('r2:')))
+  // Files on a message they replied to count too ("is this the right one?" on a photo from yesterday).
+  if (userId) {
+    for (const e of evs) {
+      const p = e.payload as { replyTo?: string; channel?: string }
+      if (e.kind !== 'message' || !p.replyTo || !p.channel) continue
+      const q = await messages.replied(userId, p.channel, p.replyTo)
+      for (const a of ((q?.meta as { attachments?: File[] } | null)?.attachments ?? [])) if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push(a)
+    }
+  }
   const blocks: Array<Record<string, unknown>> = []
   for (const a of files.slice(0, 4)) {
     const kind = a.mime.startsWith('image/') && /png|jpeg|gif|webp/.test(a.mime) ? 'image' : a.mime === 'application/pdf' ? 'document' : undefined
@@ -177,7 +187,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
       if (tool === 'agent_email_send' && ownAddresses.has(bareEmail(String(input.to ?? ''))) && !(Array.isArray(input.cc) && input.cc.length)) return undefined
       return reviewed(tool, input)
     },
-    input: (await withAttachments(context, evs)) as Parameters<typeof runAgent>[0]['input'],
+    input: (await withAttachments(context, evs, userId)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? 'medium' : 'low',
     maxTurns: 20,
     shouldStop: () => state.ended,

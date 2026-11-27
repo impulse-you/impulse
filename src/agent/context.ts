@@ -124,8 +124,10 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     const rp = e.payload as { replyTo?: string; channel?: string }
     if (e.kind === 'message' && rp.replyTo && rp.channel) {
       const q = await messages.replied(user.id, rp.channel, rp.replyTo)
+      const files = ((q?.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? [])
+      const carried = files.length ? ` It carried ${files.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')} (photos and small PDFs are shown to you below; open anything else with read_attachment).` : ''
       line += q
-        ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400)}". Read what they wrote as about that message.)`
+        ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400) || '(no text)'}".${carried} Read what they wrote as about that message.)`
         : `\n(They replied to an older message that is no longer on record; if it isn't clear what they mean, ask.)`
     }
     if (e.kind === 'task_done' || e.kind === 'task_failed') {

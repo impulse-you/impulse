@@ -386,3 +386,14 @@ test('a reply to a particular message shows the agent that message', async () =>
   assert.match(ctx, /replied to their own message from .*: "Add milk to the list"/)
   assert.match(ctx, /replied to an older message that is no longer on record/)
 })
+
+test('a reply to a message that carried files names them for the agent', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550185', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'reply2@mail.impulse.you' })
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.P1', replyTo: null, kind: 'text', body: '', meta: { attachments: [{ url: `r2:inbound/${u.id}/a.png`, mime: 'image/png', name: 'receipt.png' }, { url: `r2:inbound/${u.id}/b.pptx`, mime: 'application/vnd.ms-powerpoint', name: 'deck.pptx' }] }, taskId: null })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.P2', kind: 'text', text: 'Can you claim this?', replyTo: 'wamid.P1' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /replied to their own message from .*: "\(no text\)"\. It carried receipt\.png r2:inbound\/.*; deck\.pptx r2:inbound/)
+})

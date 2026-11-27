@@ -95,7 +95,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
-      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}) }, taskId: o.taskId ?? null,
+      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}) }, taskId: o.taskId ?? null,
     })
   }
   await users.touch(user.id, 'agent')
