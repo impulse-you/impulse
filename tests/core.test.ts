@@ -499,3 +499,27 @@ test('a task the assistant starts on its own is marked; one the person asked for
   assert.deepEqual(rows.map((r) => r.instructions.includes(ON_ITS_OWN_RULES)), [true, false, false])
   assert.ok(!TASK_SYSTEM.includes('started by the assistant on its own'))
 })
+
+test('the chat agent is shown each open task\'s own latest progress, and is told to say nothing beyond it', async () => {
+  await wipe()
+  const { buildContext, progressOf } = await import('../src/agent/context.ts')
+  const { MAIN_SYSTEM, TASK_SYSTEM } = await import('../src/agent/prompts.ts')
+  assert.equal(progressOf(null), 'no progress recorded yet')
+  assert.equal(progressOf('first\nsecond\nthird'), 'latest progress note: second / third')
+  assert.match(progressOf('x'.repeat(900)), /^latest progress note: …x{500}$/)
+  const u = await users.create('+12025550181', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'prog1@mail.impulse.you' })
+  const fresh = await tasks.create(u.id, 'Order Maggi on Zepto', null, 'whatsapp', 'Order it')
+  const now = new Date(Date.now() + 9 * 60_000)
+  assert.match(await buildContext(u, [], now), /Open tasks \(the progress shown is all you know of each; never describe progress beyond it\)\n- [0-9a-f-]+: "Order Maggi on Zepto" — running; started 9 min ago; no progress recorded yet/)
+  await tasks.note(fresh.id, 'Search found the 4-pack at ₹80. Not logged in yet.')
+  await tasks.note(fresh.id, 'Zepto login: 3 attempts with their number -> "Something went wrong". No code sent.')
+  const ctx = await buildContext(u, [], now)
+  assert.match(ctx, /started 9 min ago; latest progress note: Search found the 4-pack at ₹80\. Not logged in yet\. \/ Zepto login: 3 attempts with their number -> "Something went wrong"\. No code sent\./)
+  // The same is on hand when they ask what is being worked on.
+  const { mainTools } = await import('../src/agent/tools.ts')
+  const list = String(await mainTools(u, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'list_tasks')!.run({}))
+  assert.match(list, /— running; latest progress note: .*No code sent\./)
+  assert.match(MAIN_SYSTEM, /say what its latest progress note says, in your own words, and nothing beyond it\. A task that is running is not a task that is succeeding/)
+  assert.match(TASK_SYSTEM, /they are all the assistant talking to the person knows about how it is going/)
+})
+

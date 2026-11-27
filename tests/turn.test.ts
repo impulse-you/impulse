@@ -141,7 +141,7 @@ test('work that needs an answer first waits without starting, then resumes with 
   assert.equal((await jobs.pending(u.id, 'task_run')).length, 0, 'nothing runs until they answer')
   const m = new ScriptedModel([{ calls: [{ name: 'resume_task', input: { task_id: t!.id, answer: 'B-402, Sunrise Apartments' } }] }, { calls: [end] }])
   await turn(u, 'B-402, Sunrise Apartments', m)
-  assert.match(m.shown(), /## Open tasks\n- .*"Order a pizza".*waiting for: delivery address/)
+  assert.match(m.shown(), /## Open tasks \(the progress shown is all you know of each; never describe progress beyond it\)\n- .*"Order a pizza".*waiting for: delivery address/)
   const queued = await jobs.pending(u.id, 'task_run')
   assert.deepEqual(queued.map((j) => j.payload), [{ taskId: t!.id, resume: 'B-402, Sunrise Apartments' }])
 })

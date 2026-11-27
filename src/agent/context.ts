@@ -72,6 +72,18 @@ export function describeEvent(e: AgentEvent, tz: string): string {
   }
 }
 
+/** How long ago, in words short enough for a list. */
+const ago = (then: Date, now: Date) => {
+  const m = Math.max(0, Math.round((now.getTime() - then.getTime()) / 60_000))
+  return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`
+}
+
+/** What a task last recorded about its own progress, for whoever answers the person. */
+export function progressOf(notes: string | null | undefined): string {
+  const last = (notes ?? '').trim().split('\n').filter(Boolean).slice(-2).join(' / ')
+  return last ? `latest progress note: ${last.length > 500 ? `…${last.slice(-500)}` : last}` : 'no progress recorded yet'
+}
+
 export async function buildContext(user: User, evs: AgentEvent[], now = new Date()): Promise<string> {
   const tz = user.timeZone
   const ids = await identities.forUser(user.id)
@@ -112,7 +124,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
       lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
   }
-  if (open.length) lines.push(`\n## Open tasks\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}`).join('\n')}`)
+  // The task's own latest note is all that is known of how it is going: without it, a question like "why is it
+  // taking so long?" was answered with a guess ("still adding both items", when it had not managed to log in).
+  if (open.length) lines.push(`\n## Open tasks (the progress shown is all you know of each; never describe progress beyond it)\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}; started ${ago(t.createdAt, now)} ago; ${progressOf(t.notes)}`).join('\n')}`)
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)

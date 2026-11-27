@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { progressOf } from './context.ts'
 import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
 import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
@@ -209,7 +210,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const all = await tasks.recent(user.id, 15)
-        return all.length ? all.map((t) => `${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for ${t.waitingFor})` : ''}${t.result ? `: ${t.result.slice(0, 200)}` : ''}`).join('\n') : 'No tasks.'
+        return all.length ? all.map((t) => `${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for ${t.waitingFor})` : ''}${t.result ? `: ${t.result.slice(0, 200)}` : ['running', 'waiting_on_user'].includes(t.status) ? `; ${progressOf(t.notes)}` : ''}`).join('\n') : 'No tasks.'
       },
     },
     {
