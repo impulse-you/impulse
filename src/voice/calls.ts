@@ -112,8 +112,14 @@ export interface CallPlan {
   maxMinutes?: number
   /** A line for the transcriber about who is speaking and in what language. */
   hint?: string
-  /** True when Impulse should speak first: the person picked up a call it placed, or rang it. */
+  /** True when Impulse should speak first, at once: the person rang it and is waiting to hear someone. */
   greet?: boolean
+  /**
+   * On a call Impulse placed: wait for whoever picks up to say something, and speak anyway after this many
+   * milliseconds of silence. Speaking the instant the line connects gets lost: the phone is not at their ear
+   * yet, and networks often play an announcement over the first seconds.
+   */
+  speakIfSilentMs?: number
 }
 
 function session(plan: CallPlan) {
@@ -136,6 +142,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - For anything that needs doing (book, order, find, remind, email, call someone), check you have understood in one short sentence, then use hand_off. Put the whole request into it, in their own words, with every detail they gave: who, what, when, where, how much. Then say once that you're on it and will text them the result.
 - If something they said is unclear or a detail is missing, ask them now, while you have them on the line.
 - Don't promise a result you can't be sure of. Say you will try, and that you'll text them what happens.
+- If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.`
@@ -211,6 +218,8 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
   }
   return plan
 }
+/** How long Impulse waits for a hello on a call it placed before speaking anyway. */
+const helloWaitMs = () => Number(process.env.IMPULSE_CALL_HELLO_WAIT_MS ?? 3500)
 const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000)
 
 /** Places a Concierge call: Twilio dials the business and bridges it to the voice model. */
@@ -437,7 +446,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   // We rang them about something urgent: say why, first.
   if (p.person) {
     const plan = personCallPlan(u, c.id, medium, true, facts)
-    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. Say that first, briefly.`, greet: true, maxMinutes }
+    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. They have just picked up. As soon as they have said hello, tell them why you called, in a sentence or two, before anything else.`, speakIfSilentMs: helloWaitMs(), maxMinutes }
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
   return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null), { maxMinutes })
@@ -460,9 +469,11 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
     let model: WebSocket | undefined
     let ready = false
     let over = false
+    let hello: ReturnType<typeof setTimeout> | undefined
     const end = () => {
       if (over) return
       over = true
+      clearTimeout(hello)
       try { phone.close() } catch { /* already closed */ }
       try { model?.close() } catch { /* already closed */ }
       if (!model) resolve()
@@ -495,12 +506,20 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
           const sess = session(plan)
           model!.send(JSON.stringify({ type: 'session.update', session: { ...sess, audio: { input: { ...sess.audio.input, format: { type: 'audio/pcmu' }, turn_detection: { type: 'server_vad' } }, output: { ...sess.audio.output, format: { type: 'audio/pcmu' } } } } }))
           if (plan.greet) model!.send(JSON.stringify({ type: 'response.create' }))
+          // A call we placed: let them say hello first, but don't leave a silent line if they say nothing.
+          else if (plan.speakIfSilentMs) {
+            hello = setTimeout(() => { if (!over) model!.send(JSON.stringify({ type: 'response.create' })) }, plan.speakIfSilentMs)
+            hello.unref?.()
+          }
           ready = true
         })
         void attach(model, plan, {
           audio: (payload) => { if (!over) phone.send(JSON.stringify({ event: 'media', streamSid, media: { payload } })) },
           // The other side started talking: stop playing what was queued, as a person would stop mid-sentence.
-          barge: () => { if (!over) phone.send(JSON.stringify({ event: 'clear', streamSid })) },
+          barge: () => {
+            clearTimeout(hello)
+            if (!over) phone.send(JSON.stringify({ event: 'clear', streamSid }))
+          },
         }).then(resolve)
         model.addEventListener('close', end)
         model.addEventListener('error', end)
