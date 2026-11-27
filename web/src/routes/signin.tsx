@@ -40,14 +40,16 @@ function useTurnstile(siteKey: string | null | undefined) {
   const [token, setToken] = useState<string>()
   const id = useRef<string | undefined>(undefined)
   // The check is over a megabyte of someone else's code. It is fetched when the person first types or taps,
-  // which is seconds before they can press Send, and not while the page is still drawing.
+  // or a few seconds after the page has drawn, whichever comes first: never while the page is still drawing,
+  // and always well before Send can be pressed, however the number got into the field.
   const [wanted, setWanted] = useState(false)
   useEffect(() => {
     if (wanted) return
     const want = () => setWanted(true)
     const events = ['keydown', 'pointerdown', 'input'] as const
     for (const e of events) window.addEventListener(e, want, { once: true, passive: true })
-    return () => events.forEach((e) => window.removeEventListener(e, want))
+    const t = setTimeout(want, 2500)
+    return () => (clearTimeout(t), events.forEach((e) => window.removeEventListener(e, want)))
   }, [wanted])
   useEffect(() => {
     if (!siteKey || !ref.current || !wanted) return
