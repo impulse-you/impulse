@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
+import { proxyFor } from './egress.ts'
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
+function fakeE2B(opts: { proxy?: boolean; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -65,6 +66,9 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     },
     // A fork carries its source's metadata, and here is listed first, so a
     // metadata search alone could mistake it for the primary.
+    async setProxy(id, proxy) {
+      log.push(`proxy ${id} ${proxy.username}`)
+    },
     async fork(id, o) {
       return Array.from({ length: o.count as number }, (_, i) => {
         if (i === 1) return new Error('no capacity')
@@ -90,6 +94,7 @@ function fakeE2B(opts: { unresponsive?: Set<string>; connectThrows?: Set<string>
     now: () => clock,
     warn: (m) => void warnings.push(m),
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async () => {} },
+    ...(opts.proxy ? { egress: async (userId: string, fresh?: string) => proxyFor(userId, 'IN', 'socks5h://user:pw@gate.example:7000', fresh) } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -252,3 +257,38 @@ test('user ids that could not be metadata are refused', async () => {
   await assert.rejects(f.machines.ensure('a b', 'browser'), /bad user id/)
   await assert.rejects(f.machines.ensure('', 'computer'), /bad user id/)
 })
+
+test('an address is held for half an hour, not a day, and a browser can move to a fresh one without a restart', async () => {
+  delete process.env.IMPULSE_EGRESS_MINUTES
+  const p = proxyFor('user-1', 'IN', 'socks5h://user:pw@gate.example:7000')!
+  assert.equal(p.username, 'user-country-in-session-user1-sessionduration-30')
+  assert.equal(proxyFor('user-1', 'IN', 'socks5h://user:pw@gate.example:7000', 'abc')!.username, 'user-country-in-session-user1abc-sessionduration-30', 'a fresh address is a different session')
+  assert.equal(proxyFor('user-1', 'IN', ''), undefined, 'no proxy configured, none used')
+
+  const { machines, log, sandboxes, advance } = fakeE2B({ proxy: true })
+  const lease = await machines.browser('u1')
+  assert.match(String((sandboxes.get(lease.sandboxId)!.opts.network as { egressProxy: { username: string } }).egressProxy.username), /-session-u1-sessionduration-30$/)
+  advance(1000)
+  assert.equal(await lease.freshAddress(), true)
+  assert.ok(log.some((l) => l.startsWith(`run ${lease.sandboxId} pkill`)), 'Chrome is restarted, ending connections on the old address')
+  const moved = log.filter((l) => l.startsWith('proxy '))
+  assert.equal(moved.length, 1)
+  assert.match(moved[0]!, new RegExp(`^proxy ${lease.sandboxId} user-country-in-session-u1[a-z0-9]+-sessionduration-30$`))
+  assert.ok(!log.some((l) => l.startsWith('create ') && log.indexOf(l) > log.indexOf(moved[0]!)), 'the browser was not recreated')
+  await lease.release()
+})
+
+test('a browser that goes through a proxy is made to send nothing around it, before it is leased', async () => {
+  const { CHROME_POLICY } = await import('./e2b.ts')
+  assert.deepEqual(JSON.parse(CHROME_POLICY), { QuicAllowed: false, WebRtcIPHandlingPolicy: 'disable_non_proxied_udp' })
+  const withProxy = fakeE2B({ proxy: true })
+  const lease = await withProxy.machines.browser('u1')
+  const runs = withProxy.log.filter((l) => l.startsWith(`run ${lease.sandboxId}`))
+  assert.ok(runs.some((l) => l.endsWith(' f=/etc/opt/chrome/policies/managed/impulse.json;')), `the policy is put in place: ${runs.join(' | ')}`)
+  await lease.release()
+  const without = fakeE2B()
+  const plain = await without.machines.browser('u1')
+  assert.ok(!without.log.some((l) => l.includes('impulse.json')), 'no proxy, nothing to protect')
+  await plain.release()
+})
+

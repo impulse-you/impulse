@@ -32,6 +32,21 @@ const ARCHIVE = '/tmp/impulse-profile.tgz'
 const PROFILE_DIR = '/home/user/.config/impulse/chrome'
 const COOKIE_FILE = `${PROFILE_DIR}/impulse-cookies.json`
 
+/**
+ * Chrome policy that keeps all of the browser's traffic on the person's proxy. The proxy carries TCP only:
+ * without this, Chrome moves a site to HTTP/3 (QUIC, over UDP) after the first visit, and WebRTC sends UDP
+ * too, and both then leave from the sandbox's own data-centre address in the US. A site then sees the same
+ * browser hop between an Indian home connection and a US data centre, which fraud checks treat as an attack
+ * (Zepto's login failed with "Something went wrong").
+ */
+export const CHROME_POLICY = JSON.stringify({ QuicAllowed: false, WebRtcIPHandlingPolicy: 'disable_non_proxied_udp' })
+const POLICY_FILE = '/etc/opt/chrome/policies/managed/impulse.json'
+// Restarts Chrome on the same profile (its start loop brings it back): open connections end with it.
+const RESTART_CHROME = `pkill -TERM -f -- '[-]-user-data-dir=${PROFILE_DIR}'; true`
+// Puts the policy in place if it is missing or different, and then restarts Chrome (its start loop brings it
+// back on the same profile) so it takes effect. The [-] keeps pkill from matching this shell's own command line.
+const POLICY_CMD = `f=${POLICY_FILE}; p='${CHROME_POLICY}'; if [ "$(cat "$f" 2>/dev/null)" != "$p" ]; then mkdir -p "$(dirname "$f")" && printf '%s' "$p" > "$f" && pkill -TERM -f -- '[-]-user-data-dir=${PROFILE_DIR}'; echo restarted; fi`
+
 /** Reads and writes the live cookies of the Chrome behind a DevTools endpoint. */
 export interface CookieJar {
   read(cdp: CdpEndpoint): Promise<unknown[]>
@@ -95,6 +110,8 @@ export interface SandboxApi {
   connect(sandboxId: string, opts: Record<string, unknown>): Promise<SandboxLike>
   find(metadata: Record<string, string>): Promise<FoundSandbox[]>
   fork(sandboxId: string, opts: Record<string, unknown>): Promise<Array<SandboxLike | Error>>
+  /** Replaces a running sandbox's outgoing proxy, with no restart. */
+  setProxy(sandboxId: string, proxy: EgressProxy): Promise<void>
 }
 
 /**
@@ -161,7 +178,8 @@ export interface E2BMachinesOptions {
   resolveCdp?: typeof resolveCdp
   now?: () => number
   /** The SOCKS5 proxy a user's sandboxes leave through (an address in their country). */
-  egress?: (userId: string) => Promise<EgressProxy | undefined>
+  /** The proxy a user's sandboxes leave through; `fresh` asks for a different address than before. */
+  egress?: (userId: string, fresh?: string) => Promise<EgressProxy | undefined>
   /** Live cookie access over DevTools (replaced in tests). */
   cookies?: CookieJar
   /** Failures that must not fail the task but must be seen (a profile export). */
@@ -173,6 +191,9 @@ export interface BrowserLease {
   /** The primary keeps what it learns (new logins); a fork does not. */
   primary: boolean
   cdp: CdpEndpoint
+  /** Moves this browser to a different address in the user's country, restarting Chrome (sign-ins kept), and
+   *  updates `cdp`, so callers must reconnect. False when there is no proxy. */
+  freshAddress(): Promise<boolean>
   /** Ends the lease: exports and pauses the primary, or destroys a fork. Safe to call twice. */
   release(): Promise<void>
 }
@@ -187,6 +208,8 @@ function e2bApi(apiKey: string): SandboxApi {
       return page.nextItems()
     },
     fork: (id, opts) => Sandbox.fork(id, { apiKey, ...opts }) as Promise<Array<SandboxLike | Error>>,
+    // The update replaces the sandbox's whole egress configuration; ours is only the proxy.
+    setProxy: (id, proxy) => Sandbox.updateNetwork(id, { egressProxy: proxy }, { apiKey }),
   }
 }
 
@@ -216,7 +239,7 @@ export class E2BMachines {
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
   private readonly cookies: CookieJar
-  private readonly egress: ((userId: string) => Promise<EgressProxy | undefined>) | undefined
+  private readonly egress: ((userId: string, fresh?: string) => Promise<EgressProxy | undefined>) | undefined
   private readonly now: () => number
   private readonly warn: (message: string, err: unknown) => void
   /** Users whose primary browser is leased by this process right now. */
@@ -321,7 +344,8 @@ export class E2BMachines {
     this.heldPrimaries.add(userId)
     try {
       const sbx = await this.ensure(userId, 'browser')
-      return await this.lease(sbx, true, async () => {
+      await this.keepTrafficOnProxy(sbx)
+      return await this.lease(sbx, true, userId, async () => {
         try {
           await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
           await sbx.pause()
@@ -358,7 +382,7 @@ export class E2BMachines {
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
-        leases.push(await this.lease(r, false, async () => (done(), await r.kill(), undefined)))
+        leases.push(await this.lease(r, false, userId, async () => (done(), await r.kill(), undefined)))
       } catch (err) {
         done()
         await r.kill().catch(() => {})
@@ -425,7 +449,34 @@ export class E2BMachines {
     return true
   }
 
-  private async lease(sbx: SandboxLike, primary: boolean, end: () => Promise<void>): Promise<BrowserLease> {
+  /** Makes sure the browser's Chrome sends nothing around the proxy (see CHROME_POLICY). */
+  private async keepTrafficOnProxy(sbx: SandboxLike): Promise<void> {
+    if (!this.egress) return
+    const r = (await sbx.commands.run(POLICY_CMD, { user: 'root', timeoutMs: 30_000 }).catch((err) => (this.warn('could not set the browser policy', err), undefined))) as RunResult | undefined
+    // A restarted Chrome needs a moment before DevTools answers; the lease waits for it.
+    if (r && r.exitCode !== 0) this.warn('could not set the browser policy', new Error(r.stderr.trim()))
+  }
+
+  /**
+   * Moves a running browser to a different address in the user's country, without a restart: for a site
+   * that keeps failing from the current one. The browser's sign-ins are untouched.
+   */
+  async freshAddress(userId: string, sbx: SandboxLike, cdp: CdpEndpoint): Promise<CdpEndpoint | undefined> {
+    const proxy = await this.egress?.(userId, this.now().toString(36))
+    if (!proxy) return undefined
+    // Chrome keeps its open connections, which would still go through the old address, so it is restarted on
+    // the same profile. Chrome writes cookies to disk only now and then, so the live ones are carried across
+    // the restart: every sign-in stays. DevTools comes back at a new address.
+    const cookies = await this.cookies.read(cdp)
+    await this.api.setProxy(sbx.sandboxId, proxy)
+    await sbx.commands.run(RESTART_CHROME, { user: 'root', timeoutMs: 30_000 })
+    const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+    const next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+    await this.cookies.write(next, cookies)
+    return next
+  }
+
+  private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>): Promise<BrowserLease> {
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
     const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
     // The sandbox's timeout is a deadline, not an idle timer: a task longer
@@ -435,10 +486,16 @@ export class E2BMachines {
     }, this.keepAliveMs)
     keepAlive.unref()
     let released = false
-    return {
+    const lease: BrowserLease = {
       sandboxId: sbx.sandboxId,
       primary,
       cdp,
+      freshAddress: async () => {
+        const next = await this.freshAddress(userId, sbx, lease.cdp)
+        if (!next) return false
+        lease.cdp = next
+        return true
+      },
       release: async () => {
         if (released) return
         released = true
@@ -446,5 +503,6 @@ export class E2BMachines {
         await end()
       },
     }
+    return lease
   }
 }
