@@ -2,6 +2,7 @@
 // and refused past a ceiling: sign-in texts, replies to strangers, wakes from incoming mail, group
 // chat turns. Counters live in Postgres so they hold across restarts and several servers. The web
 // API also has a per-address limit kept in memory, since it is checked on every request.
+import { callingCodeOf, codeNumberRefused } from './numbers.ts'
 import { sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 
@@ -41,6 +42,8 @@ export const ceilings = {
   /** Sign-in codes asked for from one internet address per hour, and per day. */
   codesPerAddressPerHour: () => num('IMPULSE_CODES_PER_ADDRESS_PER_HOUR', 5),
   codesPerAddressPerDay: () => num('IMPULSE_CODES_PER_ADDRESS_PER_DAY', 15),
+  /** Sign-in codes sent to numbers of one country (by calling code) per day, so a flood aimed at one country's numbers cannot use up everyone's. */
+  codesPerCountryPerDay: () => num('IMPULSE_CODES_PER_COUNTRY_PER_DAY', 200),
   /** Sign-in codes sent in total per day: the ceiling on what a flood of sign-ups can cost. */
   codesPerDay: () => num('IMPULSE_CODES_PER_DAY', 500),
   /** Wrong sign-in codes from one internet address per hour. */
@@ -85,7 +88,10 @@ export async function codeRefused(address: string, phone: string): Promise<{ sta
   const tooMany = { status: 429, message: 'Too many codes requested. Please try again later.' }
   if (address && !(await allow(`code:addr:h:${address}`, ceilings.codesPerAddressPerHour(), HOUR))) return tooMany
   if (address && !(await allow(`code:addr:d:${address}`, ceilings.codesPerAddressPerDay(), DAY))) return tooMany
+  const no = codeNumberRefused(phone)
+  if (no) return { status: 400, message: no }
   if (!(await allow(`code:phone:${phone}`, ceilings.codesPerPhonePerDay(), DAY))) return tooMany
+  if (!(await allow(`code:cc:${callingCodeOf(phone)}`, ceilings.codesPerCountryPerDay(), DAY))) return tooMany
   if (!(await allow('code:all', ceilings.codesPerDay(), DAY))) {
     console.error('[limits] the daily ceiling on sign-in codes was reached; no more are sent today')
     return { status: 503, message: "We can't send codes right now. Please try again tomorrow." }

@@ -13,6 +13,7 @@
 //
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
+import { callNumberRefused } from '../safety/numbers.ts'
 import { accentFor, accentPlace, speechLocale } from './accent.ts'
 import { callBrief } from './brief.ts'
 import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
@@ -45,7 +46,7 @@ export const callCountries = (): string[] => (process.env.IMPULSE_CALL_COUNTRIES
 
 /** A full international number in a country Impulse may dial. Short codes and emergency numbers never match. */
 export function callable(phone: string): boolean {
-  return /^\+[1-9]\d{7,14}$/.test(phone) && callCountries().some((p) => phone.startsWith(p))
+  return /^\+[1-9]\d{7,14}$/.test(phone) && callCountries().some((p) => phone.startsWith(p)) && !callNumberRefused(phone)
 }
 
 /** Calls cost by the minute, outside the model allowance, so each person and Impulse as a whole have a daily ceiling. Returns why a call is refused, or nothing. */
@@ -240,7 +241,7 @@ const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000
 export async function callBusiness(u: User, phone: string, purpose: string, details: string, replyTo: string | null): Promise<string> {
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
-  if (!callable(phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
+  if (!callable(phone)) throw new Error(callNumberRefused(phone) ? `No call was placed: ${callNumberRefused(phone)}.` : `Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
   const refused = await callRefused(u)
   if (refused) throw new Error(`No call was placed: ${refused}.`)
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: phone, purpose: JSON.stringify({ purpose, details, replyTo }), status: 'dialing' }).returning({ id: calls.id })

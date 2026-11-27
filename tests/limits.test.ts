@@ -119,3 +119,39 @@ test('both agents and the monitor are told what Impulse will not be used for', a
   }
 })
 
+test('premium-rate, personal and offshore numbers are not called or texted; ordinary ones are, and unknown ranges are let through', opts, async () => {
+  const { callNumberRefused, codeNumberRefused, callingCodeOf } = await import('../src/safety/numbers.ts')
+  const { callable } = await import('../src/voice/calls.ts')
+  const { codeRefused } = await import('../src/safety/limits.ts')
+  // Calls: what an attacker would have Impulse ring.
+  assert.match(callNumberRefused('+19005551234')!, /premium-rate/)
+  assert.match(callNumberRefused('+449098790000')!, /premium-rate/)
+  assert.match(callNumberRefused('+447012345678')!, /personal-forwarding/, 'UK 070, a known scam range')
+  assert.match(callNumberRefused('+18765551234')!, /numbers in JM are not called yet/, 'Jamaica shares +1 but is billed as an international call')
+  for (const n of ['+19005551234', '+449098790000', '+18765551234']) assert.equal(callable(n), false, n)
+  // Calls: what people and businesses really have, including the numbers businesses publish.
+  for (const n of ['+14155550123', '+16592157624', '+919800000100', '+912265550143', '+442079460000', '+447400123456', '+18005551234', '+443001234567']) {
+    assert.equal(callNumberRefused(n), undefined, n)
+    assert.equal(callable(n), true, n)
+  }
+  assert.equal(callNumberRefused('+12025550199'), undefined, 'a number the data cannot classify is not refused')
+  // Sign-in codes: also not to numbers that cannot be a person's phone.
+  for (const n of ['+19005551234', '+447012345678', '+18005551234', '+448451234567']) assert.equal(codeNumberRefused(n), 'Please use your own mobile number.', n)
+  for (const n of ['+919800000100', '+14155550123', '+447400123456', '+97150123456', '+12025550199']) assert.equal(codeNumberRefused(n), undefined, n)
+  assert.deepEqual(await codeRefused('203.0.113.50', '+19005551234'), { status: 400, message: 'Please use your own mobile number.' })
+  // A flood aimed at one country's numbers stops at that country's share, and other countries still get codes.
+  assert.deepEqual(['+919800000100', '+14155550123', 'junk'].map(callingCodeOf), ['91', '1', '?'])
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%'`) // an earlier test used up the day's total
+  process.env.IMPULSE_CODES_PER_COUNTRY_PER_DAY = '2'
+  process.env.IMPULSE_CODES_PER_ADDRESS_PER_HOUR = '100'
+  process.env.IMPULSE_CODES_PER_ADDRESS_PER_DAY = '100'
+  try {
+    assert.equal(await codeRefused('203.0.113.51', '+998901234501'), undefined)
+    assert.equal(await codeRefused('203.0.113.51', '+998901234502'), undefined)
+    assert.equal((await codeRefused('203.0.113.51', '+998901234503'))?.status, 429)
+    assert.equal(await codeRefused('203.0.113.51', '+919800000177'), undefined)
+  } finally {
+    for (const k of ['IMPULSE_CODES_PER_COUNTRY_PER_DAY', 'IMPULSE_CODES_PER_ADDRESS_PER_HOUR', 'IMPULSE_CODES_PER_ADDRESS_PER_DAY']) delete process.env[k]
+  }
+})
+
