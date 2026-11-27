@@ -13,7 +13,8 @@
 //
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
-import { accentFor } from './accent.ts'
+import { accentFor, speechLocale } from './accent.ts'
+import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
@@ -113,6 +114,8 @@ export interface CallPlan {
   maxMinutes?: number
   /** A line for the transcriber about who is speaking and in what language. */
   hint?: string
+  /** The language and accent to speak in, as a locale such as en-IN (Gemini Live voices only). */
+  language?: string
   /** True when Impulse should speak first, at once: the person rang it and is waiting to hear someone. */
   greet?: boolean
   /**
@@ -164,6 +167,7 @@ const PERSON_TOOLS: FnTool[] = [
 export function personCallPlan(u: User, callId: string, medium: string, trusted = true, facts = ''): CallPlan {
   return {
     instructions: PERSON_CALL(u) + (facts ? `\n- ${facts}` : '') + (trusted ? '' : UNVERIFIED_CALLER),
+    language: speechLocale(u.country, u.phone),
     hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.${accentFor(u.country, u.phone) ? ` Their English is likely to have ${accentFor(u.country, u.phone)} accent.` : ''}`,
     // A caller who can't be verified gets no way to have private details read out.
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
@@ -207,6 +211,7 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
   let outcome: { success: boolean; summary: string } | undefined
   const plan: CallPlan = {
     instructions: CONCIERGE(u, purpose, details, phone),
+    language: speechLocale(undefined, phone),
     tools: [{ type: 'function', name: 'end_call', description: 'End the call with the outcome.', parameters: { type: 'object', properties: { success: { type: 'boolean' }, summary: { type: 'string' } }, required: ['success', 'summary'] } }],
     async run(name, args) {
       if (name !== 'end_call') return 'Unknown tool.'
@@ -473,10 +478,15 @@ export interface StreamSocket {
  * Relays one phone call between the provider's audio stream and the voice model. The audio is 8 kHz
  * mu-law both ways, passed through untouched. Resolves when the call is over and its record is saved.
  */
-export function relay(phone: StreamSocket, connect: (url: string) => WebSocket = (url) => new WebSocket(url, { headers: auth() } as unknown as string[])): Promise<void> {
+export function relay(
+  phone: StreamSocket,
+  connect: (url: string) => WebSocket = (url) => new WebSocket(url, { headers: auth() } as unknown as string[]),
+  gemini?: () => Promise<GeminiSocket>,
+): Promise<void> {
   return new Promise((resolve) => {
     let streamSid = ''
     let model: WebSocket | undefined
+    let engine: Engine | undefined
     let ready = false
     let over = false
     let hello: ReturnType<typeof setTimeout> | undefined
@@ -486,13 +496,40 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
       clearTimeout(hello)
       try { phone.close() } catch { /* already closed */ }
       try { model?.close() } catch { /* already closed */ }
-      if (!model) resolve()
+      engine?.close()
+      if (!model && !engine) resolve()
     }
     // A stream that never names a call is dropped.
     const idle = setTimeout(end, 10_000)
     idle.unref?.()
     phone.on('close', end)
     phone.on('error', end)
+    const toPhone = {
+      audio: (payload: string) => { if (!over) phone.send(JSON.stringify({ event: 'media', streamSid, media: { payload } })) },
+      // The other side started talking: stop playing what was queued, as a person would stop mid-sentence.
+      barge: () => {
+        clearTimeout(hello)
+        if (!over) phone.send(JSON.stringify({ event: 'clear', streamSid }))
+      },
+      end,
+    }
+    const openai = (plan: CallPlan) => {
+      model = connect(`wss://api.openai.com/v1/realtime?model=${REALTIME_MODEL}`)
+      model.addEventListener('open', () => {
+        const sess = session(plan)
+        model!.send(JSON.stringify({ type: 'session.update', session: { ...sess, audio: { input: { ...sess.audio.input, format: { type: 'audio/pcmu' }, turn_detection: { type: 'server_vad' } }, output: { ...sess.audio.output, format: { type: 'audio/pcmu' } } } } }))
+        if (plan.greet) model!.send(JSON.stringify({ type: 'response.create' }))
+        // A call we placed: let them say hello first, but don't leave a silent line if they say nothing.
+        else if (plan.speakIfSilentMs) {
+          hello = setTimeout(() => { if (!over) model!.send(JSON.stringify({ type: 'response.create' })) }, plan.speakIfSilentMs)
+          hello.unref?.()
+        }
+        ready = true
+      })
+      void attach(model, plan, toPhone).then(resolve)
+      model.addEventListener('close', end)
+      model.addEventListener('error', end)
+    }
     phone.on('message', (raw) => {
       let m: { event?: string; start?: { streamSid?: string; customParameters?: Record<string, string> }; media?: { payload?: string } }
       try {
@@ -501,7 +538,9 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
         return
       }
       if (m.event === 'media') {
-        if (ready && m.media?.payload) model!.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: m.media.payload }))
+        if (!m.media?.payload) return
+        if (engine) engine.feed(m.media.payload)
+        else if (ready) model!.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: m.media.payload }))
         return
       }
       if (m.event === 'stop') return end()
@@ -511,28 +550,17 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
       void claimCall(String(m.start?.customParameters?.call ?? '')).then((plan) => {
         if (!plan || over) return end()
         plan.hangup = end
-        model = connect(`wss://api.openai.com/v1/realtime?model=${REALTIME_MODEL}`)
-        model.addEventListener('open', () => {
-          const sess = session(plan)
-          model!.send(JSON.stringify({ type: 'session.update', session: { ...sess, audio: { input: { ...sess.audio.input, format: { type: 'audio/pcmu' }, turn_detection: { type: 'server_vad' } }, output: { ...sess.audio.output, format: { type: 'audio/pcmu' } } } } }))
-          if (plan.greet) model!.send(JSON.stringify({ type: 'response.create' }))
-          // A call we placed: let them say hello first, but don't leave a silent line if they say nothing.
-          else if (plan.speakIfSilentMs) {
-            hello = setTimeout(() => { if (!over) model!.send(JSON.stringify({ type: 'response.create' })) }, plan.speakIfSilentMs)
-            hello.unref?.()
-          }
-          ready = true
+        if (voiceEngine() !== 'gemini') return openai(plan)
+        const g = startGemini(plan, toPhone, gemini)
+        engine = g
+        void g.started.then((ok) => {
+          if (ok) return void g.done.then(resolve)
+          // Gemini could not start: the call goes on with the other voice rather than stay silent.
+          engine = undefined
+          if (over) return resolve()
+          console.warn('[voice] Gemini Live did not start; this call uses OpenAI')
+          openai(plan)
         })
-        void attach(model, plan, {
-          audio: (payload) => { if (!over) phone.send(JSON.stringify({ event: 'media', streamSid, media: { payload } })) },
-          // The other side started talking: stop playing what was queued, as a person would stop mid-sentence.
-          barge: () => {
-            clearTimeout(hello)
-            if (!over) phone.send(JSON.stringify({ event: 'clear', streamSid }))
-          },
-        }).then(resolve)
-        model.addEventListener('close', end)
-        model.addEventListener('error', end)
       }).catch((e) => {
         console.error('[voice] stream', e)
         end()
