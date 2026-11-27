@@ -5,7 +5,7 @@ import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools } from '../agent/turn.ts'
 import { STREAM_PATH, callBusiness, callCountries, callPerson, callable, onWhatsAppCall, relay, ringing, streamTwiml } from './calls.ts'
-import { users } from '../db/repo.ts'
+import { identities, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
 import { orm } from '../db/pool.ts'
@@ -13,20 +13,36 @@ import { featureAccess } from '../db/schema.ts'
 import { and, eq } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 
-/** Someone calls the phone number: their audio is streamed to our server, which relays it to the voice model. */
+/** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
+const WA_SIP_DOMAIN = () => { const v = process.env.TWILIO_WA_SIP_DOMAIN_SID; return v && v !== 'REPLACE_ME' ? v : undefined }
+
+/** Someone calls the phone number, or rings Impulse on WhatsApp: their audio is streamed to our server, which relays it to the voice model. */
 route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
   const url = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/voice`
   if (!config.twilio.token || !verifyTwilio(url, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return json(res, 401, { error: 'bad signature' })
   res.writeHead(200, { 'content-type': 'text/xml' })
-  const from = (form.From ?? '').trim()
-  const u = from ? await users.byPhone(from) : undefined
+  // A WhatsApp call reaches us through the phone provider too: Meta sends it to a SIP address of ours that
+  // accepts calls only with Meta's own credentials, so the caller it names is the WhatsApp account that rang.
+  const viaWhatsApp = !!WA_SIP_DOMAIN() && form.SipDomainSid === WA_SIP_DOMAIN()
+  const header = (name: string) => Object.entries(form).find(([k]) => k.toLowerCase() === `sipheader_${name}`)?.[1]
+  let from = (form.From ?? '').trim()
+  let u = !viaWhatsApp && from ? await users.byPhone(from) : undefined
+  if (viaWhatsApp) {
+    // "sip:+12195550714@wa.meta.vc", or a WhatsApp user id for someone who goes by a username.
+    const who = from.match(/^sips?:([^@;]+)@/)?.[1] ?? ''
+    const phone = /^\+?\d{7,15}$/.test(who) ? `+${who.replace(/^\+/, '')}` : undefined
+    const bsuid = header('x-wa-meta-user-id') ?? (phone ? undefined : who || undefined)
+    const id = await identities.find('whatsapp', phone, bsuid)
+    u = id ? await users.byId(id.userId) : phone ? await users.byPhone(phone) : undefined
+    from = phone ?? bsuid ?? ''
+  }
   // Only people with an account are put through. Anyone else hears where to start, and it costs a few seconds.
   if (!u || u.status !== 'active') return void res.end('<Response><Say>This number is for people who use Impulse. To get started, visit impulse dot you.</Say><Hangup/></Response>')
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return void res.end('<Response><Reject reason="busy"/></Response>')
   // The phone network vouches for some caller IDs (full attestation); others can be faked, and such a caller is told nothing private.
-  const verified = form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
-  res.end(streamTwiml(await ringing(u, from, verified)))
+  const verified = viaWhatsApp || form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
+  res.end(streamTwiml(await ringing(u, from, verified, viaWhatsApp ? 'whatsapp' : 'pstn')))
 })
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */

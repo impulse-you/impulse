@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net'
 import { handle } from '../src/server.ts'
 import '../src/routes.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, users } from '../src/db/repo.ts'
+import { events, identities, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { allMainTools } from '../src/agent/turn.ts'
 import { STREAM_PATH, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
@@ -21,7 +21,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['TWILIO_WA_SIP_DOMAIN_SID', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -393,6 +393,41 @@ test('a WhatsApp call is answered with the voice model\'s own answer, and Impuls
   assert.deepEqual(model.sent, [{ type: 'response.create' }], 'it greets without waiting for the caller')
   const [c] = await q<{ medium: string; status: string; purpose: string }>(`SELECT medium, status, purpose FROM calls WHERE user_id = $1`, [u.id])
   assert.deepEqual([c!.medium, c!.status, c!.purpose], ['whatsapp', 'connected', 'wa:wacid.1 oa:rtc_42'])
+})
+
+test('a WhatsApp call that arrives through the phone provider is put through like a phone call, and its caller is trusted', opts, async () => {
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  const u = await person('+919800000456', 'Asha')
+  const sip = { SipDomainSid: 'SDtest', SipDomain: 'impulse-wa.sip.twilio.com', SipCallId: 'wacid.X' }
+  const r = await ring('sip:+919800000456@wa.meta.vc', sip)
+  assert.match(r.xml, /<Stream /)
+  assert.deepEqual(await q(`SELECT user_id, medium, direction, peer, purpose FROM calls`), [{ user_id: u.id, medium: 'whatsapp', direction: 'in', peer: '+919800000456', purpose: '{"verified":true}' }])
+  const { model } = await stream(callId(r.xml))
+  assert.deepEqual(model!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'WhatsApp vouches for the caller, so nothing is held back')
+  assert.equal(model!.sent.at(-1).type, 'response.create', 'Impulse greets first')
+  await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'f1', name: 'hand_off', arguments: '{"request":"Order milk"}' })
+  assert.match(((await events.take(u.id))[0]!.payload as { text: string }).text, /^\(said on a WhatsApp call\) Order milk$/)
+})
+
+test('a WhatsApp caller is matched by a linked WhatsApp number or by their WhatsApp user id, and strangers are not put through', opts, async () => {
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  const sip = { SipDomainSid: 'SDtest' }
+  const u = await person('+12025550122')
+  await identities.upsert(u.id, 'whatsapp', '+919800000457', { bsuid: 'IN.777' })
+  assert.match((await ring('sip:919800000457@wa.meta.vc', sip)).xml, /<Stream /, 'a second WhatsApp number linked to the account')
+  assert.match((await ring('sip:IN.777@wa.meta.vc', sip)).xml, /<Stream /, 'someone who goes by a WhatsApp username')
+  assert.match((await ring('sip:someone@wa.meta.vc', { ...sip, 'SipHeader_X-WA-Meta-User-Id': 'IN.777' })).xml, /<Stream /, 'the user id Meta sends in a header')
+  assert.deepEqual((await q<{ user_id: string }>(`SELECT DISTINCT user_id FROM calls`)).map((c) => c.user_id), [u.id])
+  assert.match((await ring('sip:+919800009999@wa.meta.vc', sip)).xml, /<Say>This number is for people who use Impulse\./)
+})
+
+test('a SIP call that did not come through the WhatsApp address is not treated as WhatsApp', opts, async () => {
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  await person('+919800000458')
+  const other = await ring('sip:+919800000458@wa.meta.vc', { SipDomainSid: 'SDother' })
+  assert.doesNotMatch(other.xml, /<Stream /, 'the caller it names is not believed')
+  delete process.env.TWILIO_WA_SIP_DOMAIN_SID
+  assert.doesNotMatch((await ring('sip:+919800000458@wa.meta.vc', { SipDomainSid: 'SDtest' })).xml, /<Stream /, 'nor when the route is not set up')
 })
 
 test('the number to phone is shown once the phone line and the voice model are both set up', opts, async () => {
