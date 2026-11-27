@@ -12,6 +12,7 @@
 //
 // In every case we control the call over OpenAI's sideband WebSocket:
 // tools, transcripts, hangup.
+import { ceilings } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { config, need } from '../config.ts'
@@ -211,8 +212,14 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
     send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output } })
     send({ type: 'response.create' })
   })
+  // A call is billed by the minute, so none runs for ever: it is ended at the ceiling.
+  const cap = setTimeout(() => {
+    console.warn(`[voice] call ${openaiCallId} reached ${ceilings.callMinutes()} minutes and was ended`)
+    void hangup(openaiCallId).catch(() => {})
+  }, ceilings.callMinutes() * 60_000)
+  cap.unref?.()
   return new Promise((resolve) => {
-    ws.addEventListener('close', () => void plan.finish(transcript).finally(resolve))
+    ws.addEventListener('close', () => { clearTimeout(cap); void plan.finish(transcript).finally(resolve) })
     ws.addEventListener('error', () => {})
   })
 }

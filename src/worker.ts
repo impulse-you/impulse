@@ -126,6 +126,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
   const running = new Set<Promise<void>>()
   let lastTick = 0
   let lastInitiative = 0
+  let lastSweep = 0
   while (!stopping) {
     const now = Date.now()
     if (now - lastTick > 15_000) {
@@ -136,6 +137,10 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
       if (now - t.last < t.everyMs) continue
       t.last = now
       void t.run().catch((e) => console.error(`[${t.name}]`, e))
+    }
+    if (now - lastSweep > 6 * 3600_000) {
+      lastSweep = now
+      void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
     }
     if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
       lastInitiative = now

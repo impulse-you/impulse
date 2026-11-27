@@ -3,6 +3,7 @@
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows } from './safety/limits.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
@@ -153,6 +154,13 @@ export async function receiveEmail(id: string) {
       await handleInbound(emailToInbound(mail, addr))
       continue
     }
+    // Anyone can write to this address, and each wake costs model time, so mail from others is rationed.
+    // Past the ceiling it is still kept (the agent can read it from its inbox) but doesn't wake the agent.
+    const wake = (await allow(`mail:from:${owner.id}:${sender}`, ceilings.mailWakesPerSenderPerDay(), windows.DAY)) && (await allow(`mail:to:${owner.id}`, ceilings.mailWakesPerDay(), windows.DAY))
+    if (!wake) {
+      await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr, held: 'over the daily limit for incoming mail' }, taskId: null })
+      continue
+    }
     // Keep the files too (a ticket, an invoice), so the agent can open them, not only see their names.
     const files = mail.attachments.length
       ? await keepAttachments(owner.id, mail.attachments.map((a) => ({ url: `resend-att:${mail.id}:${a.id}`, mime: a.contentType, name: a.filename })), { channel: () => reader }, 'email')
@@ -173,12 +181,18 @@ route('GET', '/api/config', async (req, res) => {
 route('POST', '/api/auth/code', async (req, res, ctx) => {
   const b = body<{ phone: string; turnstile?: string }>(ctx)
   const phone = normalisePhone(String(b.phone ?? ''))
-  if (!(await verifyTurnstile(b.turnstile, String(req.headers['cf-connecting-ip'] ?? '')))) throw new AuthError('Please complete the check and try again.', 403)
+  const from = clientAddress(req.headers, req.socket.remoteAddress)
+  if (!(await verifyTurnstile(b.turnstile, from))) throw new AuthError('Please complete the check and try again.', 403)
+  const refused = await codeRefused(from, phone)
+  if (refused) throw new AuthError(refused.message, refused.status)
   json(res, 200, await sendCode(phone))
 })
 
-route('POST', '/api/auth/verify', async (_req, res, ctx) => {
+route('POST', '/api/auth/verify', async (req, res, ctx) => {
   const b = body<{ phone: string; code: string; country?: string; timeZone?: string; invite?: string }>(ctx)
+  // Guessing codes across many numbers from one place is cut off (each number also allows only a few tries).
+  const from = clientAddress(req.headers, req.socket.remoteAddress)
+  if (from && !(await allow(`verify:addr:${from}`, ceilings.wrongCodesPerAddressPerHour(), windows.HOUR))) throw new AuthError('Too many tries. Please try again later.', 429)
   const r = await verifyCode(normalisePhone(String(b.phone ?? '')), String(b.code ?? ''), {
     ...(b.country ? { country: b.country } : {}),
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
@@ -308,6 +322,9 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       const m = url.pathname.match(r.pattern)
       if (!m) continue
       ctx.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1] ?? '')]))
+      if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(clientAddress(req.headers, req.socket.remoteAddress))) {
+        throw new AuthError('Too many requests. Please slow down.', 429)
+      }
       if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await sessionUser(token)
       // Cross-site writes are refused: the API is only for our own pages.
       if (method !== 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/')) {

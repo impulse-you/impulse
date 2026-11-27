@@ -15,6 +15,7 @@ import { and, desc, eq, gte, inArray } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { usage } from './usage.ts'
+import { allow, windows } from '../safety/limits.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
 type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
@@ -55,7 +56,10 @@ async function waitlistTurn(user: User, evs: AgentEvent[]) {
   const msg = evs.find((e) => e.kind === 'message')
   if (!msg) return
   const channel = String((msg.payload as { channel?: string }).channel ?? '')
-  const texts = (await messages.hasReplied(user.id)) ? ["You're still on the waitlist. I'll text you here as soon as a spot opens."] : waitlistReplies(user.name)
+  const first = !(await messages.hasReplied(user.id))
+  // After the welcome, the "still waiting" reply goes out at most twice a day, however much they write.
+  if (!first && !(await allow(`waitlist:${user.id}`, 2, windows.DAY))) return
+  const texts = first ? waitlistReplies(user.name) : ["You're still on the waitlist. I'll text you here as soon as a spot opens."]
   for (const text of texts) await sendToUser(user, { kind: 'text', text }, { origin: 'reply', channel })
 }
 

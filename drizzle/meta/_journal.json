@@ -36,6 +36,13 @@
       "when": 1795712651996,
       "tag": "0004_autopay_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795773553518,
+      "tag": "0005_abuse_limits",
+      "breakpoints": true
     }
   ]
 }
