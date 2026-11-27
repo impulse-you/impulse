@@ -51,10 +51,11 @@ export function callable(phone: string): boolean {
  * It works like the chat allowance and resets at their midnight. Calls that never connected do not count.
  */
 export async function callTime(u: Pick<User, 'id' | 'timeZone'>, now = new Date()) {
+  // Times are stored as UTC without a zone, so `now` is compared the same way, whatever the database session's zone.
   const [r] = await orm()
-    .select({ seconds: sql<number>`coalesce(sum(extract(epoch from coalesce(${calls.endedAt}, ${now}::timestamptz) - ${calls.startedAt})), 0)` })
+    .select({ seconds: sql<number>`coalesce(sum(extract(epoch from coalesce(${calls.endedAt}, ${now.toISOString()}::timestamp) - ${calls.startedAt})), 0)` })
     .from(calls)
-    .where(and(eq(calls.userId, u.id), gte(calls.startedAt, localMidnight(now, u.timeZone)), inArray(calls.status, ['connected', 'ended', 'done']), sql`(${calls.status} <> 'connected' or ${calls.startedAt} > ${now}::timestamptz - interval '1 hour')`))
+    .where(and(eq(calls.userId, u.id), gte(calls.startedAt, localMidnight(now, u.timeZone)), inArray(calls.status, ['connected', 'ended', 'done']), sql`(${calls.status} <> 'connected' or ${calls.startedAt} > ${now.toISOString()}::timestamp - interval '1 hour')`))
   const used = Math.max(0, Number(r?.seconds ?? 0)) / 60
   const allowance = ceilings.callMinutesPerDay()
   return { used, allowance, left: Math.max(0, allowance - used), over: used >= allowance, resetsAt: new Date(localMidnight(now, u.timeZone).getTime() + 24 * 3600_000) }

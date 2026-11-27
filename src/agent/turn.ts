@@ -178,7 +178,7 @@ export async function steer(userId: string, tz: string, evs: AgentEvent[], tool:
 const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REPLY_EFFORT ?? '') ? process.env.IMPULSE_REPLY_EFFORT : 'low') as 'low' | 'medium' | 'high'
 
 /** How long a reply waits once the person is past today's allowance. */
-export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
+export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 300) * 1000
 
 /** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
