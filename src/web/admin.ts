@@ -99,6 +99,10 @@ export async function metrics(days = 30, now = new Date()) {
     [now, days],
   )
   const [inv] = await q<{ used: number; codes: number }>(`SELECT coalesce(sum(used), 0) AS used, count(*) AS codes FROM invites`)
+  // Which accounts people have connected (Google, Outlook, Slack, ...), among people with access.
+  const conn = await q<{ provider: string; people: number }>(
+    `SELECT c.provider, count(DISTINCT c.user_id) AS people FROM connectors c JOIN users x ON x.id = c.user_id WHERE x.status = 'active' GROUP BY c.provider ORDER BY count(DISTINCT c.user_id) DESC`,
+  )
   const admitted = n(u?.admitted)
   const messaged = n(f?.messaged)
   return {
@@ -112,7 +116,7 @@ export async function metrics(days = 30, now = new Date()) {
     funnel: [
       // Each step is a subset of the one before, so the bars only ever shrink.
       { step: 'Signed up', people: n(f?.signed_up) },
-      { step: 'Let in', people: admitted },
+      { step: 'Given access', people: admitted },
       { step: 'Sent a message', people: messaged },
       { step: 'Started a task', people: n(f?.tasked) },
       { step: 'Had a task finish', people: n(f?.task_done) },
@@ -125,6 +129,7 @@ export async function metrics(days = 30, now = new Date()) {
     spend: { usd: Math.round(n(sp?.usd) * 100) / 100, perActivePerson: mau ? Math.round((n(sp?.usd) / mau) * 100) / 100 : null },
     proactive: { sent: n(pr?.sent), answeredWithinADay: pct(n(pr?.answered), n(pr?.sent)) },
     invites: { used: n(inv?.used) },
+    connectors: conn.map((c) => ({ provider: c.provider, people: n(c.people), share: pct(n(c.people), admitted) })),
   }
 }
 
@@ -134,4 +139,95 @@ route('GET', '/api/admin/metrics', async (_req, res, ctx) => {
   admin(ctx)
   const days = Math.min(180, Math.max(7, Number(ctx.url.searchParams.get('days') ?? 30) || 30))
   json(res, 200, await metrics(days))
+})
+
+// ---- One person at a time ---------------------------------------------------
+
+/** "+917405323541" -> "+91 ••••• 541": enough to recognise someone, not enough to copy. */
+export function maskPhone(phone: string): string {
+  const d = phone.replace(/[^\d+]/g, '')
+  return d.length >= 8 ? `${d.slice(0, 3)} ••••• ${d.slice(-3)}` : '•••'
+}
+
+/** Everyone, newest activity first, with a few figures each. No message text. */
+export async function people(search = '', now = new Date()) {
+  const rows = await q<Record<string, unknown>>(
+    `SELECT u.id, u.name, u.phone, u.status, u.country, u.home_channel, u.created_at,
+            (SELECT max(m.created_at) FROM messages m WHERE m.user_id = u.id AND m.direction = 'in' AND m.created_at <= $1::timestamptz) AS last_user_msg_at,
+            (SELECT count(*) FROM messages m WHERE m.user_id = u.id AND m.direction = 'in' AND m.created_at > $1::timestamptz - interval '30 days') AS msgs30,
+            (SELECT count(DISTINCT date_trunc('day', m.created_at)) FROM messages m WHERE m.user_id = u.id AND m.direction = 'in' AND m.created_at > $1::timestamptz - interval '30 days') AS days30,
+            (SELECT count(*) FROM tasks t WHERE t.user_id = u.id) AS tasks,
+            (SELECT count(*) FROM connectors c WHERE c.user_id = u.id) AS connectors,
+            (SELECT coalesce(sum(usd), 0) FROM spend s WHERE s.user_id = u.id AND s.created_at > $1::timestamptz - interval '30 days') AS usd30
+     FROM users u WHERE u.status <> 'deleted' AND ($2 = '' OR u.name ILIKE '%' || $2 || '%' OR u.phone LIKE '%' || $2 || '%')
+     ORDER BY last_user_msg_at DESC NULLS LAST, u.created_at DESC LIMIT 200`,
+    [now, search.trim()],
+  )
+  return rows.map((r) => ({
+    id: String(r.id), name: (r.name as string | null) ?? null, phone: maskPhone(String(r.phone)), status: String(r.status), country: (r.country as string | null) ?? null,
+    channel: (r.home_channel as string | null) ?? null, joined: new Date(r.created_at as string).toISOString(), lastActive: r.last_user_msg_at ? new Date(r.last_user_msg_at as string).toISOString() : null,
+    messages30: n(r.msgs30), activeDays30: n(r.days30), tasks: n(r.tasks), connectors: n(r.connectors), usd30: Math.round(n(r.usd30) * 100) / 100,
+  }))
+}
+
+/** One person's use of the product over the last `days` days. Counts and dates only, never message text. */
+export async function person(id: string, days = 30, now = new Date()) {
+  const [u] = await q<Record<string, unknown>>(`SELECT id, name, phone, status, country, time_zone, language, home_channel, created_at, invited_by, (SELECT max(created_at) FROM messages m WHERE m.user_id = users.id AND m.direction = 'in') AS last_user_msg_at FROM users WHERE id = $1 AND status <> 'deleted'`, [id])
+  if (!u) return undefined
+  const daily = await q<Record<string, unknown>>(
+    `WITH d AS (SELECT generate_series(date_trunc('day', $2::timestamptz) - ($3::int - 1) * interval '1 day', date_trunc('day', $2::timestamptz), interval '1 day') AS day)
+     SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'in' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS sent,
+            (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'out' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS received,
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1 AND created_at >= d.day AND created_at < d.day + interval '1 day') AS usd
+     FROM d ORDER BY d.day`,
+    [id, now, days],
+  )
+  const [tot] = await q<Record<string, unknown>>(
+    `SELECT (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'in') AS sent,
+            (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'out') AS received,
+            (SELECT count(DISTINCT date_trunc('day', created_at)) FROM messages WHERE user_id = $1 AND direction = 'in') AS active_days,
+            (SELECT min(created_at) FROM messages WHERE user_id = $1 AND direction = 'in') AS first_msg,
+            (SELECT count(*) FROM tasks WHERE user_id = $1) AS tasks,
+            (SELECT count(*) FROM tasks WHERE user_id = $1 AND status = 'done') AS tasks_done,
+            (SELECT count(*) FROM tasks WHERE user_id = $1 AND status = 'failed') AS tasks_failed,
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1) AS usd,
+            (SELECT count(*) FROM memory_notes WHERE user_id = $1 AND kind NOT IN ('observation', 'howto')) AS memories,
+            (SELECT count(*) FROM schedules WHERE user_id = $1 AND active) AS schedules,
+            (SELECT count(*) FROM messages o WHERE o.user_id = $1 AND o.direction = 'out' AND o.meta->>'origin' IN ('checkin', 'reminder', 'nudge', 'finding', 'brief')) AS proactive,
+            (SELECT count(*) FROM messages o WHERE o.user_id = $1 AND o.direction = 'out' AND o.meta->>'origin' IN ('checkin', 'reminder', 'nudge', 'finding', 'brief')
+               AND EXISTS (SELECT 1 FROM messages i WHERE i.user_id = o.user_id AND i.direction = 'in' AND i.created_at > o.created_at AND i.created_at < o.created_at + interval '1 day')) AS proactive_answered`,
+    [id],
+  )
+  const channels = await q<{ channel: string; messages: number }>(`SELECT channel, count(*) AS messages FROM messages WHERE user_id = $1 AND direction = 'in' GROUP BY channel ORDER BY count(*) DESC`, [id])
+  const linked = await q<{ channel: string }>(`SELECT DISTINCT channel FROM identities WHERE user_id = $1 ORDER BY channel`, [id])
+  const connectors = await q<{ provider: string; created_at: string }>(`SELECT provider, created_at FROM connectors WHERE user_id = $1 ORDER BY created_at`, [id])
+  return {
+    id: String(u.id), name: (u.name as string | null) ?? null, phone: maskPhone(String(u.phone)), status: String(u.status), country: (u.country as string | null) ?? null,
+    timeZone: (u.time_zone as string | null) ?? null, language: (u.language as string | null) ?? null, channel: (u.home_channel as string | null) ?? null,
+    joined: new Date(u.created_at as string).toISOString(), lastActive: u.last_user_msg_at ? new Date(u.last_user_msg_at as string).toISOString() : null,
+    firstMessage: tot?.first_msg ? new Date(tot.first_msg as string).toISOString() : null, cameByInvite: !!u.invited_by,
+    totals: {
+      sent: n(tot?.sent), received: n(tot?.received), activeDays: n(tot?.active_days), tasks: n(tot?.tasks), tasksDone: n(tot?.tasks_done), tasksFailed: n(tot?.tasks_failed),
+      usd: Math.round(n(tot?.usd) * 100) / 100, memories: n(tot?.memories), schedules: n(tot?.schedules), proactive: n(tot?.proactive), proactiveAnswered: pct(n(tot?.proactive_answered), n(tot?.proactive)),
+    },
+    days,
+    daily: daily.map((d) => ({ day: String(d.day), sent: n(d.sent), received: n(d.received), usd: Math.round(n(d.usd) * 100) / 100 })),
+    channels: channels.map((c) => ({ channel: c.channel, messages: n(c.messages) })),
+    linked: linked.map((l) => l.channel),
+    connectors: connectors.map((c) => ({ provider: c.provider, since: new Date(c.created_at).toISOString() })),
+  }
+}
+
+route('GET', '/api/admin/people', async (_req, res, ctx) => {
+  admin(ctx)
+  json(res, 200, { people: await people(ctx.url.searchParams.get('q') ?? '') })
+})
+
+route('GET', '/api/admin/people/:id', async (_req, res, ctx) => {
+  admin(ctx)
+  const days = Math.min(180, Math.max(7, Number(ctx.url.searchParams.get('days') ?? 30) || 30))
+  const p = await person(ctx.params.id!, days)
+  if (!p) throw new AuthError('Not found.', 404)
+  json(res, 200, p)
 })

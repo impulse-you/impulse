@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { wipe } from './helpers/testdb.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
-import { isAdmin, metrics } from '../src/web/admin.ts'
+import { isAdmin, maskPhone, metrics, people, person } from '../src/web/admin.ts'
 
 const opts = { skip: process.env.TEST_DATABASE_URL ? false : 'set TEST_DATABASE_URL' }
 before(async () => { if (process.env.TEST_DATABASE_URL) await wipe() })
@@ -51,6 +51,23 @@ test('active means wrote a message; adoption, churn, the funnel and retention fo
   assert.equal(m.spend.usd, 1.5)
   assert.equal(m.daily.length, 30)
   assert.equal(m.daily.at(-1)!.active, 2)
+  // Connected accounts, by type, among people with access.
+  await q(`INSERT INTO connectors (id, user_id, provider, sealed) VALUES (gen_random_uuid(), $1, 'google', '\\x00'), (gen_random_uuid(), $1, 'slack', '\\x00'), (gen_random_uuid(), $2, 'google', '\\x00')`, [a, c])
+  const m2 = await metrics(30, now)
+  assert.deepEqual(m2.connectors, [{ provider: 'google', people: 2, share: 50 }, { provider: 'slack', people: 1, share: 25 }])
+  assert.equal(m2.funnel[1]!.step, 'Given access')
+  // One person at a time: figures only, with the phone number masked.
+  assert.equal(maskPhone('+12025550201'), '+12 ••••• 201')
+  const list = await people('', now)
+  assert.equal(list.length, 5)
+  assert.ok([a, c].includes(list[0]!.id) && [a, c].includes(list[1]!.id), 'the two who wrote today come first')
+  assert.ok(list.every((p) => p.phone.includes('•••••')), 'no full phone numbers in the list')
+  const one = (await person(a, 30, now))!
+  assert.deepEqual([one.totals.sent, one.totals.activeDays, one.totals.tasks, one.totals.tasksDone, one.totals.usd], [4, 4, 2, 1, 1.5])
+  assert.deepEqual(one.connectors.map((x) => x.provider).sort(), ['google', 'slack'])
+  assert.equal(one.daily.length, 30)
+  assert.equal(await person('nobody', 30, now), undefined)
+  assert.ok(!JSON.stringify(one).includes('+12025550201'), 'the detail carries no full phone number')
   const recent = m.cohorts.find((x) => x.size === 3)!
   assert.equal(recent.weeks[0], 33.3, 'of the three who joined that week, one wrote in it')
 })
