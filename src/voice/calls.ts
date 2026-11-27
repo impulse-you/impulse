@@ -13,6 +13,7 @@
 //
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
+import { accentFor } from './accent.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
@@ -20,7 +21,7 @@ import { localMidnight } from '../agent/usage.ts'
 import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { calls } from '../db/schema.ts'
-import { events, users, type User } from '../db/repo.ts'
+import { events, memory, users, type User } from '../db/repo.ts'
 import { runAgent, type Tool } from '../agent/claude.ts'
 import { mainTools, type TurnState } from '../agent/tools.ts'
 import { buildContext } from '../agent/context.ts'
@@ -134,6 +135,10 @@ function session(plan: CallPlan) {
   }
 }
 
+// ---- How Impulse sounds ---------------------------------------------------------
+
+const accentLine = (accent: string | undefined) => (accent ? `\n- When you speak English, speak it with ${accent} accent, the way a well-spoken person there does: natural, never put on. Say dates, money and place names the way they are said there. If they ask you to speak differently, do.` : '')
+
 // ---- The person calls Impulse ---------------------------------------------
 
 const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 'the caller'}'s personal assistant, on a phone call with them. Talk the way a good human assistant does on the phone: short, warm, to the point, in the language they speak${u.language ? ` (usually ${u.language})` : ''}.
@@ -145,7 +150,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
-- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.`
+- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone))}`
 
 /** Added when the caller's number could not be verified by the phone network: a caller ID can be faked. */
 const UNVERIFIED_CALLER = `
@@ -159,7 +164,7 @@ const PERSON_TOOLS: FnTool[] = [
 export function personCallPlan(u: User, callId: string, medium: string, trusted = true, facts = ''): CallPlan {
   return {
     instructions: PERSON_CALL(u) + (facts ? `\n- ${facts}` : '') + (trusted ? '' : UNVERIFIED_CALLER),
-    hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.`,
+    hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.${accentFor(u.country, u.phone) ? ` Their English is likely to have ${accentFor(u.country, u.phone)} accent.` : ''}`,
     // A caller who can't be verified gets no way to have private details read out.
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {
@@ -191,17 +196,17 @@ async function lookup(u: User, question: string): Promise<string> {
 
 // ---- Concierge: Impulse calls a business ------------------------------------
 
-const CONCIERGE = (u: User, purpose: string, details: string) => `You are an AI assistant calling a business on behalf of ${u.name ?? 'a customer'}. Say so at the start ("Hi, I'm an AI assistant calling on behalf of ${u.name?.split(' ')[0] ?? 'my client'}"), and that the call may be recorded if they ask.
+const CONCIERGE = (u: User, purpose: string, details: string, phone = '') => `You are an AI assistant calling a business on behalf of ${u.name ?? 'a customer'}. Say so at the start ("Hi, I'm an AI assistant calling on behalf of ${u.name?.split(' ')[0] ?? 'my client'}"), and that the call may be recorded if they ask.
 Goal: ${purpose}
 What you know and may agree to: ${details}
 - Be polite and efficient. Don't agree to anything beyond the details (price, time window, card holds); if they need something else, say you'll check and call back.
 - Never give card numbers or other sensitive details.
-- When done (or if it can't be done), call end_call with the outcome and the key details (time, confirmation, name of the person you spoke to).`
+- When done (or if it can't be done), call end_call with the outcome and the key details (time, confirmation, name of the person you spoke to).${accentLine(accentFor(undefined, phone))}`
 
-export function conciergePlan(u: User, callId: string, purpose: string, details: string, replyTo: string | null): CallPlan {
+export function conciergePlan(u: User, callId: string, purpose: string, details: string, replyTo: string | null, phone = ''): CallPlan {
   let outcome: { success: boolean; summary: string } | undefined
   const plan: CallPlan = {
-    instructions: CONCIERGE(u, purpose, details),
+    instructions: CONCIERGE(u, purpose, details, phone),
     tools: [{ type: 'function', name: 'end_call', description: 'End the call with the outcome.', parameters: { type: 'object', properties: { success: { type: 'boolean' }, summary: { type: 'string' } }, required: ['success', 'summary'] } }],
     async run(name, args) {
       if (name !== 'end_call') return 'Unknown tool.'
@@ -441,15 +446,20 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const { connectedProviders } = await import('../connect/oauth.ts')
   const has = [...(await connectedProviders(u.id))]
   const facts = has.length ? `Accounts they have connected to Impulse: ${has.join(', ')}.` : 'They have not connected any account to Impulse yet, so it cannot see their email or calendar. If something needs those, say so and offer to send the link to connect them.'
+  // Their standing instructions hold on a call as they do in chat ("speak to me in a British accent"). They are
+  // private, so only where we know it is them: a call we placed to them, or a caller the network vouches for.
+  const itIsThem = c.direction === 'in' ? p.verified === true : p.person === true
+  const rules = itIsThem ? await memory.rules(u.id) : []
+  const known = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
   // They rang us: answer like a person picking up.
-  if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, facts), greet: true, maxMinutes }
+  if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, known), greet: true, maxMinutes }
   // We rang them about something urgent: say why, first.
   if (p.person) {
-    const plan = personCallPlan(u, c.id, medium, true, facts)
+    const plan = personCallPlan(u, c.id, medium, true, known)
     return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. They have just picked up. As soon as they have said hello, tell them why you called, in a sentence or two, before anything else.`, speakIfSilentMs: helloWaitMs(), maxMinutes }
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
-  return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null), { maxMinutes })
+  return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null, c.peer), { maxMinutes })
 }
 
 /** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
