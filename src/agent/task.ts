@@ -13,6 +13,7 @@ import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
+import { ON_ITS_OWN } from './policy.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -422,7 +423,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
         return {
           userId: user.id,
-          request: `${asked ? `They said: ${asked}\n` : ''}The assistant's plan for it (derived from their request, not their words): ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
+          request: `${asked ? `They said: ${asked}\n` : ''}${asked || !String(task.instructions ?? '').includes(ON_ITS_OWN) ? "The assistant's plan for it (derived from their request, not their words)" : 'No message from the person started this. The assistant began it on its own, ahead of a deadline. Its plan'}: ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
           rules: (await memory.rules(user.id)).map((r) => r.text),
         }
       }),

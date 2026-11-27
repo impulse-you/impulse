@@ -3,7 +3,7 @@
 import type { Tool } from './claude.ts'
 import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
-import type { Origin } from './policy.ts'
+import { ON_ITS_OWN, type Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
@@ -168,7 +168,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run(i) {
         const given = (state.links ?? []).filter((l) => !String(i.instructions).includes(l))
         const forGroup = state.groupRequest ? `\n\n[for group ${state.groupRequest.groupId} asked ${state.groupRequest.askedAt}]` : ''
-        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}`
+        // Work the assistant begins by itself (an initiative check, something it planned ahead) is marked, so the task worker and the monitor know nobody asked.
+        const onItsOwn = !i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin)
+        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions)
         if (i.needs_from_person) {
           await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })

@@ -74,9 +74,11 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   const u = await users.byId(userId)
   if (!u) return []
   const patterns = await orm().select({ subject: t.memoryNotes.subject, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'pattern')))
-  const flightsAhead = (await memory.observations(userId, 60)).some((o) => /flight|PNR|boarding|depart/i.test(o.text))
-  if (!patterns.length && !flightsAhead) return []
   const upcoming = await memory.observations(userId, 120)
+  const flightsAhead = upcoming.slice(0, 60).some((o) => /flight|PNR|boarding|depart/i.test(o.text))
+  // Something they have to get done by a date (a form, a registration, a renewal) is planned for even with no habit behind it.
+  const dueAhead = upcoming.slice(0, 60).some((o) => /\b(due|deadline|last date|last day|expir\w*|closes?|submit\w*|renew\w*|regist\w*|rsvp)\b/i.test(o.text))
+  if (!patterns.length && !flightsAhead && !dueAhead) return []
   const rules = await memory.rules(userId)
   const planned = await orm().select({ payload: t.schedules.payload, at: t.schedules.nextRunAt }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
   const plannedKeys = new Set(planned.map((p) => (p.payload as { key?: string } | null)?.key).filter(Boolean))
@@ -92,7 +94,7 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     userId,
     purpose: 'anticipate',
     model: config.models.main,
-    system: `You are a personal assistant planning helpful offers from a person's habits. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). deadline: when it would be too late (ISO), or null. mode is "do" only if a house rule clearly allows doing that without asking; otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
+    system: `You are a personal assistant planning helpful offers from a person's habits. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
     input: [
       `Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`,
       `\nTheir patterns:\n${patterns.map((p) => `- ${p.subject}: ${p.text}`).join('\n')}`,
@@ -114,8 +116,8 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     const at = new Date(o.at)
     if (Number.isNaN(at.getTime()) || at.getTime() < now.getTime() - 60_000) continue
     const instructions = o.mode === 'do'
-      ? `From their habits, and allowed by a house rule: ${o.offer}. Check the house rule still applies, do it, and tell them briefly.`
-      : `From their habits, offer this in one or two short messages, with the specifics: ${o.offer}. Ask; don't act until they say yes.${o.deadline ? ` It is time-critical: if they haven't answered by ${o.deadline}, call them (call_person) if you can, otherwise send one short reminder.` : ''}`
+      ? `This is yours to get done without waiting to be asked: ${o.offer}.${o.deadline ? ` It has to be done by ${o.deadline}.` : ''} First check that you have everything it needs, that it costs nothing, and that no house rule says to ask first. If so, do it (start_task) and tell them once it is done what you did. If something is missing or there is a real choice, ask now instead.`
+      : `Offer this in one or two short messages, with the specifics: ${o.offer}. Ask; don't act until they say yes.${o.deadline ? ` It is time-critical: if they haven't answered by ${o.deadline}, call them (call_person) if you can, otherwise send one short reminder.` : ''}`
     await orm().insert(t.schedules).values({ userId, kind: 'anticipate', title: o.offer.slice(0, 120), nextRunAt: at, payload: { instructions, key: o.key, deadline: o.deadline } })
     made.push(o)
   }
