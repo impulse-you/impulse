@@ -82,3 +82,40 @@ test('mail from others wakes the agent only up to a daily ceiling; the rest is k
   assert.deepEqual(results, [true, true, true, true, true, false, false])
   void messages
 })
+
+test('one account cannot turn Impulse into a spam machine: email is rationed per person, per new recipient and in total', opts, async () => {
+  const { emailRefused } = await import('../src/safety/limits.ts')
+  process.env.IMPULSE_EMAILS_OUT_PER_PERSON_PER_DAY = '5'
+  process.env.IMPULSE_EMAIL_RECIPIENTS_PER_PERSON_PER_DAY = '2'
+  process.env.IMPULSE_EMAILS_OUT_PER_DAY = '5'
+  try {
+    assert.equal(await emailRefused('u1', ['a@x.com']), undefined)
+    assert.equal(await emailRefused('u1', ['A@x.com ']), undefined, 'writing again to the same address is not a new recipient')
+    assert.equal(await emailRefused('u1', ['b@x.com']), undefined)
+    assert.match((await emailRefused('u1', ['c@x.com']))!, /may write to 2 different people a day/)
+    assert.equal(await emailRefused('u1', ['a@x.com']), undefined, 'the people already written to can still be answered')
+    assert.match((await emailRefused('u1', ['a@x.com']))!, /today's limit of 5 emails/)
+    // Someone else has their own count, until Impulse's total for the day is reached.
+    assert.equal(await emailRefused('u2', ['d@x.com']), undefined)
+    assert.match((await emailRefused('u3', ['e@x.com']))!, /Impulse has reached its limit on emails for today/)
+  } finally {
+    for (const k of ['IMPULSE_EMAILS_OUT_PER_PERSON_PER_DAY', 'IMPULSE_EMAIL_RECIPIENTS_PER_PERSON_PER_DAY', 'IMPULSE_EMAILS_OUT_PER_DAY']) delete process.env[k]
+  }
+})
+
+test('tools for attacking other systems are not run on the cloud computer; ordinary work is', async () => {
+  const { commandRefused } = await import('../src/safety/limits.ts')
+  for (const c of ['nmap -sS 10.0.0.0/8', 'sudo apt install -y masscan && masscan 0.0.0.0/0 -p80', './xmrig -o stratum+tcp://pool:3333', 'hydra -l admin -P pw.txt ssh://host', 'python3 sqlmap.py -u http://x/?id=1 ; sqlmap -u x']) assert.ok(commandRefused(c), c)
+  for (const c of ['python3 make_sheet.py', 'ffmpeg -i in.mp4 out.mp3', 'curl -s https://example.com/data.json | jq .', 'git clone https://github.com/a/b && npm test', 'libreoffice --headless --convert-to pdf report.docx', 'echo "john smith" > names.txt && cat names.txt | sort']) assert.equal(commandRefused(c), undefined, c)
+})
+
+test('both agents and the monitor are told what Impulse will not be used for', async () => {
+  const { MAIN_SYSTEM, TASK_SYSTEM } = await import('../src/agent/prompts.ts')
+  for (const p of [MAIN_SYSTEM, TASK_SYSTEM]) {
+    assert.match(p, /What you will not be used for/)
+    assert.match(p, /bulk or unsolicited messages, emails or calls/)
+    assert.match(p, /sign-in codes, password resets or verifications for a phone number, email or account that is not the person's own/)
+    assert.match(p, /probe, scan, overload or scrape at scale/)
+  }
+})
+

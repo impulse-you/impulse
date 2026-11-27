@@ -62,6 +62,15 @@ export const ceilings = {
   callMinutesPerDay: () => num('IMPULSE_CALL_MINUTES_PER_DAY', 10),
   /** Longest a phone call may run, in minutes (calls are billed by the minute). */
   callMinutes: () => num('IMPULSE_CALL_MINUTES', 15),
+  /** Emails one person's Impulse address may send in a day, and to how many different addresses: an assistant writes to a few businesses, a spammer to hundreds. */
+  emailsOutPerPersonPerDay: () => num('IMPULSE_EMAILS_OUT_PER_PERSON_PER_DAY', 30),
+  emailRecipientsPerPersonPerDay: () => num('IMPULSE_EMAIL_RECIPIENTS_PER_PERSON_PER_DAY', 12),
+  /** Emails all Impulse addresses together may send in a day: what protects the sending domain's standing. */
+  emailsOutPerDay: () => num('IMPULSE_EMAILS_OUT_PER_DAY', 1500),
+  /** Commands one person's tasks may run on their cloud computer in a day. */
+  commandsPerPersonPerDay: () => num('IMPULSE_COMMANDS_PER_PERSON_PER_DAY', 400),
+  /** Tasks one person may start in a day. */
+  tasksPerPersonPerDay: () => num('IMPULSE_TASKS_PER_PERSON_PER_DAY', 80),
   /** Requests a minute to the web API from one internet address. */
   apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 120),
 }
@@ -116,3 +125,32 @@ export function clientAddress(headers: Record<string, string | string[] | undefi
   const viaCloudflare = process.env.IMPULSE_BEHIND_CLOUDFLARE === '1' ? one(headers['cf-connecting-ip']) : undefined
   return viaCloudflare || one(headers['x-real-ip']) || one(headers['x-forwarded-for']) || socketAddress || ''
 }
+
+/**
+ * Whether one more email may leave a person's Impulse address. Counted per person, per distinct recipient and
+ * in total, because an open sign-up assistant with its own mail address is otherwise a free spam machine, and
+ * one day of that costs the whole sending domain its standing. Returns why not, or nothing.
+ */
+export async function emailRefused(userId: string, to: string[]): Promise<string | undefined> {
+  const day = `${ceilings.emailsOutPerPersonPerDay()} emails`
+  if (!(await allow(`mail:out:${userId}`, ceilings.emailsOutPerPersonPerDay(), DAY))) return `today's limit of ${day} from this address is used up; it resets tomorrow`
+  for (const address of new Set(to.map((a) => a.trim().toLowerCase()).filter(Boolean))) {
+    // Writing again to someone already written to today costs nothing more; a new address does.
+    const first = await allow(`mail:rcpt:${userId}:${address}`, 1, DAY)
+    if (first && !(await allow(`mail:rcpts:${userId}`, ceilings.emailRecipientsPerPersonPerDay(), DAY))) return `this address may write to ${ceilings.emailRecipientsPerPersonPerDay()} different people a day, and has`
+  }
+  if (!(await allow('mail:out:all', ceilings.emailsOutPerDay(), DAY))) return 'Impulse has reached its limit on emails for today'
+  return undefined
+}
+
+/**
+ * Commands that have no place on a personal assistant's computer: tools for scanning, cracking, flooding and
+ * mining. It is a screen, not a wall (a determined person renames a binary); the wall is that the computer is
+ * paused when idle, runs behind limits, and every task is paid for from a small daily allowance.
+ */
+const ABUSIVE_COMMAND = /\b(nmap|masscan|zmap|hydra|medusa|sqlmap|nikto|hashcat|aircrack(-ng)?|metasploit|msfconsole|msfvenom|slowloris|hping3?|xmrig|cpuminer|minerd|ethminer|stratum\+tcp|tor\s+--|torsocks|proxychains)\b/i
+
+export function commandRefused(command: string): string | undefined {
+  return ABUSIVE_COMMAND.test(command) ? 'this computer is not for scanning, breaking into or overloading other systems, or for mining' : undefined
+}
+

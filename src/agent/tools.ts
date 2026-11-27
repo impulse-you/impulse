@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { progressOf } from './context.ts'
 import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
@@ -168,6 +169,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
+        if (!(await allow(`task:${user.id}`, ceilings.tasksPerPersonPerDay(), windows.DAY))) return `Not started: today's limit of ${ceilings.tasksPerPersonPerDay()} tasks is used up. It resets tomorrow; tell them so.`
         const given = (state.links ?? []).filter((l) => !String(i.instructions).includes(l))
         const forGroup = state.groupRequest ? `\n\n[for group ${state.groupRequest.groupId} asked ${state.groupRequest.askedAt}]` : ''
         // Work the assistant begins by itself (an initiative check, something it planned ahead) is marked, so the task worker and the monitor know nobody asked.
