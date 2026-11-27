@@ -21,12 +21,15 @@ interface Metrics {
   spend: { usd: number; perActivePerson: number | null }
   proactive: { sent: number; answeredWithinADay: number | null }
   invites: { used: number }
+  connectors: Array<{ provider: string; people: number; share: number | null }>
 }
 
 const BLUE = '#2a78d6'
 const GRID = '#e7e6e2'
 const RAMP = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf'] // light to dark: low to high
 const CHANNEL: Record<string, string> = { whatsapp: 'WhatsApp', imessage: 'iMessage', telegram: 'Telegram', sms: 'SMS', email: 'Email' }
+const PROVIDER: Record<string, string> = { google: 'Google Workspace', outlook: 'Outlook', github: 'GitHub', slack: 'Slack', notion: 'Notion', linear: 'Linear', granola: 'Granola', plaid: 'Bank accounts (Plaid)', shopify: 'Shop Pay', onepassword: '1Password', stripe: 'Stripe Link' }
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const show = (v: number | null, unit = '%') => (v === null ? '—' : `${v}${unit}`)
 const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
@@ -150,6 +153,81 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
   )
 }
 
+interface PersonRow { id: string; name: string | null; phone: string; status: string; country: string | null; channel: string | null; joined: string; lastActive: string | null; messages30: number; activeDays30: number; tasks: number; connectors: number; usd30: number }
+interface PersonDetail {
+  id: string; name: string | null; phone: string; status: string; country: string | null; timeZone: string | null; language: string | null; channel: string | null
+  joined: string; lastActive: string | null; firstMessage: string | null; cameByInvite: boolean; days: number
+  totals: { sent: number; received: number; activeDays: number; tasks: number; tasksDone: number; tasksFailed: number; usd: number; memories: number; schedules: number; proactive: number; proactiveAnswered: number | null }
+  daily: Array<{ day: string; sent: number; received: number; usd: number }>
+  channels: Array<{ channel: string; messages: number }>
+  linked: string[]
+  connectors: Array<{ provider: string; since: string }>
+}
+const STATUS: Record<string, string> = { active: 'Has access', waitlist: 'On the waitlist' }
+
+/** One person's figures. Counts and dates only: no message text, and the phone number is masked. */
+function Person({ id, onClose }: { id: string; onClose: () => void }) {
+  const p = useQuery({ queryKey: ['admin-person', id], queryFn: () => api<PersonDetail>(`/admin/people/${id}`), retry: false })
+  const d = p.data
+  if (!d) return <div className="rounded-2xl border border-line bg-white p-5 text-sm text-ink-soft">{p.isError ? 'Could not load this person.' : 'Loading…'}</div>
+  const t = d.totals
+  return (
+    <div className="rounded-2xl border border-ink/15 bg-white p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-serif text-xl">{d.name ?? 'No name yet'}</h3>
+          <p className="mt-0.5 text-sm text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}</p>
+        </div>
+        <button onClick={onClose} className="rounded-full border border-line px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Tile label="Joined" value={<span className="text-xl">{when(d.joined)}</span>} note={`First message: ${when(d.firstMessage)}`} />
+        <Tile label="Last wrote" value={<span className="text-xl">{when(d.lastActive)}</span>} note={`${t.activeDays} active days in all`} />
+        <Tile label="Messages" value={t.sent} note={`${t.received} from Impulse`} />
+        <Tile label="Tasks" value={t.tasks} note={`${t.tasksDone} finished · ${t.tasksFailed} failed`} />
+        <Tile label="Model spend, all time" value={`$${t.usd}`} />
+        <Tile label="Messages Impulse started" value={t.proactive} note={`${show(t.proactiveAnswered)} answered within a day`} />
+        <Tile label="Things remembered" value={t.memories} note={`${t.schedules} reminders and schedules running`} />
+        <Tile label="Connected accounts" value={d.connectors.length} note={d.connectors.map((c) => PROVIDER[c.provider] ?? c.provider).join(', ') || 'None'} />
+      </div>
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+        <div><h4 className="text-sm font-medium">Messages they sent per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.sent }))} kind="columns" label="Messages sent per day" /></div>
+        <div><h4 className="text-sm font-medium">Model spend per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.usd }))} kind="columns" unit="$" label="Model spend per day" /></div>
+      </div>
+      <p className="mt-3 text-sm text-ink-soft">Channels: {d.channels.length ? d.channels.map((c) => `${CHANNEL[c.channel] ?? c.channel} (${c.messages})`).join(', ') : 'no messages yet'}. Linked: {d.linked.map((c) => CHANNEL[c] ?? c).join(', ') || 'none'}.</p>
+    </div>
+  )
+}
+
+/** Everyone, most recently active first; pick one to see their figures. */
+function People() {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState<string>()
+  const list = useQuery({ queryKey: ['admin-people', q], queryFn: () => api<{ people: PersonRow[] }>(`/admin/people?q=${encodeURIComponent(q)}`), retry: false })
+  const rows = list.data?.people ?? []
+  return (
+    <Panel title="People" note="Pick someone to see how they use Impulse. Figures only: no message text, and phone numbers are masked.">
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-ink/40" />
+      {open ? <div className="mb-4"><Person id={open} onClose={() => setOpen(undefined)} /></div> : null}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <thead><tr className="text-left text-xs text-ink-faint"><th className="whitespace-nowrap pb-1 pr-3 font-normal">Person</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Status</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Joined</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Last wrote</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Messages, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Active days, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Tasks</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Accounts</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Spend, 30 d</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} onClick={() => setOpen(r.id)} className={cn('cursor-pointer border-t border-line hover:bg-mist/60', open === r.id && 'bg-mist')}>
+                <td className="whitespace-nowrap py-1.5 pr-3"><button className="text-left font-medium underline-offset-2 hover:underline" onClick={() => setOpen(r.id)}>{r.name ?? 'No name yet'}</button><span className="ml-2 text-ink-faint">{r.phone}</span></td>
+                <td className="whitespace-nowrap pr-3 text-ink-soft">{STATUS[r.status] ?? r.status}</td><td className="whitespace-nowrap pr-3">{when(r.joined)}</td><td className="whitespace-nowrap pr-3">{when(r.lastActive)}</td>
+                <td className="pl-4 text-right">{r.messages30}</td><td className="pl-4 text-right">{r.activeDays30}</td><td className="pl-4 text-right">{r.tasks}</td><td className="pl-4 text-right">{r.connectors}</td><td className="pl-4 text-right">${r.usd30}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length ? <p className="mt-2 text-sm text-ink-soft">{list.isLoading ? 'Loading…' : 'Nobody matches.'}</p> : null}
+    </Panel>
+  )
+}
+
 export function Admin() {
   const [days, setDays] = useState(30)
   const m = useQuery({ queryKey: ['admin', days], queryFn: () => api<Metrics>(`/admin/metrics?days=${days}`), retry: false, refetchInterval: 60_000 })
@@ -162,7 +240,7 @@ export function Admin() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-serif text-3xl">Dashboard</h1>
-          <p className="mt-1 text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
+          <p className="mt-1 max-w-2xl text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. “Given access” means off the waitlist: anyone can sign up, but only people with an invite or an opened spot can use Impulse. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
         </div>
         <div className="flex rounded-full border border-line bg-white p-0.5 text-sm" role="group" aria-label="Period">
           {[30, 90, 180].map((n) => (
@@ -172,9 +250,9 @@ export function Admin() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="People signed up" value={d.people.total} note={`${d.people.admitted} let in · ${d.people.waitlist} waiting · ${d.people.newThisWeek} new this week · ${show(d.profileFinished)} finished their profile`} />
+        <Tile label="People signed up" value={d.people.total} note={`${d.people.admitted} given access · ${d.people.waitlist} on the waitlist · ${d.people.newThisWeek} new this week · ${show(d.profileFinished)} finished their profile`} />
         <Tile label="Active today / week / month" value={<>{d.active.day} <span className="text-ink-faint">/</span> {d.active.week} <span className="text-ink-faint">/</span> {d.active.month}</>} note={`Stickiness (today ÷ month): ${show(d.active.stickiness)}`} />
-        <Tile label="Adoption" value={show(d.adoption.rate)} note={`of people let in have written · ${show(d.adoption.usedATask)} started a task · ${show(d.adoption.connectedAnAccount)} connected an account`} />
+        <Tile label="Adoption" value={show(d.adoption.rate)} note={`of people given access have written · ${show(d.adoption.usedATask)} started a task · ${show(d.adoption.connectedAnAccount)} connected an account`} />
         <Tile label="Churn (30 days)" value={show(d.churn.rate)} note={d.churn.activeBefore ? `${d.churn.lost} of ${d.churn.activeBefore} active the month before wrote nothing this month` : 'Needs people active more than 30 days ago'} />
         <Tile label="Tasks" value={d.tasks.started} note={`${show(d.tasks.successRate)} finished · ${d.tasks.failed} failed · ${d.tasks.open} open`} />
         <Tile label="Messages it started" value={d.proactive.sent} note={`${show(d.proactive.answeredWithinADay)} answered within a day`} />
@@ -200,6 +278,17 @@ export function Admin() {
           </table>
         ) : <p className="text-sm text-ink-soft">No messages yet.</p>}
       </Panel>
+
+      <Panel title="Connected accounts" note="People with access who have connected each service. Someone can connect several.">
+        {d.connectors.length ? (
+          <table className="w-full text-sm tabular-nums">
+            <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Service</th><th className="pb-1 text-right font-normal">People</th><th className="pb-1 text-right font-normal">Of people with access</th></tr></thead>
+            <tbody>{d.connectors.map((c) => <tr key={c.provider} className="border-t border-line"><td className="py-1.5">{PROVIDER[c.provider] ?? c.provider}</td><td className="text-right">{c.people}</td><td className="text-right">{show(c.share)}</td></tr>)}</tbody>
+          </table>
+        ) : <p className="text-sm text-ink-soft">Nobody has connected an account yet.</p>}
+      </Panel>
+
+      <People />
 
       <details className="rounded-2xl border border-line bg-white p-5 text-sm">
         <summary className="cursor-pointer font-medium">Daily figures as a table</summary>
