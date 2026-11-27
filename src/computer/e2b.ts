@@ -178,8 +178,11 @@ export interface E2BMachinesOptions {
   resolveCdp?: typeof resolveCdp
   now?: () => number
   /** The SOCKS5 proxy a user's sandboxes leave through (an address in their country). */
-  /** The proxy a user's sandboxes leave through; `fresh` asks for a different address than before. */
-  egress?: (userId: string, fresh?: string) => Promise<EgressProxy | undefined>
+  /**
+   * The proxy a user's sandboxes leave through: from `country` (a two-letter code) when given, else from the
+   * user's own country. `fresh` asks for a different address than before.
+   */
+  egress?: (userId: string, fresh?: string, country?: string) => Promise<EgressProxy | undefined>
   /** Live cookie access over DevTools (replaced in tests). */
   cookies?: CookieJar
   /** Failures that must not fail the task but must be seen (a profile export). */
@@ -191,9 +194,9 @@ export interface BrowserLease {
   /** The primary keeps what it learns (new logins); a fork does not. */
   primary: boolean
   cdp: CdpEndpoint
-  /** Moves this browser to a different address in the user's country, restarting Chrome (sign-ins kept), and
-   *  updates `cdp`, so callers must reconnect. False when there is no proxy. */
-  freshAddress(): Promise<boolean>
+  /** Moves this browser to a different address, in `country` (two-letter code) or else the user's own,
+   *  restarting Chrome (sign-ins kept), and updates `cdp`, so callers must reconnect. False when there is no proxy. */
+  freshAddress(country?: string): Promise<boolean>
   /** Ends the lease: exports and pauses the primary, or destroys a fork. Safe to call twice. */
   release(): Promise<void>
 }
@@ -239,7 +242,9 @@ export class E2BMachines {
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
   private readonly cookies: CookieJar
-  private readonly egress: ((userId: string, fresh?: string) => Promise<EgressProxy | undefined>) | undefined
+  private readonly egress: ((userId: string, fresh?: string, country?: string) => Promise<EgressProxy | undefined>) | undefined
+  /** Browsers moved to a country other than their user's, by sandbox id: the next lease starts back home. */
+  private readonly abroad = new Set<string>()
   private readonly now: () => number
   private readonly warn: (message: string, err: unknown) => void
   /** Users whose primary browser is leased by this process right now. */
@@ -345,7 +350,7 @@ export class E2BMachines {
     try {
       const sbx = await this.ensure(userId, 'browser')
       await this.keepTrafficOnProxy(sbx)
-      return await this.lease(sbx, true, userId, async () => {
+      const lease = await this.lease(sbx, true, userId, async () => {
         try {
           await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
           await sbx.pause()
@@ -353,6 +358,9 @@ export class E2BMachines {
           this.heldPrimaries.delete(userId)
         }
       })
+      // A browser left in another country by an earlier task starts this one back in the user's own.
+      if (this.abroad.has(sbx.sandboxId)) await lease.freshAddress().catch((err) => this.warn('could not bring the browser home', err))
+      return lease
     } catch (err) {
       this.heldPrimaries.delete(userId)
       throw err
@@ -461,8 +469,8 @@ export class E2BMachines {
    * Moves a running browser to a different address in the user's country, without a restart: for a site
    * that keeps failing from the current one. The browser's sign-ins are untouched.
    */
-  async freshAddress(userId: string, sbx: SandboxLike, cdp: CdpEndpoint): Promise<CdpEndpoint | undefined> {
-    const proxy = await this.egress?.(userId, this.now().toString(36))
+  async freshAddress(userId: string, sbx: SandboxLike, cdp: CdpEndpoint, country?: string): Promise<CdpEndpoint | undefined> {
+    const proxy = await this.egress?.(userId, this.now().toString(36), country)
     if (!proxy) return undefined
     // Chrome keeps its open connections, which would still go through the old address, so it is restarted on
     // the same profile. Chrome writes cookies to disk only now and then, so the live ones are carried across
@@ -473,6 +481,8 @@ export class E2BMachines {
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
     const next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
     await this.cookies.write(next, cookies)
+    if (country) this.abroad.add(sbx.sandboxId)
+    else this.abroad.delete(sbx.sandboxId)
     return next
   }
 
@@ -490,8 +500,8 @@ export class E2BMachines {
       sandboxId: sbx.sandboxId,
       primary,
       cdp,
-      freshAddress: async () => {
-        const next = await this.freshAddress(userId, sbx, lease.cdp)
+      freshAddress: async (country?: string) => {
+        const next = await this.freshAddress(userId, sbx, lease.cdp, country)
         if (!next) return false
         lease.cdp = next
         return true

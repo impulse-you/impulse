@@ -1,12 +1,12 @@
 // Live check: a cloud browser stays on its Indian address on every visit (no HTTP/3 around the proxy),
-// moves to a fresh Indian address without a restart, and keeps its cookies.
+// moves to a fresh Indian address, and to another country, and keeps its cookies.
 // Usage: node --env-file=.env scripts/address-check.ts
 import { chromium } from 'playwright-core'
 import { Sandbox } from 'e2b'
 import { E2BMachines } from '../src/computer/e2b.ts'
 import { proxyFor } from '../src/computer/egress.ts'
 
-const m = new E2BMachines({ apiKey: process.env.E2B_API_KEY!, egress: async (id, fresh) => proxyFor(id, 'IN', undefined, fresh) })
+const m = new E2BMachines({ apiKey: process.env.E2B_API_KEY!, egress: async (id, fresh, country) => proxyFor(id, country ?? 'IN', undefined, fresh) })
 const lease = await m.browser(`addr${Date.now()}`)
 let b = await chromium.connectOverCDP(lease.cdp.wsEndpoint, { headers: lease.cdp.headers })
 let ctx = b.contexts()[0] ?? (await b.newContext())
@@ -14,7 +14,7 @@ let p = ctx.pages().at(-1) ?? (await ctx.newPage())
 const where = async () => {
   await p.goto('https://ipinfo.io/json', { timeout: 60_000 })
   const j = JSON.parse(await p.locator('body').innerText())
-  return `${j.ip} ${j.country} ${j.city}`
+  return `${j.ip} ${j.country} ${j.city} (${j.org})`
 }
 let ok = false
 try {
@@ -35,7 +35,16 @@ try {
   console.log(`before: ${before}\nmoved: ${moved}\nafter:  ${after}\ncookie kept: ${kept}`)
   const again = await where()
   console.log(`after, again: ${again}`)
-  ok = moved && repeats.every((r) => r === before) && before.split(' ')[0] !== after.split(' ')[0] && after.includes(' IN ') && again === after && kept
+  // A site that serves another country: the browser goes online from there.
+  await b.close().catch(() => {})
+  const abroad = await lease.freshAddress('US')
+  b = await chromium.connectOverCDP(lease.cdp.wsEndpoint, { headers: lease.cdp.headers })
+  ctx = b.contexts()[0] ?? (await b.newContext())
+  p = ctx.pages().at(-1) ?? (await ctx.newPage())
+  const us = await where()
+  const keptAbroad = (await ctx.cookies('https://ipinfo.io')).some((c) => c.name === 'kept')
+  console.log(`moved to US: ${abroad} ${us}, cookie kept: ${keptAbroad}`)
+  ok = moved && repeats.every((r) => r === before) && before.split(' ')[0] !== after.split(' ')[0] && after.includes(' IN ') && again === after && kept && abroad && us.includes(' US ') && keptAbroad
 } catch (e) {
   console.log('FAILED:', (e as Error).message.split('\n')[0])
 } finally {
