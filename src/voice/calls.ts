@@ -284,7 +284,13 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
 /** Attaches to a call the voice model carries itself (WebRTC), to run its tools and keep its transcript. */
 export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
   plan.hangup = () => void hangup(openaiCallId).catch(() => {})
-  return attach(new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${openaiCallId}`, { headers: auth() } as unknown as string[]), plan)
+  const ws = new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${openaiCallId}`, { headers: auth() } as unknown as string[])
+  // Speak first when the plan says so. On WhatsApp this is also what starts the sound: WhatsApp waits for
+  // the business side to send audio before it sends any, so a call where Impulse waited stayed silent.
+  ws.addEventListener('open', () => {
+    if (plan.greet) ws.send(JSON.stringify({ type: 'response.create' }))
+  })
+  return attach(ws, plan)
 }
 
 // ---- Phone calls: the provider's audio stream, relayed to the voice model ------
@@ -395,10 +401,16 @@ export function relay(phone: StreamSocket, connect: (url: string) => WebSocket =
 export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, accept: (answer: string) => Promise<void>) {
   const id = randomUUID()
   await orm().insert(calls).values({ id, userId: u.id, medium: 'whatsapp', direction: 'in', peer: u.phone, status: 'connecting' })
-  const plan = personCallPlan(u, id, 'WhatsApp')
+  // WhatsApp itself tells us who is calling, so the caller is trusted. Impulse answers first.
+  const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)
   await accept(answer)
   await orm().update(calls).set({ status: 'connected', purpose: `wa:${waCallId} oa:${callId}` }).where(eq(calls.id, id))
-  void control(callId, plan)
+  console.log(`[voice] WhatsApp call ${id} connected (voice call ${callId})`)
+  const began = Date.now()
+  void control(callId, plan).then(async () => {
+    const [c] = await orm().select({ summary: calls.summary }).from(calls).where(eq(calls.id, id))
+    console.log(`[voice] WhatsApp call ${id} ended after ${Math.round((Date.now() - began) / 1000)} s, ${(c?.summary ?? '').split('\n').filter(Boolean).length} lines said`)
+  })
 }
 
