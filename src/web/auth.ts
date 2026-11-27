@@ -2,6 +2,7 @@
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
 // "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
 // hashes of codes and session tokens are stored.
+import { isIP } from 'node:net'
 import { codeEntered } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
@@ -36,7 +37,9 @@ export async function verifyTurnstile(token: string | undefined, ip?: string): P
   if (!token) return false
   const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
-    body: new URLSearchParams({ secret: config.turnstile.secret, response: token, ...(ip ? { remoteip: ip } : {}) }),
+    // The visitor's address is optional to the check, and must be a real address: limits are counted per
+    // network (an IPv6 connection is written "…::/64"), which is not one, so that is left out.
+    body: new URLSearchParams({ secret: config.turnstile.secret, response: token, ...(ip && isIP(ip) ? { remoteip: ip } : {}) }),
   })
   return ((await r.json()) as { success?: boolean }).success === true
 }
