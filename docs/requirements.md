@@ -159,7 +159,7 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 | R9.5 | Unprompted findings: unused subscriptions, expiring credits, unreplied threads, calendar clashes, phishing | live | live: `scripts/live-paths.ts` (a finding raised unprompted from observations) |
 | R9.6 | Reminders, one-off and recurring | built | `src/schedule/cron.test.ts`, `tests/core.test.ts` |
 | R9.7 | Location sharing; arrive and leave triggers; location history questions | built | `tests/core.test.ts` (arrive trigger); `location_history`, `watch_place` |
-| R9.8 | Phones the user only for urgent things | built | `call_person` (urgent only; reviewed by the monitor); US numbers (code only, untested live) |
+| R9.8 | Phones the user only for urgent things: on WhatsApp when they use it and allow it (Impulse asks once, in the chat), otherwise on their phone number | live | live: a reminder call placed to the owner on WhatsApp from the test number, 27 Nov 2026 (rang, spoke, took a request); `tests/calls.test.ts` (WhatsApp first, phone fallback, permission request once) |
 | R9.12 | Acts on learned habits before being asked: offers the usual at the right moment (book the 05:45 cab the evening before), asks by default, calls if time-critical and unanswered, acts alone only under a house rule | live | live: `scripts/habit-check.ts` (an offer scheduled for the evening before the flight); `src/memory/patterns.ts` |
 
 ## R10. Trusted people: agent to agent (Phase 3)
@@ -228,7 +228,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R14.8 | Legal pages: terms with an India addendum; privacy policy with EEA and UK, US, and India (DPDP) sections; SMS terms; acceptable use policy | blocked | Gate: lawyer (terms with India addendum, privacy by region, SMS terms, acceptable use) |
 | R14.3 | Training toggle; a change applies going forward | built | Settings → Data controls toggle (applies from now on) (code only, untested live) |
 | R14.4 | Delete imported external data, Google data-deletion status, delete account, deletion by asking in chat (Phase 2) | built | `tests/account.test.ts` (deletion erases data and frees the number; imported data alone); `account_deletion` from chat |
-| R14.5 | Daily usage allowance that resets at local midnight; capacity messages | built | `tests/core.test.ts` (allowance; one capacity message) |
+| R14.5 | Daily allowances that reset at the person's local midnight. Chat: past the day's model spend, replies are slowed (each waits about two minutes), not stopped, and the person is told once (the owner's decision, 27 Nov 2026). Calls: 30 minutes a day, in and out together; past it calls stop altogether until the reset | built | `tests/core.test.ts` (slowed replies, told once, nothing dropped, finished work still at once); `tests/calls.test.ts` (calling allowance, calls stop in every direction past it) |
 
 ## R15. Safety layer (R15.1 in Phase 2, before real inboxes and money; the rest in Phase 5)
 

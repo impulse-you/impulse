@@ -14,14 +14,19 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { events, identities, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { allMainTools } from '../src/agent/turn.ts'
-import { STREAM_PATH, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
+import { STREAM_PATH, callTime, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
+import { askCallPermission } from '../src/voice/wire.ts'
+import { agentTurn } from '../src/agent/turn.ts'
+import { handleInbound } from '../src/gateway/inbound.ts'
+import { FakeChannel } from '../src/gateway/fake.ts'
+import { setChannels } from '../src/gateway/channels.ts'
 import { start } from '../src/server.ts'
 import WebSocketClient from 'ws'
 import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['TWILIO_WA_SIP_DOMAIN_SID', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -31,6 +36,13 @@ let dialed: Array<Record<string, string>> = []
 /** WebRTC calls the code opened with the voice model (WhatsApp calls). */
 let webrtc: Array<{ sdp: string; session: { instructions: string; tools: Array<{ name: string }> } }> = []
 const RealWebSocket = globalThis.WebSocket
+/** WhatsApp numbers that currently allow Impulse to call them, and the permission checks made. */
+let mayCall = new Set<string>()
+let permissionChecks: string[] = []
+/** Numbers that already allow calls for good, numbers WhatsApp will not let us ask, and the requests sent. */
+let always = new Set<string>()
+let mayNotAsk = new Set<string>()
+let asked: Array<{ to: string; type: string; text: string }> = []
 
 /** The voice model's side of a live call, as the code sees it. */
 class FakeModel {
@@ -112,6 +124,11 @@ beforeEach(async () => {
   for (const k of ENV) delete process.env[k]
   dialed = []
   webrtc = []
+  mayCall = new Set()
+  permissionChecks = []
+  always = new Set()
+  mayNotAsk = new Set()
+  asked = []
   FakeModel.open = []
   globalThis.WebSocket = FakeModel as unknown as typeof WebSocket
   globalThis.fetch = (async (input: any, init?: any) => {
@@ -120,6 +137,16 @@ beforeEach(async () => {
     if (url.startsWith('https://api.twilio.com/') && url.endsWith('/Calls.json')) {
       dialed.push(Object.fromEntries(new URLSearchParams(String(init.body))))
       return new Response('{"sid":"CAtest"}', { status: 201 })
+    }
+    if (url.startsWith('https://graph.facebook.com/') && url.includes('/call_permissions?user_wa_id=')) {
+      const who = url.split('user_wa_id=')[1]!
+      permissionChecks.push(who)
+      return new Response(JSON.stringify({ permission: { status: always.has(who) ? 'permanent' : mayCall.has(who) ? 'temporary' : 'no_permission' }, actions: [{ action_name: 'start_call', can_perform_action: mayCall.has(who) || always.has(who) }, { action_name: 'send_call_permission_request', can_perform_action: !mayNotAsk.has(who) }] }), { status: 200 })
+    }
+    if (url.startsWith('https://graph.facebook.com/') && url.endsWith('/messages')) {
+      const b = JSON.parse(String(init.body))
+      asked.push({ to: b.to, type: b.interactive?.type, text: b.interactive?.body?.text })
+      return new Response(JSON.stringify({ messages: [{ id: `wamid.P${asked.length}` }] }), { status: 200 })
     }
     if (url === 'https://api.openai.com/v1/realtime/calls') {
       webrtc.push({ sdp: String((init.body as FormData).get('sdp')), session: JSON.parse(String((init.body as FormData).get('session'))) })
@@ -369,7 +396,7 @@ test('Impulse can phone the person for something urgent, in any country it dials
   assert.deepEqual(model!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'a call Impulse placed to their own number is trusted')
   assert.equal(model!.sent.at(-1).type, 'response.create', 'it speaks as soon as they pick up')
   const france = await person('+33612345678')
-  assert.match(String(await (await tool(france, 'call_person')).run({ reason: 'urgent' })), /can't phone their number yet/)
+  assert.match(String(await (await tool(france, 'call_person')).run({ reason: 'urgent' })), /can't phone them yet/)
   assert.equal(dialed.length, 1)
 })
 
@@ -403,6 +430,147 @@ test('a WhatsApp call is answered with the voice model\'s own answer, and Impuls
   assert.deepEqual(model.sent, [{ type: 'response.create' }], 'it greets without waiting for the caller')
   const [c] = await q<{ medium: string; status: string; purpose: string }>(`SELECT medium, status, purpose FROM calls WHERE user_id = $1`, [u.id])
   assert.deepEqual([c!.medium, c!.status, c!.purpose], ['whatsapp', 'connected', 'wa:wacid.1 oa:rtc_42'])
+})
+
+/** WhatsApp calling is set up, and this person has a WhatsApp number on their account. */
+async function onWhatsApp(phone: string, wa = phone) {
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  process.env.WHATSAPP_SIP_PASSWORD = 'Meta-Issued-Pw-1'
+  process.env.WHATSAPP_DISPLAY_NUMBER = '+15551560517'
+  const u = await person(phone)
+  await identities.upsert(u.id, 'whatsapp', wa)
+  return u
+}
+
+test('Impulse rings the person on WhatsApp when they use it and allow it, from its WhatsApp number with encrypted audio', opts, async () => {
+  const u = await onWhatsApp('+919800000471')
+  mayCall.add('919800000471')
+  assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
+  assert.deepEqual(permissionChecks.at(-1), '919800000471', 'WhatsApp is asked first whether a call is allowed')
+  assert.equal(dialed.length, 1)
+  assert.deepEqual([dialed[0]!.To, dialed[0]!.From, dialed[0]!.SipAuthUsername, dialed[0]!.SipAuthPassword], ['sip:+919800000471@wa.meta.vc;transport=tls;secure=true', '+15551560517', '15551560517', 'Meta-Issued-Pw-1'])
+  const id = callId(dialed[0]!.Twiml!)
+  assert.deepEqual(await q(`SELECT medium, direction, peer, status FROM calls WHERE id = $1`, [id]), [{ medium: 'whatsapp', direction: 'out', peer: '+919800000471', status: 'dialing' }])
+  const { model } = await stream(id)
+  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled/)
+  await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'f1', name: 'hand_off', arguments: '{"request":"Rebook me"}' })
+  assert.match(((await events.take(u.id))[0]!.payload as { text: string }).text, /^\(said on a WhatsApp call\) Rebook me$/)
+})
+
+test('without their permission on WhatsApp, or without WhatsApp on their account, it rings their phone number instead', opts, async () => {
+  const noPermission = await onWhatsApp('+919800000472')
+  await (await tool(noPermission, 'call_person')).run({ reason: 'urgent' })
+  assert.deepEqual([dialed[0]!.To, dialed[0]!.From, dialed[0]!.SipAuthPassword], ['+919800000472', config.twilio.from, undefined])
+  const noWhatsApp = await person('+12025550124')
+  await (await tool(noWhatsApp, 'call_person')).run({ reason: 'urgent' })
+  assert.equal(dialed[1]!.To, '+12025550124')
+  assert.deepEqual((await q<{ medium: string }>(`SELECT medium FROM calls ORDER BY started_at`)).map((c) => c.medium), ['pstn', 'pstn'])
+})
+
+test('WhatsApp reaches people in countries Impulse cannot dial by phone', opts, async () => {
+  const u = await onWhatsApp('+33612345679')
+  assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'urgent' })), /can't phone them yet/, 'not before they allow it')
+  mayCall.add('33612345679')
+  assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'urgent' })), /Calling them/)
+  assert.match(dialed[0]!.To!, /^sip:\+33612345679@wa\.meta\.vc/)
+})
+
+test('a WhatsApp call the provider will not place falls back to the phone number, and the failed attempt is recorded', opts, async () => {
+  const u = await onWhatsApp('+919800000473')
+  mayCall.add('919800000473')
+  const stub = globalThis.fetch
+  globalThis.fetch = (async (input: any, init?: any) => {
+    if (String(input).endsWith('/Calls.json') && String(init.body).includes('wa.meta.vc')) return new Response('{"code":21212,"message":"refused"}', { status: 400 })
+    return stub(input, init)
+  }) as typeof fetch
+  assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'urgent' })), /Calling them/)
+  assert.deepEqual(dialed.map((d) => d.To), ['+919800000473'])
+  assert.deepEqual(await q(`SELECT medium, status FROM calls ORDER BY started_at`), [{ medium: 'whatsapp', status: 'failed' }, { medium: 'pstn', status: 'dialing' }])
+})
+
+/** A finished call of this many minutes, this long ago. */
+const hadCall = (userId: string, minutes: number, hoursAgo: number, status = 'ended') =>
+  q(`INSERT INTO calls (id, user_id, medium, direction, peer, status, started_at, ended_at) VALUES (gen_random_uuid(), $1, 'pstn', 'in', '+1', $4, now() - ($3::float * interval '1 hour'), now() - ($3::float * interval '1 hour') + ($2::float * interval '1 minute'))`, [userId, minutes, hoursAgo, status])
+
+test('calls have a daily allowance of minutes, in and out together, that resets at the person\'s midnight', opts, async () => {
+  const u = await users.create('+12025550126', { status: 'active', country: 'US', timeZone: 'UTC', agentEmail: 'c0126@mail.impulse.you' })
+  const noon = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z')
+  await q(`INSERT INTO calls (id, user_id, medium, direction, peer, status, started_at, ended_at) VALUES
+    (gen_random_uuid(), $1, 'pstn', 'in', '+1', 'ended', $2::timestamptz - interval '3 hours', $2::timestamptz - interval '3 hours' + interval '12 minutes'),
+    (gen_random_uuid(), $1, 'whatsapp', 'out', '+1', 'done', $2::timestamptz - interval '2 hours', $2::timestamptz - interval '2 hours' + interval '6 minutes'),
+    (gen_random_uuid(), $1, 'pstn', 'in', '+1', 'ended', $2::timestamptz - interval '20 hours', $2::timestamptz - interval '20 hours' + interval '25 minutes'),
+    (gen_random_uuid(), $1, 'pstn', 'in', '+1', 'ringing', $2::timestamptz - interval '1 hour', NULL),
+    (gen_random_uuid(), $1, 'whatsapp', 'out', '+1', 'failed', $2::timestamptz - interval '1 hour', $2::timestamptz - interval '1 hour' + interval '9 minutes')`, [u.id, noon])
+  const t = await callTime(u, noon)
+  assert.deepEqual([Math.round(t.used), t.allowance, Math.round(t.left), t.over], [18, 30, 12, false], 'today\'s connected calls only: not yesterday\'s, not one that never connected')
+  assert.equal(t.resetsAt.toISOString(), new Date(noon.getTime() + 12 * 3600_000).toISOString(), 'at their midnight')
+  process.env.IMPULSE_CALL_MINUTES_PER_DAY = '18'
+  assert.equal((await callTime(u, noon)).over, true)
+})
+
+test('past the calling allowance calls stop altogether until it resets: in, to a business, and to the person', opts, async () => {
+  const u = await person('+12025550127')
+  await hadCall(u.id, 31, 0.6)
+  const r = await ring('+12025550127')
+  assert.match(r.xml, /^<Response><Say>You have used today's 30 minutes of calls with Impulse\. They reset at (midnight|\d\d:\d\d)\. You can still message me\.<\/Say><Hangup\/><\/Response>$/)
+  await assert.rejects((await tool(u, 'call_business')).run({ phone: '+14155550127', purpose: 'Book', details: 'x' }), /No call was placed: they have used today's 30 minutes of calls, which reset at (midnight|\d\d:\d\d); message them instead/)
+  await assert.rejects((await tool(u, 'call_person')).run({ reason: 'urgent' }), /they have used today's 30 minutes of calls/)
+  assert.equal(dialed.length, 0, 'nothing was dialed')
+  assert.equal((await q(`SELECT 1 FROM calls WHERE status IN ('ringing','dialing')`)).length, 0)
+  const fresh = await person('+12025550128')
+  await hadCall(fresh.id, 29, 0.6)
+  assert.match((await ring('+12025550128')).xml, /<Stream /, 'someone with time left is put through')
+})
+
+test('once, after Impulse first answers someone on WhatsApp, it asks whether it may call them', opts, async () => {
+  const wa = new FakeChannel('whatsapp')
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  const u = await onWhatsApp('+919800000474')
+  const reply = async (body: string, id: string) => {
+    await handleInbound({ id, channel: 'whatsapp', from: '+919800000474', threadId: '+919800000474', at: new Date(), kind: 'text', text: body } as never, { channel: () => wa })
+    return agentTurn(u.id, new Date(), (async (o: { tools: Array<{ name: string; run: (i: Record<string, unknown>) => Promise<unknown> }> }) => {
+      await o.tools.find((t) => t.name === 'send_message')!.run({ text: 'Hi! What can I do for you?' })
+      return { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }
+    }) as never)
+  }
+  await reply('hello', 'p1')
+  assert.deepEqual(asked, [{ to: '919800000474', type: 'call_permission_request', text: 'May I call you on WhatsApp when something is urgent, like a flight change or a reminder you asked for?' }])
+  const kept = await q<{ body: string; notice: string; provider_id: string }>(`SELECT body, meta->>'notice' AS notice, provider_id FROM messages WHERE user_id = $1 AND meta->>'notice' = 'call_permission'`, [u.id])
+  assert.deepEqual(kept, [{ body: asked[0]!.text, notice: 'call_permission', provider_id: 'wamid.P1' }], 'it is kept in the conversation')
+  await reply('thanks', 'p2')
+  assert.equal(asked.length, 1, 'never a second time')
+  setChannels(undefined)
+})
+
+test('the request is not sent where it has no use or is not allowed', opts, async () => {
+  const u = await onWhatsApp('+919800000475')
+  assert.equal(await askCallPermission(u, 'telegram'), false, 'only in a WhatsApp chat')
+  always.add('919800000475')
+  assert.equal(await askCallPermission(u, 'whatsapp'), false, 'they already allow calls for good')
+  always.clear()
+  mayNotAsk.add('919800000475')
+  assert.equal(await askCallPermission(u, 'whatsapp'), false, 'WhatsApp would refuse it')
+  mayNotAsk.clear()
+  delete process.env.WHATSAPP_SIP_PASSWORD
+  assert.equal(await askCallPermission(u, 'whatsapp'), false, 'WhatsApp calling is not set up')
+  const other = await person('+12025550129')
+  process.env.WHATSAPP_SIP_PASSWORD = 'Meta-Issued-Pw-1'
+  assert.equal(await askCallPermission(other, 'whatsapp'), false, 'no WhatsApp number on the account')
+  assert.equal(asked.length, 0)
+  assert.equal(await askCallPermission(u, 'whatsapp'), true, 'otherwise it goes out')
+})
+
+test('the voice is told which accounts are connected, not to promise what it cannot know, and who is speaking', opts, async () => {
+  const u = await person('+12025550125', 'Sam Rao')
+  const none = (await stream(callId((await ring('+12025550125')).xml))).model!
+  assert.match(none.session.instructions, /They have not connected any account to Impulse yet, so it cannot see their email or calendar/)
+  assert.match(none.session.instructions, /Don't promise a result you can't be sure of/)
+  assert.equal(none.session.audio.input.transcription.prompt, 'A phone call with Sam and their assistant, Impulse. They usually speak English.')
+  await q(`INSERT INTO connectors (id, user_id, provider, sealed) VALUES (gen_random_uuid(), $1, 'google', '\\x00')`, [u.id])
+  await q(`UPDATE users SET language = 'Hindi' WHERE id = $1`, [u.id])
+  const some = (await stream(callId((await ring('+12025550125')).xml))).model!
+  assert.match(some.session.instructions, /Accounts they have connected to Impulse: google\./)
+  assert.match(some.session.audio.input.transcription.prompt, /They usually speak Hindi\./)
 })
 
 test('a WhatsApp call that arrives through the phone provider is put through like a phone call, and its caller is trusted', opts, async () => {

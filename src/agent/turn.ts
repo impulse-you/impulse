@@ -24,6 +24,13 @@ export function addMainTools(f: MainToolFactory) {
   extraTools.push(f)
 }
 
+/** Things other modules do once the agent has answered someone (for example, a one-time request on that channel). */
+type AfterReply = (user: User, channel: string | undefined) => Promise<void>
+const repliedHooks: AfterReply[] = []
+export function afterReply(f: AfterReply) {
+  repliedHooks.push(f)
+}
+
 /** Every tool the main agent has for this person: the core set plus each module's. */
 export async function allMainTools(user: User, state: TurnState): Promise<Tool[]> {
   return [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
@@ -170,7 +177,11 @@ export async function steer(userId: string, tz: string, evs: AgentEvent[], tool:
 /** How hard the model thinks before a chat reply. Lower is faster; tasks do the heavy work. */
 const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REPLY_EFFORT ?? '') ? process.env.IMPULSE_REPLY_EFFORT : 'low') as 'low' | 'medium' | 'high'
 
-export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1): Promise<TurnResult> {
+/** How long a reply waits once the person is past today's allowance. */
+export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
+
+/** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
+export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
   // Events are marked handled only after the turn succeeds: if it throws, the
@@ -189,18 +200,18 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   }
 
   const { origin, userScheduled } = originOf(evs)
-  // Past today's allowance: new requests wait for the person's midnight (a wake is queued
-  // for then, and they are told once). Results of work already under way and answers to
-  // approvals still go through, so nothing started is left hanging.
+  // Past today's allowance replies are not stopped, they are slowed: this wake runs again after a wait,
+  // and whatever arrives meanwhile joins it. The person is told once. Results of work already under way
+  // and answers to approvals still go through at once, so nothing started is left hanging.
   const u = await usage(user)
   const PASS = new Set(['answer', 'task_done', 'task_failed', 'task_waiting', 'vault_saved', 'admitted', 'nudge', 'timer', 'connection'])
-  if (u.over && !evs.some((e) => PASS.has(e.kind))) {
+  if (u.over && !opts.waited && !evs.some((e) => PASS.has(e.kind))) {
     if (origin === 'reply' && !(await messages.hasNoticeToday(user.id, 'capacity', u.resetsAt))) {
       const at = u.resetsAt.toLocaleTimeString('en-GB', { timeZone: user.timeZone, hour: '2-digit', minute: '2-digit' })
-      await sendToUser(user, { kind: 'text', text: `I've hit today's usage limit, so I'm pausing until ${at === '00:00' ? 'midnight' : at}. I'll pick up your message then.` }, { origin: 'reply', notice: 'capacity' })
+      await sendToUser(user, { kind: 'text', text: `I've used up today's fast replies, so I'll be slower until ${at === '00:00' ? 'midnight' : at}. Still on it.` }, { origin: 'reply', notice: 'capacity' })
     }
-    if (!(await jobs.pending(user.id, 'agent_turn')).some((j) => (j.payload as { atReset?: boolean }).atReset)) await jobs.add('agent_turn', user.id, { atReset: true }, u.resetsAt)
-    return { events: evs.length, sent: 0, usd: 0, skipped: 'over allowance' }
+    if (!(await jobs.pending(user.id, 'agent_turn')).some((j) => (j.payload as { slow?: boolean }).slow)) await jobs.add('agent_turn', user.id, { slow: true }, new Date(now.getTime() + slowReplyMs()))
+    return { events: evs.length, sent: 0, usd: 0, skipped: 'slowed' }
   }
   const lastMsg = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')
   // Links from this wake and from the last two days' requests (a "yes" often starts work a link was given for earlier).
@@ -240,6 +251,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
   await consume()
+  // After a reply went out, modules get their turn; nothing they do may break the turn itself.
+  if (origin === 'reply' && state.sent > 0) for (const f of repliedHooks) await f(user, state.channel).catch((e) => console.error('[after reply]', e))
   return { events: evs.length, sent: state.sent, usd: r.usd }
 }
 
