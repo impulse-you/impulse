@@ -164,7 +164,7 @@ const PERSON_TOOLS: FnTool[] = [
 export function personCallPlan(u: User, callId: string, medium: string, trusted = true, facts = ''): CallPlan {
   return {
     instructions: PERSON_CALL(u) + (facts ? `\n- ${facts}` : '') + (trusted ? '' : UNVERIFIED_CALLER),
-    hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}${accentFor(u.country, u.phone) ? `, with ${accentFor(u.country, u.phone)} accent` : ''}.`,
+    hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.${accentFor(u.country, u.phone) ? ` Their English is likely to have ${accentFor(u.country, u.phone)} accent.` : ''}`,
     // A caller who can't be verified gets no way to have private details read out.
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {

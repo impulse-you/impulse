@@ -693,7 +693,7 @@ test('the voice is told which accounts are connected, not to promise what it can
   const none = (await stream(callId((await ring('+12025550125')).xml))).model!
   assert.match(none.session.instructions, /They have not connected any account to Impulse yet, so it cannot see their email or calendar/)
   assert.match(none.session.instructions, /Don't promise a result you can't be sure of/)
-  assert.equal(none.session.audio.input.transcription.prompt, 'A phone call with Sam and their assistant, Impulse. They usually speak English, with an American accent.')
+  assert.equal(none.session.audio.input.transcription.prompt, 'A phone call with Sam and their assistant, Impulse. They usually speak English. Their English is likely to have an American accent.')
   await q(`INSERT INTO connectors (id, user_id, provider, sealed) VALUES (gen_random_uuid(), $1, 'google', '\\x00')`, [u.id])
   await q(`UPDATE users SET language = 'Hindi' WHERE id = $1`, [u.id])
   const some = (await stream(callId((await ring('+12025550125')).xml))).model!
