@@ -9,7 +9,7 @@ import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
 
 export function Logo({ className }: { className?: string }) {
-  return <img src="/brand/impulse-logotype-ink.svg" alt="Impulse" className={cn('h-6 w-auto', className)} />
+  return <img src="/brand/impulse-logotype-ink.svg" alt="Impulse" className={cn('h-8 w-auto', className)} />
 }
 
 /** The centred card used by sign-in, profile and the channel step. */
@@ -17,7 +17,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <div className="flex min-h-dvh flex-col items-center px-5 pb-10 pt-[12vh]">
       <a href="https://impulse.you" className="mb-10">
-        <Logo className="h-7" />
+        <Logo className="h-10" />
       </a>
       <div className="w-full max-w-sm">
         <h1 className="font-serif text-3xl leading-tight">{title}</h1>
