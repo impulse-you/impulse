@@ -2,6 +2,7 @@
 // from synthesised speech through the same relay a real call uses, and what Impulse said back is read
 // from the call's transcript.
 //   in:        the person rings Impulse and asks for something  -> it is handed to their chat
+//   ask:       the person asks whether Impulse will call them about a flight -> it says it can
 //   concierge: Impulse rings a "hotel" that answers and offers a room -> it books and ends the call
 // Usage: node --env-file=.env scripts/call-check.ts [in] [concierge]   (about 10 cents)
 import '../tests/helpers/testdb.ts'
@@ -51,7 +52,7 @@ class Phone {
   }
 }
 
-const which = process.argv.slice(2).length ? process.argv.slice(2) : ['in', 'concierge']
+const which = process.argv.slice(2).length ? process.argv.slice(2) : ['in', 'ask', 'concierge']
 let failed = 0
 const check = (ok: boolean, what: string) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${what}`); if (!ok) failed++ }
 for (const name of which) {
@@ -61,13 +62,18 @@ for (const name of which) {
   const me = (await users.byId(u.id))!
   const phone = new Phone()
   let id: string
-  if (name === 'in') id = await ringing(me, me.phone, false)
+  if (name === 'in' || name === 'ask') id = await ringing(me, me.phone, true)
   else [{ id }] = (await orm().insert(calls).values({ userId: me.id, medium: 'pstn', direction: 'out', peer: '+14155550123', purpose: JSON.stringify({ purpose: 'Book a double room for the night of 5 December', details: 'One night, two people, up to $200. The booking is in the name Sam Rao. Pay at the hotel.', replyTo: null }), status: 'dialing' }).returning({ id: calls.id })) as [{ id: string }]
   console.log(`== ${name}`)
   const over = relay(phone)
   phone.put({ event: 'start', start: { streamSid: 'MZcheck', customParameters: { call: id } } })
   await wait(2500)
-  if (name === 'in') {
+  if (name === 'ask') {
+    // A question about Impulse itself: it must not deny what it can do, or invent an app.
+    await phone.untilQuiet(8000)
+    await phone.speakInto(await phoneAudio('If I have a flight and I forget about it, will you remind me by calling me?'))
+    await phone.untilQuiet()
+  } else   if (name === 'in') {
     await phone.untilQuiet(8000) // Impulse answers first
     const greeted = phone.heard
     await phone.speakInto(await phoneAudio('Hi. Please remind me to call my mother at five this evening.'))
@@ -88,7 +94,11 @@ for (const name of which) {
   const evs = await events.take(me.id)
   check(phone.heard > 8000, `Impulse's voice came back down the line (${(phone.heard / 8000).toFixed(1)} s)`)
   check(/Them: /.test(c!.summary ?? '') && /Impulse: /.test(c!.summary ?? ''), 'both sides of the call were transcribed')
-  if (name === 'in') {
+  if (name === 'ask') {
+    const said = (c!.summary ?? '').split('\n').filter((l) => l.startsWith('Impulse:')).slice(1).join(' ')
+    check(!/\b(can't|cannot|can not|don't|unable to)\b[^.]{0,40}\b(call|phone)/i.test(said), `it did not deny being able to call: ${said.slice(0, 220)}`)
+    check(/\b(call|phone|ring)/i.test(said) && !/\bthe app\b/i.test(said), 'it said it can call, and did not mention an app')
+  } else   if (name === 'in') {
     const req = evs.find((e) => e.kind === 'message')?.payload as { text?: string } | undefined
     check(!!req?.text && /mother|mom|mum/i.test(req.text) && /(5|five)/i.test(req.text), `the request reached their chat: ${req?.text ?? '(nothing)'}`)
   } else {

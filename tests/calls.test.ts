@@ -240,6 +240,16 @@ test('sound that arrives before the voice model is connected is not sent to it',
   assert.deepEqual(model.sent.filter((x) => x.type === 'input_audio_buffer.append'), [{ type: 'input_audio_buffer.append', audio: 'NOW' }])
 })
 
+test('on a call Impulse is told what it can do, so it does not deny its own abilities', opts, async () => {
+  await person('+12025550123')
+  const { model } = await stream(callId((await ring('+12025550123')).xml))
+  const told = model!.session.instructions
+  assert.match(told, /phones them itself when something is urgent/)
+  assert.match(told, /There is no app to install/)
+  assert.match(told, /Never tell them it cannot do something unless that is stated here/)
+  assert.match(told, /always asks before spending their money/)
+})
+
 test('a caller the phone network cannot vouch for gets no private details: no lookup, and told to text instead', opts, async () => {
   await person('+12025550198')
   const plain = (await stream(callId((await ring('+12025550198')).xml))).model!
