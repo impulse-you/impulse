@@ -884,6 +884,35 @@ test('on a call with the person, the voice knows what the chat knows: who they a
   assert.doesNotMatch((await stream(callId(dialed.at(-1)!.Twiml!))).model!.session.instructions, /WHAT YOU KNOW|Blinkit|window seat/)
 })
 
+test('what was said on a call is known to chat afterwards, and to the next call', opts, async () => {
+  const { buildContext } = await import('../src/agent/context.ts')
+  const u = await person('+12025550170', 'Sam Rao')
+  // A call with the person, where they mention something without asking for anything.
+  const first = await stream(callId((await ring('+12025550170', { StirVerstat: 'TN-Validation-Passed-A' })).xml))
+  await first.model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'My sister Asha is visiting from Pune next weekend.' })
+  await first.model!.emit({ type: 'response.output_audio_transcript.done', transcript: 'Lovely. I will keep next weekend light for you.' })
+  first.phone.say({ event: 'stop' })
+  await first.over
+  // A call to a business is not part of the conversation with them.
+  await (await tool(u, 'call_business')).run({ phone: '+14155550171', purpose: 'Book a table', details: '2 people, 8pm' })
+  const biz = await stream(callId(dialed.at(-1)!.Twiml!))
+  await biz.model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Saffron restaurant, how can I help?' })
+  biz.phone.say({ event: 'stop' })
+  await biz.over
+
+  // Chat: the call is in what the agent is shown.
+  const ctx = await buildContext((await users.byId(u.id))!, [])
+  assert.match(ctx, /## Recent phone calls with them.*\n\[[^\]]+\] phone call, they rang you:\nThem: My sister Asha is visiting from Pune next weekend\.\nImpulse: Lovely\. I will keep next weekend light for you\./s)
+  assert.doesNotMatch(ctx, /Saffron restaurant/)
+
+  // The next call: the voice is told about the earlier one.
+  const next = (await stream(callId((await ring('+12025550170', { StirVerstat: 'TN-Validation-Passed-A' })).xml))).model!.session.instructions
+  assert.match(next, /Your earlier calls with them, oldest first.*Them: My sister Asha is visiting from Pune next weekend\./s)
+  // A caller the network does not vouch for is told nothing of it.
+  const unknown = (await stream(callId((await ring('+12025550170')).xml))).model!.session.instructions
+  assert.doesNotMatch(unknown, /Asha|Pune/)
+})
+
 test('a WhatsApp call that arrives through the phone provider is put through like a phone call, and its caller is trusted', opts, async () => {
   process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
   const u = await person('+919800000456', 'Asha')
