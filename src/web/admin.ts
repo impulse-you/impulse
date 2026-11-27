@@ -143,7 +143,7 @@ route('GET', '/api/admin/metrics', async (_req, res, ctx) => {
 
 // ---- One person at a time ---------------------------------------------------
 
-/** "+917405323541" -> "+91 ••••• 541": enough to recognise someone, not enough to copy. */
+/** "+12025550142" -> "+12 ••••• 142": enough to recognise someone, not enough to copy. */
 export function maskPhone(phone: string): string {
   const d = phone.replace(/[^\d+]/g, '')
   return d.length >= 8 ? `${d.slice(0, 3)} ••••• ${d.slice(-3)}` : '•••'
