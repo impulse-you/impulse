@@ -1,0 +1,137 @@
+// The owner's dashboard (/admin): how the product is doing, from our own database. "Active" always
+// means the person wrote to their Impulse, never that they merely signed in. Only people listed in
+// IMPULSE_ADMIN_PHONES may read it. Nothing here shows message text or any one person's data.
+import { json, route, type Ctx } from '../server.ts'
+import { AuthError } from './auth.ts'
+import { q } from '../db/pool.ts'
+
+/** Phone numbers allowed to see the dashboard (comma separated, with country code). */
+export function isAdmin(phone: string | undefined | null): boolean {
+  const list = (process.env.IMPULSE_ADMIN_PHONES ?? '').split(',').map((p) => p.replace(/[^\d+]/g, '')).filter(Boolean)
+  return !!phone && list.includes(phone.replace(/[^\d+]/g, ''))
+}
+
+function admin(ctx: Ctx) {
+  if (!ctx.user) throw new AuthError('Please sign in.', 401)
+  if (!isAdmin(ctx.user.phone)) throw new AuthError('Not found.', 404)
+}
+
+const n = (v: unknown) => Number(v ?? 0)
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null)
+
+/** Everything the dashboard shows, for the last `days` days (retention and churn use fixed windows). */
+export async function metrics(days = 30, now = new Date()) {
+  const [u] = await q<Record<string, unknown>>(
+    `SELECT count(*) FILTER (WHERE status <> 'deleted') AS people,
+            count(*) FILTER (WHERE status = 'active') AS admitted,
+            count(*) FILTER (WHERE status = 'waitlist') AS waitlist,
+            count(*) FILTER (WHERE status = 'deleted') AS deleted,
+            count(*) FILTER (WHERE status <> 'deleted' AND created_at > $1::timestamptz - interval '7 days') AS new7,
+            count(*) FILTER (WHERE status <> 'deleted' AND name IS NOT NULL AND email IS NOT NULL) AS with_profile
+     FROM users`,
+    [now],
+  )
+  // A person is active on a day they wrote to their Impulse (any channel).
+  const active = async (interval: string) =>
+    n((await q<{ c: number }>(`SELECT count(DISTINCT user_id) AS c FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at > $1::timestamptz - $2::interval`, [now, interval]))[0]?.c)
+  const [dau, wau, mau] = [await active('1 day'), await active('7 days'), await active('30 days')]
+  // Churn: of the people active in the 30 days before the last 30, how many wrote nothing in the last 30.
+  const [ch] = await q<{ before: number; lost: number }>(
+    `WITH prev AS (SELECT DISTINCT user_id FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at > $1::timestamptz - interval '60 days' AND created_at <= $1::timestamptz - interval '30 days'),
+          cur AS (SELECT DISTINCT user_id FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at > $1::timestamptz - interval '30 days')
+     SELECT (SELECT count(*) FROM prev) AS before, (SELECT count(*) FROM prev p WHERE NOT EXISTS (SELECT 1 FROM cur c WHERE c.user_id = p.user_id)) AS lost`,
+    [now],
+  )
+  // Adoption funnel, over everyone who ever signed up (not deleted).
+  const [f] = await q<Record<string, unknown>>(
+    `SELECT (SELECT count(*) FROM users WHERE status <> 'deleted') AS signed_up,
+            (SELECT count(*) FROM users WHERE status <> 'deleted' AND name IS NOT NULL AND email IS NOT NULL) AS profile,
+            (SELECT count(*) FROM users WHERE status = 'active') AS admitted,
+            (SELECT count(DISTINCT m.user_id) FROM messages m JOIN users x ON x.id = m.user_id WHERE m.direction = 'in' AND x.status = 'active') AS messaged,
+            (SELECT count(DISTINCT t.user_id) FROM tasks t JOIN users x ON x.id = t.user_id WHERE x.status = 'active') AS tasked,
+            (SELECT count(DISTINCT t.user_id) FROM tasks t JOIN users x ON x.id = t.user_id WHERE x.status = 'active' AND t.status = 'done') AS task_done,
+            (SELECT count(DISTINCT c.user_id) FROM connectors c JOIN users x ON x.id = c.user_id WHERE x.status = 'active') AS connected`,
+  )
+  // Day by day: who was active, who signed up, messages, tasks, model spend.
+  const daily = await q<Record<string, unknown>>(
+    `WITH d AS (SELECT generate_series(date_trunc('day', $1::timestamptz) - ($2::int - 1) * interval '1 day', date_trunc('day', $1::timestamptz), interval '1 day') AS day)
+     SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            (SELECT count(DISTINCT user_id) FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at >= d.day AND created_at < d.day + interval '1 day') AS active,
+            (SELECT count(*) FROM users WHERE status <> 'deleted' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS signups,
+            (SELECT count(*) FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at >= d.day AND created_at < d.day + interval '1 day') AS messages,
+            (SELECT count(*) FROM tasks WHERE created_at >= d.day AND created_at < d.day + interval '1 day') AS tasks,
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at >= d.day AND created_at < d.day + interval '1 day') AS usd
+     FROM d ORDER BY d.day`,
+    [now, days],
+  )
+  // Retention by sign-up week: of the people who joined that week, how many wrote in each later week.
+  const cohort = await q<{ cohort: string; size: number; week: number; active: number }>(
+    `WITH c AS (SELECT id, date_trunc('week', created_at) AS wk FROM users WHERE status <> 'deleted' AND created_at > $1::timestamptz - interval '8 weeks'),
+          a AS (SELECT DISTINCT m.user_id, date_trunc('week', m.created_at) AS wk FROM messages m WHERE m.direction = 'in' AND m.user_id IS NOT NULL)
+     SELECT to_char(c.wk, 'YYYY-MM-DD') AS cohort, (SELECT count(*) FROM c c2 WHERE c2.wk = c.wk) AS size,
+            (extract(epoch FROM a.wk - c.wk) / 604800)::int AS week, count(DISTINCT c.id) AS active
+     FROM c JOIN a ON a.user_id = c.id AND a.wk >= c.wk GROUP BY c.wk, a.wk ORDER BY c.wk, a.wk`,
+    [now],
+  )
+  const cohorts: Array<{ cohort: string; size: number; weeks: Array<number | null> }> = []
+  for (const r of cohort) {
+    let row = cohorts.find((x) => x.cohort === r.cohort)
+    if (!row) cohorts.push((row = { cohort: r.cohort, size: n(r.size), weeks: [] }))
+    row.weeks[n(r.week)] = pct(n(r.active), n(r.size))
+  }
+  for (const c of cohorts) c.weeks = Array.from(c.weeks, (v) => v ?? 0)
+  const [t] = await q<Record<string, unknown>>(
+    `SELECT count(*) AS started, count(*) FILTER (WHERE status = 'done') AS done, count(*) FILTER (WHERE status = 'failed') AS failed,
+            count(*) FILTER (WHERE status IN ('running', 'queued', 'waiting_on_user')) AS open
+     FROM tasks WHERE created_at > $1::timestamptz - $2::int * interval '1 day'`,
+    [now, days],
+  )
+  const channels = await q<{ channel: string; people: number; messages: number }>(
+    `SELECT channel, count(DISTINCT user_id) AS people, count(*) AS messages FROM messages
+     WHERE direction = 'in' AND user_id IS NOT NULL AND created_at > $1::timestamptz - $2::int * interval '1 day' GROUP BY channel ORDER BY count(*) DESC`,
+    [now, days],
+  )
+  const [sp] = await q<{ usd: number }>(`SELECT coalesce(sum(usd), 0) AS usd FROM spend WHERE created_at > $1::timestamptz - $2::int * interval '1 day'`, [now, days])
+  // Messages the agent started on its own (check-ins, reminders, nudges) and how many got a reply within a day.
+  const [pr] = await q<{ sent: number; answered: number }>(
+    `SELECT count(*) AS sent, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM messages i WHERE i.user_id = o.user_id AND i.direction = 'in' AND i.created_at > o.created_at AND i.created_at < o.created_at + interval '1 day')) AS answered
+     FROM messages o WHERE o.direction = 'out' AND o.meta->>'origin' IN ('checkin', 'reminder', 'nudge', 'finding', 'brief') AND o.created_at > $1::timestamptz - $2::int * interval '1 day'`,
+    [now, days],
+  )
+  const [inv] = await q<{ used: number; codes: number }>(`SELECT coalesce(sum(used), 0) AS used, count(*) AS codes FROM invites`)
+  const admitted = n(u?.admitted)
+  const messaged = n(f?.messaged)
+  return {
+    asOf: now.toISOString(),
+    days,
+    people: { total: n(u?.people), admitted, waitlist: n(u?.waitlist), deleted: n(u?.deleted), newThisWeek: n(u?.new7) },
+    active: { day: dau, week: wau, month: mau, stickiness: pct(dau, mau) },
+    // Adoption: of the people let in, how many have actually used it.
+    adoption: { rate: pct(messaged, admitted), usedATask: pct(n(f?.tasked), admitted), connectedAnAccount: pct(n(f?.connected), admitted) },
+    churn: { rate: pct(n(ch?.lost), n(ch?.before)), activeBefore: n(ch?.before), lost: n(ch?.lost) },
+    funnel: [
+      // Each step is a subset of the one before, so the bars only ever shrink.
+      { step: 'Signed up', people: n(f?.signed_up) },
+      { step: 'Let in', people: admitted },
+      { step: 'Sent a message', people: messaged },
+      { step: 'Started a task', people: n(f?.tasked) },
+      { step: 'Had a task finish', people: n(f?.task_done) },
+    ],
+    profileFinished: pct(n(f?.profile), n(f?.signed_up)),
+    daily: daily.map((d) => ({ day: String(d.day), active: n(d.active), signups: n(d.signups), messages: n(d.messages), tasks: n(d.tasks), usd: Math.round(n(d.usd) * 100) / 100 })),
+    cohorts,
+    tasks: { started: n(t?.started), done: n(t?.done), failed: n(t?.failed), open: n(t?.open), successRate: pct(n(t?.done), n(t?.done) + n(t?.failed)) },
+    channels: channels.map((c) => ({ channel: c.channel, people: n(c.people), messages: n(c.messages) })),
+    spend: { usd: Math.round(n(sp?.usd) * 100) / 100, perActivePerson: mau ? Math.round((n(sp?.usd) / mau) * 100) / 100 : null },
+    proactive: { sent: n(pr?.sent), answeredWithinADay: pct(n(pr?.answered), n(pr?.sent)) },
+    invites: { used: n(inv?.used) },
+  }
+}
+
+export type Metrics = Awaited<ReturnType<typeof metrics>>
+
+route('GET', '/api/admin/metrics', async (_req, res, ctx) => {
+  admin(ctx)
+  const days = Math.min(180, Math.max(7, Number(ctx.url.searchParams.get('days') ?? 30) || 30))
+  json(res, 200, await metrics(days))
+})

@@ -22,6 +22,8 @@ export async function api<T = Record<string, unknown>>(path: string, body?: unkn
 }
 
 export interface Me {
+  /** Present for the owner: shows the dashboard link. */
+  admin?: boolean
   user: {
     id: string
     phone: string
