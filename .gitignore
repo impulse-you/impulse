@@ -3,6 +3,7 @@ node_modules
 .env.*
 !.env.example
 *.png
+!web/public/brand/*.png
 .DS_Store
 web/dist
 .spend-ledger
