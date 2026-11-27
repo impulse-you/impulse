@@ -96,28 +96,8 @@ route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
 route('POST', '/api/webhooks/whatsapp', async (req, res, { raw }) => {
   if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return refuse(req, res)
   json(res, 200, { ok: true })
-  const body = JSON.parse(raw)
-  logWhatsAppShape(body)
-  later(parseWhatsApp(body))
+  later(parseWhatsApp(JSON.parse(raw)))
 })
-
-/**
- * Temporary: the shape of each incoming WhatsApp message, to learn what Meta sends for a reply to an album.
- * Field names and message ids only; text, captions, media and phone numbers are not logged.
- */
-function logWhatsAppShape(body: { entry?: Array<{ changes?: Array<{ value?: { messages?: Array<Record<string, unknown>> } }> }> }) {
-  if (process.env.IMPULSE_LOG_WA_SHAPE === '0') return
-  for (const e of body.entry ?? []) for (const c of e.changes ?? []) for (const m of c.value?.messages ?? []) {
-    const ctx = m.context as Record<string, unknown> | undefined
-    const shape = {
-      id: m.id,
-      type: m.type,
-      fields: Object.keys(m).sort(),
-      ...(ctx ? { context: Object.fromEntries(Object.entries(ctx).map(([k, v]) => [k, k === 'from' ? '<number>' : v])) } : { context: null }),
-    }
-    console.log(`[wa-shape] ${JSON.stringify(shape)}`)
-  }
-}
 
 route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
   if (!config.telegram.secret || !verifyTelegram(req.headers['x-telegram-bot-api-secret-token'] as string, config.telegram.secret)) return json(res, 401, { error: 'bad secret' })
