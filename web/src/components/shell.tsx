@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LogOut, Ticket } from 'lucide-react'
+import { KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
@@ -33,10 +33,32 @@ export function useMe() {
 }
 
 const NAV = [
-  { to: '/vault', label: 'Vault' },
-  { to: '/connections', label: 'Connections' },
-  { to: '/settings', label: 'Settings' },
+  { to: '/vault', label: 'Vault', icon: KeyRound },
+  { to: '/connections', label: 'Connections', icon: Users },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
+
+/** Phones: the sections as a tab bar along the bottom, within thumb reach. */
+function TabBar() {
+  const tab = 'flex flex-1 flex-col items-center gap-1 py-2 text-[11px] text-ink-soft'
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden" aria-label="Sections">
+      {NAV.map((n) => (
+        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-medium' }}>
+          <n.icon className="size-5" aria-hidden />
+          {n.label}
+        </Link>
+      ))}
+      <Dialog>
+        <DialogTrigger className={tab}>
+          <Ticket className="size-5" aria-hidden />
+          Invites
+        </DialogTrigger>
+        <InvitesDialog />
+      </Dialog>
+    </nav>
+  )
+}
 
 /** The signed-in workspace: Vault, Connections, Settings and the Invites popup, plus the account menu. */
 export function WorkspaceShell({ children }: { children: ReactNode }) {
@@ -55,11 +77,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-4xl items-center gap-6 px-5">
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
           <Link to="/settings" aria-label="Impulse">
             <Logo />
           </Link>
-          <nav className="flex flex-1 items-center gap-1 overflow-x-auto text-sm">
+          <nav className="hidden flex-1 items-center gap-1 text-sm sm:flex" aria-label="Sections">
             {NAV.map((n) => (
               <Link key={n.to} to={n.to} className="rounded-full px-3 py-1.5 text-ink-soft hover:bg-mist hover:text-ink" activeProps={{ className: 'bg-mist !text-ink font-medium' }}>
                 {n.label}
@@ -97,7 +119,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       {u?.status === 'waitlist' ? (
         <div className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">You're on the waitlist. We'll text you the moment your spot opens.</div>
       ) : null}
-      <main className="mx-auto max-w-4xl px-5 py-8">{me.isLoading ? null : children}</main>
+      <main className="mx-auto max-w-4xl px-5 pb-28 pt-6 sm:py-8">{me.isLoading ? null : children}</main>
+      <TabBar />
     </div>
   )
 }
