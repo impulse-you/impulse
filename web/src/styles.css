@@ -25,3 +25,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: color-mix(in srgb, var(--color-ink) 15%, transparent); }
+
+/*
+ * Phones zoom the page in when a text field whose text is under 16px gets focus (iOS Safari does it
+ * on every tap), and leave it zoomed. Fields are 16px wherever the pointer is a finger, so they never
+ * trigger it, and pinch-zoom stays available to anyone who wants it.
+ */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
