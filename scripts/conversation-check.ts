@@ -41,7 +41,8 @@ for (const turn of convo.turns) {
   const out = wa.sent.splice(0).filter((s) => s.message.kind === 'text').map((s) => (s.message as { text: string }).text)
   // A message that is only a link is the source for a looked-up fact: it doesn't count as words.
   const links = out.filter((t) => /^https?:\/\/\S+$/.test(t.trim()))
-  const reply = out.filter((t) => !links.includes(t)).join('\n\n')
+  // So is a link on its own line at the end of the answer.
+  const reply = out.filter((t) => !links.includes(t)).join('\n\n').replace(/\n+\s*(https?:\/\/\S+)\s*$/, (_, l: string) => (links.push(l), ''))
   const problems: string[] = []
   if (!out.length) problems.push('no reply')
   if (out.length > turn.maxMessages) problems.push(`${out.length} messages (max ${turn.maxMessages})`)
