@@ -29,3 +29,11 @@ test('semicolons become sentence breaks, but links are left alone', () => {
   assert.equal(plain('It stays logged in; if it expires I\'ll ask.'), 'It stays logged in. If it expires I\'ll ask.')
   assert.equal(plain('Open https://x.example/a;b=1 now'), 'Open https://x.example/a;b=1 now')
 })
+
+test('a reference link at the end goes out as its own message on chat channels', async () => {
+  const { splitReference } = await import('./outbox.ts')
+  assert.deepEqual(splitReference('Yes, Swiggy Money.\n\nhttps://blog.swiggy.com/x', 'whatsapp'), ['Yes, Swiggy Money.', 'https://blog.swiggy.com/x'])
+  assert.deepEqual(splitReference('See https://a.example/x for details.', 'whatsapp'), ['See https://a.example/x for details.'])
+  assert.deepEqual(splitReference('Confirm here:\nhttps://app.impulse.you/s/abc', 'whatsapp'), ['Confirm here:\nhttps://app.impulse.you/s/abc'], 'a link the sentence leads into stays with it')
+  assert.deepEqual(splitReference('Answer.\n\nhttps://a.example', 'email'), ['Answer.\n\nhttps://a.example'])
+})

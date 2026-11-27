@@ -130,6 +130,12 @@ export const messages = {
   async lastInboundChannel(userId: string): Promise<string | undefined> {
     return first(await orm().select({ c: t.messages.channel }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))).orderBy(desc(t.messages.createdAt)).limit(1))?.c
   },
+  /** The last location the person shared in chat, if any. */
+  async lastLocation(userId: string): Promise<{ lat: number; lon: number; at: Date } | undefined> {
+    const r = first(await orm().select({ meta: t.messages.meta, at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.kind, 'location'), eq(t.messages.direction, 'in'))).orderBy(desc(t.messages.createdAt)).limit(1))
+    const m = r?.meta as { lat?: number; lon?: number } | null | undefined
+    return r && typeof m?.lat === 'number' && typeof m?.lon === 'number' ? { lat: m.lat, lon: m.lon, at: r.at } : undefined
+  },
   /** Messages that carried files, newest first: which message or mail brought which document. */
   withFiles: (userId: string, limit = 40) =>
     orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), sql`jsonb_array_length(coalesce(${t.messages.meta}->'attachments', '[]'::jsonb)) > 0`)).orderBy(desc(t.messages.createdAt)).limit(limit),
@@ -323,6 +329,10 @@ export const memory = {
   /** Observations distilled from connected accounts, newest first. */
   observations: (userId: string, limit = 12) =>
     orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation'))).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit),
+  /** Where the person lives, as told or learned (one note, subject "home"). */
+  async home(userId: string) {
+    return first(await orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), sql`lower(${t.memoryNotes.subject}) = 'home'`)).orderBy(desc(t.memoryNotes.updatedAt)).limit(1))
+  },
   /** What was learned about using one website (one note per site), or all the sites that have one. */
   async howTo(userId: string, site: string) {
     return first(await orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'howto'), eq(t.memoryNotes.subject, site))).limit(1))

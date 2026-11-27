@@ -44,6 +44,15 @@ export interface SendResult {
   blocked?: PolicyResult
 }
 
+/** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */
+export function splitReference(text: string, channel: string): string[] {
+  if (channel === 'email') return [text]
+  const m = text.match(/^([\s\S]*\S)\n\s*\n(https?:\/\/\S+)\s*$/)
+  // Our own links (a secure form, a page we made) belong with the sentence that introduces them.
+  if (!m || m[2]!.startsWith(config.publicUrl)) return [text]
+  return [m[1]!, m[2]!]
+}
+
 /** When we last sent to each person from this process, to pace a run of messages. */
 const lastSent = new Map<string, number>()
 
@@ -72,8 +81,9 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
   // A chat reply goes out like a person texting: one plain message, after a
   // typing indicator and a short pause.
+  // A reference link on its own line at the end goes out as its own message, so it shows as a preview card.
   const parts: Outbound[] = message.kind === 'text' && !message.attachments?.length
-    ? [{ ...message, text: plain(message.text) }]
+    ? splitReference(plain(message.text), kind).map((text, n) => ({ ...message, text, ...(n > 0 ? { replyTo: undefined } : {}) }))
     : message.kind === 'text' ? [{ ...message, text: plain(message.text) }] : [message]
   const typer = ch as Channel & { typing?: (id: string) => Promise<void> }
   let messageId = ''
