@@ -352,10 +352,31 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+// ---- WebSocket endpoints (a live call's audio) ---------------------------------
+
+/** The little of a WebSocket that a live endpoint needs; the server's sockets and test stand-ins both fit. */
+export interface Socket {
+  on(event: 'message' | 'close' | 'error', f: (data?: unknown) => void): unknown
+  send(data: string): void
+  close(): void
+}
+const sockets = new Map<string, (ws: Socket, req: IncomingMessage) => void>()
+/** Registers a WebSocket endpoint at an exact path. */
+export function socket(path: string, handler: (ws: Socket, req: IncomingMessage) => void) {
+  sockets.set(path, handler)
+}
+
 export async function start(port = config.port) {
   // Other modules register their routes on import (vault, connectors, people, voice).
   await import('./routes.ts')
   const server = createServer((req, res) => void handle(req, res))
+  const { WebSocketServer } = await import('ws')
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
+  server.on('upgrade', (req, sock, head) => {
+    const handler = sockets.get(new URL(req.url ?? '/', 'http://x').pathname)
+    if (!handler) return void sock.destroy()
+    wss.handleUpgrade(req, sock, head, (ws) => handler(ws as unknown as Socket, req))
+  })
   await new Promise<void>((r) => server.listen(port, r))
   console.log(`[server] listening on :${port} (public ${config.publicUrl})`)
   if (process.env.IMPULSE_WORKER !== '0') {

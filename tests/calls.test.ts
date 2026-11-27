@@ -1,0 +1,419 @@
+// Live calls: someone phones Impulse, Impulse phones a business (Concierge)
+// or the person. The phone provider and the voice model are stood in for by a
+// strict fake: any request these tests did not expect fails the test, so no
+// real call can be placed from here.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { handle } from '../src/server.ts'
+import '../src/routes.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { events, users } from '../src/db/repo.ts'
+import { config } from '../src/config.ts'
+import { allMainTools } from '../src/agent/turn.ts'
+import { STREAM_PATH, callable, onWhatsAppCall, relay } from '../src/voice/calls.ts'
+import { start } from '../src/server.ts'
+import WebSocketClient from 'ws'
+import { callNumber } from '../src/gateway/numbers.ts'
+
+const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+const realFetch = globalThis.fetch
+const ENV = ['IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
+let server: Server
+let base = ''
+
+/** Calls the code asked the phone provider to place. */
+let dialed: Array<Record<string, string>> = []
+/** WebRTC calls the code opened with the voice model (WhatsApp calls). */
+let webrtc: Array<{ sdp: string; session: { instructions: string; tools: Array<{ name: string }> } }> = []
+const RealWebSocket = globalThis.WebSocket
+
+/** The voice model's side of a live call, as the code sees it. */
+class FakeModel {
+  static open: FakeModel[] = []
+  sent: any[] = []
+  url: string
+  closed = false
+  private on: Record<string, Array<(e: any) => void>> = {}
+  constructor(url: string) {
+    this.url = url
+    FakeModel.open.push(this)
+  }
+  addEventListener(type: string, f: (e: any) => void) {
+    ;(this.on[type] ??= []).push(f)
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data))
+  }
+  close() {
+    if (this.closed) return
+    this.closed = true
+    for (const f of this.on.close ?? []) f({})
+  }
+  /** The connection opens. */
+  ready() {
+    for (const f of this.on.open ?? []) f({})
+  }
+  /** The voice model says something to our side. */
+  async emit(ev: Record<string, unknown>) {
+    for (const f of this.on.message ?? []) await f({ data: JSON.stringify(ev) })
+  }
+  get session() {
+    return this.sent.find((x) => x.type === 'session.update')?.session as { instructions: string; tools: Array<{ name: string }>; audio: any }
+  }
+}
+
+/** The phone provider's side: the audio stream of one call. */
+class FakePhone {
+  sent: any[] = []
+  closed = false
+  private handlers: Record<string, Array<(d?: unknown) => void>> = {}
+  on(event: string, f: (d?: unknown) => void) {
+    ;(this.handlers[event] ??= []).push(f)
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data))
+  }
+  close() {
+    if (this.closed) return
+    this.closed = true
+    for (const f of this.handlers.close ?? []) f()
+  }
+  say(msg: Record<string, unknown>) {
+    for (const f of this.handlers.message ?? []) f(JSON.stringify(msg))
+  }
+}
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms))
+
+/** The provider opens the audio stream for a call and names it; returns both ends. */
+async function stream(id: string, params: Record<string, string> = {}) {
+  const phone = new FakePhone()
+  const before = FakeModel.open.length
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket)
+  phone.say({ event: 'connected' })
+  phone.say({ event: 'start', start: { streamSid: 'MZ1', customParameters: { ...(id ? { call: id } : {}), ...params } } })
+  await tick()
+  const model = FakeModel.open.length > before ? FakeModel.open.at(-1)! : undefined
+  model?.ready()
+  return { phone, model, over }
+}
+
+before(async () => {
+  server = createServer((req, res) => void handle(req, res))
+  await new Promise<void>((r) => server.listen(0, r))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+beforeEach(async () => {
+  if (hasDb) await wipe()
+  for (const k of ENV) delete process.env[k]
+  dialed = []
+  webrtc = []
+  FakeModel.open = []
+  globalThis.WebSocket = FakeModel as unknown as typeof WebSocket
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input)
+    if (url.startsWith(base)) return realFetch(input, init)
+    if (url.startsWith('https://api.twilio.com/') && url.endsWith('/Calls.json')) {
+      dialed.push(Object.fromEntries(new URLSearchParams(String(init.body))))
+      return new Response('{"sid":"CAtest"}', { status: 201 })
+    }
+    if (url === 'https://api.openai.com/v1/realtime/calls') {
+      webrtc.push({ sdp: String((init.body as FormData).get('sdp')), session: JSON.parse(String((init.body as FormData).get('session'))) })
+      return new Response('v=0 ANSWER', { status: 201, headers: { location: '/v1/realtime/calls/rtc_42' } })
+    }
+    throw new Error(`calls.test: unexpected request to ${url}`)
+  }) as typeof fetch
+})
+afterEach(() => {
+  globalThis.fetch = realFetch
+  globalThis.WebSocket = RealWebSocket
+  for (const k of ENV) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])
+})
+after(async () => {
+  server.close()
+  if (hasDb) await closeDb()
+})
+
+const person = (phone: string, name = 'Sam Rao') => users.create(phone, { status: 'active', country: 'US', timeZone: 'America/New_York', agentEmail: `c${phone.slice(-4)}@mail.impulse.you` }).then(async (u) => (await users.update(u.id, { name }), (await users.byId(u.id))!))
+/** A call arriving at the phone number, signed the way the provider signs it. */
+async function ring(from: string, extra: Record<string, string> = {}, sign = true) {
+  const form: Record<string, string> = { CallSid: 'CA1', From: from, To: config.twilio.from ?? '', ...extra }
+  const url = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/voice`
+  const sig = createHmac('sha1', config.twilio.token!).update(url + Object.keys(form).sort().map((k) => k + form[k]).join('')).digest('base64')
+  const r = await realFetch(`${base}/api/webhooks/twilio/voice`, { method: 'POST', body: new URLSearchParams(form), headers: { 'x-twilio-signature': sign ? sig : 'forged', 'content-type': 'application/x-www-form-urlencoded' } })
+  return { status: r.status, xml: await r.text() }
+}
+const callId = (xml: string) => xml.match(/<Parameter name="call" value="([^"]+)"/)?.[1] ?? ''
+const tool = async (u: Awaited<ReturnType<typeof person>>, name: string) => (await allMainTools(u, { ended: false, sent: 0, origin: 'reply' })).find((x) => x.name === name)!
+
+test('someone with an account who phones the number has their audio streamed to us; a forged request is refused', opts, async () => {
+  const u = await person('+12025550191')
+  const r = await ring('+12025550191')
+  const wss = config.publicUrl.replace(/^http/, 'ws').replace(/\/$/, '')
+  assert.match(r.xml, new RegExp(`^<Response><Connect><Stream url="${wss}/api/voice/stream"><Parameter name="call" value="[0-9a-f-]{36}"/></Stream></Connect></Response>$`))
+  assert.doesNotMatch(r.xml, /2025550191/, 'the caller number is not what identifies the call')
+  assert.deepEqual(await q(`SELECT user_id, medium, direction, peer, status FROM calls`), [{ user_id: u.id, medium: 'pstn', direction: 'in', peer: '+12025550191', status: 'ringing' }])
+  assert.equal((await ring('+12025550191', {}, false)).status, 401)
+  assert.equal((await q(`SELECT 1 FROM calls`)).length, 1, 'the forged request recorded nothing')
+})
+
+test('a caller without an account is told where to start and is not put through', opts, async () => {
+  const r = await ring('+12025550192')
+  assert.match(r.xml, /<Say>This number is for people who use Impulse\./)
+  assert.match(r.xml, /<Hangup\/>/)
+  assert.doesNotMatch(r.xml, /<Stream/)
+  assert.equal((await q(`SELECT 1 FROM calls`)).length, 0)
+  const waiting = await users.create('+12025550193', { status: 'waitlist', agentEmail: 'c0193@mail.impulse.you' })
+  assert.doesNotMatch((await ring(waiting.phone)).xml, /<Stream/, 'nor is someone still waiting for access')
+})
+
+test('one person can only ring Impulse so many times a day', opts, async () => {
+  await person('+12025550194')
+  process.env.IMPULSE_CALLS_IN_PER_PERSON_PER_DAY = '2'
+  assert.match((await ring('+12025550194')).xml, /<Stream/)
+  assert.match((await ring('+12025550194')).xml, /<Stream/)
+  assert.equal((await ring('+12025550194')).xml, '<Response><Reject reason="busy"/></Response>')
+})
+
+test('an audio stream is answered only for a call we put through ourselves, and only once', opts, async () => {
+  await person('+12025550195')
+  const id = callId((await ring('+12025550195')).xml)
+  const first = await stream(id)
+  assert.ok(first.model, 'connected to the voice model')
+  assert.match(first.model!.url, /^wss:\/\/api\.openai\.com\/v1\/realtime\?model=/)
+  assert.equal((await q<{ status: string }>(`SELECT status FROM calls WHERE id = $1`, [id]))[0]!.status, 'connected')
+  const second = await stream(id)
+  assert.deepEqual([second.model, second.phone.closed], [undefined, true], 'the same call cannot be claimed a second time')
+  const unknown = await stream('00000000-0000-4000-8000-000000000000')
+  assert.deepEqual([unknown.model, unknown.phone.closed], [undefined, true])
+})
+
+test('a stream that names no call, or tries to name a person, gets nothing', opts, async () => {
+  await person('+12025550196')
+  for (const params of [{ from: '+12025550196' }, { call: "' OR 1=1 --" }, { call: '../../etc/passwd' }] as Array<Record<string, string>>) {
+    const s = await stream('', params)
+    assert.deepEqual([s.model, s.phone.closed], [undefined, true], JSON.stringify(params))
+  }
+  assert.equal((await q(`SELECT 1 FROM calls`)).length, 0)
+})
+
+test('a call that rang long ago can no longer be claimed', opts, async () => {
+  await person('+12025550197')
+  const id = callId((await ring('+12025550197')).xml)
+  await q(`UPDATE calls SET started_at = now() - interval '10 minutes' WHERE id = $1`, [id])
+  const s = await stream(id)
+  assert.deepEqual([s.model, s.phone.closed], [undefined, true])
+})
+
+test('the call is set up as phone audio, Impulse speaks first, and sound passes both ways untouched', opts, async () => {
+  await person('+12025550118')
+  const { phone, model } = await stream(callId((await ring('+12025550118')).xml))
+  assert.deepEqual(model!.sent.map((x) => x.type), ['session.update', 'response.create'], 'it greets the caller without waiting')
+  const audio = model!.session.audio
+  assert.deepEqual([audio.input.format, audio.output.format, audio.input.turn_detection], [{ type: 'audio/pcmu' }, { type: 'audio/pcmu' }, { type: 'server_vad' }])
+  assert.ok(audio.output.voice && audio.input.transcription, 'the voice and the transcript are still asked for')
+  phone.say({ event: 'media', media: { payload: 'AAAA' } })
+  assert.deepEqual(model!.sent.at(-1), { type: 'input_audio_buffer.append', audio: 'AAAA' })
+  await model!.emit({ type: 'response.output_audio.delta', delta: 'BBBB' })
+  assert.deepEqual(phone.sent.at(-1), { event: 'media', streamSid: 'MZ1', media: { payload: 'BBBB' } })
+  await model!.emit({ type: 'input_audio_buffer.speech_started' })
+  assert.deepEqual(phone.sent.at(-1), { event: 'clear', streamSid: 'MZ1' }, 'when the caller talks over it, queued speech is dropped')
+})
+
+test('sound that arrives before the voice model is connected is not sent to it', opts, async () => {
+  await person('+12025550119')
+  const id = callId((await ring('+12025550119')).xml)
+  const phone = new FakePhone()
+  void relay(phone, (url) => new FakeModel(url) as unknown as WebSocket)
+  phone.say({ event: 'start', start: { streamSid: 'MZ2', customParameters: { call: id } } })
+  phone.say({ event: 'media', media: { payload: 'EARLY' } })
+  await tick()
+  const model = FakeModel.open.at(-1) as FakeModel
+  phone.say({ event: 'media', media: { payload: 'EARLY2' } })
+  assert.equal(model.sent.length, 0, 'nothing reaches the voice model before it is ready')
+  model.ready()
+  phone.say({ event: 'media', media: { payload: 'NOW' } })
+  assert.deepEqual(model.sent.filter((x) => x.type === 'input_audio_buffer.append'), [{ type: 'input_audio_buffer.append', audio: 'NOW' }])
+})
+
+test('a caller the phone network cannot vouch for gets no private details: no lookup, and told to text instead', opts, async () => {
+  await person('+12025550198')
+  const plain = (await stream(callId((await ring('+12025550198')).xml))).model!
+  assert.deepEqual(plain.session.tools.map((t) => t.name), ['hand_off'])
+  assert.match(plain.session.instructions, /caller ID could not be verified/)
+  assert.match(plain.session.instructions, /Never say anything private aloud/)
+  await plain.emit({ type: 'response.function_call_arguments.done', call_id: 'f1', name: 'lookup', arguments: '{"question":"where am I staying tonight?"}' })
+  assert.match(plain.sent.find((x) => x.type === 'conversation.item.create').item.output, /Not available on this call/)
+  const vouched = (await stream(callId((await ring('+12025550198', { StirVerstat: 'TN-Validation-Passed-A' })).xml))).model!
+  assert.deepEqual(vouched.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'a vouched-for caller has both')
+  assert.doesNotMatch(vouched.session.instructions, /could not be verified/)
+  const partial = (await stream(callId((await ring('+12025550198', { StirVerstat: 'TN-Validation-Passed-C' })).xml))).model!
+  assert.deepEqual(partial.session.tools.map((t) => t.name), ['hand_off'], 'partial attestation is not enough')
+})
+
+test('what the person asks for on a call lands in their chat as a request, and the call is kept with what was said', opts, async () => {
+  const u = await person('+12025550199')
+  const id = callId((await ring('+12025550199', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const { phone, model, over } = await stream(id)
+  const before = model!.sent.length
+  await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Book me a table at Saffron for eight.' })
+  await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'f1', name: 'hand_off', arguments: '{"request":"Book a table at Saffron at 8pm"}' })
+  await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'f1', name: 'hand_off', arguments: '{"request":"Book a table at Saffron at 8pm"}' })
+  await model!.emit({ type: 'response.output_audio_transcript.done', transcript: 'On it. I will text you when it is booked.' })
+  assert.deepEqual(model!.sent.slice(before).map((s) => s.type), ['conversation.item.create', 'response.create'], 'a repeated tool event runs once')
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((e) => [e.kind, (e.payload as { channel: string }).channel, (e.payload as { text: string }).text]), [['message', 'call', '(said on a phone call) Book a table at Saffron at 8pm']])
+  phone.say({ event: 'stop' })
+  await over
+  assert.equal(model!.closed, true, 'hanging up closes the voice model connection')
+  const [c] = await q<{ status: string; summary: string; ended: boolean }>(`SELECT status, summary, ended_at IS NOT NULL AS ended FROM calls WHERE id = $1`, [id])
+  assert.deepEqual([c!.status, c!.ended], ['ended', true])
+  assert.equal(c!.summary, 'Them: Book me a table at Saffron for eight.\nImpulse: On it. I will text you when it is booked.')
+})
+
+test('Concierge: Impulse phones a business for anyone, says it is an AI assistant, and reports the outcome as a finished task', opts, async () => {
+  const u = await person('+12025550111', 'Sam Rao')
+  process.env.IMPULSE_CALL_GOODBYE_MS = '20'
+  const out = String(await (await tool(u, 'call_business')).run({ phone: '+14155550123', purpose: 'Book a room for two on 5 December', details: 'One night, up to $200, name Sam Rao', reply_to: 'm7' }))
+  assert.match(out, /Calling now \(call [0-9a-f-]{36}\)/)
+  assert.equal(dialed.length, 1)
+  assert.deepEqual([dialed[0]!.To, dialed[0]!.From, dialed[0]!.TimeLimit], ['+14155550123', config.twilio.from, '900'], 'the provider hangs up at the 15-minute ceiling too')
+  const id = callId(dialed[0]!.Twiml!)
+  assert.deepEqual(await q(`SELECT direction, peer, status FROM calls WHERE id = $1`, [id]), [{ direction: 'out', peer: '+14155550123', status: 'dialing' }])
+  const { phone, model, over } = await stream(id)
+  assert.deepEqual(model!.sent.map((x) => x.type), ['session.update'], 'it waits for whoever answers to speak first')
+  assert.match(model!.session.instructions, /You are an AI assistant calling a business on behalf of Sam Rao\. Say so at the start/)
+  assert.match(model!.session.instructions, /Goal: Book a room for two on 5 December/)
+  assert.match(model!.session.instructions, /Never give card numbers/)
+  assert.deepEqual(model!.session.tools.map((t) => t.name), ['end_call'], 'on a call to a business it cannot look anything up or take new work')
+  await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Hotel Sunrise, how can I help?' })
+  await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'e1', name: 'end_call', arguments: '{"success":true,"summary":"Booked a double room for 5 Dec at $180, confirmation HS-4471, spoke to Priya."}' })
+  assert.equal(phone.closed, false, 'the goodbye is still being said')
+  await over
+  assert.equal(phone.closed, true, 'then Impulse hangs up')
+  const done = await events.take(u.id)
+  assert.deepEqual(done.map((e) => e.kind), ['task_done'])
+  assert.deepEqual([(done[0]!.payload as { title: string }).title, (done[0]!.payload as { result: string }).result, (done[0]!.payload as { replyTo: string }).replyTo], ['Call: Book a room for two on 5 December', 'Booked a double room for 5 Dec at $180, confirmation HS-4471, spoke to Priya.', 'm7'])
+  assert.equal((await q<{ status: string }>(`SELECT status FROM calls WHERE id = $1`, [id]))[0]!.status, 'done')
+})
+
+test('a Concierge call that ends with nothing agreed is reported as not done', opts, async () => {
+  const u = await person('+12025550112')
+  await (await tool(u, 'call_business')).run({ phone: '+14155550124', purpose: 'Book a table', details: '2 people, 8pm' })
+  const { phone, over } = await stream(callId(dialed[0]!.Twiml!))
+  phone.close()
+  await over
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((e) => [e.kind, (e.payload as { error: string }).error]), [['task_failed', 'The call ended before an outcome was reached.']])
+})
+
+test('Impulse dials the United States, India and the United Kingdom, and nothing that is not a full number in an allowed country', opts, async () => {
+  for (const ok of ['+14155550123', '+912212345678', '+442071234567']) assert.equal(callable(ok), true, ok)
+  for (const no of ['911', '112', '+1911', '+33123456789', '14155550123', '+1 415 555 0123', '+0123456789', '', '+14155550123;ext=1']) assert.equal(callable(no), false, no)
+  const u = await person('+12025550113')
+  const call = await tool(u, 'call_business')
+  assert.match(String(await call.run({ phone: '+33123456789', purpose: 'book', details: 'x' })), /can't dial that number.*\+1, \+91, \+44.*short script/s)
+  assert.match(String(await call.run({ phone: '911', purpose: 'emergency', details: 'x' })), /can't dial that number/)
+  assert.equal(dialed.length, 0)
+  await call.run({ phone: '+912212345678', purpose: 'Book a hotel room', details: 'One night' })
+  assert.equal(dialed[0]!.To, '+912212345678')
+  process.env.IMPULSE_CALL_COUNTRIES = '+1'
+  assert.equal(callable('+912212345678'), false, 'the list is a setting')
+})
+
+test('each person, and Impulse as a whole, can place only so many calls a day', opts, async () => {
+  const u = await person('+12025550114')
+  process.env.IMPULSE_CALLS_PER_PERSON_PER_DAY = '2'
+  const call = await tool(u, 'call_business')
+  const go = () => call.run({ phone: '+14155550125', purpose: 'Book a table', details: '2 people' })
+  await go()
+  await go()
+  await assert.rejects(go(), /No call was placed: they have reached today's limit of 2 calls/)
+  assert.equal(dialed.length, 2)
+  const other = await person('+12025550115')
+  process.env.IMPULSE_CALLS_PER_DAY = '2'
+  await assert.rejects((await tool(other, 'call_business')).run({ phone: '+14155550125', purpose: 'Book', details: 'x' }), /Impulse has reached its limit on calls for today/)
+  assert.equal(dialed.length, 2, 'nothing more was dialed')
+})
+
+test('with Concierge switched to early access, only people given it can call a business', opts, async () => {
+  const u = await person('+12025550116')
+  process.env.IMPULSE_CONCIERGE_OPEN = '0'
+  const call = await tool(u, 'call_business')
+  assert.match(String(await call.run({ phone: '+14155550126', purpose: 'Book', details: 'x' })), /does not have Concierge yet \(early access\)/)
+  assert.equal(dialed.length, 0)
+  await q(`INSERT INTO feature_access (user_id, feature, status) VALUES ($1, 'concierge', 'enabled')`, [u.id])
+  assert.match(String(await call.run({ phone: '+14155550126', purpose: 'Book', details: 'x' })), /Calling now/)
+})
+
+test('Impulse can phone the person for something urgent, in any country it dials, and says why first', opts, async () => {
+  const india = await person('+919800000123')
+  assert.match(String(await (await tool(india, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
+  assert.equal(dialed[0]!.To, '+919800000123')
+  const { model } = await stream(callId(dialed[0]!.Twiml!))
+  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled\. Say that first, briefly\./)
+  assert.deepEqual(model!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'a call Impulse placed to their own number is trusted')
+  assert.equal(model!.sent.at(-1).type, 'response.create', 'it speaks as soon as they pick up')
+  const france = await person('+33612345678')
+  assert.match(String(await (await tool(france, 'call_person')).run({ reason: 'urgent' })), /can't phone their number yet/)
+  assert.equal(dialed.length, 1)
+})
+
+test('a call is ended when it reaches the time ceiling', opts, async () => {
+  await person('+12025550117')
+  process.env.IMPULSE_CALL_MINUTES = '0.001'
+  const { phone, model, over } = await stream(callId((await ring('+12025550117')).xml))
+  await over
+  assert.deepEqual([phone.closed, model!.closed], [true, true])
+})
+
+test('if the voice model drops the connection, the phone call is ended too', opts, async () => {
+  await person('+12025550120')
+  const { phone, model, over } = await stream(callId((await ring('+12025550120')).xml))
+  model!.close()
+  await over
+  assert.equal(phone.closed, true)
+})
+
+test('a WhatsApp call is answered with the voice model\'s own answer, and Impulse speaks first so the sound starts', opts, async () => {
+  const u = await person('+12025550121')
+  const accepted: string[] = []
+  await onWhatsAppCall(u, 'wacid.1', 'v=0 OFFER', async (answer) => void accepted.push(answer))
+  assert.deepEqual(webrtc.map((w) => w.sdp), ['v=0 OFFER'], 'WhatsApp\'s offer goes to the voice model unchanged')
+  assert.deepEqual(accepted, ['v=0 ANSWER'], 'and its answer goes back to WhatsApp')
+  assert.deepEqual(webrtc[0]!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'WhatsApp vouches for the caller, so nothing is held back')
+  const model = FakeModel.open.at(-1) as FakeModel
+  assert.match(model.url, /call_id=rtc_42$/)
+  assert.equal(model.sent.length, 0)
+  model.ready()
+  assert.deepEqual(model.sent, [{ type: 'response.create' }], 'it greets without waiting for the caller')
+  const [c] = await q<{ medium: string; status: string; purpose: string }>(`SELECT medium, status, purpose FROM calls WHERE user_id = $1`, [u.id])
+  assert.deepEqual([c!.medium, c!.status, c!.purpose], ['whatsapp', 'connected', 'wa:wacid.1 oa:rtc_42'])
+})
+
+test('the number to phone is shown once the phone line and the voice model are both set up', opts, async () => {
+  assert.equal(callNumber(), config.twilio.from)
+  const key = process.env.OPENAI_API_KEY
+  delete process.env.OPENAI_API_KEY
+  assert.equal(callNumber(), undefined)
+  process.env.OPENAI_API_KEY = key
+})
+
+test('over a real connection: the stream address accepts a WebSocket and drops one that names no call; other addresses refuse it', opts, async () => {
+  process.env.IMPULSE_WORKER = '0'
+  const live = await start(0)
+  const port = (live.address() as AddressInfo).port
+  const closed = (path: string) => new Promise<string>((resolve) => {
+    const ws = new WebSocketClient(`ws://127.0.0.1:${port}${path}`)
+    ws.on('open', () => ws.send(JSON.stringify({ event: 'start', start: { streamSid: 'MZ9', customParameters: { call: 'nope' } } })))
+    ws.on('close', () => resolve('opened, then closed by the server'))
+    ws.on('error', () => resolve('refused'))
+  })
+  assert.equal(await closed(STREAM_PATH), 'opened, then closed by the server')
+  assert.equal(await closed('/api/me'), 'refused')
+  await new Promise((r) => live.close(r))
+})

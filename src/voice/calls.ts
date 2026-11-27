@@ -4,17 +4,18 @@
 // - Calling Impulse on WhatsApp: WhatsApp sends a WebRTC offer; it goes to
 //   OpenAI as the offer of a WebRTC call, and OpenAI's answer goes back to
 //   WhatsApp, so audio flows between them directly.
-// - Calling the Twilio number: Twilio dials OpenAI over SIP; OpenAI asks us
-//   (webhook) whether to accept, and we attach to the call.
-// - Concierge (US, early access): Twilio calls a business and bridges it to
-//   OpenAI over SIP; the voice says it is an AI assistant calling for the
-//   person, and the result comes back to the person's chat.
+// - Calling the phone number: the phone provider streams the call's audio
+//   to our server over a WebSocket, and we relay it to OpenAI's realtime
+//   API and back. Nothing has to be set up in OpenAI's dashboard for it.
+// - Concierge: the provider calls a business and streams it the same way;
+//   the voice says it is an AI assistant calling for the person, and the
+//   result comes back to the person's chat.
 //
-// In every case we control the call over OpenAI's sideband WebSocket:
-// tools, transcripts, hangup.
-import { ceilings } from '../safety/limits.ts'
+// In every case we run the call's tools and keep its transcript over a
+// WebSocket to the voice model, and can end the call.
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, eq, gt, inArray } from 'drizzle-orm'
 import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { calls } from '../db/schema.ts'
@@ -29,10 +30,42 @@ export const VOICE = process.env.IMPULSE_VOICE ?? 'marin'
 
 const auth = () => ({ authorization: `Bearer ${need('OPENAI_API_KEY')}`, ...(config.openaiProject ? { 'openai-project': config.openaiProject } : {}) })
 
-export function sipUri(headers: Record<string, string> = {}): string {
-  const q = Object.entries(headers).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
-  return `sip:${need('OPENAI_PROJECT_ID')}@sip.api.openai.com;transport=tls${q ? `?${q}` : ''}`
+/** Whether live phone calls can work: the phone number and the voice model's key are both set. */
+export function callsReady(): boolean {
+  const set = (v: string | undefined) => !!v && v !== 'REPLACE_ME'
+  return set(config.twilio.sid) && set(config.twilio.token) && set(config.twilio.from) && set(process.env.OPENAI_API_KEY)
 }
+
+/** The countries Impulse may dial, as E.164 prefixes (the ones the phone provider is enabled for). */
+export const callCountries = (): string[] => (process.env.IMPULSE_CALL_COUNTRIES ?? '+1,+91,+44').split(',').map((s) => s.trim()).filter(Boolean)
+
+/** A full international number in a country Impulse may dial. Short codes and emergency numbers never match. */
+export function callable(phone: string): boolean {
+  return /^\+[1-9]\d{7,14}$/.test(phone) && callCountries().some((p) => phone.startsWith(p))
+}
+
+/** Calls cost by the minute, outside the model allowance, so each person and Impulse as a whole have a daily ceiling. Returns why a call is refused, or nothing. */
+export async function callRefused(userId: string): Promise<string | undefined> {
+  if (!(await allow(`call:out:${userId}`, ceilings.callsPerPersonPerDay(), windows.DAY))) return `they have reached today's limit of ${ceilings.callsPerPersonPerDay()} calls`
+  if (!(await allow('call:out:all', ceilings.callsPerDay(), windows.DAY))) {
+    console.error('[limits] the daily ceiling on outgoing calls was reached; no more are placed today')
+    return 'Impulse has reached its limit on calls for today'
+  }
+  return undefined
+}
+
+/** The longest Twilio lets a call run, in seconds: the same ceiling the voice session is held to. */
+const timeLimit = () => String(Math.round(ceilings.callMinutes() * 60))
+
+/**
+ * What the phone provider is told to do with a call: open a two-way audio stream to our server, naming
+ * the call by the unguessable id we recorded for it. Our server relays that audio to the voice model.
+ */
+export function streamTwiml(callId: string): string {
+  const url = `${config.publicUrl.replace(/^http/, 'ws').replace(/\/$/, '')}${STREAM_PATH}`
+  return `<Response><Connect><Stream url="${url}"><Parameter name="call" value="${callId}"/></Stream></Connect></Response>`
+}
+export const STREAM_PATH = '/api/voice/stream'
 
 interface FnTool {
   type: 'function'
@@ -48,6 +81,10 @@ export interface CallPlan {
   run(name: string, args: Record<string, unknown>): Promise<string>
   /** At the end: what was said. */
   finish(transcript: string[]): Promise<void>
+  /** Ends the call. Set by whatever carries it (the audio stream, or the voice model's own call). */
+  hangup?: () => void
+  /** True when Impulse should speak first: the person picked up a call it placed, or rang it. */
+  greet?: boolean
 }
 
 function session(plan: CallPlan) {
@@ -63,26 +100,33 @@ function session(plan: CallPlan) {
 
 // ---- The person calls Impulse ---------------------------------------------
 
-const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 'the caller'}'s personal assistant, on a phone call with them. Speak naturally and briefly, in the language they speak${u.language ? ` (usually ${u.language})` : ''}.
+const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 'the caller'}'s personal assistant, on a phone call with them. Talk the way a good human assistant does on the phone: short, warm, to the point, in the language they speak${u.language ? ` (usually ${u.language})` : ''}.
+- When the call starts, greet them in a few words${u.name ? `, by first name,` : ''} and ask what they need. Never list what you can do or explain how you work.
 - For questions about their day, plans, tasks or what you remember, use lookup.
-- For anything that needs doing (book, order, find, remind, email), confirm what they want in a sentence, then use hand_off; tell them you're on it and will text the result.
+- For anything that needs doing (book, order, find, remind, email, call someone), check you have understood in one short sentence, then use hand_off. Put the whole request into it, in their own words, with every detail they gave: who, what, when, where, how much. Then say once that you're on it and will text them the result.
+- If something they said is unclear or a detail is missing, ask them now, while you have them on the line.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.`
+
+/** Added when the caller's number could not be verified by the phone network: a caller ID can be faked. */
+const UNVERIFIED_CALLER = `
+- This call's caller ID could not be verified, so you cannot be sure who is speaking. Never say anything private aloud on this call: no plans, bookings, addresses, messages, names of people, or anything you remember about them. If they ask for something like that, say you will text it to them, and use hand_off so the answer goes to their chat.`
 
 const PERSON_TOOLS: FnTool[] = [
   { type: 'function', name: 'lookup', description: 'Ask Impulse (with their memory, tasks, calendar and email) a question and get a short answer to say.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } },
-  { type: 'function', name: 'hand_off', description: 'Give Impulse something to do; the result goes to their chat.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } },
+  { type: 'function', name: 'hand_off', description: 'Give Impulse something to do; the result goes to their chat. The request must stand on its own: everything they asked for, with every name, time, place and amount, close to their own words.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } },
 ]
 
-export function personCallPlan(u: User, callId: string, medium: string): CallPlan {
+export function personCallPlan(u: User, callId: string, medium: string, trusted = true): CallPlan {
   return {
-    instructions: PERSON_CALL(u),
-    tools: PERSON_TOOLS,
+    instructions: PERSON_CALL(u) + (trusted ? '' : UNVERIFIED_CALLER),
+    // A caller who can't be verified gets no way to have private details read out.
+    tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {
       if (name === 'hand_off') {
         await events.add(u.id, 'message', { channel: 'call', providerId: `call:${callId}`, kind: 'text', text: `(said on a ${medium} call) ${String(args.request)}` })
         return 'Passed to Impulse; the result will come in chat.'
       }
-      if (name === 'lookup') return lookup(u, String(args.question))
+      if (name === 'lookup') return trusted ? lookup(u, String(args.question)) : 'Not available on this call. Offer to text it to them and use hand_off.'
       return 'Unknown tool.'
     },
     async finish(transcript) {
@@ -115,13 +159,14 @@ What you know and may agree to: ${details}
 
 export function conciergePlan(u: User, callId: string, purpose: string, details: string, replyTo: string | null): CallPlan {
   let outcome: { success: boolean; summary: string } | undefined
-  return {
+  const plan: CallPlan = {
     instructions: CONCIERGE(u, purpose, details),
     tools: [{ type: 'function', name: 'end_call', description: 'End the call with the outcome.', parameters: { type: 'object', properties: { success: { type: 'boolean' }, summary: { type: 'string' } }, required: ['success', 'summary'] } }],
     async run(name, args) {
       if (name !== 'end_call') return 'Unknown tool.'
       outcome = { success: !!args.success, summary: String(args.summary) }
-      setTimeout(() => void hangup(callId).catch(() => {}), 4000)
+      // Leave time for the goodbye to be spoken, then end the call.
+      setTimeout(() => plan.hangup?.(), HANGUP_AFTER_MS()).unref?.()
       return 'Say a brief goodbye.'
     },
     async finish(transcript) {
@@ -130,18 +175,23 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
       await events.add(u.id, outcome?.success ? 'task_done' : 'task_failed', { taskId: callId, title: `Call: ${purpose}`, result: summary, error: summary, replyTo })
     },
   }
+  return plan
 }
+const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000)
 
 /** Places a Concierge call: Twilio dials the business and bridges it to the voice model. */
 export async function callBusiness(u: User, phone: string, purpose: string, details: string, replyTo: string | null): Promise<string> {
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
+  if (!callable(phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
+  const refused = await callRefused(u.id)
+  if (refused) throw new Error(`No call was placed: ${refused}.`)
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: phone, purpose: JSON.stringify({ purpose, details, replyTo }), status: 'dialing' }).returning({ id: calls.id })
-  const twiml = `<Response><Dial><Sip>${sipUri({ 'X-Impulse-Call': c!.id }).replace(/&/g, '&amp;')}</Sip></Dial></Response>`
+  const twiml = streamTwiml(c!.id)
   const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
     method: 'POST',
     headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: phone, From: t.from, Twiml: twiml, TimeLimit: '1800' }),
+    body: new URLSearchParams({ To: phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit() }),
   })
   if (!r.ok) throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
   return c!.id
@@ -151,27 +201,21 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
 export async function callPerson(u: User, reason: string): Promise<string> {
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
+  if (!callable(u.phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
+  const refused = await callRefused(u.id)
+  if (refused) throw new Error(`No call was placed: ${refused}.`)
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: u.phone, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
-  const twiml = `<Response><Dial><Sip>${sipUri({ 'X-Impulse-Call': c!.id }).replace(/&/g, '&amp;')}</Sip></Dial></Response>`
+  const twiml = streamTwiml(c!.id)
   const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
     method: 'POST',
     headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: u.phone, From: t.from, Twiml: twiml, TimeLimit: '900' }),
+    body: new URLSearchParams({ To: u.phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit() }),
   })
   if (!r.ok) throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
   return c!.id
 }
 
-// ---- OpenAI calls ----------------------------------------------------------
-
-export async function acceptSip(openaiCallId: string, plan: CallPlan) {
-  const r = await fetch(`${API}/realtime/calls/${openaiCallId}/accept`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(session(plan)) })
-  if (!r.ok) throw new Error(`accept ${r.status}: ${(await r.text()).slice(0, 200)}`)
-}
-
-export async function rejectSip(openaiCallId: string, status = 486) {
-  await fetch(`${API}/realtime/calls/${openaiCallId}/reject`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ status_code: status }) })
-}
+// ---- The voice model --------------------------------------------------------
 
 export async function hangup(openaiCallId: string) {
   await fetch(`${API}/realtime/calls/${openaiCallId}/hangup`, { method: 'POST', headers: auth() })
@@ -190,14 +234,20 @@ export async function webrtcCall(offer: string, plan: CallPlan): Promise<{ answe
   return { answer, callId }
 }
 
-/** Attaches to a live call to run its tools and keep its transcript. */
-export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
-  const ws = new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${openaiCallId}`, { headers: auth() } as unknown as string[])
+/**
+ * Runs a live call's tools and keeps its transcript, on a connection to the voice model. `audio` is
+ * called with each piece of speech the model produces and `barge` when the other side starts talking
+ * (only the audio stream needs them; a WebRTC call carries its own audio).
+ */
+function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => void; barge?: () => void } = {}): Promise<void> {
   const transcript: string[] = []
   const done = new Set<string>()
-  const send = (o: unknown) => ws.send(JSON.stringify(o))
+  const send = (x: unknown) => ws.send(JSON.stringify(x))
   ws.addEventListener('message', async (m) => {
     const ev = JSON.parse(String(m.data)) as Record<string, any>
+    if (ev.type === 'response.output_audio.delta' && ev.delta) return o.audio?.(ev.delta)
+    if (ev.type === 'input_audio_buffer.speech_started') return o.barge?.()
+    if (ev.type === 'error') console.error('[voice]', JSON.stringify(ev.error ?? ev).slice(0, 300))
     if (ev.type === 'conversation.item.input_audio_transcription.completed' && ev.transcript) transcript.push(`Them: ${ev.transcript}`)
     if (ev.type === 'response.output_audio_transcript.done' && ev.transcript) transcript.push(`Impulse: ${ev.transcript}`)
     const call = ev.type === 'response.function_call_arguments.done' ? ev : ev.type === 'response.output_item.done' && ev.item?.type === 'function_call' ? ev.item : undefined
@@ -214,51 +264,153 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
   })
   // A call is billed by the minute, so none runs for ever: it is ended at the ceiling.
   const cap = setTimeout(() => {
-    console.warn(`[voice] call ${openaiCallId} reached ${ceilings.callMinutes()} minutes and was ended`)
-    void hangup(openaiCallId).catch(() => {})
+    console.warn(`[voice] a call reached ${ceilings.callMinutes()} minutes and was ended`)
+    plan.hangup?.()
   }, ceilings.callMinutes() * 60_000)
   cap.unref?.()
   return new Promise((resolve) => {
-    ws.addEventListener('close', () => { clearTimeout(cap); void plan.finish(transcript).finally(resolve) })
+    let ended = false
+    const end = () => {
+      if (ended) return
+      ended = true
+      clearTimeout(cap)
+      void plan.finish(transcript).finally(resolve)
+    }
+    ws.addEventListener('close', end)
     ws.addEventListener('error', () => {})
   })
 }
 
-// ---- Entry points -----------------------------------------------------------
+/** Attaches to a call the voice model carries itself (WebRTC), to run its tools and keep its transcript. */
+export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
+  plan.hangup = () => void hangup(openaiCallId).catch(() => {})
+  const ws = new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${openaiCallId}`, { headers: auth() } as unknown as string[])
+  // Speak first when the plan says so. On WhatsApp this is also what starts the sound: WhatsApp waits for
+  // the business side to send audio before it sends any, so a call where Impulse waited stayed silent.
+  ws.addEventListener('open', () => {
+    if (plan.greet) ws.send(JSON.stringify({ type: 'response.create' }))
+  })
+  return attach(ws, plan)
+}
 
-/** OpenAI's realtime.call.incoming: a Twilio caller, or one of our Concierge calls connecting. */
-export async function onIncomingSip(data: { call_id: string; sip_headers?: Array<{ name: string; value: string }> }) {
-  const h = (name: string) => data.sip_headers?.find((x) => x.name.toLowerCase() === name.toLowerCase())?.value
-  const ours = h('X-Impulse-Call')
-  if (ours) {
-    const [c] = await orm().select().from(calls).where(eq(calls.id, ours))
-    const u = c?.userId ? await users.byId(c.userId) : undefined
-    if (!c || !u) return rejectSip(data.call_id, 404)
-    const p = JSON.parse(c.purpose ?? '{}') as { purpose: string; details: string; replyTo: string | null; person?: boolean; reason?: string }
-    const plan = p.person ? { ...personCallPlan(u, c.id, 'phone'), instructions: `${personCallPlan(u, c.id, 'phone').instructions}\nYou called them because: ${p.reason}. Say that first, briefly.` } : conciergePlan(u, c.id, p.purpose, p.details, p.replyTo)
-    await acceptSip(data.call_id, plan)
-    await orm().update(calls).set({ status: 'connected' }).where(eq(calls.id, c.id))
-    void control(data.call_id, plan)
-    return
+// ---- Phone calls: the provider's audio stream, relayed to the voice model ------
+
+/**
+ * Someone rings the phone number. The voice webhook has already checked the request came from the phone
+ * provider and that the caller has an account; this records the call so its audio stream can claim it.
+ * `verified` is whether the phone network vouched for the caller's number.
+ */
+export async function ringing(u: User, from: string, verified: boolean): Promise<string> {
+  const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
+  return c!.id
+}
+
+/**
+ * Claims a call we recorded ourselves, by its unguessable id, once, and says how the voice model should
+ * handle it. The stream endpoint is public, so nothing else a caller sends (such as a number) is believed.
+ */
+export async function claimCall(id: string): Promise<CallPlan | undefined> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return undefined
+  const [c] = await orm().update(calls).set({ status: 'connected' })
+    .where(and(eq(calls.id, id), inArray(calls.status, ['dialing', 'ringing']), gt(calls.startedAt, new Date(Date.now() - 5 * 60_000))))
+    .returning()
+  const u = c?.userId ? await users.byId(c.userId) : undefined
+  if (!c || !u || u.status !== 'active') return undefined
+  const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean }
+  // They rang us: answer like a person picking up.
+  if (c.direction === 'in') return { ...personCallPlan(u, c.id, 'phone', p.verified === true), greet: true }
+  // We rang them about something urgent: say why, first.
+  if (p.person) {
+    const plan = personCallPlan(u, c.id, 'phone')
+    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. Say that first, briefly.`, greet: true }
   }
-  const from = decodeURIComponent(h('X-Impulse-From') ?? '').trim()
-  const u = from ? await users.byPhone(from) : undefined
-  if (!u || u.status !== 'active') return rejectSip(data.call_id, 403)
-  const id = randomUUID()
-  await orm().insert(calls).values({ id, userId: u.id, medium: 'pstn', direction: 'in', peer: from, status: 'connected' })
-  const plan = personCallPlan(u, id, 'phone')
-  await acceptSip(data.call_id, plan)
-  void control(data.call_id, plan)
+  // We rang a business: whoever answers speaks first, as on any phone call.
+  return conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null)
+}
+
+/** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
+export interface StreamSocket {
+  on(event: 'message' | 'close' | 'error', f: (data?: unknown) => void): unknown
+  send(data: string): void
+  close(): void
+}
+
+/**
+ * Relays one phone call between the provider's audio stream and the voice model. The audio is 8 kHz
+ * mu-law both ways, passed through untouched. Resolves when the call is over and its record is saved.
+ */
+export function relay(phone: StreamSocket, connect: (url: string) => WebSocket = (url) => new WebSocket(url, { headers: auth() } as unknown as string[])): Promise<void> {
+  return new Promise((resolve) => {
+    let streamSid = ''
+    let model: WebSocket | undefined
+    let ready = false
+    let over = false
+    const end = () => {
+      if (over) return
+      over = true
+      try { phone.close() } catch { /* already closed */ }
+      try { model?.close() } catch { /* already closed */ }
+      if (!model) resolve()
+    }
+    // A stream that never names a call is dropped.
+    const idle = setTimeout(end, 10_000)
+    idle.unref?.()
+    phone.on('close', end)
+    phone.on('error', end)
+    phone.on('message', (raw) => {
+      let m: { event?: string; start?: { streamSid?: string; customParameters?: Record<string, string> }; media?: { payload?: string } }
+      try {
+        m = JSON.parse(String(raw))
+      } catch {
+        return
+      }
+      if (m.event === 'media') {
+        if (ready && m.media?.payload) model!.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: m.media.payload }))
+        return
+      }
+      if (m.event === 'stop') return end()
+      if (m.event !== 'start' || streamSid) return
+      clearTimeout(idle)
+      streamSid = m.start?.streamSid ?? ''
+      void claimCall(String(m.start?.customParameters?.call ?? '')).then((plan) => {
+        if (!plan || over) return end()
+        plan.hangup = end
+        model = connect(`wss://api.openai.com/v1/realtime?model=${REALTIME_MODEL}`)
+        model.addEventListener('open', () => {
+          const sess = session(plan)
+          model!.send(JSON.stringify({ type: 'session.update', session: { ...sess, audio: { input: { ...sess.audio.input, format: { type: 'audio/pcmu' }, turn_detection: { type: 'server_vad' } }, output: { ...sess.audio.output, format: { type: 'audio/pcmu' } } } } }))
+          if (plan.greet) model!.send(JSON.stringify({ type: 'response.create' }))
+          ready = true
+        })
+        void attach(model, plan, {
+          audio: (payload) => { if (!over) phone.send(JSON.stringify({ event: 'media', streamSid, media: { payload } })) },
+          // The other side started talking: stop playing what was queued, as a person would stop mid-sentence.
+          barge: () => { if (!over) phone.send(JSON.stringify({ event: 'clear', streamSid })) },
+        }).then(resolve)
+        model.addEventListener('close', end)
+        model.addEventListener('error', end)
+      }).catch((e) => {
+        console.error('[voice] stream', e)
+        end()
+      })
+    })
+  })
 }
 
 /** A WhatsApp call from a known person: bridge WhatsApp's WebRTC to OpenAI's (R12.2). */
 export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, accept: (answer: string) => Promise<void>) {
   const id = randomUUID()
   await orm().insert(calls).values({ id, userId: u.id, medium: 'whatsapp', direction: 'in', peer: u.phone, status: 'connecting' })
-  const plan = personCallPlan(u, id, 'WhatsApp')
+  // WhatsApp itself tells us who is calling, so the caller is trusted. Impulse answers first.
+  const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)
   await accept(answer)
   await orm().update(calls).set({ status: 'connected', purpose: `wa:${waCallId} oa:${callId}` }).where(eq(calls.id, id))
-  void control(callId, plan)
+  console.log(`[voice] WhatsApp call ${id} connected (voice call ${callId})`)
+  const began = Date.now()
+  void control(callId, plan).then(async () => {
+    const [c] = await orm().select({ summary: calls.summary }).from(calls).where(eq(calls.id, id))
+    console.log(`[voice] WhatsApp call ${id} ended after ${Math.round((Date.now() - began) / 1000)} s, ${(c?.summary ?? '').split('\n').filter(Boolean).length} lines said`)
+  })
 }
 
