@@ -370,6 +370,11 @@ export async function start(port = config.port) {
   // Other modules register their routes on import (vault, connectors, people, voice).
   await import('./routes.ts')
   const server = createServer((req, res) => void handle(req, res))
+  // A connection that dribbles its request in slowly holds a place for as long as it is allowed to. Nothing
+  // legitimate takes this long: the largest body is 5 MB.
+  server.headersTimeout = 20_000
+  server.requestTimeout = 120_000
+  server.maxHeadersCount = 100
   const { WebSocketServer } = await import('ws')
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
   server.on('upgrade', (req, sock, head) => {

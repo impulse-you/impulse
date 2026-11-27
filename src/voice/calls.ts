@@ -484,6 +484,10 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null, c.peer), { maxMinutes })
 }
 
+/** Call-audio connections open now that have not named their call. */
+let unclaimed = 0
+export const unclaimedNow = () => unclaimed
+
 /** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
 export interface StreamSocket {
   on(event: 'message' | 'close' | 'error', f: (data?: unknown) => void): unknown
@@ -500,6 +504,17 @@ export function relay(
   connect: (url: string) => WebSocket = (url) => new WebSocket(url, { headers: auth() } as unknown as string[]),
   gemini?: () => Promise<GeminiSocket>,
 ): Promise<void> {
+  // A real call names itself in its first message. Connections that have not yet are counted, and past a
+  // ceiling a new one is closed at once: anyone can open this socket, and each idle one holds memory for ten seconds.
+  if (unclaimed >= ceilings.unclaimedSockets()) {
+    try { phone.close() } catch { /* already closed */ }
+    return Promise.resolve()
+  }
+  unclaimed++
+  let counted = true
+  const named = () => { if (counted) { counted = false; unclaimed-- } }
+  phone.on('close', named)
+  phone.on('error', named)
   return new Promise((resolve) => {
     let streamSid = ''
     let model: WebSocket | undefined
@@ -563,6 +578,7 @@ export function relay(
       if (m.event === 'stop') return end()
       if (m.event !== 'start' || streamSid) return
       clearTimeout(idle)
+      named()
       streamSid = m.start?.streamSid ?? ''
       void claimCall(String(m.start?.customParameters?.call ?? '')).then((plan) => {
         if (!plan || over) return end()

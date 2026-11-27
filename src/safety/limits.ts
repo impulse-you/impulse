@@ -80,6 +80,13 @@ export const ceilings = {
   commandsPerPersonPerDay: () => num('IMPULSE_COMMANDS_PER_PERSON_PER_DAY', 400),
   /** Tasks one person may start in a day. */
   tasksPerPersonPerDay: () => num('IMPULSE_TASKS_PER_PERSON_PER_DAY', 80),
+  /** Replies to people without an account, in total per day: each is a paid text on SMS, and a flood of unknown senders would otherwise cost one reply each. */
+  strangerRepliesPerDay: () => num('IMPULSE_STRANGER_REPLIES_PER_DAY', 300),
+  /** Phone calls from one number without an account that are answered in a day, and from all such numbers. Past it a phone call is turned away, which costs nothing. */
+  strangerCallsPerCallerPerDay: () => num('IMPULSE_STRANGER_CALLS_PER_CALLER_PER_DAY', 2),
+  strangerCallsPerDay: () => num('IMPULSE_STRANGER_CALLS_PER_DAY', 300),
+  /** Call-audio connections that have not yet named their call. Real ones do so at once; a flood of idle ones is refused. */
+  unclaimedSockets: () => num('IMPULSE_UNCLAIMED_SOCKETS', 200),
   /** Requests a minute to the web API from one internet address. */
   apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 120),
 }
