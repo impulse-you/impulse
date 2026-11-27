@@ -456,7 +456,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   // We rang them about something urgent: say why, first.
   if (p.person) {
     const plan = personCallPlan(u, c.id, medium, true, known)
-    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. They have just picked up. As soon as they have said hello, tell them why you called, in a sentence or two, before anything else.`, speakIfSilentMs: helloWaitMs(), maxMinutes }
+    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. They have just picked up. As soon as they have said hello, tell them why you called, in a sentence or two, before anything else. The first voice may not be theirs: a recording or a call-screening assistant ("please stay on the line", "I'll see if this person is available"). If so, say only who you are and that it is about something urgent, wait, and give the reason once they themselves speak. When they come on the line, always say why you called, even if you said it before.`, speakIfSilentMs: helloWaitMs(), maxMinutes }
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
   return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null, c.peer), { maxMinutes })
