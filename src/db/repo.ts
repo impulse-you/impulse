@@ -79,6 +79,16 @@ export const messages = {
   },
   recent: async (userId: string, limit = 40) =>
     ((await orm().select().from(t.messages).where(eq(t.messages.userId, userId)).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[]).reverse(),
+  /**
+   * The message a reply points at, for this person. Channels name it in their own way: Telegram gives the bare
+   * message number while we store the person's own messages as "<chat>:<number>".
+   */
+  async replied(userId: string, channel: string, ref: string): Promise<StoredMessage | undefined> {
+    const where = channel === 'telegram' && /^\d+$/.test(ref)
+      ? sql`(${t.messages.providerId} = ${ref} OR ${t.messages.providerId} LIKE ${'%:' + ref})`
+      : eq(t.messages.providerId, ref)
+    return first(await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), where)).orderBy(desc(t.messages.createdAt)).limit(1)) as StoredMessage | undefined
+  },
   byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],

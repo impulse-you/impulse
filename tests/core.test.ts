@@ -368,3 +368,21 @@ test('which message brought which file is kept, shown in the conversation, and s
   assert.match(all, /whatsapp \| Q1 plan\.pptx .* with: Here is the Q1 deck/)
   assert.doesNotMatch(String(await tool.run({ search: 'invoice' })), /Q1 plan/)
 })
+
+test('a reply to a particular message shows the agent that message', async () => {
+  await wipe()
+  const { buildContext } = await import('../src/agent/context.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const u = await users.create('+12025550184', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'reply1@mail.impulse.you' })
+  const add = (channel: string, direction: 'in' | 'out', providerId: string, body: string) =>
+    messages.add({ userId: u.id, groupId: null, channel, direction, providerId, replyTo: null, kind: 'text', body, meta: null, taskId: null })
+  await add('whatsapp', 'out', 'wamid.A1', 'Two options: the 7pm table at Nopa or 8:30 at Zuni. Which one?')
+  await add('telegram', 'in', '555:31', 'Add milk to the list')
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.B2', kind: 'text', text: 'This one', replyTo: 'wamid.A1' })
+  await events.add(u.id, 'message', { channel: 'telegram', providerId: '555:40', kind: 'text', text: 'Make it two', replyTo: '31' })
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.C3', kind: 'text', text: 'And this?', replyTo: 'wamid.GONE' })
+  const ctx = await buildContext((await users.byId(u.id))!, await events.pending(u.id))
+  assert.match(ctx, /replied to your message from .*: "Two options: the 7pm table at Nopa/)
+  assert.match(ctx, /replied to their own message from .*: "Add milk to the list"/)
+  assert.match(ctx, /replied to an older message that is no longer on record/)
+})

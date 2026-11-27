@@ -120,6 +120,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const happened: string[] = []
   for (const e of evs) {
     let line = describeEvent(e, tz)
+    // A reply to a particular message: show which one, so "yes" or "that one" is read against it.
+    const rp = e.payload as { replyTo?: string; channel?: string }
+    if (e.kind === 'message' && rp.replyTo && rp.channel) {
+      const q = await messages.replied(user.id, rp.channel, rp.replyTo)
+      line += q
+        ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400)}". Read what they wrote as about that message.)`
+        : `\n(They replied to an older message that is no longer on record; if it isn't clear what they mean, ask.)`
+    }
     if (e.kind === 'task_done' || e.kind === 'task_failed') {
       const tk = await tasks.byId(String((e.payload as { taskId?: string }).taskId ?? ''))
       const m = tk?.instructions?.match(/\[for group (\S+) asked (\S+)\]/)
