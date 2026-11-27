@@ -1,7 +1,9 @@
 // The iPhone Action Button shortcut (R2.9): press, speak, sent.
 import { AuthShell, useMe } from '@/components/shell'
+import { useTitle } from '@/lib/page'
 
 export function Shortcut() {
+  useTitle('Action Button')
   const me = useMe()
   const line = me.data?.numbers.imessage ?? 'your Impulse number'
   return (

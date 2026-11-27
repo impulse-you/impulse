@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
 import { startFromPage } from './lib/boot'
+import { ApiError } from './lib/api'
+import { focusHeading } from './lib/page'
+import { Toaster } from './components/ui/toast'
+import { Button } from './components/ui/button'
 import { SignIn } from './routes/signin'
 import { Profile } from './routes/profile'
 import { GetStarted } from './routes/get-started'
@@ -17,7 +21,18 @@ import { ConnectWhatsApp } from './routes/connect-whatsapp'
 import { Shortcut } from './routes/shortcut'
 import { WorkspaceShell } from './components/shell'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+      // An answer of "no" (not signed in, not found, not allowed) is final: asking three more times, with a
+      // growing pause between, only kept the page blank for seven seconds. Only a failure to reach the
+      // server is tried again, once.
+      retry: (failures, err) => !(err instanceof ApiError && err.status < 500) && failures < 1,
+    },
+  },
+})
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 
@@ -50,11 +65,37 @@ const connections = createRoute({ getParentRoute: () => workspace, path: '/conne
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
 const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections, admin])])
-export const router = createRouter({ routeTree, defaultPreload: 'intent' })
+/** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
+function Broken({ reset }: { reset: () => void }) {
+  return (
+    <main id="main" role="alert" className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center px-5 text-center">
+      <h1 className="font-serif text-3xl">Something went wrong</h1>
+      <p className="mt-2 text-ink-soft">This page hit a problem. Your account is fine. Try again, or reload.</p>
+      <div className="mt-6 flex gap-2">
+        <Button onClick={reset}>Try again</Button>
+        <Button variant="outline" onClick={() => window.location.reload()}>Reload</Button>
+      </div>
+    </main>
+  )
+}
+
+export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken })
+
+// After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
+// once, rather than fail.
+window.addEventListener('vite:preloadError', () => {
+  if (sessionStorage.getItem('impulse-reloaded')) return
+  sessionStorage.setItem('impulse-reloaded', '1')
+  window.location.reload()
+})
 
 // Analytics on public pages only (see lib/analytics.ts).
 pageChanged(location.pathname)
-router.subscribe('onResolved', ({ toLocation }) => pageChanged(toLocation.pathname))
+router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
+  pageChanged(toLocation.pathname)
+  // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
+  if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading()
+})
 
 declare module '@tanstack/react-router' {
   interface Register {
@@ -66,6 +107,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>
   </StrictMode>,
 )

@@ -5,7 +5,8 @@ import { Link, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { AuthShell } from '@/components/shell'
+import { AuthShell, AuthSkeleton } from '@/components/shell'
+import { useTitle } from '@/lib/page'
 
 // What the page says when the invite itself can't be used. `open` is whether anyone can sign up without one.
 const STATES: Record<string, { title: string; body: (open: boolean) => string }> = {
@@ -20,7 +21,8 @@ export function Invite() {
   useEffect(() => {
     if (q.data?.state === 'open') sessionStorage.setItem('impulse-invite', code)
   }, [q.data, code])
-  if (q.isLoading) return null
+  useTitle('Your invite')
+  if (q.isLoading) return <AuthSkeleton />
   const s = q.data && q.data.state !== 'open' ? STATES[q.data.state] : undefined
   const open = q.data?.signup !== false
   return (

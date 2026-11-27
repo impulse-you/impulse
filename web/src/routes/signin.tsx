@@ -7,13 +7,16 @@ import { useQuery } from '@tanstack/react-query'
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js'
 import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
-import { startAuthentication } from '@simplewebauthn/browser'
+import type { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell, useMe } from '@/components/shell'
 import { CountryPicker } from '@/components/country-picker'
 import { track } from '@/lib/analytics'
+import { reason } from '@/components/ui/toast'
+import { useTitle } from '@/lib/page'
+import { contentShown } from '@/lib/rum'
 
 interface AppConfig {
   turnstileSiteKey: string | null
@@ -27,6 +30,10 @@ declare global {
   }
 }
 
+/**
+ * The human check. One answer is good for one request, so after each code is asked for the check is run
+ * again and a fresh answer is ready for "Resend code" (which used to send the spent one, and be refused).
+ */
 function useTurnstile(siteKey: string | null | undefined) {
   const ref = useRef<HTMLDivElement>(null)
   const [token, setToken] = useState<string>()
@@ -35,7 +42,7 @@ function useTurnstile(siteKey: string | null | undefined) {
     if (!siteKey || !ref.current) return
     const mount = () => {
       if (!window.turnstile || !ref.current || id.current) return
-      id.current = window.turnstile.render(ref.current, { sitekey: siteKey, callback: setToken, 'expired-callback': () => setToken(undefined), appearance: 'interaction-only' })
+      id.current = window.turnstile.render(ref.current, { sitekey: siteKey, callback: setToken, 'expired-callback': () => setToken(undefined), 'error-callback': () => setToken(undefined), appearance: 'interaction-only' })
     }
     if (window.turnstile) mount()
     else {
@@ -46,7 +53,7 @@ function useTurnstile(siteKey: string | null | undefined) {
       document.head.appendChild(s)
     }
   }, [siteKey])
-  return { ref, token, reset: () => (setToken(undefined), window.turnstile?.reset(id.current)) }
+  return { ref, token, needed: !!siteKey, reset: () => (setToken(undefined), window.turnstile?.reset(id.current)) }
 }
 
 const names = new Intl.DisplayNames(['en'], { type: 'region' })
@@ -74,7 +81,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const signedIn = me.data?.user
   useEffect(() => {
     if (!signedIn) return
-    if (!signedIn.name || !signedIn.email) navigate({ to: '/profile' })
+    if (!signedIn.name || !signedIn.email) void navigate({ to: '/profile' })
     else window.location.replace(afterSignIn(search.next))
   }, [signedIn, navigate, search.next])
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') })
@@ -115,9 +122,10 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       setStep('code')
       setWait(30)
     } catch (e) {
-      setError((e as Error).message)
-      ts.reset()
+      setError(reason(e))
     } finally {
+      // The answer just sent is spent either way: get a fresh one for the next request.
+      ts.reset()
       setBusy(false)
     }
   }
@@ -135,10 +143,10 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       })
       sessionStorage.removeItem('impulse-invite')
       track('signed_in', { new_account: !!r.isNew })
-      if (r.needsProfile) navigate({ to: '/profile' })
+      if (r.needsProfile) void navigate({ to: '/profile' })
       else window.location.href = afterSignIn(search.next)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong.')
+      setError(reason(e))
       setCode('')
     } finally {
       setBusy(false)
@@ -146,12 +154,18 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   }
 
   const site = cfg.data?.siteUrl ?? 'https://impulse.you'
-  if (me.isLoading || signedIn) return null
+  const title = step === 'code' ? 'Enter your code' : mode === 'signin' ? 'Sign in to Impulse' : 'Get started with Impulse'
+  useTitle(step === 'code' ? 'Enter your code' : mode === 'signin' ? 'Sign in' : 'Get started')
+  useEffect(() => contentShown(), [])
+  // Signed in already (the server normally sends such a visit on before this page loads): nothing to show.
+  if (signedIn) return null
+  const waitingForCheck = ts.needed && !ts.token
   return (
-    <AuthShell title={step === 'code' ? 'Enter your code' : mode === 'signin' ? 'Sign in to Impulse' : 'Get started with Impulse'} subtitle={step === 'code' ? `We sent a 6-digit code to ${phone?.formatInternational() ?? e164}.` : "Enter your phone number and we'll send you a code."}>
+    <AuthShell title={title} subtitle={step === 'code' ? `We sent a 6-digit code to ${phone?.formatInternational() ?? e164}.` : "Enter your phone number and we'll send you a code."}>
       {step === 'phone' ? (
         <form
           className="space-y-4"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault()
             void sendCode()
@@ -159,11 +173,21 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
         >
           <div className="flex gap-2">
             <CountryPicker value={country} onChange={(c) => (setTouched(true), setCountry(c))} />
-            <Input type="tel" inputMode="tel" autoComplete="tel-national" placeholder="Phone number" value={number} onChange={(e) => setNumber(e.target.value)} autoFocus aria-label="Phone number" />
+            <Input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              placeholder="Phone number"
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+              autoFocus
+              aria-label="Phone number"
+              aria-invalid={!!error}
+              aria-describedby={error ? 'signin-error' : undefined}
+            />
           </div>
-          <div ref={ts.ref} />
-          <ErrorText>{error}</ErrorText>
-          <Button type="submit" className="w-full" size="lg" disabled={busy || !e164 || (!!cfg.data?.turnstileSiteKey && !ts.token)}>
+          <ErrorText id="signin-error">{error}</ErrorText>
+          <Button type="submit" className="w-full" size="lg" disabled={!e164 || waitingForCheck} aria-busy={busy}>
             {busy ? <Spinner /> : null} Send code
           </Button>
           {mode === 'signin' ? (
@@ -175,23 +199,21 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
               onClick={async () => {
                 setError(undefined)
                 try {
+                  // Loaded when it is needed, not with the page.
+                  const { startAuthentication } = await import('@simplewebauthn/browser')
                   const { key, options } = await api<{ key: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('/auth/passkey/options', {})
                   const response = await startAuthentication({ optionsJSON: options })
                   const r = await api<{ needsProfile: boolean }>('/auth/passkey/verify', { key, response })
-                  if (r.needsProfile) navigate({ to: '/profile' })
+                  if (r.needsProfile) void navigate({ to: '/profile' })
                   else window.location.href = afterSignIn(search.next)
                 } catch (e) {
                   setError(e instanceof ApiError ? e.message : 'No passkey was used. Sign in with a code, then set one up in Settings.')
                 }
               }}
             >
-              <KeyRound /> Sign in with a passkey
+              <KeyRound aria-hidden /> Sign in with a passkey
             </Button>
           ) : null}
-          <p className="text-center text-xs leading-relaxed text-ink-faint">
-            By continuing you agree to our <a className="underline" href={`${site}/terms`}>Terms of Service</a>, <a className="underline" href={`${site}/sms-terms`}>SMS Terms</a> and{' '}
-            <a className="underline" href={`${site}/privacy`}>Privacy Policy</a>, and to receive texts from Impulse, including sign-in codes, a welcome message and replies to your requests. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.
-          </p>
         </form>
       ) : (
         <div className="space-y-4">
@@ -205,23 +227,35 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
             autoFocus
             disabled={busy}
             aria-label="6-digit code"
+            aria-invalid={!!error}
+            aria-describedby={error ? 'signin-error' : undefined}
             onChange={(e) => {
               const v = e.target.value.replace(/\D/g, '').slice(0, 6)
               setCode(v)
               if (v.length === 6) void verify(v)
             }}
           />
-          <ErrorText>{error}</ErrorText>
+          {busy ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-soft"><Spinner /> Checking…</p> : null}
+          <ErrorText id="signin-error">{error}</ErrorText>
           <div className="flex items-center justify-between text-sm">
-            <button className="text-ink-soft underline-offset-4 hover:underline" onClick={() => (setStep('phone'), setCode(''), setError(undefined))}>
+            <button type="button" className="-mx-2 min-h-10 rounded-lg px-2 text-ink-soft underline-offset-4 hover:underline" onClick={() => (setStep('phone'), setCode(''), setError(undefined))}>
               Change number
             </button>
-            <button className="text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || busy} onClick={() => void sendCode()}>
+            <button type="button" className="-mx-2 min-h-10 rounded-lg px-2 text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || busy || waitingForCheck} onClick={() => void sendCode()}>
               {wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}
             </button>
           </div>
         </div>
       )}
+      {/* The human check lives outside both steps, so it is still there to answer for a resend. It only shows itself when it needs a tap. */}
+      <div ref={ts.ref} className="mt-4 flex justify-center empty:hidden" />
+      {waitingForCheck && e164 ? <p role="status" className="mt-2 text-center text-xs text-ink-faint">Checking that you're human. If a box appears above, tap it.</p> : null}
+      {step === 'phone' ? (
+        <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">
+          By continuing you agree to our <a className="rounded py-1.5 underline" href={`${site}/terms`}>Terms of Service</a>, <a className="rounded py-1.5 underline" href={`${site}/sms-terms`}>SMS Terms</a> and{' '}
+          <a className="rounded py-1.5 underline" href={`${site}/privacy`}>Privacy Policy</a>, and to receive texts from Impulse, including sign-in codes, a welcome message and replies to your requests. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.
+        </p>
+      ) : null}
     </AuthShell>
   )
 }

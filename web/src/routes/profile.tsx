@@ -1,13 +1,15 @@
 // The one profile form after the first code (R1.3): name, email, birth date,
 // gender; 18 and over only.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Select } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
-import { AuthShell, useMe } from '@/components/shell'
+import { AuthShell, signedOut, useMe } from '@/components/shell'
+import { reason } from '@/components/ui/toast'
+import { useTitle } from '@/lib/page'
 
 export function Profile() {
   const me = useMe()
@@ -16,10 +18,13 @@ export function Profile() {
   const [f, setF] = useState({ name: '', email: '', birthDate: '', gender: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  if (me.isError) {
-    navigate({ to: '/start' })
-    return null
-  }
+  useTitle('About you')
+  // Not signed in: the profile is for someone who has just entered their code.
+  const out = signedOut(me.error)
+  useEffect(() => {
+    if (out) void navigate({ to: '/start' })
+  }, [out, navigate])
+  if (out) return null
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   return (
     <AuthShell title="Tell us about you" subtitle="So Impulse knows who it's working for.">
@@ -32,9 +37,9 @@ export function Profile() {
           try {
             await api('/me/profile', f)
             await qc.invalidateQueries({ queryKey: ['me'] })
-            navigate({ to: '/get-started' })
+            void navigate({ to: '/get-started' })
           } catch (err) {
-            setError((err as Error).message)
+            setError(reason(err))
           } finally {
             setBusy(false)
           }
@@ -61,7 +66,7 @@ export function Profile() {
           </Select>
         </Field>
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" size="lg" className="w-full" aria-busy={busy}>
           {busy ? <Spinner /> : null} Continue
         </Button>
       </form>
