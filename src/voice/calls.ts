@@ -15,7 +15,7 @@
 // WebSocket to the voice model, and can end the call.
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
-import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { localMidnight } from '../agent/usage.ts'
 import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
@@ -245,12 +245,47 @@ export async function whatsappRoute(u: User): Promise<{ to: string; from: string
   if (!to) return undefined
   const from = set(process.env.WHATSAPP_DISPLAY_NUMBER) ?? (await (await import('../gateway/numbers.ts')).numbers().catch(() => ({} as { whatsapp?: string }))).whatsapp
   if (!from) return undefined
+  // Never risk the permission itself: see whatsappRingAllowed.
+  if (!(await whatsappRingAllowed(u.id))) return undefined
   // WhatsApp only lets a business ring someone who has allowed it; asking first avoids a call that would be refused.
   const r = await fetch(`https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: { authorization: `Bearer ${config.whatsapp.token}` } }).catch(() => undefined)
   const d = r?.ok ? ((await r.json()) as { actions?: Array<{ action_name: string; can_perform_action: boolean }> }) : undefined
   if (!d?.actions?.find((a) => a.action_name === 'start_call')?.can_perform_action) return undefined
   return { to, from, password }
 }
+
+/**
+ * WhatsApp takes the permission away after four calls in a row from a business that the person does not
+ * answer (and prompts them to reconsider after two). So that this can never happen:
+ *
+ * - after one call of ours on WhatsApp that was not answered, Impulse does not ring them there again until
+ *   a WhatsApp call with them has connected (they rang Impulse, or picked up);
+ * - and, reading WhatsApp's rule in the strictest way (only a call of ours that they answer ends the run),
+ *   it never places a call that could be the fourth: at most three of ours may go unanswered in a row.
+ *
+ * Until then urgent calls go to their phone number, or become messages. A call of ours that was dialed and
+ * never connected counts as unanswered, including one still ringing; one the provider refused to place
+ * never reached WhatsApp and does not count.
+ */
+export async function whatsappRingAllowed(userId: string): Promise<boolean> {
+  const rows = await orm().select({ direction: calls.direction, status: calls.status }).from(calls)
+    .where(and(eq(calls.userId, userId), eq(calls.medium, 'whatsapp'))).orderBy(desc(calls.startedAt)).limit(40)
+  const connected = (r: { status: string }) => ['connected', 'ended', 'done'].includes(r.status)
+  const unanswered = (r: { direction: string; status: string }) => r.direction === 'out' && r.status === 'dialing'
+  let sinceAnyConnected = 0
+  for (const r of rows) {
+    if (connected(r)) break
+    if (unanswered(r)) sinceAnyConnected++
+  }
+  let sinceOursAnswered = 0
+  for (const r of rows) {
+    if (r.direction === 'out' && connected(r)) break
+    if (unanswered(r)) sinceOursAnswered++
+  }
+  return sinceAnyConnected === 0 && sinceOursAnswered < MAX_UNANSWERED_IN_A_ROW
+}
+/** One fewer than the number at which WhatsApp revokes the permission. */
+export const MAX_UNANSWERED_IN_A_ROW = 3
 
 /** Whether Impulse can ring this person at all: on WhatsApp, or on a phone number in a country it dials. */
 export const canPhone = async (u: User) => callable(u.phone) || !!(await whatsappRoute(u))
