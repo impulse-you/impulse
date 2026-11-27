@@ -143,7 +143,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
     const ch = deps.channel(e.channel)
     // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
-    if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY))) {
+    if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY)) && (await allow('stranger:all', ceilings.strangerRepliesPerDay(), windows.DAY))) {
       // A stranger: point them to sign-up (R1.5). No other reply.
       await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up here: ${config.publicUrl}/start` })
     }

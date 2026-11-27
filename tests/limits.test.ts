@@ -57,6 +57,14 @@ test('a stranger gets the sign-up pointer once a day, not once per message', opt
   const sms = new FakeChannel('sms')
   for (const id of ['s1', 's2', 's3']) await handleInbound({ id, channel: 'sms', from: '+12025550151', threadId: '+12025550151', at: new Date(), kind: 'text', text: 'hello?' }, { channel: () => sms })
   assert.equal(sms.sent.length, 1)
+  // A flood from many unknown numbers: each would get one reply, so the replies have a total for the day too.
+  process.env.IMPULSE_STRANGER_REPLIES_PER_DAY = '3'
+  try {
+    for (let i = 0; i < 6; i++) await handleInbound({ id: `f${i}`, channel: 'sms', from: `+1202555020${i}`, threadId: `+1202555020${i}`, at: new Date(), kind: 'text', text: 'hi' }, { channel: () => sms })
+    assert.equal(sms.sent.length, 3, 'one earlier, two more, then the day\'s total is reached')
+  } finally {
+    delete process.env.IMPULSE_STRANGER_REPLIES_PER_DAY
+  }
 })
 
 test('someone on the waitlist gets the welcome, then at most two "still waiting" replies a day', opts, async () => {

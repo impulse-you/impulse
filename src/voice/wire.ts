@@ -38,7 +38,13 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
     from = phone ?? bsuid ?? ''
   }
   // Only people with an account are put through. Anyone else hears where to start, and it costs a few seconds.
-  if (!u || u.status !== 'active') return void res.end('<Response><Say>This number is for people who use Impulse. To get started, visit impulse dot you.</Say><Hangup/></Response>')
+  if (!u || u.status !== 'active') {
+    // Answering costs a few seconds of call time each, so a flood of calls from unknown numbers is turned
+    // away past a ceiling (free on the phone network). A WhatsApp call is always answered: WhatsApp counts
+    // unanswered calls against the number, and such calls cost the caller nothing to make either way.
+    const within = viaWhatsApp || ((await allow(`call:stranger:${from || 'unknown'}`, ceilings.strangerCallsPerCallerPerDay(), windows.DAY)) && (await allow('call:stranger:all', ceilings.strangerCallsPerDay(), windows.DAY)))
+    return void res.end(within ? '<Response><Say>This number is for people who use Impulse. To get started, visit impulse dot you.</Say><Hangup/></Response>' : '<Response><Reject reason="busy"/></Response>')
+  }
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) {
     // Too many calls from them today. A phone call is turned away, which costs nothing. A WhatsApp call is
     // answered with a sentence instead: WhatsApp counts calls a business does not pick up, warns it, and then

@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_STRANGER_CALLS_PER_DAY', 'IMPULSE_UNCLAIMED_SOCKETS', 'IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -196,6 +196,46 @@ test('a caller without an account is told where to start and is not put through'
   assert.equal((await q(`SELECT 1 FROM calls`)).length, 0)
   const waiting = await users.create('+12025550193', { status: 'waitlist', agentEmail: 'c0193@mail.impulse.you' })
   assert.doesNotMatch((await ring(waiting.phone)).xml, /<Stream/, 'nor is someone still waiting for access')
+})
+
+test('calls from numbers without an account are answered only so often; past that a phone call is turned away and a WhatsApp call still answered', opts, async () => {
+  const SAY = /<Say>This number is for people who use Impulse\./
+  const BUSY = '<Response><Reject reason="busy"/></Response>'
+  // One unknown number: twice a day.
+  assert.match((await ring('+12025550301')).xml, SAY)
+  assert.match((await ring('+12025550301')).xml, SAY)
+  assert.equal((await ring('+12025550301')).xml, BUSY)
+  // Many unknown numbers: a total for the day.
+  process.env.IMPULSE_STRANGER_CALLS_PER_DAY = '3'
+  assert.match((await ring('+12025550302')).xml, SAY)
+  assert.equal((await ring('+12025550303')).xml, BUSY, 'the day\'s total (two answered above, and this third) is reached')
+  // WhatsApp counts calls a business does not pick up, so those are always answered.
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  const sip = { SipDomainSid: 'SDtest', SipDomain: 'impulse-wa.sip.twilio.com' }
+  for (let i = 0; i < 3; i++) assert.match((await ring('sip:+919800009301@wa.meta.vc', sip)).xml, SAY)
+  // Someone with an account is not affected by any of it.
+  await person('+12025550304')
+  assert.match((await ring('+12025550304')).xml, /<Stream/)
+})
+
+test('a flood of call-audio connections that never name a call is refused past a ceiling; real calls still connect', opts, async () => {
+  const { unclaimedNow } = await import('../src/voice/calls.ts')
+  process.env.IMPULSE_UNCLAIMED_SOCKETS = '3'
+  const base0 = unclaimedNow()
+  const idle = Array.from({ length: 5 }, () => { const p = new FakePhone(); void relay(p, (url) => new FakeModel(url) as unknown as WebSocket); return p })
+  assert.deepEqual(idle.map((p) => p.closed), [false, false, false, true, true], 'the fourth and fifth are closed at once')
+  assert.equal(unclaimedNow(), base0 + 3)
+  // One of them turns out to be a real call: it names itself and no longer counts, so another may connect.
+  await person('+12025550305')
+  const id = callId((await ring('+12025550305', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  idle[0]!.say({ event: 'start', start: { streamSid: 'MZ7', customParameters: { call: id } } })
+  await tick()
+  assert.equal(unclaimedNow(), base0 + 2)
+  const next = new FakePhone()
+  void relay(next, (url) => new FakeModel(url) as unknown as WebSocket)
+  assert.equal(next.closed, false)
+  for (const p of [...idle, next]) p.close()
+  assert.equal(unclaimedNow(), base0)
 })
 
 test('one person can only ring Impulse so many times a day', opts, async () => {
