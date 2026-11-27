@@ -21,6 +21,8 @@ export interface BrowserSession {
   close(): Promise<void>
   /** True once the browser has been opened in this run. */
   readonly open: boolean
+  /** Moves the browser to a different address in the person's country; false when that is not possible. */
+  freshAddress?(): Promise<boolean>
 }
 
 /** A browser session; the lease (a sandbox) is taken on first use and released on close. */
@@ -49,6 +51,16 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     },
     get open() {
       return !!browser
+    },
+    async freshAddress() {
+      lease ??= await getLease()
+      const was = current && !current.isClosed() ? current.url() : undefined
+      // Chrome restarts on the move: drop the old connection and reconnect, back on the same page.
+      await browser?.close().catch(() => {})
+      browser = ctx = current = undefined
+      if (!(await lease.freshAddress())) return false
+      if (was && /^https?:/.test(was)) await (await s.page()).goto(was, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {})
+      return true
     },
   }
   return s
@@ -87,6 +99,7 @@ export type VaultFill = (itemId: string, field: string, pageUrl: string) => Prom
 
 /** The browser tools a task agent gets. `fill` resolves a vault field server-side. */
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
+  let moves = 0
   const settle = async (page: Page) => {
     await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {})
     await page.waitForTimeout(600)
@@ -215,6 +228,23 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
         ]
       },
     },
+    ...(session.freshAddress
+      ? [
+          {
+            name: 'browser_new_address',
+            description:
+              "Move the browser to a different internet address in the person's country. The browser restarts and reopens the current page; sign-ins are kept, but anything typed into a form must be entered again. Use it when a site keeps failing in a way that is not the person's doing: a button that spins and then says \"Something went wrong\", pages that time out or won't load, \"Too many requests\" or \"Access denied\". At most twice per task.",
+            input_schema: { type: 'object', properties: {}, additionalProperties: false },
+            async run() {
+              if (moves >= 2) return 'Already moved twice in this task. Tell the person what is failing instead.'
+              moves++
+              if (!(await session.freshAddress!())) return 'Not possible here: there is no proxy to change.'
+              const page = await session.page()
+              return `On a fresh address now. ${await outline(page, session.secrets, 6000)}`
+            },
+          } satisfies Tool,
+        ]
+      : []),
     {
       name: 'browser_wait',
       description: 'Wait a few seconds for a page to update (max 30).',

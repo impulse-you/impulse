@@ -553,7 +553,7 @@ liveConfig.twilio.sid = undefined
 liveConfig.twilio.token = undefined
 process.env.IMPULSE_ALLOW_PRIVATE_FETCH = '1' // the group agent may read the local mock sites
 const chrome = await launchChromium()
-localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, release: async () => {} })
+localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, freshAddress: async () => false, release: async () => {} })
 const results: Result[] = []
 try {
   for (const name of chosen) {
