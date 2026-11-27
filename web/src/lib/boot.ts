@@ -2,13 +2,20 @@
 // Settings, everything the page shows. The app starts with it, so nothing is asked for before the first draw.
 import type { QueryClient } from '@tanstack/react-query'
 
+/** What the page said about who is looking at it. Cleared the moment someone signs in. */
+export const visitor = { signedOut: false }
+
 /** Seeds the app's queries from the page. Each key is a query key. Safe to call when there is nothing. */
 export function startFromPage(client: QueryClient) {
   const el = document.getElementById('boot')
   if (!el?.textContent) return
   try {
     const data = JSON.parse(el.textContent) as Record<string, unknown>
-    for (const [key, value] of Object.entries(data)) client.setQueryData([key], value)
+    for (const [key, value] of Object.entries(data)) {
+      // "Nobody is signed in" is an answer too: the app need not ask the server to hear it again.
+      if (key === 'me' && value === null) visitor.signedOut = true
+      else client.setQueryData([key], value)
+    }
     ;(window as { __hadBoot?: boolean }).__hadBoot = true
   } catch {
     // A page without usable data just asks the server, as before.
