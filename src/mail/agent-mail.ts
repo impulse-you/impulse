@@ -2,6 +2,7 @@
 // services, writes to businesses, and replies in threads the person CC'd it
 // into. Sent through Resend from "<Name>'s Impulse <ab12cd@mail.impulse.you>";
 // what arrives is read back from the stored messages.
+import { emailRefused } from '../safety/limits.ts'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
@@ -22,6 +23,8 @@ export function agentMailTools(u: User): Tool[] {
       description: `Send an email from the person's Impulse address (${u.agentEmail}), signed as their Impulse: to sign up for a service, ask a business something, or reply in a thread they CC'd you into (give in_reply_to, the email's Message-ID). Not their personal email: for that use gmail_send.`,
       input_schema: { type: 'object', properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' }, cc: { type: 'array', items: { type: 'string' } }, in_reply_to: { type: 'string' } }, required: ['to', 'subject', 'body'], additionalProperties: false },
       async run(i) {
+        const refused = await emailRefused(u.id, [String(i.to), ...(Array.isArray(i.cc) ? i.cc.map(String) : [])])
+        if (refused) return `Not sent: ${refused}. Tell the person plainly; do not try another way to send it.`
         const ch = new EmailChannel(config.resend.key!, fromAddress(u))
         const id = await ch.email(String(i.to), String(i.subject), String(i.body), { ...(i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {}), ...(Array.isArray(i.cc) ? { cc: i.cc.map(String) } : {}) })
         await messages.add({ userId: u.id, groupId: null, channel: 'email', direction: 'out', providerId: `email:${id}`, replyTo: null, kind: 'email', body: `To ${i.to}: ${i.subject}\n${String(i.body).slice(0, 4000)}`, meta: { to: i.to }, taskId: null })

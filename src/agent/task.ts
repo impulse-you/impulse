@@ -9,6 +9,7 @@
 //   before it reports (R15.3).
 // - A task is never retried automatically after a crash: it may have placed
 //   an order. The person is told and the agent checks first.
+import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
@@ -256,6 +257,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       description: 'Run a shell command on the person\'s private Linux computer (Python, Node, LibreOffice, ffmpeg, git available). Use it to build files: spreadsheets, documents, slides, sites, images, data work. Files in /home/user persist.',
       input_schema: { type: 'object', properties: { command: { type: 'string' }, timeout_seconds: { type: 'number' } }, required: ['command'], additionalProperties: false },
       async run(i) {
+        const no = commandRefused(String(i.command))
+        if (no) return `Not run: ${no}.`
+        if (!(await allow(`cmd:${user.id}`, ceilings.commandsPerPersonPerDay(), windows.DAY))) return 'Not run: today\'s limit of commands on this computer is used up. Finish with what you have.'
         const sbx = await e2b().ensure(user.id, 'computer')
         try {
           const r = (await sbx.commands.run(String(i.command), { timeoutMs: Math.min(600, Number(i.timeout_seconds ?? 120)) * 1000 })) as { stdout: string; stderr: string; exitCode: number }
