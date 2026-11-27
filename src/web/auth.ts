@@ -7,7 +7,7 @@ import { codeEntered } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
-import { invites, sessions, signInCodes } from '../db/schema.ts'
+import { invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
 import { identities, users, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { config } from '../config.ts'
@@ -143,8 +143,9 @@ export async function useInvite(code: string): Promise<{ ownerId: string | null 
 
 export async function sessionUser(token: string | undefined): Promise<User | undefined> {
   if (!token) return undefined
-  const [s] = await orm().select({ userId: sessions.userId }).from(sessions).where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
-  return s ? users.byId(s.userId) : undefined
+  // One query, not two: this runs before every signed-in request.
+  const [s] = await orm().select({ user: usersTable }).from(sessions).innerJoin(usersTable, eq(usersTable.id, sessions.userId)).where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
+  return s?.user as User | undefined
 }
 
 export async function signOut(token: string) {

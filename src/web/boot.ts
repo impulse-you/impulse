@@ -1,0 +1,70 @@
+// What a signed-in page needs to draw itself, put into the page when it is sent.
+//
+// The workspace is a single-page app: the browser used to fetch the page, then the script, then ask who is
+// signed in, then (for Settings) ask three more things, each a trip to the server and back. From a phone on
+// another continent that is several seconds, and any hiccup on a mobile network stalls one of the steps.
+// The server already knows the answers when it sends the page, so it sends them with it. The app starts with
+// its data and asks for nothing before it draws.
+import type { User } from '../db/repo.ts'
+import { identities } from '../db/repo.ts'
+import { numbers } from '../gateway/numbers.ts'
+import { usage } from '../agent/usage.ts'
+import { isAdmin } from './admin.ts'
+import { connectorList, inviteFor } from './api.ts'
+import { passkeyState } from './passkeys.ts'
+import { publicUser } from '../server.ts'
+
+/** What `GET /api/me` answers. */
+export async function meData(u: User) {
+  const [ids, n] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({}))])
+  return { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: n, ...(isAdmin(u.phone) ? { admin: true } : {}) }
+}
+
+/** The pages of the signed-in workspace. */
+export const WORKSPACE = /^\/(settings|vault|connections|admin)\/?$/
+/** Every address the app itself answers (the rest are not found). */
+const PAGES = [/^\/$/, /^\/(signin|start|profile|get-started|shortcut)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
+export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
+
+const complete = (u: User) => !!u.name && !!u.email
+/** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
+export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings')
+
+/**
+ * Where a page request should be sent instead, if anywhere. The app made these moves itself, after loading:
+ * a signed-in person opening the sign-in page loaded the app twice. The server knows who is asking, so it
+ * answers with the right address at once.
+ */
+export function pageRedirect(url: URL, user: User | undefined): string | undefined {
+  const path = url.pathname
+  if (path === '/') return user ? (complete(user) ? '/settings' : '/profile') : '/signin'
+  if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : '/profile') : undefined
+  if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : '/profile') : `/signin?next=${encodeURIComponent(path + url.search)}`
+  return undefined
+}
+
+/** The data for a signed-in page, keyed as the app's queries are. Settings gets everything it shows. */
+export async function bootFor(u: User, token: string | undefined, pathname: string): Promise<Record<string, unknown>> {
+  const workspace = WORKSPACE.test(pathname)
+  const settings = /^\/settings\/?$/.test(pathname)
+  const [me, invites, passkeys, used, connectors] = await Promise.all([
+    meData(u),
+    workspace ? inviteFor(u.id) : undefined,
+    settings ? passkeyState(u.id, token) : undefined,
+    settings ? usage(u) : undefined,
+    settings ? connectorList(u.id) : undefined,
+  ])
+  return { me, ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}) }
+}
+
+/** Characters that could end the block or start a tag, and the two line separators JSON allows but older script parsers do not. */
+const UNSAFE = new RegExp(`[<>&${String.fromCharCode(0x2028)}${String.fromCharCode(0x2029)}]`, 'g')
+
+/**
+ * Puts the data in the page as a JSON block, which a browser reads but never runs. `<`, `>` and `&` are
+ * written as escapes so nothing in a name or an address can end the block or start a tag.
+ */
+export function embed(html: string, boot: Record<string, unknown>): string {
+  const json = JSON.stringify(boot).replace(UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  return html.replace('<div id="root"></div>', `<script id="boot" type="application/json">${json}</script><div id="root"></div>`)
+}

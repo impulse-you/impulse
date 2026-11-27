@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
+import { startFromPage } from './lib/boot'
 import { SignIn } from './routes/signin'
 import { Profile } from './routes/profile'
 import { GetStarted } from './routes/get-started'
@@ -17,6 +18,8 @@ import { Shortcut } from './routes/shortcut'
 import { WorkspaceShell } from './components/shell'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } })
+// The server sends a signed-in page with its data in it; the app starts from that.
+startFromPage(queryClient)
 
 import { Admin } from './routes/admin'
 import { NotFound } from './routes/not-found'

@@ -6,7 +6,7 @@ import { REPLICA, STARTED_AT } from './replica.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
-import { readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
 import { parseWhatsApp } from './gateway/adapters/whatsapp.ts'
@@ -218,15 +218,30 @@ route('POST', '/api/auth/signout', async (_req, res, ctx) => {
   json(res, 200, { ok: true }, { 'set-cookie': sessionCookie('', 0) })
 })
 
-function publicUser(u: User) {
+/**
+ * A page that was slow to show on someone's device says where the time went (web/src/lib/rum.ts). It goes to
+ * the log, where a slow load can be read back. Numbers and short paths only; anything else is dropped.
+ */
+route('POST', '/api/rum', async (_req, res, ctx) => {
+  res.writeHead(204).end()
+  try {
+    const b = JSON.parse(ctx.raw.slice(0, 4000) || '{}') as Record<string, unknown>
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : '?')
+    const word = (v: unknown, max = 24) => (typeof v === 'string' ? v.replace(/[^\w./…:-]/g, '').slice(0, max) : '?')
+    const calls = (Array.isArray(b.calls) ? b.calls : []).slice(0, 20).map((c: Record<string, unknown>) => `${word(c.path, 60)}@${n(c.start)}+${n(c.ms)}${c.cached === true ? 'c' : ''}`)
+    console.warn(`[rum] ${word(b.path, 60)} shown ${n(b.shown)} ms (first byte ${n(b.ttfb)}, page ${n(b.html)}, ready ${n(b.ready)}; ${word(b.proto)} ${word(b.kind)} net ${word(b.net)} redirects ${n(b.redirects)} data-in-page ${b.hadData === true}) ${ctx.user ? 'signed-in' : 'visitor'} calls: ${calls.join(' ') || 'none'}`)
+  } catch {
+    // An unreadable report is nothing to act on.
+  }
+})
+
+export function publicUser(u: User) {
   return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit }
 }
 
 route('GET', '/api/me', async (_req, res, ctx) => {
-  const u = requireUser(ctx)
-  const ids = await identities.forUser(u.id)
-  const { isAdmin } = await import('./web/admin.ts')
-  json(res, 200, { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: await numbers().catch(() => ({})), ...(isAdmin(u.phone) ? { admin: true } : {}) })
+  const { meData } = await import('./web/boot.ts')
+  json(res, 200, await meData(requireUser(ctx)))
 })
 
 route('POST', '/api/me/profile', async (_req, res, ctx) => {
@@ -304,19 +319,53 @@ const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
   '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv',
 }
-const DIST = join(import.meta.dirname, '..', 'web', 'dist')
+/** Where the built workspace is. Tests point this at a stand-in. */
+const dist = () => process.env.IMPULSE_WEB_DIST ?? join(import.meta.dirname, '..', 'web', 'dist')
 
 async function serveStatic(res: ServerResponse, pathname: string) {
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
-  let file = join(DIST, safe)
-  const isAsset = /\.[a-z0-9]+$/i.test(safe)
-  if (!isAsset || !(await stat(file).catch(() => undefined))?.isFile()) {
-    if (isAsset) return send(res, 404, 'Not found', 'text/plain')
-    file = join(DIST, 'index.html')
-  }
+  const file = join(dist(), safe)
+  if (!(await stat(file).catch(() => undefined))?.isFile()) return send(res, 404, 'Not found', 'text/plain')
   const data = await readFile(file).catch(() => undefined)
-  if (!data) return send(res, 503, 'The workspace has not been built yet (npm run web:build).', 'text/plain')
+  if (!data) return send(res, 404, 'Not found', 'text/plain')
   send(res, 200, data, MIME[extname(file)] ?? 'application/octet-stream', { 'cache-control': safe.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
+}
+
+/** The app's page, read once per build, with the two typefaces every page uses fetched alongside it. */
+let template: { html: string; mtime: number; file: string } | undefined
+async function pageTemplate(): Promise<string | undefined> {
+  const file = join(dist(), 'index.html')
+  const at = (await stat(file).catch(() => undefined))?.mtimeMs
+  if (!at) return undefined
+  if (template?.mtime === at && template.file === file) return template.html
+  let html = await readFile(file, 'utf8')
+  // Without this the browser finds out it needs a typeface only after it has the stylesheet and has laid the
+  // page out, and text is redrawn when the file lands.
+  const fonts = (await readdir(join(dist(), 'assets')).catch(() => [])).filter((f) => /^(geist|newsreader)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
+  html = html.replace('</head>', `${fonts.map((f) => `<link rel="preload" href="/assets/${f}" as="font" type="font/woff2" crossorigin>`).join('')}</head>`)
+  template = { html, mtime: at, file }
+  return html
+}
+
+/**
+ * A page of the app. The server answers what the app would otherwise find out after loading: where a person
+ * should be (signed in or not), and what a signed-in page shows. See web/boot.ts.
+ */
+async function servePage(res: ServerResponse, url: URL, token: string | undefined) {
+  const html = await pageTemplate()
+  if (!html) return send(res, 503, 'The workspace has not been built yet (npm run web:build).', 'text/plain')
+  const { bootFor, embed, isPage, pageRedirect } = await import('./web/boot.ts')
+  const type = 'text/html; charset=utf-8'
+  // An address the app does not have: its own "not found" page, said as such to browsers and crawlers.
+  if (!isPage(url.pathname)) return send(res, 404, html, type, { 'cache-control': 'no-cache' })
+  // If the database cannot be asked, the plain page still goes out and the app asks for itself.
+  const user = token ? await sessionUser(token).catch(() => undefined) : undefined
+  const to = pageRedirect(url, user)
+  if (to) return void res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end()
+  if (!user) return send(res, 200, html, type, { 'cache-control': 'no-cache' })
+  const boot = await bootFor(user, token, url.pathname).catch((err) => void console.error('[page] boot data', String(err).slice(0, 200)))
+  // A page with a person's details in it is never kept by a browser or anything between.
+  send(res, 200, boot ? embed(html, boot) : html, type, { 'cache-control': 'private, no-store' })
 }
 
 // ---- Server ---------------------------------------------------------------
@@ -373,9 +422,25 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
+/** A request slower than this is written to the log, so a slow page can be traced to its cause. */
+const SLOW_MS = Number(process.env.IMPULSE_SLOW_MS) || 1000
+/** An address without the secret part of a link in it, for the log. */
+const plainPath = (pathname: string) => pathname.replace(/^\/(s|c|p|invite|m)\/[^/]+/, '/$1/…').slice(0, 80)
+
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
+  // How long the server took, told to the browser (its developer tools show it) and, when slow, to the log.
+  const t0 = performance.now()
+  const writeHead = res.writeHead
+  res.writeHead = function (this: ServerResponse, ...a: unknown[]) {
+    if (!this.headersSent) this.setHeader('server-timing', `app;dur=${(performance.now() - t0).toFixed(1)}`)
+    return (writeHead as (...x: unknown[]) => ServerResponse).apply(this, a)
+  } as typeof res.writeHead
+  res.once('finish', () => {
+    const ms = performance.now() - t0
+    if (ms >= SLOW_MS) console.warn(`[slow] ${req.method} ${plainPath(url.pathname)} took ${Math.round(ms)} ms (${res.statusCode})`)
+  })
   // Once the edge is the only door (IMPULSE_EDGE_ONLY=1), anything that came round it is refused before any
   // work is done. The host's own health check comes from inside and is let through.
   if (!fromEdge(req.headers) && url.pathname !== '/health') {
@@ -413,7 +478,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       return await r.handler(req, res, ctx)
     }
     if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
-    if (method === 'GET' || method === 'HEAD') return await serveStatic(res, url.pathname)
+    if (method === 'GET' || method === 'HEAD') return /\.[a-z0-9]+$/i.test(url.pathname) ? await serveStatic(res, url.pathname) : await servePage(res, url, token)
     json(res, 405, { error: 'method not allowed' })
   } catch (err) {
     if (res.headersSent) return void console.error('[server]', err)
@@ -455,6 +520,11 @@ export async function start(port = config.port) {
   })
   await new Promise<void>((r) => server.listen(port, r))
   console.log(`[server] listening on :${port} (public ${config.publicUrl})`)
+  // Things the first visitor would otherwise wait for: Impulse's own addresses (asked of the providers), a
+  // database connection, and the page's code.
+  void numbers().catch(() => {})
+  void q('select 1').catch(() => {})
+  void import('./web/boot.ts').catch(() => {})
   let loop: Promise<void> | undefined
   if (process.env.IMPULSE_WORKER !== '0') {
     const { workLoop } = await import('./worker.ts')

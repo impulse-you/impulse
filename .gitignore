@@ -6,3 +6,4 @@ node_modules
 .DS_Store
 web/dist
 .spend-ledger
+scripts/.scratch/

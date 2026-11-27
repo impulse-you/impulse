@@ -16,7 +16,19 @@ pg.types.setTypeParser(1114, (s: string) => new Date(s.replace(' ', 'T') + 'Z'))
 pg.defaults.parseInputDatesAsUTC = true
 
 export function db(): pg.Pool {
-  pool ??= new pg.Pool({ connectionString: need('DATABASE_URL'), max: 10, options: '-c timezone=UTC' })
+  if (pool) return pool
+  // A new connection costs several round trips to the database (about half a second when it is far away), and
+  // the library closes one after ten idle seconds by default: a person opening the app after a pause paid that
+  // on every call. Connections are kept for ten minutes, and probed so a dead one is noticed.
+  pool = new pg.Pool({
+    connectionString: need('DATABASE_URL'),
+    max: Number(process.env.IMPULSE_DB_POOL) || 10,
+    idleTimeoutMillis: 10 * 60_000,
+    keepAlive: true,
+    options: '-c timezone=UTC',
+  })
+  // A connection dropped while idle (the database restarted, the network blinked) must not take the process down.
+  pool.on('error', (err) => console.error('[db] idle connection lost:', String(err.message ?? err).slice(0, 160)))
   return pool
 }
 

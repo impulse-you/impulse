@@ -42,11 +42,17 @@ function signedIn(ctx: Ctx) {
   return ctx.user
 }
 
+/** A person's passkeys, and whether this device has been signed in long enough to add one. */
+export async function passkeyState(userId: string, token: string | undefined) {
+  const [list, age] = await Promise.all([
+    orm().select({ id: passkeys.id, createdAt: passkeys.createdAt }).from(passkeys).where(eq(passkeys.userId, userId)),
+    sessionAgeMs(token),
+  ])
+  return { passkeys: list, canAdd: age >= PASSKEY_AFTER_MS, availableAt: new Date(Date.now() + Math.max(0, PASSKEY_AFTER_MS - age)) }
+}
+
 route('GET', '/api/passkeys', async (_req, res, ctx) => {
-  const u = signedIn(ctx)
-  const list = await orm().select({ id: passkeys.id, createdAt: passkeys.createdAt }).from(passkeys).where(eq(passkeys.userId, u.id))
-  const age = await sessionAgeMs(ctx.token)
-  json(res, 200, { passkeys: list, canAdd: age >= PASSKEY_AFTER_MS, availableAt: new Date(Date.now() + Math.max(0, PASSKEY_AFTER_MS - age)) })
+  json(res, 200, await passkeyState(signedIn(ctx).id, ctx.token))
 })
 
 route('POST', '/api/passkeys/options', async (_req, res, ctx) => {
