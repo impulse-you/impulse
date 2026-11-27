@@ -1,6 +1,8 @@
 // The daily usage allowance (R14.6): each person's model spend per local
-// day, reset at their midnight. Past it, the agent pauses until midnight and
-// says so once; replies to an approval already in flight still go through.
+// day, reset at their midnight. Past it, replies are not stopped but slowed
+// (each waits a couple of minutes) and the person is told once; replies to an
+// approval already in flight still go through at once. Calls have their own
+// allowance, in minutes, with the same reset (see voice/calls.ts).
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { spend } from '../db/schema.ts'

@@ -58,6 +58,8 @@ export const ceilings = {
   callsPerDay: () => num('IMPULSE_CALLS_PER_DAY', 200),
   /** Calls one person may make to Impulse in a day. */
   callsInPerPersonPerDay: () => num('IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 20),
+  /** Minutes of calls one person may have in a day, in and out together. Like the chat allowance, it resets at their midnight. */
+  callMinutesPerDay: () => num('IMPULSE_CALL_MINUTES_PER_DAY', 30),
   /** Longest a phone call may run, in minutes (calls are billed by the minute). */
   callMinutes: () => num('IMPULSE_CALL_MINUTES', 15),
   /** Requests a minute to the web API from one internet address. */

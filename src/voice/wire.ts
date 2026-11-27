@@ -3,14 +3,14 @@
 import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
-import { addMainTools } from '../agent/turn.ts'
-import { STREAM_PATH, callBusiness, callCountries, callPerson, callable, onWhatsAppCall, relay, ringing, streamTwiml } from './calls.ts'
-import { identities, users } from '../db/repo.ts'
+import { addMainTools, afterReply } from '../agent/turn.ts'
+import { STREAM_PATH, callBusiness, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml } from './calls.ts'
+import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
 import { orm } from '../db/pool.ts'
-import { featureAccess } from '../db/schema.ts'
-import { and, eq } from 'drizzle-orm'
+import { featureAccess, messages as messagesTable } from '../db/schema.ts'
+import { and, eq, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
@@ -40,6 +40,9 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   // Only people with an account are put through. Anyone else hears where to start, and it costs a few seconds.
   if (!u || u.status !== 'active') return void res.end('<Response><Say>This number is for people who use Impulse. To get started, visit impulse dot you.</Say><Hangup/></Response>')
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return void res.end('<Response><Reject reason="busy"/></Response>')
+  // The daily calling allowance, like the one for chat: past it they are told when it resets, and can still message.
+  const time = await callTime(u)
+  if (time.over) return void res.end(`<Response><Say>You have used today's ${time.allowance} minutes of calls with Impulse. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message me.</Say><Hangup/></Response>`)
   // The phone network vouches for some caller IDs (full attestation); others can be faked, and such a caller is told nothing private.
   const verified = viaWhatsApp || form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
   res.end(streamTwiml(await ringing(u, from, verified, viaWhatsApp ? 'whatsapp' : 'pstn')))
@@ -69,10 +72,10 @@ async function conciergeOpen(u: User): Promise<boolean> {
 addMainTools((user, state) => [
   {
     name: 'call_person',
-    description: 'Phone the person, only for something urgent that can\'t wait for a text (a flight cancelled an hour before boarding, a fraud alert, someone needs them now). Never for routine updates.',
+    description: 'Phone the person (on WhatsApp when they use it, otherwise their phone number), only for something urgent that can\'t wait for a text (a flight cancelled an hour before boarding, a fraud alert, someone needs them now). Never for routine updates.',
     input_schema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'], additionalProperties: false },
     async run(i) {
-      if (!callable(user.phone)) return `Impulse can't phone their number yet (it can call numbers starting ${callCountries().join(', ')}); send an urgent message instead.`
+      if (!(await canPhone(user))) return `Impulse can't phone them yet (it rings people on WhatsApp once they allow it, or on numbers starting ${callCountries().join(', ')}); send an urgent message instead.`
       return `Calling them (call ${await callPerson(user, String(i.reason))}).`
     },
   },
@@ -90,3 +93,31 @@ addMainTools((user, state) => [
     },
   },
 ])
+
+/**
+ * WhatsApp only lets a business ring someone who has allowed it. Once, after Impulse first answers someone
+ * on WhatsApp, it asks: WhatsApp shows them the choice (always, for a week, or not now) inside the chat.
+ */
+export async function askCallPermission(user: User, channel: string | undefined): Promise<boolean> {
+  const wa = config.whatsapp
+  if (channel !== 'whatsapp' || !wa.token || !wa.phoneNumberId || !process.env.WHATSAPP_SIP_PASSWORD || !process.env.TWILIO_WA_SIP_DOMAIN_SID) return false
+  const to = (await identities.forUser(user.id)).find((i) => i.channel === 'whatsapp' && /^\+\d{7,15}$/.test(i.externalId))?.externalId
+  if (!to) return false
+  const [asked] = await orm().select({ id: messagesTable.id }).from(messagesTable).where(and(eq(messagesTable.userId, user.id), sql`${messagesTable.meta}->>'notice' = 'call_permission'`)).limit(1)
+  if (asked) return false
+  const h = { authorization: `Bearer ${wa.token}`, 'content-type': 'application/json' }
+  // Not if they have already said yes for good, or if WhatsApp would refuse the request (it rations them).
+  const state = (await (await fetch(`https://graph.facebook.com/v23.0/${wa.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: h })).json().catch(() => ({}))) as { permission?: { status?: string }; actions?: Array<{ action_name: string; can_perform_action: boolean }> }
+  if (state.permission?.status === 'permanent' || !state.actions?.find((a) => a.action_name === 'send_call_permission_request')?.can_perform_action) return false
+  const text = 'May I call you on WhatsApp when something is urgent, like a flight change or a reminder you asked for?'
+  const r = await fetch(`https://graph.facebook.com/v23.0/${wa.phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: to.slice(1), type: 'interactive', interactive: { type: 'call_permission_request', action: { name: 'call_permission_request' }, body: { text } } }),
+  })
+  const sent = (await r.json().catch(() => ({}))) as { messages?: Array<{ id: string }> }
+  if (!r.ok || !sent.messages?.[0]) return false
+  await messages.add({ userId: user.id, groupId: null, channel: 'whatsapp', direction: 'out', providerId: sent.messages[0].id, replyTo: null, kind: 'text', body: text, meta: { origin: 'reply', notice: 'call_permission' }, taskId: null })
+  return true
+}
+afterReply((user, channel) => askCallPermission(user, channel).then(() => undefined))

@@ -15,7 +15,8 @@
 // WebSocket to the voice model, and can end the call.
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
-import { and, eq, gt, inArray } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, sql } from 'drizzle-orm'
+import { localMidnight } from '../agent/usage.ts'
 import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { calls } from '../db/schema.ts'
@@ -45,7 +46,30 @@ export function callable(phone: string): boolean {
 }
 
 /** Calls cost by the minute, outside the model allowance, so each person and Impulse as a whole have a daily ceiling. Returns why a call is refused, or nothing. */
-export async function callRefused(userId: string): Promise<string | undefined> {
+/**
+ * The daily calling allowance: how much of today's call time this person has used, in and out together.
+ * It works like the chat allowance and resets at their midnight. Calls that never connected do not count.
+ */
+export async function callTime(u: Pick<User, 'id' | 'timeZone'>, now = new Date()) {
+  const [r] = await orm()
+    .select({ seconds: sql<number>`coalesce(sum(extract(epoch from coalesce(${calls.endedAt}, ${now}::timestamptz) - ${calls.startedAt})), 0)` })
+    .from(calls)
+    .where(and(eq(calls.userId, u.id), gte(calls.startedAt, localMidnight(now, u.timeZone)), inArray(calls.status, ['connected', 'ended', 'done']), sql`(${calls.status} <> 'connected' or ${calls.startedAt} > ${now}::timestamptz - interval '1 hour')`))
+  const used = Math.max(0, Number(r?.seconds ?? 0)) / 60
+  const allowance = ceilings.callMinutesPerDay()
+  return { used, allowance, left: Math.max(0, allowance - used), over: used >= allowance, resetsAt: new Date(localMidnight(now, u.timeZone).getTime() + 24 * 3600_000) }
+}
+
+/** "midnight", or the local time the allowance resets, for saying aloud or in chat. */
+export function resetTime(at: Date, timeZone: string): string {
+  const t = at.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
+  return t === '00:00' ? 'midnight' : t
+}
+
+export async function callRefused(u: Pick<User, 'id' | 'timeZone'>): Promise<string | undefined> {
+  const userId = u.id
+  const t = await callTime(u)
+  if (t.over) return `they have used today's ${t.allowance} minutes of calls, which reset at ${resetTime(t.resetsAt, u.timeZone)}; message them instead`
   if (!(await allow(`call:out:${userId}`, ceilings.callsPerPersonPerDay(), windows.DAY))) return `they have reached today's limit of ${ceilings.callsPerPersonPerDay()} calls`
   if (!(await allow('call:out:all', ceilings.callsPerDay(), windows.DAY))) {
     console.error('[limits] the daily ceiling on outgoing calls was reached; no more are placed today')
@@ -83,6 +107,10 @@ export interface CallPlan {
   finish(transcript: string[]): Promise<void>
   /** Ends the call. Set by whatever carries it (the audio stream, or the voice model's own call). */
   hangup?: () => void
+  /** The longest this call may run, in minutes: the per-call ceiling, or what is left of the person's day if that is less. */
+  maxMinutes?: number
+  /** A line for the transcriber about who is speaking and in what language. */
+  hint?: string
   /** True when Impulse should speak first: the person picked up a call it placed, or rang it. */
   greet?: boolean
 }
@@ -92,7 +120,8 @@ function session(plan: CallPlan) {
     type: 'realtime',
     model: REALTIME_MODEL,
     instructions: plan.instructions,
-    audio: { output: { voice: VOICE }, input: { transcription: { model: 'gpt-4o-transcribe' } } },
+    // The hint keeps the written record in the language actually spoken (short answers were being written down as other languages).
+    audio: { output: { voice: VOICE }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
     tools: plan.tools,
     tool_choice: 'auto',
   }
@@ -105,6 +134,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - For questions about their day, plans, tasks or what you remember, use lookup.
 - For anything that needs doing (book, order, find, remind, email, call someone), check you have understood in one short sentence, then use hand_off. Put the whole request into it, in their own words, with every detail they gave: who, what, when, where, how much. Then say once that you're on it and will text them the result.
 - If something they said is unclear or a detail is missing, ask them now, while you have them on the line.
+- Don't promise a result you can't be sure of. Say you will try, and that you'll text them what happens.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.`
@@ -118,9 +148,10 @@ const PERSON_TOOLS: FnTool[] = [
   { type: 'function', name: 'hand_off', description: 'Give Impulse something to do; the result goes to their chat. The request must stand on its own: everything they asked for, with every name, time, place and amount, close to their own words.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } },
 ]
 
-export function personCallPlan(u: User, callId: string, medium: string, trusted = true): CallPlan {
+export function personCallPlan(u: User, callId: string, medium: string, trusted = true, facts = ''): CallPlan {
   return {
-    instructions: PERSON_CALL(u) + (trusted ? '' : UNVERIFIED_CALLER),
+    instructions: PERSON_CALL(u) + (facts ? `\n- ${facts}` : '') + (trusted ? '' : UNVERIFIED_CALLER),
+    hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.`,
     // A caller who can't be verified gets no way to have private details read out.
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {
@@ -186,7 +217,7 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
   if (!callable(phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
-  const refused = await callRefused(u.id)
+  const refused = await callRefused(u)
   if (refused) throw new Error(`No call was placed: ${refused}.`)
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: phone, purpose: JSON.stringify({ purpose, details, replyTo }), status: 'dialing' }).returning({ id: calls.id })
   const twiml = streamTwiml(c!.id)
@@ -199,22 +230,60 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   return c!.id
 }
 
+const set = (v: string | undefined) => (v && v !== 'REPLACE_ME' ? v : undefined)
+
+/**
+ * How to ring this person on WhatsApp, if that is possible right now: calls over SIP are set up, they have
+ * a WhatsApp number on their account, and WhatsApp says they currently allow Impulse to call them.
+ */
+export async function whatsappRoute(u: User): Promise<{ to: string; from: string; password: string } | undefined> {
+  const password = set(process.env.WHATSAPP_SIP_PASSWORD)
+  if (!password || !set(process.env.TWILIO_WA_SIP_DOMAIN_SID) || !config.whatsapp.token || !config.whatsapp.phoneNumberId) return undefined
+  const { identities } = await import('../db/repo.ts')
+  const to = (await identities.forUser(u.id)).find((i) => i.channel === 'whatsapp' && /^\+\d{7,15}$/.test(i.externalId))?.externalId
+  if (!to) return undefined
+  const from = set(process.env.WHATSAPP_DISPLAY_NUMBER) ?? (await (await import('../gateway/numbers.ts')).numbers().catch(() => ({} as { whatsapp?: string }))).whatsapp
+  if (!from) return undefined
+  // WhatsApp only lets a business ring someone who has allowed it; asking first avoids a call that would be refused.
+  const r = await fetch(`https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: { authorization: `Bearer ${config.whatsapp.token}` } }).catch(() => undefined)
+  const d = r?.ok ? ((await r.json()) as { actions?: Array<{ action_name: string; can_perform_action: boolean }> }) : undefined
+  if (!d?.actions?.find((a) => a.action_name === 'start_call')?.can_perform_action) return undefined
+  return { to, from, password }
+}
+
+/** Whether Impulse can ring this person at all: on WhatsApp, or on a phone number in a country it dials. */
+export const canPhone = async (u: User) => callable(u.phone) || !!(await whatsappRoute(u))
+
 /** Impulse phones the person, only for something urgent (R9.8). */
 export async function callPerson(u: User, reason: string): Promise<string> {
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
-  if (!callable(u.phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
-  const refused = await callRefused(u.id)
+  // On WhatsApp when they use it and allow it: it rings where they already talk to Impulse, in any country, at no cost to them.
+  const wa = await whatsappRoute(u)
+  if (!wa && !callable(u.phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
+  const refused = await callRefused(u)
   if (refused) throw new Error(`No call was placed: ${refused}.`)
-  const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: u.phone, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
-  const twiml = streamTwiml(c!.id)
-  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
-    method: 'POST',
-    headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: u.phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit() }),
-  })
-  if (!r.ok) throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
-  return c!.id
+  const dial = async (medium: 'whatsapp' | 'pstn', peer: string, to: Record<string, string>) => {
+    const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'out', peer, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
+      method: 'POST',
+      headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ ...to, Twiml: streamTwiml(c!.id), TimeLimit: timeLimit() }),
+    })
+    if (r.ok) return c!.id
+    await orm().update(calls).set({ status: 'failed', endedAt: new Date() }).where(eq(calls.id, c!.id))
+    throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  }
+  if (wa) {
+    try {
+      // Meta takes the call from our number at our SIP address, with the password it issued, and only with encrypted audio.
+      return await dial('whatsapp', wa.to, { To: `sip:${wa.to}@wa.meta.vc;transport=tls;secure=true`, From: wa.from, SipAuthUsername: wa.from.replace(/\D/g, ''), SipAuthPassword: wa.password })
+    } catch (err) {
+      if (!callable(u.phone)) throw err
+      console.warn('[voice] WhatsApp call could not be placed; trying their phone number.', String(err).slice(0, 160))
+    }
+  }
+  return dial('pstn', u.phone, { To: u.phone, From: t.from })
 }
 
 // ---- The voice model --------------------------------------------------------
@@ -265,10 +334,11 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
     send({ type: 'response.create' })
   })
   // A call is billed by the minute, so none runs for ever: it is ended at the ceiling.
+  const minutes = plan.maxMinutes ?? ceilings.callMinutes()
   const cap = setTimeout(() => {
-    console.warn(`[voice] a call reached ${ceilings.callMinutes()} minutes and was ended`)
+    console.warn(`[voice] a call reached its limit of ${minutes} minutes and was ended`)
     plan.hangup?.()
-  }, ceilings.callMinutes() * 60_000)
+  }, minutes * 60_000)
   cap.unref?.()
   return new Promise((resolve) => {
     let ended = false
@@ -319,15 +389,22 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean }
+  const medium = c.medium === 'whatsapp' ? 'WhatsApp' : 'phone'
+  // No call outlasts the per-call ceiling, or what is left of the person's calling time today.
+  const maxMinutes = Math.min(ceilings.callMinutes(), Math.max(1, (await callTime(u)).left))
+  // What the voice may truthfully say about their accounts ("you already have my email").
+  const { connectedProviders } = await import('../connect/oauth.ts')
+  const has = [...(await connectedProviders(u.id))]
+  const facts = has.length ? `Accounts they have connected to Impulse: ${has.join(', ')}.` : 'They have not connected any account to Impulse yet, so it cannot see their email or calendar. If something needs those, say so and offer to send the link to connect them.'
   // They rang us: answer like a person picking up.
-  if (c.direction === 'in') return { ...personCallPlan(u, c.id, c.medium === 'whatsapp' ? 'WhatsApp' : 'phone', p.verified === true), greet: true }
+  if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, facts), greet: true, maxMinutes }
   // We rang them about something urgent: say why, first.
   if (p.person) {
-    const plan = personCallPlan(u, c.id, 'phone')
-    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. Say that first, briefly.`, greet: true }
+    const plan = personCallPlan(u, c.id, medium, true, facts)
+    return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. Say that first, briefly.`, greet: true, maxMinutes }
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
-  return conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null)
+  return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null), { maxMinutes })
 }
 
 /** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
