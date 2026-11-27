@@ -181,6 +181,8 @@ test('text-pumping fraud is stopped by its pattern, not by a ceiling on sign-ups
   process.env.IMPULSE_CODES_PER_BLOCK_PER_DAY = '1000'
   try {
     for (let i = 0; i < 20; i++) assert.equal(await codeRefused(`192.0.2.${i}`, `+2126${String(10000000 + i * 104729).slice(-8)}`), undefined)
+    assert.equal(await codeRefused('192.0.2.201', '+212698765432'), undefined, 'just sent: nobody has had time to enter them, so nothing is paused yet')
+    await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key LIKE 'code:fresh:%'`) // two minutes later
     assert.equal((await codeRefused('192.0.2.200', '+212612345678'))?.status, 503, 'twenty sent to +212, none entered: paused')
     // India, same volume, but people enter their codes.
     for (let i = 0; i < 20; i++) {
@@ -206,5 +208,64 @@ test('limits count a whole IPv6 connection, not each of its addresses', async ()
   assert.equal(network('::ffff:203.0.113.9'), '203.0.113.9')
   assert.equal(network(''), '')
   assert.equal(clientAddress({ 'x-real-ip': '2405:201:2020:b8d1:aaaa:bbbb:cccc:dddd' }), '2405:201:2020:b8d1::/64')
+})
+
+test('a script looping through phone numbers from one browser is stopped; a person signing in is not', opts, async () => {
+  const { codeRefused, codeEnteredBy, newAccountRefused, newAccountCounted } = await import('../src/safety/limits.ts')
+  const { newDevice, readDevice } = await import('../src/safety/device.ts')
+  const { setChannels } = await import('../src/gateway/channels.ts')
+  setChannels({ get: () => undefined })
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%' OR key LIKE 'acct:%' OR key LIKE 'alert:%'`)
+  const dev = (id: string, ageMs = 60_000) => ({ id, ageMs })
+  const num = (i: number) => `+9198${String(10000000 + i * 7919).slice(-8)}`
+  const status = async (addr: string, phone: string, d: { id: string; ageMs: number } | null) => (await codeRefused(addr, phone, d))?.status ?? 200
+
+  // The cookie: ours is read back, anyone else's is not.
+  const value = newDevice(1_000_000_000_000)!
+  assert.deepEqual(Object.keys(readDevice(value, 1_000_000_005_000)!), ['id', 'ageMs'])
+  assert.equal(readDevice(value, 1_000_000_005_000)!.ageMs, 5000)
+  assert.equal(readDevice(value.slice(0, -2) + 'xx'), undefined, 'a forged signature')
+  assert.equal(readDevice('made.1700000000.up'), undefined)
+  assert.equal(readDevice(undefined), undefined)
+
+  // A person: their own number, a resend, then a mistyped number corrected. All fine.
+  assert.deepEqual([await status('198.51.100.1', num(1), dev('person')), await status('198.51.100.1', num(1), dev('person')), await status('198.51.100.1', num(2), dev('person'))], [200, 200, 200])
+
+  // Too quick to be a person: the page was loaded under two seconds ago.
+  assert.equal(await status('198.51.100.2', num(10), dev('quick', 300)), 429)
+  assert.equal(await status('198.51.100.2', num(10), dev('quick', 2500)), 200)
+
+  // The loop: one browser, number after number. The fifth different number is refused, and so is every one after.
+  const loop: number[] = []
+  for (let i = 0; i < 7; i++) loop.push(await status(`198.51.101.${i}`, num(100 + i), dev('looper')))
+  assert.deepEqual(loop, [200, 200, 200, 200, 429, 429, 429], 'changing network each time does not help')
+  assert.equal(await status('198.51.101.9', num(100), dev('looper')), 200, 'a number it already asked for is not a new one')
+
+  // The loop that throws its cookie away: a few an hour per network, then nothing.
+  const bare: number[] = []
+  for (let i = 0; i < 7; i++) bare.push(await status('198.51.102.1', num(200 + i), null))
+  assert.deepEqual(bare, [200, 200, 200, 200, 200, 429, 429])
+
+  // The loop that takes a fresh cookie each time, from one network: its codes are never entered, so the network is paused.
+  const fresh: number[] = []
+  for (let i = 0; i < 12; i++) fresh.push(await status('198.51.103.1', num(300 + i), dev(`fresh${i}`)))
+  assert.equal(await status('198.51.103.1', num(312), dev('fresh12')), 200, 'a crowd arriving in the same minute is not mistaken for a script')
+  await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key LIKE 'code:net:fresh:%'`) // two minutes later, none entered
+  for (let i = 13; i < 15; i++) fresh.push(await status('198.51.103.1', num(300 + i), dev(`fresh${i}`)))
+  assert.deepEqual([fresh.slice(0, 12).every((x) => x === 200), fresh[12], fresh[13]], [true, 429, 429])
+  // A network shared by many real people asks for as many, and they enter their codes: it is not paused.
+  for (let i = 0; i < 14; i++) {
+    assert.equal(await status('198.51.104.1', num(400 + i), dev(`real${i}`)), 200, `real person ${i}`)
+    if (i % 2 === 0) await codeEnteredBy('198.51.104.1', `real${i}`)
+  }
+  await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key LIKE 'code:net:fresh:%'`)
+  assert.equal(await status('198.51.104.1', num(420), dev('real20')), 200, 'and still not paused once those codes are old')
+
+  // Accounts: a browser makes one or two, not a farm.
+  assert.equal(await newAccountRefused('198.51.105.1', 'farm'), false)
+  for (let i = 0; i < 3; i++) await newAccountCounted('198.51.105.1', 'farm')
+  assert.equal(await newAccountRefused('198.51.105.1', 'farm'), true)
+  assert.equal(await newAccountRefused('198.51.105.1', 'someone-else'), false, 'another browser on the same network is unaffected')
+  await q(`DELETE FROM limits WHERE key LIKE 'code:%' OR key LIKE 'acct:%'`)
 })
 
