@@ -1,0 +1,154 @@
+// The rule that matters most: nothing is bought without the person's yes.
+// The task worker's purchase tools run against a real page in Chromium and
+// the real database, so what is checked is whether the pay button was
+// actually pressed, not what a tool said.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { taskTools } from '../src/agent/task.ts'
+import { ON_ITS_OWN } from '../src/agent/policy.ts'
+import type { BrowserSession } from '../src/agent/browser.ts'
+import { identities, questions, tasks, users, type Task, type User } from '../src/db/repo.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { FakeChannel } from '../src/gateway/fake.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+import '../src/routes.ts'
+
+const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
+const opts = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : exe ? false : 'no local Chromium' }
+const wa = new FakeChannel('whatsapp')
+const PHONE = '+12025550183'
+let browser: Browser
+let page: Page
+
+const CHECKOUT = `<html><head><title>Checkout</title></head><body>
+  <p>2 × Cream wafers. Total ₹55</p>
+  <button id="pay" onclick="window.n=(window.n||0)+1; document.title='ORDERED '+window.n">Place order</button>
+</body></html>`
+
+before(async () => {
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  if (!exe) return
+  browser = await chromium.launch({ executablePath: exe, headless: true })
+  page = await browser.newPage()
+})
+beforeEach(async () => {
+  if (!hasDb || !exe) return
+  await wipe()
+  wa.sent.length = 0
+  process.env.IMPULSE_LIMITS = '0'
+  // A fresh document each time, so one test's presses are not counted in the next.
+  await page.goto('about:blank')
+  await page.setContent(CHECKOUT)
+})
+after(async () => {
+  await browser?.close()
+  setChannels(undefined)
+  if (hasDb) await closeDb()
+})
+
+async function setup(o: { instructions?: string; autopayLimit?: number } = {}) {
+  const u = await users.create(PHONE, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'buy1@mail.impulse.you' })
+  await identities.upsert(u.id, 'whatsapp', PHONE)
+  await q(`UPDATE users SET last_user_msg_at = now(), name = 'Sam Rao', autopay_limit = $2 WHERE id = $1`, [u.id, o.autopayLimit ?? 0])
+  const user = (await users.byId(u.id))!
+  const task = await tasks.create(user.id, 'Order wafers', 'in-1', 'whatsapp', o.instructions ?? 'Order 2 packs of cream wafers from QuickMart.')
+  return { user, task, ...(await toolsFor(user, task)) }
+}
+async function toolsFor(user: User, task: Task) {
+  const state = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  const tools = Object.fromEntries((await taskTools(user, task, session, state)).map((t) => [t.name, t]))
+  return { tools, state }
+}
+const approvalId = (out: unknown) => String(out).match(/Approval(?: id)? ([0-9a-f-]{36})/)?.[1] ?? ''
+const order = { item: '2 × Cream wafers 52 g', seller: 'QuickMart', total: '₹55 incl. delivery', payment: 'saved_at_merchant' }
+const press = { target: '#pay' }
+
+test('nothing is bought until the person says yes; a yes works once, for its own purchase only', opts, async () => {
+  const { user, task, tools, state } = await setup()
+  await assert.rejects(tools.place_order!.run({ approval_id: '00000000-0000-4000-8000-000000000000', ...press }), /No such approval for this task/)
+  await assert.rejects(tools.browser_click!.run(press), /request_purchase_approval/, 'the pay button cannot be clicked the ordinary way either')
+
+  const asked = approvalId(await tools.request_purchase_approval!.run(order))
+  assert.ok(asked, 'an approval was requested')
+  assert.equal(state.stop, true, 'the task stops and waits')
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order:\n2 × Cream wafers 52 g\nFrom: QuickMart\nTotal: ₹55 incl\. delivery\n\n.*card saved in your account.*Reply 👍 to go ahead\.$/, 'they are shown the item, the seller and the total')
+  const [t] = await q<{ status: string; waiting_for: string }>(`SELECT status, waiting_for FROM tasks WHERE id = $1`, [task.id])
+  assert.deepEqual([t!.status, t!.waiting_for], ['waiting_on_user', 'approval of 2 × Cream wafers 52 g from QuickMart, total ₹55 incl. delivery'])
+
+  await assert.rejects(tools.place_order!.run({ approval_id: asked, ...press }), /has not approved this purchase/, 'not before they answer')
+  await questions.answer(asked, false)
+  await assert.rejects(tools.place_order!.run({ approval_id: asked, ...press }), /has not approved this purchase/, 'and not after a no')
+  assert.equal(await page.title(), 'Checkout', 'the button was never pressed')
+
+  const again = approvalId(await tools.request_purchase_approval!.run(order))
+  await questions.answer(again, true)
+  await tools.place_order!.run({ approval_id: again, ...press })
+  assert.equal(await page.title(), 'ORDERED 1')
+  assert.equal(state.ordered, true)
+  await assert.rejects(tools.place_order!.run({ approval_id: again, ...press }), /already used\. A new purchase needs a new approval/)
+  assert.equal(await page.title(), 'ORDERED 1', 'one yes buys once')
+
+  const other = await tasks.create(user.id, 'Another order', 'in-2', 'whatsapp', 'Order milk.')
+  const theirs = await questions.add({ userId: user.id, taskId: other.id, messageId: '', threadKey: '', text: 'Milk', kind: 'purchase', meta: {} })
+  await questions.answer(theirs, true)
+  await assert.rejects(tools.place_order!.run({ approval_id: theirs, ...press }), /No such approval for this task/, 'a yes to something else does not count')
+  const chat = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: 'Book it?', kind: 'yes_no', meta: {} })
+  await questions.answer(chat, true)
+  await assert.rejects(tools.place_order!.run({ approval_id: chat, ...press }), /No such approval for this task/, 'nor does a yes to an ordinary question')
+  assert.equal(await page.title(), 'ORDERED 1')
+})
+
+test('paying with a card from the vault asks through a private link, and no card detail appears in chat', opts, async () => {
+  const { tools } = await setup()
+  await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: 'card-123' })
+  const said = wa.transcript(PHONE).at(-1)!
+  assert.match(said, /^Ready to order:\n2 × Cream wafers 52 g\nFrom: QuickMart\nTotal: ₹55 incl\. delivery\n\nTo pay with your saved card, confirm here with the card's CVV \(and your bank's code if it asks\): https?:\/\/\S+\/s\/[\w-]+$/)
+  assert.doesNotMatch(said, /card-123|\b\d{12,19}\b/, 'neither the card nor its vault id is shown')
+})
+
+test('paying on delivery still asks first', opts, async () => {
+  const { tools, state } = await setup()
+  await tools.request_purchase_approval!.run({ ...order, payment: 'cash_on_delivery' })
+  assert.match(wa.transcript(PHONE).at(-1)!, /Paying cash or UPI on delivery\. Reply 👍 to place it\.$/)
+  assert.equal(state.stop, true)
+})
+
+test('within the limit they set, a prepaid wallet pays without asking, and they are told', opts, async () => {
+  const { tools, state } = await setup({ autopayLimit: 500 })
+  const out = await tools.request_purchase_approval!.run({ ...order, payment: 'merchant_wallet' })
+  assert.match(String(out), /Approved without asking: within their limit for prepaid balances/)
+  assert.equal(state.stop, false, 'the task carries on')
+  assert.equal(wa.transcript(PHONE).at(-1), 'Paying ₹55 incl. delivery from your QuickMart wallet for 2 × Cream wafers 52 g, within your no-ask limit.')
+  await tools.place_order!.run({ approval_id: approvalId(out), ...press })
+  assert.equal(await page.title(), 'ORDERED 1')
+})
+
+test('over that limit, or with a card, the same person is asked', opts, async () => {
+  const { tools, state } = await setup({ autopayLimit: 50 })
+  assert.match(String(await tools.request_purchase_approval!.run({ ...order, payment: 'merchant_wallet' })), /requested/)
+  assert.equal(state.stop, true)
+  assert.match(wa.transcript(PHONE).at(-1)!, /I'll pay from your wallet balance on the site\. Reply 👍 to go ahead\.$/)
+  const b = await setup2({ autopayLimit: 5000 })
+  assert.match(String(await b.tools.request_purchase_approval!.run({ ...order, payment: 'saved_at_merchant' })), /requested/, 'a card always asks, whatever the limit')
+})
+/** A second person, for a second case in one test. */
+async function setup2(o: { autopayLimit: number }) {
+  const u = await users.create('+12025550184', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'buy2@mail.impulse.you' })
+  await identities.upsert(u.id, 'whatsapp', '+12025550184')
+  await q(`UPDATE users SET last_user_msg_at = now(), autopay_limit = $2 WHERE id = $1`, [u.id, o.autopayLimit])
+  const user = (await users.byId(u.id))!
+  return toolsFor(user, await tasks.create(user.id, 'Order', 'in-9', 'whatsapp', 'Order wafers.'))
+}
+
+test('a task Impulse started on its own never pays without asking, even from a wallet within the limit', opts, async () => {
+  const { tools, state } = await setup({ autopayLimit: 500, instructions: `Renew the parking permit, due today.\n\n${ON_ITS_OWN}` })
+  const out = await tools.request_purchase_approval!.run({ ...order, payment: 'merchant_wallet' })
+  assert.match(String(out), /Approval [0-9a-f-]{36} requested/)
+  assert.equal(state.stop, true, 'it stops and waits for a yes')
+  await assert.rejects(tools.place_order!.run({ approval_id: approvalId(out), ...press }), /has not approved this purchase/)
+  assert.equal(await page.title(), 'Checkout')
+})
