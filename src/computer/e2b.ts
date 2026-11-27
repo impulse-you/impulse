@@ -75,6 +75,37 @@ export function parseExit(stdout: string): Exit {
   return { alive, ...(country ? { country } : {}), ...(timeZone ? { timeZone } : {}), ...(ip ? { ip } : {}) }
 }
 
+/** The country a proxy username asks for ("…-country-in-…"), as two capital letters. */
+export const countryOfProxy = (username: string | undefined): string | undefined => username?.match(/-country-([a-z]{2})-/i)?.[1]?.toUpperCase()
+
+/**
+ * A country as the two-letter code the proxy takes, or undefined if it is not one. "UK" is accepted for GB.
+ * A code the proxy does not know leaves the sandbox with no internet at all, so nothing unchecked goes to it.
+ */
+export function countryCode(input: string | null | undefined): string | undefined {
+  const c = String(input ?? '').trim().toUpperCase()
+  const code = c === 'UK' ? 'GB' : c
+  if (!/^[A-Z]{2}$/.test(code)) return undefined
+  try {
+    const name = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(code)
+    return name && name !== 'Unknown Region' ? code : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** What moving a browser to another address came to. */
+export interface Move {
+  moved: boolean
+  /** Where the browser goes online from now (two letters), when known. */
+  country?: string
+  /** Why it did not move, for the person reading the task's notes. */
+  why?: string
+}
+
+const within = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(`${what} took longer than ${ms / 1000} s`)), ms).unref())])
+
 // Restarts Chrome on the same profile (its start loop brings it back): open connections end with it.
 const RESTART_CHROME = `pkill -TERM -f -- '[-]-user-data-dir=${PROFILE_DIR}'; true`
 // Puts the policy in place if it is missing or different, and then restarts Chrome (its start loop brings it
@@ -146,6 +177,8 @@ export interface SandboxApi {
   fork(sandboxId: string, opts: Record<string, unknown>): Promise<Array<SandboxLike | Error>>
   /** Replaces a running sandbox's outgoing proxy, with no restart. */
   setProxy(sandboxId: string, proxy: EgressProxy): Promise<void>
+  /** The username of the proxy a sandbox goes online through now, if any. */
+  proxyOf(sandboxId: string): Promise<string | undefined>
 }
 
 /**
@@ -211,6 +244,8 @@ export interface E2BMachinesOptions {
   api?: SandboxApi
   resolveCdp?: typeof resolveCdp
   now?: () => number
+  /** Waits between polls; tests pass one that does not wait. */
+  sleep?: (ms: number) => Promise<void>
   /** The SOCKS5 proxy a user's sandboxes leave through (an address in their country). */
   /**
    * The proxy a user's sandboxes leave through: from `country` (a two-letter code) when given, else from the
@@ -228,11 +263,18 @@ export interface BrowserLease {
   /** The primary keeps what it learns (new logins); a fork does not. */
   primary: boolean
   cdp: CdpEndpoint
-  /** Moves this browser to a different address, in `country` (two-letter code) or else the user's own,
-   *  restarting Chrome (sign-ins kept), and updates `cdp`, so callers must reconnect. False when there is no proxy. */
-  freshAddress(country?: string): Promise<boolean>
+  /** Where the browser goes online from now, and the person's own country (two letters), when known. */
+  country?: string
+  home?: string
+  /**
+   * Moves this browser to a different address, in `country` (two letters) or else where it is now. Chrome
+   * restarts (sign-ins kept) and `cdp` changes, so callers must reconnect.
+   */
+  freshAddress(country?: string): Promise<Move>
   /** Checks that the address still works, replacing it if it is dead. True when it was replaced. */
   checkAddress(): Promise<boolean>
+  /** Looks up Chrome's DevTools address again, after Chrome restarted by itself (a crash). */
+  refresh(): Promise<void>
   /** Ends the lease: exports and pauses the primary, or destroys a fork. Safe to call twice. */
   release(): Promise<void>
 }
@@ -249,6 +291,7 @@ function e2bApi(apiKey: string): SandboxApi {
     fork: (id, opts) => Sandbox.fork(id, { apiKey, ...opts }) as Promise<Array<SandboxLike | Error>>,
     // The update replaces the sandbox's whole egress configuration; ours is only the proxy.
     setProxy: (id, proxy) => Sandbox.updateNetwork(id, { egressProxy: proxy }, { apiKey }),
+    proxyOf: async (id) => ((await Sandbox.getInfo(id, { apiKey })) as { network?: { egressProxy?: { username?: string } } }).network?.egressProxy?.username,
   }
 }
 
@@ -279,9 +322,8 @@ export class E2BMachines {
   private readonly resolve: typeof resolveCdp
   private readonly cookies: CookieJar
   private readonly egress: ((userId: string, fresh?: string, country?: string) => Promise<EgressProxy | undefined>) | undefined
-  /** Browsers moved to a country other than their user's, by sandbox id: the next lease starts back home. */
-  private readonly abroad = new Set<string>()
   private readonly now: () => number
+  private readonly sleep: (ms: number) => Promise<void>
   private readonly warn: (message: string, err: unknown) => void
   /** Users whose primary browser is leased by this process right now. */
   private readonly heldPrimaries = new Set<string>()
@@ -306,6 +348,7 @@ export class E2BMachines {
     this.cookies = opts.cookies ?? devtoolsCookies
     this.egress = opts.egress
     this.now = opts.now ?? Date.now
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.warn = opts.warn ?? ((m, e) => console.warn(`[impulse:e2b] ${m}:`, e instanceof Error ? e.message : e))
   }
 
@@ -382,15 +425,13 @@ export class E2BMachines {
    * releasing pauses the sandbox, which would freeze a second holder's task.
    * Parallel work takes forks instead.
    */
-  async browser(userId: string): Promise<BrowserLease> {
+  async browser(userId: string, opts: { keepCountry?: boolean } = {}): Promise<BrowserLease> {
     if (this.heldPrimaries.has(userId)) {
       throw new Error(`the browser of ${userId} is already leased; use forkBrowsers for parallel work`)
     }
     this.heldPrimaries.add(userId)
     try {
       const sbx = await this.ensure(userId, 'browser')
-      await this.keepTrafficOnProxy(sbx)
-      await this.workingAddress(userId, sbx)
       const lease = await this.lease(sbx, true, userId, async () => {
         try {
           await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
@@ -399,12 +440,39 @@ export class E2BMachines {
           this.heldPrimaries.delete(userId)
         }
       })
-      // A browser left in another country by an earlier task starts this one back in the user's own.
-      if (this.abroad.has(sbx.sandboxId)) await lease.freshAddress().catch((err) => this.warn('could not bring the browser home', err))
+      await this.settle(userId, sbx, lease, opts.keepCountry === true)
       return lease
     } catch (err) {
       this.heldPrimaries.delete(userId)
       throw err
+    }
+  }
+
+  /**
+   * Gets a leased browser ready: nothing leaks around the proxy, it is in the right country, and its address
+   * works. A new task starts in the person's own country, wherever the last one left the browser. A task that
+   * is being resumed stays where it was (`keepCountry`): it may be half-way through a checkout abroad, and
+   * moving would also restart Chrome and lose the page it is waiting on.
+   *
+   * Where the browser is, is read from the sandbox itself, so it survives a restart of this process.
+   */
+  private async settle(userId: string, sbx: SandboxLike, lease: BrowserLease, keepCountry: boolean): Promise<void> {
+    if (!this.egress) return
+    try {
+      await this.keepTrafficOnProxy(sbx, lease)
+      const home = countryOfProxy((await this.egress(userId))?.username)
+      const now = countryOfProxy(await this.api.proxyOf(sbx.sandboxId).catch(() => undefined))
+      lease.home = home
+      lease.country = now ?? home
+      if (!keepCountry && home && now && now !== home) {
+        const back = await lease.freshAddress(home)
+        if (!back.moved) this.warn(`could not bring the browser of ${userId} home from ${now}`, new Error(back.why ?? 'unknown'))
+        return
+      }
+      await this.workingAddress(userId, sbx, lease.country)
+    } catch (err) {
+      // Never a reason to fail the lease: the task finds out soon enough if the browser cannot load a page.
+      this.warn(`could not settle the browser of ${userId}`, err)
     }
   }
 
@@ -428,11 +496,13 @@ export class E2BMachines {
         continue
       }
       if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken)
-      await this.workingAddress(userId, r).catch((err) => this.warn('could not check a fork\'s address', err))
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
-        leases.push(await this.lease(r, false, userId, async () => (done(), await r.kill(), undefined)))
+        const lease = await this.lease(r, false, userId, async () => (done(), await r.kill(), undefined))
+        // A fork copies the primary as it is, which may be abroad in the middle of another task.
+        await this.settle(userId, r, lease, false)
+        leases.push(lease)
       } catch (err) {
         done()
         await r.kill().catch(() => {})
@@ -537,32 +607,56 @@ export class E2BMachines {
   }
 
   /** Makes sure the browser's Chrome sends nothing around the proxy (see CHROME_POLICY). */
-  private async keepTrafficOnProxy(sbx: SandboxLike): Promise<void> {
-    if (!this.egress) return
-    const r = (await sbx.commands.run(POLICY_CMD, { user: 'root', timeoutMs: 30_000 }).catch((err) => (this.warn('could not set the browser policy', err), undefined))) as RunResult | undefined
-    // A restarted Chrome needs a moment before DevTools answers; the lease waits for it.
-    if (r && r.exitCode !== 0) this.warn('could not set the browser policy', new Error(r.stderr.trim()))
+  private async keepTrafficOnProxy(sbx: SandboxLike, lease: BrowserLease): Promise<void> {
+    const has = (await sbx.commands.run(`cat ${POLICY_FILE} 2>/dev/null; true`, { timeoutMs: 15_000 }).catch(() => undefined)) as RunResult | undefined
+    if (has?.stdout.trim() === CHROME_POLICY) return
+    // The policy takes effect when Chrome starts, so Chrome is restarted once, with its cookies carried over.
+    lease.cdp = await this.restartChrome(sbx, lease.cdp, POLICY_CMD)
   }
 
   /**
-   * Moves a running browser to a different address in the user's country, without a restart: for a site
-   * that keeps failing from the current one. The browser's sign-ins are untouched.
+   * Restarts Chrome on the same profile (its start loop brings it back), after running `first` as root.
+   * Chrome writes cookies to disk only now and then, so the live ones are read before and put back after:
+   * every sign-in stays. Returns Chrome's new DevTools address.
    */
-  async freshAddress(userId: string, sbx: SandboxLike, cdp: CdpEndpoint, country?: string): Promise<CdpEndpoint | undefined> {
-    const proxy = await this.egress?.(userId, this.now().toString(36), country)
-    if (!proxy) return undefined
-    // Chrome keeps its open connections, which would still go through the old address, so it is restarted on
-    // the same profile. Chrome writes cookies to disk only now and then, so the live ones are carried across
-    // the restart: every sign-in stays. DevTools comes back at a new address.
-    const cookies = await this.cookies.read(cdp)
-    await this.api.setProxy(sbx.sandboxId, proxy)
-    await sbx.commands.run(RESTART_CHROME, { user: 'root', timeoutMs: 30_000 })
+  private async restartChrome(sbx: SandboxLike, cdp: CdpEndpoint, first = 'true'): Promise<CdpEndpoint> {
+    const cookies = await within(this.cookies.read(cdp), 20_000, 'reading the cookies').catch((err) => (this.warn('could not carry cookies across a browser restart', err), undefined))
+    await sbx.commands.run(`${first}; ${RESTART_CHROME}`, { user: 'root', timeoutMs: 30_000 })
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-    const next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
-    await this.cookies.write(next, cookies)
-    if (country) this.abroad.add(sbx.sandboxId)
-    else this.abroad.delete(sbx.sandboxId)
+    // The old Chrome takes a moment to go: wait for a DevTools address that is not the old one.
+    let next = cdp
+    for (let i = 0; i < 60; i++) {
+      next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+      if (next.wsEndpoint !== cdp.wsEndpoint) break
+      await this.sleep(500)
+    }
+    if (cookies?.length) await within(this.cookies.write(next, cookies), 20_000, 'restoring the cookies').catch((err) => this.warn('could not put cookies back after a browser restart', err))
     return next
+  }
+
+  /**
+   * Moves a running browser to a different address: in `country` (two letters), or a fresh one where it is.
+   * The address is checked before the browser is moved onto it; if none can be had there, the browser stays
+   * online where it was. Chrome restarts so that no open connection stays on the old address; sign-ins are kept.
+   */
+  async freshAddress(userId: string, sbx: SandboxLike, lease: BrowserLease, country?: string): Promise<Move> {
+    if (!this.egress) return { moved: false, why: 'there is no proxy to change' }
+    const to = country === undefined ? lease.country : countryCode(country)
+    if (country !== undefined && !to) return { moved: false, ...(lease.country ? { country: lease.country } : {}), why: `"${country}" is not a country code` }
+    const fresh = this.now().toString(36)
+    const proxy = await this.egress(userId, fresh, to)
+    if (!proxy) return { moved: false, why: 'there is no proxy to change' }
+    await this.api.setProxy(sbx.sandboxId, proxy)
+    const exit = await this.workingAddress(userId, sbx, to)
+    if (exit && (!exit.alive || (to && exit.country && exit.country !== to))) {
+      // Nothing usable there. Go back online where the browser was, on a fresh address.
+      const back = await this.egress(userId, `${fresh}b`, lease.country)
+      if (back) await this.api.setProxy(sbx.sandboxId, back)
+      return { moved: false, ...(lease.country ? { country: lease.country } : {}), why: `no working address could be had in ${to ?? 'that country'}` }
+    }
+    lease.cdp = await this.restartChrome(sbx, lease.cdp)
+    if (to) lease.country = to
+    return { moved: true, ...(lease.country ? { country: lease.country } : {}) }
   }
 
   private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>): Promise<BrowserLease> {
@@ -579,16 +673,14 @@ export class E2BMachines {
       sandboxId: sbx.sandboxId,
       primary,
       cdp,
-      freshAddress: async (country?: string) => {
-        const next = await this.freshAddress(userId, sbx, lease.cdp, country)
-        if (!next) return false
-        lease.cdp = next
-        return true
-      },
+      freshAddress: (country?: string) => this.freshAddress(userId, sbx, lease, country),
       checkAddress: async () => {
         const before = this.moves.get(sbx.sandboxId) ?? 0
-        await this.workingAddress(userId, sbx)
+        await this.workingAddress(userId, sbx, lease.country)
         return (this.moves.get(sbx.sandboxId) ?? 0) > before
+      },
+      refresh: async () => {
+        lease.cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
       },
       release: async () => {
         if (released) return
