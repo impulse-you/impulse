@@ -20,6 +20,11 @@ function anthropic(): Anthropic {
   return client
 }
 
+/** Tests hand in a scripted client here, so they exercise the real loop and tools without calling the API. */
+export function setModelClient(c: unknown) {
+  client = c as Anthropic | undefined
+}
+
 /** US$ per million tokens: input, output, cache read, cache write (5 min). */
 const PRICES: Record<string, [number, number, number, number]> = {
   'claude-opus-5-5': [4, 20, 0.2, 5],
