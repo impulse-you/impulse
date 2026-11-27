@@ -143,3 +143,27 @@ test('only so many people are let in per day: the rest wait in the queue until t
   }
 })
 
+test('the human check is given a real address or none: never the network form used for limits', async () => {
+  const { verifyTurnstile } = await import('../src/web/auth.ts')
+  const { config } = await import('../src/config.ts')
+  const realFetch = globalThis.fetch
+  const savedSecret = config.turnstile.secret
+  const seen: Array<string | null> = []
+  config.turnstile.secret = 'test-secret'
+  globalThis.fetch = (async (_url: unknown, init?: { body?: URLSearchParams }) => {
+    seen.push(init?.body?.get('remoteip') ?? null)
+    return new Response(JSON.stringify({ success: true }), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    assert.equal(await verifyTurnstile('tok', '203.0.113.7'), true)
+    assert.equal(await verifyTurnstile('tok', '2405:201:2020:b8d1::/64'), true, 'an IPv6 visitor is still checked')
+    assert.equal(await verifyTurnstile('tok', '2405:201:2020:b8d1::1'), true)
+    assert.equal(await verifyTurnstile('tok', undefined), true)
+    assert.deepEqual(seen, ['203.0.113.7', null, '2405:201:2020:b8d1::1', null])
+    assert.equal(await verifyTurnstile(undefined, '203.0.113.7'), false, 'no token, no pass')
+  } finally {
+    globalThis.fetch = realFetch
+    config.turnstile.secret = savedSecret
+  }
+})
+
