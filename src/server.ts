@@ -318,8 +318,30 @@ async function readBody(req: IncomingMessage, limit = 5 * 1024 * 1024): Promise<
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/**
+ * Headers every response carries, telling the browser what it must not do with our pages:
+ * - only ever use HTTPS for this site;
+ * - never guess a file's type (a text file that looks like a script is not run);
+ * - never show our pages inside another site's frame, where a click can be hijacked;
+ * - no plugins, no <base> pointing elsewhere, no form posting to another site;
+ * - send only the site's address, not the page's, when following a link out;
+ * - no camera, microphone or location: the workspace uses none.
+ * Scripts are not restricted here: the workspace loads the human check and analytics from other sites, and a
+ * wrong rule would lock everyone out of signing in. A route that sets its own policy (generated pages, media)
+ * replaces this one.
+ */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'strict-transport-security': 'max-age=31536000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+}
+
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
   try {
     const method = req.method ?? 'GET'
     const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)
