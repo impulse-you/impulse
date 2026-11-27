@@ -12,6 +12,12 @@
 /** Added to a task the assistant started by itself, ahead of a deadline. The task worker and the monitor read it. */
 export const ON_ITS_OWN = '[Started by the assistant on its own, ahead of a deadline. The person has not asked for this yet.]'
 
+/**
+ * What the task worker is told on such a task, and only on such a task. It used to be in the worker's
+ * standing instructions, where it made ordinary tasks stop and ask about things the person had already said.
+ */
+export const ON_ITS_OWN_RULES = 'Do only this job, with what is already on file. If anything it needs is missing or unclear, if it would cost money, or if there is a choice only they can make, stop and ask_person instead of guessing. In your report say exactly what you filled in and submitted, and where they can see or change it.'
+
 export type Origin = 'reply' | 'task' | 'nudge' | 'reminder' | 'brief' | 'checkin' | 'finding'
 
 export interface PolicyInput {
