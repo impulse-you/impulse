@@ -45,7 +45,7 @@ export async function runJob(job: Job): Promise<void> {
 export async function fireSchedules(now = new Date()) {
   const due = await schedules.due(now)
   for (const s of due) {
-    await advanceSchedule(s.id, s.cron, s.timeZone)
+    await advanceSchedule(s.id, s.cron, s.timeZone, now)
     await events.add(s.userId, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions })
   }
   return due.length
