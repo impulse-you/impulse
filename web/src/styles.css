@@ -34,3 +34,13 @@ body {
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px !important; }
 }
+
+/*
+ * While the on-screen keyboard is up, the bottom menu bar would ride up on top of it (phones move fixed
+ * bars with the keyboard), covering the field being typed in. It steps aside while a text field has focus.
+ */
+@media (pointer: coarse) {
+  body:has(:is(input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=range], [type=file]), textarea, select, [contenteditable=true]):focus) [data-bottom-nav] {
+    display: none;
+  }
+}
