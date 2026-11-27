@@ -380,8 +380,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
 }
 
 /** Records that a schedule fired, and computes its next run. */
-export async function advanceSchedule(id: string, cron: string | null, timeZone: string) {
-  const next = cron ? nextRun(cron, timeZone) : undefined
+/** Moves a schedule to its next run after `after` (the moment it fired); a one-off is switched off. */
+export async function advanceSchedule(id: string, cron: string | null, timeZone: string, after = new Date()) {
+  const next = cron ? nextRun(cron, timeZone, after) : undefined
   await schedules.advance(id, next)
 }
 

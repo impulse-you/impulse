@@ -160,7 +160,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
         // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
         // person tops up, only within the per-purchase limit they set. Cards always ask.
-        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user)
+        // ...and never in a task Impulse began by itself: nobody asked for it, so the person is asked.
+        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user) && !String(task.instructions ?? '').includes(ON_ITS_OWN)
         if (within) {
           const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, noAsk: true } })
           await questions.answer(qid, true)
