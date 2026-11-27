@@ -392,7 +392,7 @@ test('Impulse can phone the person for something urgent, in any country it dials
   assert.match(String(await (await tool(india, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
   assert.equal(dialed[0]!.To, '+919800000123')
   const { model } = await stream(callId(dialed[0]!.Twiml!))
-  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled\. They have just picked up\. As soon as they have said hello, tell them why you called/)
+  assert.match(model!.session.instructions, /You called them because: Your 7:40 flight was cancelled\. They have just picked up\. As soon as they have said hello, tell them why you called.*call-screening assistant.*When they come on the line, always say why you called/)
   assert.deepEqual(model!.session.tools.map((t) => t.name).sort(), ['hand_off', 'lookup'], 'a call Impulse placed to their own number is trusted')
   assert.deepEqual(model!.sent.map((x) => x.type), ['session.update'], 'it does not talk over the moment the line connects')
   const france = await person('+33612345678')
