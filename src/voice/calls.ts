@@ -14,6 +14,7 @@
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
 import { accentFor, accentPlace, speechLocale } from './accent.ts'
+import { callBrief } from './brief.ts'
 import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
@@ -154,6 +155,9 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone), accentPlace(u.country, u.phone))}`
+
+/** Introduces the briefing (see brief.ts) that follows the instructions on a call with the person themself. */
+export const KNOWN_INTRO = `WHAT YOU KNOW ABOUT THEM. Below is your own memory of this person: who they are, what you remember, your recent chat with them (on WhatsApp, iMessage and so on, where you are the same assistant) and their tasks. Use it as a person uses their memory: answer from it directly and naturally, and pick up where the chat left off. Never say you have no data on them, no history, or no access to earlier conversations: you do, it is below. If they ask about something that is not below (older chats, their email or calendar, details of a task), use lookup and then answer. A word you hear may be a name from below that sounds alike ("blanket" for Blinkit): prefer the name you know.`
 
 /** Added when the caller's number could not be verified by the phone network: a caller ID can be faked. */
 const UNVERIFIED_CALLER = `
@@ -462,7 +466,11 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   // private, so only where we know it is them: a call we placed to them, or a caller the network vouches for.
   const itIsThem = c.direction === 'in' ? p.verified === true : p.person === true
   const rules = itIsThem ? await memory.rules(u.id) : []
-  const known = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
+  const withRules = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
+  // And what Impulse knows of them, as the chat agent has on every turn: without it the voice told a caller it
+  // held nothing on them and could not recall a chat from an hour before.
+  const brief = itIsThem ? await callBrief(u).catch((e) => (console.error('[voice] brief', e), '')) : ''
+  const known = brief ? `${withRules}\n\n${KNOWN_INTRO}\n\n${brief}` : withRules
   // They rang us: answer like a person picking up.
   if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, known), greet: true, maxMinutes }
   // We rang them about something urgent: say why, first.
