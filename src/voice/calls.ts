@@ -300,8 +300,8 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
  * provider and that the caller has an account; this records the call so its audio stream can claim it.
  * `verified` is whether the phone network vouched for the caller's number.
  */
-export async function ringing(u: User, from: string, verified: boolean): Promise<string> {
-  const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
+export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' = 'pstn'): Promise<string> {
+  const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
   return c!.id
 }
 
@@ -318,7 +318,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   if (!c || !u || u.status !== 'active') return undefined
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean }
   // They rang us: answer like a person picking up.
-  if (c.direction === 'in') return { ...personCallPlan(u, c.id, 'phone', p.verified === true), greet: true }
+  if (c.direction === 'in') return { ...personCallPlan(u, c.id, c.medium === 'whatsapp' ? 'WhatsApp' : 'phone', p.verified === true), greet: true }
   // We rang them about something urgent: say why, first.
   if (p.person) {
     const plan = personCallPlan(u, c.id, 'phone')
