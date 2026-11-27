@@ -163,6 +163,9 @@ export async function steer(userId: string, tz: string, evs: AgentEvent[], tool:
   ].join('\n')
 }
 
+/** How hard the model thinks before a chat reply. Lower is faster; tasks do the heavy work. */
+const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REPLY_EFFORT ?? '') ? process.env.IMPULSE_REPLY_EFFORT : 'low') as 'low' | 'medium' | 'high'
+
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
@@ -223,7 +226,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
       return reviewed(tool, input)
     },
     input: (await withAttachments(context, evs, userId)) as Parameters<typeof runAgent>[0]['input'],
-    effort: origin === 'reply' ? 'medium' : 'low',
+    effort: origin === 'reply' ? REPLY_EFFORT : 'low',
     maxTurns: 20,
     interject: (tool) => steer(userId, user.timeZone, evs, tool),
     shouldStop: () => state.ended,

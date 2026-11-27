@@ -16,7 +16,9 @@ test('typing pauses grow with length, capped, and switch off for tests', () => {
   const before = process.env.IMPULSE_TYPING_DELAY
   process.env.IMPULSE_TYPING_DELAY = '1'
   assert.ok(typingPause('ok') < typingPause('a much longer message about the booking details'))
-  assert.equal(typingPause('x'.repeat(5000)), 4000)
+  assert.equal(typingPause('x'.repeat(5000)), 2500)
+  assert.equal(typingPause('x'.repeat(5000), 3000), 0, 'time already spent thinking counts as typing')
+  assert.equal(typingPause('x'.repeat(5000), 1000), 1500)
   process.env.IMPULSE_TYPING_DELAY = '0'
   assert.equal(typingPause('hello'), 0)
   if (before === undefined) delete process.env.IMPULSE_TYPING_DELAY
