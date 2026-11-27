@@ -4,7 +4,7 @@ import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools, afterReply } from '../agent/turn.ts'
-import { STREAM_PATH, callBusiness, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml } from './calls.ts'
+import { STREAM_PATH, callBusiness, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
 import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
@@ -75,7 +75,7 @@ addMainTools((user, state) => [
     description: 'Phone the person (on WhatsApp when they use it, otherwise their phone number), only for something urgent that can\'t wait for a text (a flight cancelled an hour before boarding, a fraud alert, someone needs them now). Never for routine updates.',
     input_schema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'], additionalProperties: false },
     async run(i) {
-      if (!(await canPhone(user))) return `Impulse can't phone them yet (it rings people on WhatsApp once they allow it, or on numbers starting ${callCountries().join(', ')}); send an urgent message instead.`
+      if (!(await canPhone(user))) return `Impulse can't phone them yet (it rings numbers starting ${callCountries().join(', ')}${callsOverWhatsApp() ? ', or people on WhatsApp once they allow it' : ''}); send an urgent message instead.`
       return `Calling them (call ${await callPerson(user, String(i.reason))}).`
     },
   },
@@ -103,6 +103,8 @@ addMainTools((user, state) => [
 export const askAgainAfterDays = (timesAsked: number) => (timesAsked <= 1 ? 7 : timesAsked === 2 ? 15 : 30)
 
 export async function askCallPermission(user: User, channel: string | undefined, now = new Date()): Promise<boolean> {
+  // Only needed when Impulse places calls over WhatsApp, which it does not unless switched on.
+  if (!callsOverWhatsApp()) return false
   const wa = config.whatsapp
   if (channel !== 'whatsapp' || !wa.token || !wa.phoneNumberId || !process.env.WHATSAPP_SIP_PASSWORD || !process.env.TWILIO_WA_SIP_DOMAIN_SID) return false
   const to = (await identities.forUser(user.id)).find((i) => i.channel === 'whatsapp' && /^\+\d{7,15}$/.test(i.externalId))?.externalId

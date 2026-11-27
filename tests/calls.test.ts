@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -572,7 +572,29 @@ async function onWhatsApp(phone: string, wa = phone) {
   return u
 }
 
+test('Impulse rings the person on their phone number, not on WhatsApp, even when WhatsApp would allow it', opts, async () => {
+  const wa = new FakeChannel('whatsapp')
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  const u = await onWhatsApp('+919800000481')
+  mayCall.add('919800000481')
+  const checks = permissionChecks.length
+  assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
+  assert.deepEqual([dialed[0]!.To, dialed[0]!.From], ['+919800000481', config.twilio.from], 'an ordinary call from the phone number')
+  assert.equal(dialed[0]!.SipAuthUsername, undefined)
+  assert.equal(permissionChecks.length, checks, 'WhatsApp is not asked anything')
+  assert.deepEqual(await q(`SELECT medium FROM calls WHERE id = $1`, [callId(dialed[0]!.Twiml!)]), [{ medium: 'pstn' }])
+  // No request for permission to call on WhatsApp either: there is nothing to permit.
+  assert.equal(await askCallPermission(u, 'whatsapp'), false)
+  assert.equal(wa.sent.length, 0)
+  // Someone WhatsApp could reach but the phone network (as set up) cannot: no call, said plainly.
+  const france = await onWhatsApp('+33612345681')
+  mayCall.add('33612345681')
+  assert.match(String(await (await tool(france, 'call_person')).run({ reason: 'urgent' })), /can't phone them yet/)
+  assert.equal(dialed.length, 1)
+})
+
 test('Impulse rings the person on WhatsApp when they use it and allow it, from its WhatsApp number with encrypted audio', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const u = await onWhatsApp('+919800000471')
   mayCall.add('919800000471')
   assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })), /Calling them/)
@@ -588,6 +610,7 @@ test('Impulse rings the person on WhatsApp when they use it and allow it, from i
 })
 
 test('the permission to call can never be lost to unanswered calls: after one missed call Impulse stops ringing on WhatsApp until a call connects', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const { whatsappRingAllowed } = await import('../src/voice/calls.ts')
   const u = await onWhatsApp('+919800000477')
   mayCall.add('919800000477')
@@ -640,6 +663,7 @@ test('without their permission on WhatsApp, or without WhatsApp on their account
 })
 
 test('WhatsApp reaches people in countries Impulse cannot dial by phone', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const u = await onWhatsApp('+33612345679')
   assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'urgent' })), /can't phone them yet/, 'not before they allow it')
   mayCall.add('33612345679')
@@ -648,6 +672,7 @@ test('WhatsApp reaches people in countries Impulse cannot dial by phone', opts, 
 })
 
 test('a WhatsApp call the provider will not place falls back to the phone number, and the failed attempt is recorded', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const u = await onWhatsApp('+919800000473')
   mayCall.add('919800000473')
   const stub = globalThis.fetch
@@ -699,6 +724,7 @@ test('past the calling allowance calls stop altogether until it resets: in, to a
 })
 
 test('after Impulse first answers someone on WhatsApp, it asks whether it may call them, and not again straight away', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const wa = new FakeChannel('whatsapp')
   setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
   const u = await onWhatsApp('+919800000474')
@@ -719,6 +745,7 @@ test('after Impulse first answers someone on WhatsApp, it asks whether it may ca
 })
 
 test('until they allow calls for good it asks again: after 7 days, then 15, then every 30', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const { askAgainAfterDays } = await import('../src/voice/wire.ts')
   assert.deepEqual([1, 2, 3, 4, 9].map(askAgainAfterDays), [7, 15, 30, 30, 30])
   const u = await onWhatsApp('+919800000476')
@@ -746,6 +773,7 @@ test('until they allow calls for good it asks again: after 7 days, then 15, then
 })
 
 test('the request is not sent where it has no use or is not allowed', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1' // off by default: Impulse rings the phone number
   const u = await onWhatsApp('+919800000475')
   assert.equal(await askCallPermission(u, 'telegram'), false, 'only in a WhatsApp chat')
   always.add('919800000475')
