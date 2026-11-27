@@ -18,7 +18,7 @@ export function parseTelegram(update: Json): Inbound[] {
       at: new Date(m.date * 1000),
     }
     const replyTo = m.reply_to_message ? String(m.reply_to_message.message_id) : undefined
-    if (m.voice) return [{ ...base, kind: 'voice_note', audio: { url: `tg-file:${m.voice.file_id}`, mime: m.voice.mime_type ?? 'audio/ogg' } }]
+    if (m.voice) return [{ ...base, kind: 'voice_note', audio: { url: `tg-file:${m.voice.file_id}`, mime: m.voice.mime_type ?? 'audio/ogg' }, ...(replyTo ? { replyTo } : {}) }]
     if (m.location) return [{ ...base, kind: 'location', lat: m.location.latitude, lon: m.location.longitude }]
     const attachments = [
       ...(m.photo?.length ? [{ url: `tg-file:${m.photo[m.photo.length - 1].file_id}`, mime: 'image/jpeg' }] : []),

@@ -147,3 +147,22 @@ test('Telegram: replies and reactions use Telegram\'s message number, whatever i
   assert.equal(sent[0]!.reply_parameters.message_id, 15)
   assert.equal(sent[1]!.message_id, 15)
 })
+
+test('a reply that itself carries a photo, document or voice note keeps the message it answers, on every channel', () => {
+  const contact = { wa_id: '15550001111', profile: { name: 'Sam' } }
+  const reply = (e: ReturnType<typeof parseWhatsApp>[number] | undefined) => (e && (e.kind === 'text' || e.kind === 'voice_note') ? e.replyTo : undefined)
+  const wa = (msg: Record<string, unknown>) => parseWhatsApp(waBody({ from: '15550001111', id: 'x', timestamp: '1', context: { id: 'wamid.Q' }, ...msg }, contact))[0]
+  assert.equal(reply(wa({ type: 'image', image: { id: 'i1', mime_type: 'image/jpeg', caption: 'this one?' } })), 'wamid.Q')
+  assert.equal(reply(wa({ type: 'document', document: { id: 'd1', mime_type: 'application/pdf', filename: 'bill.pdf' } })), 'wamid.Q')
+  const waVoice = wa({ type: 'audio', audio: { id: 'a1', mime_type: 'audio/ogg', voice: true } })
+  assert.deepEqual([waVoice?.kind, reply(waVoice)], ['voice_note', 'wamid.Q'])
+  const tg = (m: Record<string, unknown>) => parseTelegram({ update_id: 1, message: { message_id: 9, date: 1, chat: { id: 42 }, reply_to_message: { message_id: 5 }, ...m } })[0]
+  assert.equal(reply(tg({ document: { file_id: 'f2', mime_type: 'application/pdf', file_name: 'bill.pdf' } })), '5')
+  assert.equal(reply(tg({ photo: [{ file_id: 'p1' }], caption: 'this?' })), '5')
+  const tgVoice = tg({ voice: { file_id: 'f1', mime_type: 'audio/ogg' } })
+  assert.deepEqual([tgVoice?.kind, reply(tgVoice)], ['voice_note', '5'])
+  const lq = (parts: unknown[]) => parseLinq({ event_type: 'message.received', event_id: 'e', data: { id: 'm', direction: 'inbound', chat: { id: 'c1', is_group: false }, sender_handle: { handle: '+1555' }, reply_to: { message_id: 'out9' }, parts } })[0]
+  assert.equal(reply(lq([{ type: 'media', url: 'https://x/a.jpg', mime_type: 'image/jpeg' }])), 'out9')
+  const lqVoice = lq([{ type: 'media', url: 'https://x/a.m4a', mime_type: 'audio/mp4' }])
+  assert.deepEqual([lqVoice?.kind, reply(lqVoice)], ['voice_note', 'out9'])
+})

@@ -25,8 +25,8 @@ export function parseLinq(body: Json): Inbound[] {
       const attachments = parts.filter((p) => p.type === 'media').map((p) => ({ url: p.url, mime: p.mime_type ?? p.content_type ?? 'application/octet-stream', ...(p.filename ? { name: p.filename } : {}) }))
       const base = { id: String(d.id), channel: 'imessage' as const, from, to: chat.owner_handle?.handle, threadId: String(chat.id), at, ...group }
       const audio = attachments.find((a) => a.mime.startsWith('audio/'))
-      if (audio && !text) return [{ ...base, kind: 'voice_note', audio }]
       const replyTo = d.reply_to?.message_id
+      if (audio && !text) return [{ ...base, kind: 'voice_note', audio, ...(replyTo ? { replyTo: String(replyTo) } : {}) }]
       return [{ ...base, kind: 'text', text, ...(attachments.length ? { attachments } : {}), ...(replyTo ? { replyTo: String(replyTo) } : {}) }]
     }
     case 'reaction.added': {
