@@ -39,7 +39,12 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   }
   // Only people with an account are put through. Anyone else hears where to start, and it costs a few seconds.
   if (!u || u.status !== 'active') return void res.end('<Response><Say>This number is for people who use Impulse. To get started, visit impulse dot you.</Say><Hangup/></Response>')
-  if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return void res.end('<Response><Reject reason="busy"/></Response>')
+  if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) {
+    // Too many calls from them today. A phone call is turned away, which costs nothing. A WhatsApp call is
+    // answered with a sentence instead: WhatsApp counts calls a business does not pick up, warns it, and then
+    // hides the call button on its number.
+    return void res.end(viaWhatsApp ? '<Response><Say>You have reached today\'s limit of calls with Impulse. You can still message me.</Say><Hangup/></Response>' : '<Response><Reject reason="busy"/></Response>')
+  }
   // The daily calling allowance, like the one for chat: past it they are told when it resets, and can still message.
   const time = await callTime(u)
   if (time.over) return void res.end(`<Response><Say>You have used today's ${time.allowance} minutes of calls with Impulse. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message me.</Say><Hangup/></Response>`)

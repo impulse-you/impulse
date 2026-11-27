@@ -204,6 +204,14 @@ test('one person can only ring Impulse so many times a day', opts, async () => {
   assert.match((await ring('+12025550194')).xml, /<Stream/)
   assert.match((await ring('+12025550194')).xml, /<Stream/)
   assert.equal((await ring('+12025550194')).xml, '<Response><Reject reason="busy"/></Response>')
+  // On WhatsApp the call is answered with a sentence instead: WhatsApp counts unanswered calls against the
+  // number and hides its call button when there are too many.
+  process.env.TWILIO_WA_SIP_DOMAIN_SID = 'SDtest'
+  await person('+919800000184')
+  const sip = { SipDomainSid: 'SDtest', SipDomain: 'impulse-wa.sip.twilio.com' }
+  assert.match((await ring('sip:+919800000184@wa.meta.vc', sip)).xml, /<Stream/)
+  assert.match((await ring('sip:+919800000184@wa.meta.vc', sip)).xml, /<Stream/)
+  assert.equal((await ring('sip:+919800000184@wa.meta.vc', sip)).xml, "<Response><Say>You have reached today's limit of calls with Impulse. You can still message me.</Say><Hangup/></Response>")
 })
 
 test('an audio stream is answered only for a call we put through ourselves, and only once', opts, async () => {
