@@ -132,8 +132,8 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
       description: 'Open a URL in the user\'s browser (already signed in to the sites they use). Returns the page outline.',
       input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'], additionalProperties: false },
       async run(i) {
-        const page = await session.page()
         session.secretFields = []
+        let page = await session.page()
         const go = () => page.goto(String(i.url), { waitUntil: 'domcontentloaded', timeout: 45_000 })
         try {
           await go()
@@ -142,7 +142,15 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
           // one is replaced) and try once more.
           if (!NETWORK_ERROR.test(String(err))) throw err
           await session.checkAddress?.()
-          await go()
+          try {
+            await go()
+          } catch (again) {
+            // Still no connection through an address that answers the check: a slow or half-working one.
+            // Take a fresh address in the same country and try a last time.
+            if (!NETWORK_ERROR.test(String(again)) || !session.freshAddress || !(await session.freshAddress()).moved) throw again
+            page = await session.page()
+            await go()
+          }
         }
         await settle(page)
         return outline(page, session.secrets)
