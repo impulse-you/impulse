@@ -2,7 +2,7 @@
 // camelCase with the column types the schema declares. The job claim stays
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
 import { one, orm } from './pool.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
@@ -88,6 +88,19 @@ export const messages = {
       ? sql`(${t.messages.providerId} = ${ref} OR ${t.messages.providerId} LIKE ${'%:' + ref})`
       : eq(t.messages.providerId, ref)
     return first(await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), where)).orderBy(desc(t.messages.createdAt)).limit(1)) as StoredMessage | undefined
+  },
+  /**
+   * Messages with files sent together with this one: WhatsApp and Telegram deliver an album as one message per
+   * photo, so a reply to one photo should still know about the rest of the set (same sender, within 15 seconds).
+   */
+  async sentWith(m: StoredMessage): Promise<StoredMessage[]> {
+    const near = 15_000
+    const rows = (await orm().select().from(t.messages).where(and(
+      sql`${t.messages.userId} = ${m.userId}`, eq(t.messages.channel, m.channel), eq(t.messages.direction, m.direction),
+      gte(t.messages.createdAt, new Date(m.createdAt.getTime() - near)), lte(t.messages.createdAt, new Date(m.createdAt.getTime() + near)),
+      sql`jsonb_array_length(coalesce(${t.messages.meta}->'attachments', '[]'::jsonb)) > 0`,
+    )).orderBy(asc(t.messages.createdAt)).limit(20)) as StoredMessage[]
+    return rows.filter((r) => r.id !== m.id)
   },
   byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
   search: async (userId: string, text: string, limit = 20) =>

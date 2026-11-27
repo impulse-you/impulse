@@ -124,8 +124,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     const rp = e.payload as { replyTo?: string; channel?: string }
     if (e.kind === 'message' && rp.replyTo && rp.channel) {
       const q = await messages.replied(user.id, rp.channel, rp.replyTo)
-      const files = ((q?.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? [])
-      const carried = files.length ? ` It carried ${files.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')} (photos and small PDFs are shown to you below; open anything else with read_attachment).` : ''
+      type F = { url: string; mime: string; name?: string }
+      const filesOf = (m: { meta: unknown } | undefined) => ((m?.meta as { attachments?: F[] } | null)?.attachments ?? [])
+      const list = (fs: F[]) => fs.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')
+      const files = filesOf(q)
+      const set = q ? (await messages.sentWith(q)).flatMap((m) => filesOf(m)) : []
+      const carried = (files.length ? ` It carried ${files.length} file${files.length > 1 ? 's' : ''}: ${list(files)}.` : '')
+        + (set.length ? ` It was sent as part of a set with ${set.length} more file${set.length > 1 ? 's' : ''} (an album arrives as separate messages): ${list(set)}. The reply may mean the one it points at or the whole set; if it matters and isn't clear, ask.` : '')
+        + (files.length || set.length ? ' Photos and small PDFs are shown to you below, labelled; open anything else with read_attachment.' : '')
       line += q
         ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400) || '(no text)'}".${carried} Read what they wrote as about that message.)`
         : `\n(They replied to an older message that is no longer on record; if it isn't clear what they mean, ask.)`

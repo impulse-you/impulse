@@ -113,10 +113,17 @@ export async function withAttachments(text: string, evs: AgentEvent[], userId?: 
       for (const a of ((q?.meta as { attachments?: File[] } | null)?.attachments ?? [])) {
         if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push({ ...a, from: `a file from ${whose} that they replied to` })
       }
+      // The rest of an album the replied-to photo belonged to.
+      for (const m of q ? await messages.sentWith(q) : []) {
+        for (const a of ((m.meta as { attachments?: File[] } | null)?.attachments ?? [])) {
+          if (a.url.startsWith('r2:') && !files.some((f) => f.url === a.url)) files.push({ ...a, from: `a file sent in the same set as ${whose} that they replied to` })
+        }
+      }
     }
   }
   const blocks: Array<Record<string, unknown>> = []
-  for (const a of files.slice(0, 4)) {
+  const MAX_SHOWN = 6
+  for (const a of files.slice(0, MAX_SHOWN)) {
     const kind = a.mime.startsWith('image/') && /png|jpeg|gif|webp/.test(a.mime) ? 'image' : a.mime === 'application/pdf' ? 'document' : undefined
     if (!kind) continue
     const o = await getObject(a.url.slice(3)).catch(() => undefined)
@@ -124,6 +131,8 @@ export async function withAttachments(text: string, evs: AgentEvent[], userId?: 
     blocks.push({ type: kind, source: { type: 'base64', media_type: a.mime, data: Buffer.from(o.data).toString('base64') } })
     blocks.push({ type: 'text', text: `(above: ${a.from}${a.name ? `, ${a.name}` : ''}, ${a.url})` })
   }
+  const rest = files.slice(MAX_SHOWN)
+  if (rest.length) blocks.push({ type: 'text', text: `(${rest.length} more file${rest.length > 1 ? 's are' : ' is'} not shown here: ${rest.map((a) => `${a.from}, ${a.name ?? a.mime}, ${a.url}`).join('; ')}. Open any of them with read_attachment.)` })
   return blocks.length ? [{ type: 'text', text }, ...blocks] : text
 }
 
