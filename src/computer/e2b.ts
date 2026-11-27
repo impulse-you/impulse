@@ -15,6 +15,8 @@
 // the old one was lost, or a new template version is rolled out. A snapshot
 // that cannot resume with memory is cold-booted from its disk, which still
 // holds the profile, and Chrome is started again.
+import { randomUUID } from 'node:crypto'
+import { REPLICA } from '../replica.ts'
 import { createHash } from 'node:crypto'
 import { Sandbox } from 'e2b'
 import { type CdpEndpoint, resolveCdp } from './cdp.ts'
@@ -195,6 +197,14 @@ export interface SandboxRegistry {
   setToken(sandboxId: string, token: string): Promise<void>
   primary(userId: string, kind: MachineKind): Promise<string | undefined>
   setPrimary(userId: string, kind: MachineKind, sandboxId: string): Promise<void>
+  /**
+   * The person's own browser is used by one task at a time, across every copy of the app. `lease` takes it
+   * for `holder` and says whether it got it: it does when nobody holds it, or when the holder has not renewed
+   * for `staleMs` (its copy died). `renew` says the holder is still there; `unlease` lets go.
+   */
+  lease(userId: string, holder: string, staleMs: number): Promise<boolean>
+  renew(userId: string, holder: string): Promise<void>
+  unlease(userId: string, holder: string): Promise<void>
 }
 
 export class MemorySandboxRegistry implements SandboxRegistry {
@@ -211,6 +221,20 @@ export class MemorySandboxRegistry implements SandboxRegistry {
   }
   async setPrimary(userId: string, kind: MachineKind, id: string) {
     this.primaries.set(`${userId}\0${kind}`, id)
+  }
+  private readonly leases = new Map<string, { holder: string; at: number }>()
+  async lease(userId: string, holder: string, staleMs: number) {
+    const l = this.leases.get(userId)
+    if (l && Date.now() - l.at < staleMs) return false
+    this.leases.set(userId, { holder, at: Date.now() })
+    return true
+  }
+  async renew(userId: string, holder: string) {
+    const l = this.leases.get(userId)
+    if (l?.holder === holder) l.at = Date.now()
+  }
+  async unlease(userId: string, holder: string) {
+    if (this.leases.get(userId)?.holder === holder) this.leases.delete(userId)
   }
 }
 
@@ -325,8 +349,6 @@ export class E2BMachines {
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
   private readonly warn: (message: string, err: unknown) => void
-  /** Users whose primary browser is leased by this process right now. */
-  private readonly heldPrimaries = new Set<string>()
   /** Open fork leases per user, to hold the line at MAX_BROWSER_LEASES. */
   private readonly forks = new Map<string, number>()
   /** How many times each sandbox's address was replaced by a check. */
@@ -426,10 +448,12 @@ export class E2BMachines {
    * Parallel work takes forks instead.
    */
   async browser(userId: string, opts: { keepCountry?: boolean } = {}): Promise<BrowserLease> {
-    if (this.heldPrimaries.has(userId)) {
+    // The lease is kept where every copy of the app can see it: two tasks for one person may be running on
+    // two copies, and a second holder would be frozen when the first lets go and pauses the browser.
+    const holder = `${REPLICA}:${randomUUID()}`
+    if (!(await this.registry.lease(userId, holder, 3 * this.keepAliveMs))) {
       throw new Error(`the browser of ${userId} is already leased; use forkBrowsers for parallel work`)
     }
-    this.heldPrimaries.add(userId)
     try {
       const sbx = await this.ensure(userId, 'browser')
       const lease = await this.lease(sbx, true, userId, async () => {
@@ -437,13 +461,13 @@ export class E2BMachines {
           await this.exportProfile(userId, sbx).catch((err) => this.warn(`profile export failed for ${userId}`, err))
           await sbx.pause()
         } finally {
-          this.heldPrimaries.delete(userId)
+          await this.registry.unlease(userId, holder).catch((err) => this.warn('could not let go of the browser lease', err))
         }
-      })
+      }, () => this.registry.renew(userId, holder))
       await this.settle(userId, sbx, lease, opts.keepCountry === true)
       return lease
     } catch (err) {
-      this.heldPrimaries.delete(userId)
+      await this.registry.unlease(userId, holder).catch(() => {})
       throw err
     }
   }
@@ -659,13 +683,14 @@ export class E2BMachines {
     return { moved: true, ...(lease.country ? { country: lease.country } : {}) }
   }
 
-  private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>): Promise<BrowserLease> {
+  private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>, stillHere?: () => Promise<void>): Promise<BrowserLease> {
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
     const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
     // The sandbox's timeout is a deadline, not an idle timer: a task longer
     // than idleMs would be paused under the agent. Push it back while held.
     const keepAlive = setInterval(() => {
       sbx.setTimeout(this.idleMs).catch(() => {})
+      void stillHere?.().catch(() => {})
     }, this.keepAliveMs)
     keepAlive.unref()
     let released = false

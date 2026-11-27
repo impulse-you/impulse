@@ -2,11 +2,12 @@
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
 import { onTick, ticks } from './ticks.ts'
-import { REPLICA } from './replica.ts'
+import { REPLICA, leaving } from './replica.ts'
+import { leading, stopLeading } from './leader.ts'
 import { events, jobs, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
-import { advanceSchedule } from './agent/tools.ts'
+import { claimSchedule } from './agent/tools.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour } from './agent/policy.ts'
 import { config } from './config.ts'
@@ -50,7 +51,8 @@ export async function runJob(job: Job): Promise<void> {
 export async function fireSchedules(now = new Date()) {
   const due = await schedules.due(now)
   for (const s of due) {
-    await advanceSchedule(s.id, s.cron, s.timeZone, now)
+    // Only the caller that moves it on fires it: another copy that saw it due at the same moment does not.
+    if (!s.nextRunAt || !(await claimSchedule(s.id, s.nextRunAt, s.cron, s.timeZone, now))) continue
     await events.add(s.userId, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions })
   }
   return due.length
@@ -62,11 +64,9 @@ export async function sendNudges() {
   for (const t of waiting) {
     const user = await users.byId(t.userId)
     // Only if the person has not written since the task started waiting.
-    if (user?.lastUserMsgAt && user.lastUserMsgAt > t.updatedAt) {
-      await tasks.update(t.id, { nudgedAt: new Date() })
-      continue
-    }
-    await tasks.update(t.id, { nudgedAt: new Date() })
+    // Marked first, and only by one caller: the nudge is sent once however many copies are looking.
+    if (!(await tasks.claimNudge(t.id))) continue
+    if (user?.lastUserMsgAt && user.lastUserMsgAt > t.updatedAt) continue
     await events.add(t.userId, 'nudge', { taskId: t.id, title: t.title, waitingFor: t.waitingFor, replyTo: t.startedBy })
   }
   return waiting.length
@@ -74,8 +74,8 @@ export async function sendNudges() {
 
 export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
-    await reportOrphan(job)
-    await jobs.done(job.id)
+    // Closed first, and only by one caller, so the person is told once.
+    if (await jobs.close(job.id)) await reportOrphan(job)
   }
 }
 
@@ -144,24 +144,37 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
   let lastTick = 0
   let lastInitiative = 0
   let lastSweep = 0
+  let lastBeat = 0
+  const { beat, leave, sweepReplicas } = await import('./replicas.ts')
+  const { liveCalls } = await import('./voice/calls.ts')
+  const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
   while (!stopping) {
     const now = Date.now()
+    if (now - lastBeat > 10_000) {
+      lastBeat = now
+      void say()
+    }
+    // Work that must happen once, however many copies of the app are running: only the leading copy does it,
+    // and it asks whether it still leads each time (see leader.ts).
     if (now - lastTick > 15_000) {
       lastTick = now
-      await Promise.allSettled([fireSchedules(), sendNudges(), reportOrphans()])
+      if (await leading().catch(() => false)) await Promise.allSettled([fireSchedules(), sendNudges(), reportOrphans()])
     }
     for (const t of ticks) {
       if (now - t.last < t.everyMs) continue
       t.last = now
-      void t.run().catch((e) => console.error(`[${t.name}]`, e))
+      if (await leading().catch(() => false)) void t.run().catch((e) => console.error(`[${t.name}]`, e))
     }
     if (now - lastSweep > 6 * 3600_000) {
       lastSweep = now
-      void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
+      if (await leading().catch(() => false)) {
+        void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
+        void sweepReplicas().catch((e) => console.error('[replica]', e))
+      }
     }
     if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
       lastInitiative = now
-      void initiative().catch((e) => console.error('[initiative]', e))
+      if (await leading().catch(() => false)) void initiative().catch((e) => console.error('[initiative]', e))
     }
     if (running.size < concurrency) {
       const job = await jobs.claim(WORKER)
@@ -174,11 +187,16 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     }
     await new Promise((r) => setTimeout(r, running.size >= concurrency ? 500 : 250))
   }
+  // Asked to stop: let another copy lead at once, say so, finish what is running, and take our line away.
+  await stopLeading()
+  await say()
   await Promise.allSettled(running)
+  await leave().catch(() => {})
 }
 
 export function stopWorker() {
   stopping = true
+  leaving.now = true
 }
 
 /** How many jobs this copy is running right now. */

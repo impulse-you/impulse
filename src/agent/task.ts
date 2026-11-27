@@ -9,10 +9,11 @@
 //   before it reports (R15.3).
 // - A task is never retried automatically after a crash: it may have placed
 //   an order. The person is told and the agent checks first.
+import { leaving } from '../replica.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
-import { events, memory, messages, questions, tasks, users, type Job, type Task, type User } from '../db/repo.ts'
+import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN } from './policy.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
@@ -413,6 +414,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   if (!user) return
   const s: RunState = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
+  let handOver = false
   const beat = setInterval(() => {
     void heartbeat()
     void tasks.byId(task.id).then((t) => {
@@ -430,7 +432,9 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       input: await taskInput(user, task, resume),
       effort: 'medium',
       maxTurns: 50,
-      shouldStop: () => s.stop || s.cancelled,
+      // Also when this copy of the app has been asked to stop: the run ends between two steps (never inside
+      // one, so never half-way through a payment) and another copy carries on.
+      shouldStop: () => s.stop || s.cancelled || leaving.now,
       guard: guardFor(async () => {
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
         return {
@@ -440,7 +444,13 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
         }
       }),
     })
-    if (!s.stop && !s.cancelled) {
+    if (!s.stop && !s.cancelled && leaving.now) {
+      const where = session.open ? (await session.page().then((p) => p.url()).catch(() => '')) : ''
+      const at = session.where?.() ?? {}
+      const abroad = at.country && at.home && at.country !== at.home ? `, browser online from ${at.country}` : ''
+      await tasks.note(task.id, `[handed over${where ? ` at ${where}` : ''}${abroad}] the server running this task was stopped between two steps; another carries on`)
+      handOver = true
+    } else if (!s.stop && !s.cancelled) {
       // Ran out of turns or refused without finishing.
       const why = r.refused ? 'it was declined by the safety checks' : 'it ran too long without finishing'
       await tasks.update(task.id, { status: 'failed', result: why })
@@ -452,6 +462,14 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   } finally {
     clearInterval(beat)
     await session.close()
+    // Only once the browser has been let go: the copy that carries on must find it free, not take a
+    // throwaway copy of it.
+    if (handOver) {
+      await jobs.add('task_run', user.id, {
+        taskId: task.id,
+        resume: 'The server you were running on was restarted between two of your steps. Nothing was lost: your notes and the browser are as you left them. Look at the page to see where things stand, then carry on. Do not repeat a step that already succeeded, and never pay or order a second time.',
+      })
+    }
   }
 }
 

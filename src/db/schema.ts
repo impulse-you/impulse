@@ -415,3 +415,48 @@ export const limits = pgTable("limits", {
 	count: integer().default(0).notNull(),
 	resetAt: timestamp("reset_at", { precision: 3, mode: 'date' }).notNull(),
 });
+
+// ---- Running as more than one copy -----------------------------------------
+// What a single process could keep in its own memory has to be shared once there are several copies of the app.
+
+/** Each running copy of the app: when it last said it was alive, and how busy it is. Read by the autoscaler. */
+export const replicas = pgTable("replicas", {
+	id: text().primaryKey().notNull(),
+	startedAt: timestamp("started_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/** Jobs it is running now, and how many it can run at once. */
+	running: integer().default(0).notNull(),
+	capacity: integer().default(0).notNull(),
+	/** Phone calls it is carrying now. */
+	calls: integer().default(0).notNull(),
+	/** True once it has been asked to stop and is finishing its work. */
+	draining: boolean().default(false).notNull(),
+});
+
+/** Who is using a person's own browser right now. One task at a time: a second holder would be frozen when the first lets go. */
+export const browserLeases = pgTable("browser_leases", {
+	userId: text("user_id").primaryKey().notNull(),
+	holder: text().notNull(),
+	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+/** A passkey challenge waiting for its answer. Removed when used, so it works once. */
+export const passkeyChallenges = pgTable("passkey_challenges", {
+	key: text().primaryKey().notNull(),
+	challenge: text().notNull(),
+	userId: text("user_id"),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+});
+
+/**
+ * Which copy holds a card's security code in its memory, and until when. Never the code itself: it is not
+ * stored anywhere. The task that pays is given to that copy.
+ */
+export const cvvHolders = pgTable("cvv_holders", {
+	userId: text("user_id").notNull(),
+	cardId: text("card_id").notNull(),
+	replica: text().notNull(),
+	until: timestamp({ precision: 3, mode: 'date' }).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.cardId] }),
+]);
