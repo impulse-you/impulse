@@ -306,15 +306,22 @@ export async function whatsappRingAllowed(userId: string): Promise<boolean> {
 /** One fewer than the number at which WhatsApp revokes the permission. */
 export const MAX_UNANSWERED_IN_A_ROW = 3
 
-/** Whether Impulse can ring this person at all: on WhatsApp, or on a phone number in a country it dials. */
-export const canPhone = async (u: User) => callable(u.phone) || !!(await whatsappRoute(u))
+/**
+ * Whether Impulse places its own calls to people over WhatsApp. Off unless IMPULSE_CALL_OVER_WHATSAPP=1: the
+ * owner decided (2026-11-28) that Impulse always rings the person's phone number. People can still call
+ * Impulse on WhatsApp.
+ */
+export const callsOverWhatsApp = () => process.env.IMPULSE_CALL_OVER_WHATSAPP === '1'
+
+/** Whether Impulse can ring this person at all: on a phone number in a country it dials (or on WhatsApp, when that is on). */
+export const canPhone = async (u: User) => callable(u.phone) || (callsOverWhatsApp() && !!(await whatsappRoute(u)))
 
 /** Impulse phones the person, only for something urgent (R9.8). */
 export async function callPerson(u: User, reason: string): Promise<string> {
   const t = config.twilio
   if (!t.sid || !t.token || !t.from) throw new Error('Calling is not set up.')
-  // On WhatsApp when they use it and allow it: it rings where they already talk to Impulse, in any country, at no cost to them.
-  const wa = await whatsappRoute(u)
+  // Their phone number, over the carrier. (With IMPULSE_CALL_OVER_WHATSAPP=1: WhatsApp first, when they use it and allow it.)
+  const wa = callsOverWhatsApp() ? await whatsappRoute(u) : undefined
   if (!wa && !callable(u.phone)) throw new Error(`Impulse can only call full numbers starting ${callCountries().join(', ')}.`)
   const refused = await callRefused(u)
   if (refused) throw new Error(`No call was placed: ${refused}.`)
@@ -443,7 +450,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
     .returning()
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
-  const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean }
+  const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean; accent?: string }
   const medium = c.medium === 'whatsapp' ? 'WhatsApp' : 'phone'
   // No call outlasts the per-call ceiling, or what is left of the person's calling time today.
   const maxMinutes = Math.min(ceilings.callMinutes(), Math.max(1, (await callTime(u)).left))
@@ -460,7 +467,8 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   if (c.direction === 'in') return { ...personCallPlan(u, c.id, medium, p.verified === true, known), greet: true, maxMinutes }
   // We rang them about something urgent: say why, first.
   if (p.person) {
-    const plan = personCallPlan(u, c.id, medium, true, known)
+    // `accent` (a country code) is for trying a call in another accent; nothing in the product sets it.
+    const plan = personCallPlan(p.accent ? { ...u, country: p.accent } : u, c.id, medium, true, known)
     return { ...plan, instructions: `${plan.instructions}\nYou called them because: ${p.reason}. They have just picked up. As soon as they have said hello, tell them why you called, in a sentence or two, before anything else. The first voice may not be theirs: a recording or a call-screening assistant ("please stay on the line", "I'll see if this person is available"). If so, say only who you are and that it is about something urgent, wait, and give the reason once they themselves speak. When they come on the line, always say why you called, even if you said it before.`, speakIfSilentMs: helloWaitMs(), maxMinutes }
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
