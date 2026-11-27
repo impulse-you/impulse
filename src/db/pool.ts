@@ -19,12 +19,19 @@ export function db(): pg.Pool {
   if (pool) return pool
   // A new connection costs several round trips to the database (about half a second when it is far away), and
   // the library closes one after ten idle seconds by default: a person opening the app after a pause paid that
-  // on every call. Connections are kept for ten minutes, and probed so a dead one is noticed.
+  // on every call. Connections are kept for ten minutes.
+  //
+  // A connection kept that long can die without either end being told (the network between drops it). The
+  // operating system only starts checking an idle connection after two hours by default, and a request
+  // handed a dead one would hang. So each is probed after 30 idle seconds, and opening a new one gives up
+  // after ten seconds, not never.
   pool = new pg.Pool({
     connectionString: need('DATABASE_URL'),
     max: Number(process.env.IMPULSE_DB_POOL) || 10,
     idleTimeoutMillis: 10 * 60_000,
     keepAlive: true,
+    keepAliveInitialDelayMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
     options: '-c timezone=UTC',
   })
   // A connection dropped while idle (the database restarted, the network blinked) must not take the process down.
