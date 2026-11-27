@@ -1,5 +1,6 @@
 // Trusted people in the agent and the workspace: tools for the main agent,
 // the Connections page's endpoints, and the shareable connect link.
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { addMainTools } from '../agent/turn.ts'
 import type { Tool } from '../agent/claude.ts'
 import { route, json, type Ctx } from '../server.ts'
@@ -30,6 +31,7 @@ function peopleTools(me: User): Tool[] {
       description: 'Ask to connect with someone (spouse, family, friend, colleague) by phone number with country code, so your agents can coordinate. Their own Impulse asks them; if they don\'t use Impulse, you get an invite link to send them.',
       input_schema: { type: 'object', properties: { phone: { type: 'string' }, name: { type: 'string' } }, required: ['phone'], additionalProperties: false },
       async run(i) {
+        if (!(await allow(`connect:${me.id}`, ceilings.connectionRequestsPerPersonPerDay(), windows.DAY))) return `Not sent: today's limit of ${ceilings.connectionRequestsPerPersonPerDay()} connection requests is used up. Tell them it resets tomorrow.`
         const r = await requestConnection(me, normalisePhone(String(i.phone)), i.name ? String(i.name) : undefined)
         if (r.status === 'invite') return `They don't use Impulse yet. Send them this link (it signs them up and connects you): ${r.inviteLink}`
         if (r.status === 'already') return 'Already connected or requested.'

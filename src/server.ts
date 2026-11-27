@@ -3,7 +3,7 @@
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -383,6 +383,15 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   try {
     const method = req.method ?? 'GET'
+    if (url.pathname.startsWith('/api/webhooks/')) {
+      // A network that keeps sending forged provider messages is refused before its body is read.
+      const from = clientAddress(req.headers, req.socket.remoteAddress)
+      if (forgedBlocked(from)) {
+        req.resume()
+        return send(res, 429, 'Too many requests', 'text/plain')
+      }
+      res.once('finish', () => { if (res.statusCode === 401) noteForged(from) })
+    }
     const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)
     const token = cookies(req)[COOKIE]
     const ctx: Ctx = { url, raw, params: {}, token, user: undefined }

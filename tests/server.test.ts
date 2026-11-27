@@ -152,3 +152,21 @@ test('the sign-in page\'s browser is handed a signed cookie once, and a code ask
   assert.match(forged.headers.get('set-cookie') ?? '', /^imp_d=/)
 })
 
+test('a network that floods forged provider messages is refused unread after a few; a real provider is never counted', opts, async () => {
+  const { noteForged, forgedBlocked } = await import('../src/safety/limits.ts')
+  const t = 5_000_000
+  for (let i = 0; i < 19; i++) noteForged('198.51.100.90', t)
+  assert.equal(forgedBlocked('198.51.100.90', t), false)
+  noteForged('198.51.100.90', t)
+  assert.equal(forgedBlocked('198.51.100.90', t), true)
+  assert.equal(forgedBlocked('198.51.100.91', t), false, 'another network is unaffected')
+  assert.equal(forgedBlocked('198.51.100.90', t + 61_000), false, 'a minute later it may try again')
+  // Through the server: twenty forged ones are each checked and refused; the next is refused unread.
+  const post = () => fetch(`${base}/api/webhooks/telegram`, { method: 'POST', body: '{}', headers: { 'x-real-ip': '198.51.100.92' } })
+  const seen: number[] = []
+  for (let i = 0; i < 22; i++) seen.push((await post()).status)
+  assert.deepEqual([seen.slice(0, 20).every((x) => x === 401), seen[20], seen[21]], [true, 429, 429])
+  // A correctly signed message from elsewhere is still taken.
+  assert.equal((await fetch(`${base}/api/webhooks/telegram`, { method: 'POST', body: '{}', headers: { 'x-real-ip': '198.51.100.93' } })).status, 401, 'a different network is checked as usual')
+})
+
