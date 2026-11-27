@@ -248,15 +248,22 @@ route('GET', '/api/links/:token', async (_req, res, ctx) => {
 
 // ---- Pages and media ------------------------------------------------------
 
+/** A small standalone page for something that doesn't exist (a page someone made and later removed, a bad link). */
+function notFoundHtml(title: string, text: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title} · Impulse</title>
+<style>body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:12vh 1.25rem 2.5rem;box-sizing:border-box;background:#fbfbfa;color:#16171a;font:16px/1.5 ui-sans-serif,system-ui,sans-serif;text-align:center}img{height:1.75rem;margin-bottom:3rem}small{color:#9a9ca1;letter-spacing:.05em}h1{font:400 2rem/1.2 ui-serif,Georgia,serif;margin:.75rem 0 0}p{margin:.75rem 0 0;color:#55575d;max-width:24rem}a.b{display:inline-flex;align-items:center;height:2.75rem;padding:0 1.5rem;margin-top:2rem;border-radius:999px;background:#16171a;color:#fbfbfa;text-decoration:none;font-size:.9rem;font-weight:500}</style></head>
+<body><a href="${config.siteUrl}"><img src="/brand/impulse-logotype-ink.svg" alt="Impulse"></a><small>404</small><h1>${title}</h1><p>${text}</p><a class="b" href="${config.siteUrl}">Go to impulse.you</a></body></html>`
+}
+
 route('GET', '/p/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
-  if (!page) return send(res, 404, 'Not found', 'text/plain')
+  if (!page) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   if (!page.isPublic && ctx.user?.id !== page.userId) {
     res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
     return void res.end()
   }
   const html = await pages.html(page)
-  if (!html) return send(res, 404, 'Not found', 'text/plain')
+  if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'" })
 })
 
