@@ -52,6 +52,17 @@ export async function inFlight<T, R>(items: T[], limit: number, fn: (item: T) =>
 // errors, and the person's own requests to Impulse stalled behind it. Five at a time stays well inside.
 const GMAIL_AT_ONCE = 5
 
+/** The id of a draft to this address with exactly this subject, if there is one (the newest). */
+export async function findDraft(userId: string, to: string, subject: string): Promise<string | undefined> {
+  const q = `in:drafts to:${to.replace(/[\s"]/g, '')} subject:"${subject.replace(/"/g, '')}"`
+  const list = await gapi(userId, `${GMAIL}/drafts?maxResults=5&q=${encodeURIComponent(q)}`)
+  for (const d of (list.drafts ?? []) as Json[]) {
+    const full = await gapi(userId, `${GMAIL}/drafts/${d.id}?format=metadata`)
+    if (header(full.message ?? {}, 'Subject').trim().toLowerCase() === subject.trim().toLowerCase()) return d.id as string
+  }
+  return undefined
+}
+
 export async function searchMail(userId: string, query: string, max = 10) {
   const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${max}`)
   return inFlight((list.messages ?? []) as Json[], GMAIL_AT_ONCE, async (m) => {
@@ -132,7 +143,7 @@ export function googleTools(userId: string): Tool[] {
       async run(i) {
         const orig = i.reply_to_id ? await readMail(userId, String(i.reply_to_id)) : undefined
         const d = await gapi(userId, `${GMAIL}/drafts`, { method: 'POST', json: { message: { raw: rawEmail({ to: String(i.to), subject: String(i.subject), body: String(i.body), ...(i.cc ? { cc: String(i.cc) } : {}), ...(orig?.messageId ? { inReplyTo: orig.messageId } : {}) }), ...(orig ? { threadId: orig.threadId } : {}) } } })
-        return `Draft ${d.id} saved.`
+        return `Draft ${d.id} saved. To send it, gmail_send with draft_id ${d.id}.`
       },
     },
     {
@@ -143,6 +154,15 @@ export function googleTools(userId: string): Tool[] {
         if (i.draft_id) {
           const r = await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: String(i.draft_id) } })
           return `Sent (message ${r.id}).`
+        }
+        // "Send that draft" usually comes a message later, when the draft's id is no longer at hand. A draft
+        // to the same person with the same subject is that draft: send it, so no copy is left in Drafts.
+        if (i.to && i.subject) {
+          const match = await findDraft(userId, String(i.to), String(i.subject))
+          if (match) {
+            const r = await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: match } })
+            return `Sent the draft (message ${r.id}).`
+          }
         }
         const orig = i.reply_to_id ? await readMail(userId, String(i.reply_to_id)) : undefined
         const r = await gapi(userId, `${GMAIL}/messages/send`, { method: 'POST', json: { raw: rawEmail({ to: String(i.to), subject: String(i.subject), body: String(i.body), ...(orig?.messageId ? { inReplyTo: orig.messageId } : {}) }), ...(orig ? { threadId: orig.threadId } : {}) } })
