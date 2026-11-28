@@ -94,3 +94,15 @@ test('a message refused for being sent too fast is sent again after a pause; oth
     pacing.waitsMs.splice(0, 3, ...was)
   }
 })
+
+test('tasks take at most their share of a copy\'s workers; replies are still claimed when the task slots are full', opts, async () => {
+  const a = await person(20)
+  const b = await person(21)
+  await jobs.add('task_run', a.id, { taskId: 't1' })
+  await events.add(b.id, 'message', { text: 'hi' })
+  await q(`UPDATE jobs SET run_at = now() - interval '1 minute' WHERE kind = 'task_run'`)
+  // With task slots full, the older task is passed over and the reply is taken.
+  assert.equal((await jobs.claim('copy-a', undefined, { tasks: false }))?.kind, 'agent_turn')
+  assert.equal(await jobs.claim('copy-a', undefined, { tasks: false }), undefined, 'and a task is not taken')
+  assert.equal((await jobs.claim('copy-a'))?.kind, 'task_run', 'with a slot free it is')
+})

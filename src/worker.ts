@@ -246,8 +246,17 @@ async function busyNotice(userId: string) {
   }
 }
 
-export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS ?? 4)) {
+/**
+ * How many jobs one copy runs at once. A worker spends nearly all its time waiting for the model, so this is
+ * far above the number of processor cores: measured with a stand-in model (scripts/load/throughput.ts), one
+ * copy with 64 workers answered 9.3 messages a second at 22% of one core and 530 MB, against 3 a second with 16.
+ */
+export const DEFAULT_WORKERS = 64
+
+export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS) || DEFAULT_WORKERS) {
   const running = new Set<Promise<void>>()
+  const taskSlots = Math.max(1, Math.floor(concurrency * (Number(process.env.IMPULSE_TASK_SHARE) || 0.5)))
+  let tasksRunning = 0
   let lastTick = 0
   let lastInitiative = 0
   let periodic = false
@@ -310,10 +319,18 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
       }
     }
     if (running.size < concurrency) {
-      const job = await jobs.claim(WORKER)
+      // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
+      // half the workers, so a burst of them can never leave replies waiting.
+      const job = await jobs.claim(WORKER, undefined, { tasks: tasksRunning < taskSlots })
       if (job) {
         busy++
-        const p = runJob(job).finally(() => { running.delete(p); busy-- })
+        const isTask = job.kind === 'task_run'
+        if (isTask) tasksRunning++
+        const p = runJob(job).finally(() => {
+          running.delete(p)
+          busy--
+          if (isTask) tasksRunning--
+        })
         running.add(p)
         return true
       }
