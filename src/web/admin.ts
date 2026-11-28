@@ -5,11 +5,9 @@ import { json, route, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { q } from '../db/pool.ts'
 
-/** Phone numbers allowed to see the dashboard (comma separated, with country code). */
-export function isAdmin(phone: string | undefined | null): boolean {
-  const list = (process.env.IMPULSE_ADMIN_PHONES ?? '').split(',').map((p) => p.replace(/[^\d+]/g, '')).filter(Boolean)
-  return !!phone && list.includes(phone.replace(/[^\d+]/g, ''))
-}
+/** Phone numbers allowed to see the dashboard: IMPULSE_ADMIN_PHONES. */
+import { isAdmin } from '../admins.ts'
+export { isAdmin }
 
 function admin(ctx: Ctx) {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)

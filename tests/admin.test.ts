@@ -71,3 +71,21 @@ test('active means wrote a message; adoption, churn, the funnel and retention fo
   const recent = m.cohorts.find((x) => x.size === 3)!
   assert.equal(recent.weeks[0], 33.3, 'of the three who joined that week, one wrote in it')
 })
+
+test('the people who run Impulse have no daily allowance; everyone else still does', opts, async () => {
+  const { usage, dailyAllowanceUsd } = await import('../src/agent/usage.ts')
+  const before = process.env.IMPULSE_ADMIN_PHONES
+  process.env.IMPULSE_ADMIN_PHONES = '+91 98000 00999'
+  try {
+    const owner = await users.create('+919800000999', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'own99@mail.impulse.you' })
+    const other = await users.create('+919800000998', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'oth98@mail.impulse.you' })
+    for (const u of [owner, other]) await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'main:reply', 1, 1, 0, 0, $2, now())`, [u.id, dailyAllowanceUsd() + 1])
+    const [a, b] = [await usage(owner), await usage(other)]
+    assert.deepEqual([a.over, a.percent], [false, 0])
+    assert.deepEqual([b.over, b.percent], [true, 100])
+    assert.equal(isAdmin('+919800000999'), true)
+  } finally {
+    if (before === undefined) delete process.env.IMPULSE_ADMIN_PHONES
+    else process.env.IMPULSE_ADMIN_PHONES = before
+  }
+})
