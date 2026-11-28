@@ -92,6 +92,8 @@ export const config = {
     main: env.IMPULSE_MODEL ?? 'claude-opus-5-5',
     /** Monitors, classification and cheap checks. */
     fast: env.IMPULSE_FAST_MODEL ?? 'claude-haiku-5-5',
+    /** Task steps in the browser that neither pay nor book (finding, filling a cart): faster per step. */
+    clicks: env.IMPULSE_TASK_MODEL ?? 'claude-sonnet-5-5',
   },
 }
 

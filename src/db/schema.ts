@@ -103,6 +103,8 @@ export const tasks = pgTable("tasks", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
 	instructions: text(),
+	/** Pays, orders, books or creates an account: every step runs on the most careful model (config.models.main). */
+	careful: boolean().default(false).notNull(),
 }, (table) => [
 	index("tasks_user_id_status_idx").on(table.userId, table.status),
 	index("tasks_waiting_since").on(table.updatedAt).where(sql`status = 'waiting_on_user'`),

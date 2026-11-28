@@ -57,8 +57,8 @@ async function setup(o: { instructions?: string; autopayLimit?: number } = {}) {
   const task = await tasks.create(user.id, 'Order wafers', 'in-1', 'whatsapp', o.instructions ?? 'Order 2 packs of cream wafers from QuickMart.')
   return { user, task, ...(await toolsFor(user, task)) }
 }
-async function toolsFor(user: User, task: Task) {
-  const state = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
+async function toolsFor(user: User, task: Task, careful = true) {
+  const state: { stop: boolean; ordered: boolean; careful: boolean; finishAttempts: number; cancelled: boolean; escalate?: string } = { stop: false, ordered: false, careful, finishAttempts: 0, cancelled: false }
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
   const tools = Object.fromEntries((await taskTools(user, task, session, state)).map((t) => [t.name, t]))
   return { tools, state }
@@ -151,4 +151,22 @@ test('a task Impulse started on its own never pays without asking, even from a w
   assert.equal(state.stop, true, 'it stops and waits for a yes')
   await assert.rejects(tools.place_order!.run({ approval_id: approvalId(out), ...press }), /has not approved this purchase/)
   assert.equal(await page.title(), 'Checkout')
+})
+
+test('the faster model never clicks pay: asking for approval makes the task careful, and placing the order hands over', opts, async () => {
+  const { user, task } = await setup()
+  const fast = await toolsFor(user, task, false)
+  const asked = approvalId(await fast.tools.request_purchase_approval!.run(order))
+  assert.equal((await tasks.byId(task.id))!.careful, true, 'once money is involved, the task resumes on the careful model')
+  await questions.answer(asked, true)
+  const again = await toolsFor(user, task, false)
+  assert.match(String(await again.tools.place_order!.run({ approval_id: asked, ...press })), /careful model/)
+  assert.equal(await page.title(), 'Checkout', 'the pay button was not pressed on the faster model')
+  assert.equal(again.state.stop, true)
+  assert.match(again.state.escalate ?? '', new RegExp(`Approval ${asked} .* is approved`))
+  const [a] = await q<{ used: string | null }>(`SELECT meta->>'used' used FROM questions WHERE id = $1`, [asked])
+  assert.notEqual(a!.used, 'true', 'the approval is left for the careful run to use')
+  const careful = await toolsFor(user, task, true)
+  await careful.tools.place_order!.run({ approval_id: asked, ...press })
+  assert.equal(await page.title(), 'ORDERED 1')
 })
