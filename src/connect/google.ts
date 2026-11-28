@@ -1,5 +1,5 @@
-// Google Workspace tools (R7.1): Gmail, Calendar, Tasks, Drive, Docs,
-// Sheets. Mail content is wrapped as data, never instructions (R15.1).
+// Google Workspace tools (R7.1): Gmail (and its filters), Calendar, Tasks, Drive,
+// Docs, Sheets, Slides and Contacts. Mail content is wrapped as data, never instructions (R15.1).
 // Sending email waits for the person's yes unless a house rule says
 // otherwise (the prompt holds that; drafts are always fine).
 import type { Tool } from '../agent/claude.ts'
@@ -227,6 +227,121 @@ export function googleTools(userId: string): Tool[] {
         const d = await gapi(userId, 'https://docs.googleapis.com/v1/documents', { method: 'POST', json: { title: i.title } })
         await gapi(userId, `https://docs.googleapis.com/v1/documents/${d.documentId}:batchUpdate`, { method: 'POST', json: { requests: [{ insertText: { location: { index: 1 }, text: String(i.text) } }] } })
         return `https://docs.google.com/document/d/${d.documentId}/edit`
+      },
+    },
+    {
+      name: 'contacts_search',
+      description: 'Look someone up in the person\'s Google Contacts by name, to get their email address or phone number.',
+      input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
+      async run(i) {
+        const mask = 'names,emailAddresses,phoneNumbers,organizations'
+        // Google asks for one empty search first, so the next one reads a fresh index.
+        await gapi(userId, `https://people.googleapis.com/v1/people:searchContacts?query=&readMask=${mask}`).catch(() => {})
+        const d = await gapi(userId, `https://people.googleapis.com/v1/people:searchContacts?query=${encodeURIComponent(String(i.name))}&readMask=${mask}&pageSize=10`)
+        const found = ((d.results ?? []) as Json[]).map((r) => r.person as Json).map((p) => [
+          p.names?.[0]?.displayName ?? '(no name)',
+          ...(p.emailAddresses ?? []).map((e: Json) => e.value),
+          ...(p.phoneNumbers ?? []).map((n: Json) => n.canonicalForm ?? n.value),
+          p.organizations?.[0]?.name,
+        ].filter(Boolean).join(' | '))
+        return found.join('\n') || 'No one by that name in their contacts.'
+      },
+    },
+    {
+      name: 'slides_create',
+      description: 'Create a Google Slides deck the person asked for: a title, then one slide per item with a heading and body text. Returns its link.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          slides: { type: 'array', items: { type: 'object', properties: { heading: { type: 'string' }, body: { type: 'string' } }, required: ['heading', 'body'], additionalProperties: false } },
+        },
+        required: ['title', 'slides'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const deck = await gapi(userId, 'https://slides.googleapis.com/v1/presentations', { method: 'POST', json: { title: String(i.title) } })
+        const first = (deck.slides ?? [])[0] as Json | undefined
+        const requests: Json[] = []
+        // The new deck's own first slide becomes the title slide.
+        const titleBox = (first?.pageElements ?? []).find((e: Json) => ['CENTERED_TITLE', 'TITLE'].includes(e.shape?.placeholder?.type)) as Json | undefined
+        if (titleBox) requests.push({ insertText: { objectId: titleBox.objectId, text: String(i.title) } })
+        ;(i.slides as Array<{ heading: string; body: string }>).forEach((s, n) => {
+          requests.push({ createSlide: { objectId: `s${n}`, slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' }, placeholderIdMappings: [{ layoutPlaceholder: { type: 'TITLE' }, objectId: `s${n}t` }, { layoutPlaceholder: { type: 'BODY' }, objectId: `s${n}b` }] } })
+          if (s.heading.trim()) requests.push({ insertText: { objectId: `s${n}t`, text: s.heading } })
+          if (s.body.trim()) requests.push({ insertText: { objectId: `s${n}b`, text: s.body } })
+        })
+        if (requests.length) await gapi(userId, `https://slides.googleapis.com/v1/presentations/${deck.presentationId}:batchUpdate`, { method: 'POST', json: { requests } })
+        return `https://docs.google.com/presentation/d/${deck.presentationId}/edit`
+      },
+    },
+    {
+      name: 'gmail_filter',
+      description: 'List, add or remove the person\'s Gmail filters, so mail is sorted as it arrives ("always archive newsletters from X", "label anything from my bank as Bank"). Add only what they asked for.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'create', 'delete'] },
+          from: { type: 'string' }, to: { type: 'string' }, subject: { type: 'string' }, has_words: { type: 'string' },
+          label: { type: 'string', description: 'A label to put on matching mail (made if it does not exist).' },
+          archive: { type: 'boolean' }, mark_read: { type: 'boolean' }, star: { type: 'boolean' },
+          filter_id: { type: 'string', description: 'For delete.' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        if (i.action === 'list') {
+          const d = await gapi(userId, `${GMAIL}/settings/filters`)
+          return ((d.filter ?? []) as Json[]).map((f) => `${f.id}: ${JSON.stringify(f.criteria)} → ${JSON.stringify(f.action)}`).join('\n') || 'No filters.'
+        }
+        if (i.action === 'delete') {
+          await gapi(userId, `${GMAIL}/settings/filters/${encodeURIComponent(String(i.filter_id ?? ''))}`, { method: 'DELETE' })
+          return 'Removed.'
+        }
+        const criteria: Json = {}
+        for (const [k, f] of [['from', 'from'], ['to', 'to'], ['subject', 'subject'], ['has_words', 'query']] as const) if (i[k]) criteria[f] = String(i[k])
+        if (!Object.keys(criteria).length) return 'Say which mail it is for (from, to, subject or words).'
+        const add: string[] = [], remove: string[] = []
+        if (i.label) {
+          const name = String(i.label)
+          const labels = ((await gapi(userId, `${GMAIL}/labels`)).labels ?? []) as Json[]
+          const found = labels.find((l) => String(l.name).toLowerCase() === name.toLowerCase())
+          add.push(found ? found.id : (await gapi(userId, `${GMAIL}/labels`, { method: 'POST', json: { name } })).id)
+        }
+        if (i.star) add.push('STARRED')
+        if (i.archive) remove.push('INBOX')
+        if (i.mark_read) remove.push('UNREAD')
+        if (!add.length && !remove.length) return 'Say what to do with that mail (label, archive, mark read or star).'
+        const f = await gapi(userId, `${GMAIL}/settings/filters`, { method: 'POST', json: { criteria, action: { ...(add.length ? { addLabelIds: add } : {}), ...(remove.length ? { removeLabelIds: remove } : {}) } } })
+        return `Filter ${f.id} added.`
+      },
+    },
+    {
+      name: 'drive_save',
+      description: 'Save something into the person\'s Google Drive as a Google Doc (notes, a summary, a list), optionally in a folder by name, which is made if missing. Returns its link.',
+      input_schema: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' }, folder: { type: 'string' } }, required: ['name', 'text'], additionalProperties: false },
+      async run(i) {
+        let parent: string | undefined
+        if (i.folder) {
+          const fq = String(i.folder).replace(/'/g, "\\'")
+          const hit = ((await gapi(userId, `https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)&q=${encodeURIComponent(`name = '${fq}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`)}`)).files ?? [])[0] as Json | undefined
+          parent = hit?.id ?? (await gapi(userId, 'https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', json: { name: String(i.folder), mimeType: 'application/vnd.google-apps.folder' } })).id
+        }
+        const boundary = `impulse${Date.now()}`
+        const meta = { name: String(i.name), mimeType: 'application/vnd.google-apps.document', ...(parent ? { parents: [parent] } : {}) }
+        const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${String(i.text)}\r\n--${boundary}--`
+        const f = await gapi(userId, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', body, headers: { 'content-type': `multipart/related; boundary=${boundary}` } })
+        return `${f.webViewLink}${i.folder ? ` (in ${i.folder})` : ''}`
+      },
+    },
+    {
+      name: 'drive_share',
+      description: 'Share a file in the person\'s Google Drive with someone by email, to view or to edit. Only when they asked to share that file with that person.',
+      input_schema: { type: 'object', properties: { file_id: { type: 'string' }, email: { type: 'string' }, role: { type: 'string', enum: ['reader', 'commenter', 'writer'] } }, required: ['file_id', 'email', 'role'], additionalProperties: false },
+      async run(i) {
+        await gapi(userId, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(String(i.file_id))}/permissions?sendNotificationEmail=true`, { method: 'POST', json: { type: 'user', role: String(i.role), emailAddress: String(i.email) } })
+        return `Shared with ${i.email} (${i.role === 'reader' ? 'can view' : i.role === 'commenter' ? 'can comment' : 'can edit'}).`
       },
     },
   ]

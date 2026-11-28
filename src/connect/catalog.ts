@@ -13,7 +13,7 @@ export interface ConnectorInfo {
 
 export function catalog(): ConnectorInfo[] {
   return [
-    { id: 'google', name: 'Google Workspace', description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets', beta: false, available: !!config.google.clientId },
+    { id: 'google', name: 'Google Workspace', description: 'Gmail, Calendar, Tasks, Drive, Docs, Sheets, Slides and Contacts', beta: false, available: !!config.google.clientId },
     { id: 'outlook', name: 'Outlook', description: 'Read, search, draft, send and organise mail', beta: false, available: !!config.microsoft.clientId },
     { id: 'linear', name: 'Linear', description: 'Search, create and update issues; add comments', beta: false, available: !!config.linear.clientId },
     { id: 'notion', name: 'Notion', description: 'Search, read and manage pages and databases', beta: false, available: !!config.notion.clientId },
