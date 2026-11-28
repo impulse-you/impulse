@@ -47,9 +47,12 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       if (p.kind === 'anticipate') return `[${at}] Planned ahead (nobody asked yet): ${p.instructions}`
       return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}`
     case 'initiative':
-      return `[${at}] Initiative check: nothing from the person. ${p.reason ?? ''} Decide whether anything is worth doing or saying now; usually it is not.`
+      return `[${at}] Nobody has written, and you have a reason to speak first: ${p.reason ?? ''} Do it or raise it now, in one short message with a concrete next step or offer. Stay silent only if the conversation above shows it is already handled or that they asked not to be contacted about it.`
     case 'nudge':
+      if (p.loopId) return `[${at}] About half an hour ago you asked the person for: ${p.need} (about: ${p.about}). They have not replied. Send ONE short reminder that says exactly what you need and what you will do once you have it (reply_to ${p.replyTo ?? 'their original request'}). No apology, no pressure, and do not ask anything new.`
       return `[${at}] Task "${p.title}" (${p.taskId}) has been waiting ~30 minutes for: ${p.waitingFor}. Send ONE short reminder that says exactly what you need and what you will do next (reply_to ${p.replyTo ?? 'the original request'}).`
+    case 'let_go':
+      return `[${at}] Two days ago you asked the person for: ${p.need} (about: ${p.about}). They never replied, and you have already reminded them once. You are no longer waiting: ${p.taskId ? `task ${p.taskId} has been closed` : 'it is closed'}. Send ONE short message, in your own words, saying you will let it go for now and exactly what they can send to pick it back up${p.replyTo ? ` (reply_to ${p.replyTo})` : ''}. Do not ask again, do not apologise, and do not bring up anything else.`
     case 'connection':
       return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}`
     case 'email':

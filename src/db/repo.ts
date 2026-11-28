@@ -126,6 +126,10 @@ export const messages = {
   byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
+  /** When the person last wrote on a channel. */
+  async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
+    return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
+  },
   /** The channel of the person's last message (not email). */
   async lastInboundChannel(userId: string): Promise<string | undefined> {
     return first(await orm().select({ c: t.messages.channel }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))).orderBy(desc(t.messages.createdAt)).limit(1))?.c
@@ -266,6 +270,48 @@ export const tasks = {
   },
   needingNudge: async (ms: number) =>
     (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), isNull(t.tasks.nudgedAt), lt(t.tasks.updatedAt, new Date(Date.now() - ms))))) as Task[],
+  /** Waiting on the person for at least `ms`. */
+  waitingSince: async (ms: number, now = new Date()) =>
+    (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), lt(t.tasks.updatedAt, new Date(now.getTime() - ms))))) as Task[],
+  /** Ends a task that waited too long for its person. True for exactly one caller. */
+  async claimLetGo(id: string): Promise<boolean> {
+    return (await orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.status, 'waiting_on_user'))).returning({ id: t.tasks.id })).length > 0
+  },
+}
+
+// ---- What Impulse is waiting on a person for -----------------------------------
+
+export type Loop = typeof t.openLoops.$inferSelect
+
+export const loops = {
+  /**
+   * Impulse has asked the person for something it needs. Asking again about the same thing replaces the
+   * earlier entry, so its clock starts again and there is one reminder, not two.
+   */
+  async open(userId: string, about: string, need: string, o: { replyTo?: string | null; channel?: string | null; at?: Date } = {}): Promise<Loop> {
+    const now = o.at ?? new Date()
+    await orm().update(t.openLoops).set({ closedAt: now, outcome: 'replaced' }).where(and(eq(t.openLoops.userId, userId), isNull(t.openLoops.closedAt), sql`lower(${t.openLoops.about}) = lower(${about})`))
+    return first(await orm().insert(t.openLoops).values({ id: randomUUID(), userId, about: about.slice(0, 200), need: need.slice(0, 300), replyTo: o.replyTo ?? null, channel: o.channel ?? null, openedAt: now }).returning())!
+  },
+  /** What Impulse is waiting on this person for right now. */
+  waiting: async (userId: string) => (await orm().select().from(t.openLoops).where(and(eq(t.openLoops.userId, userId), isNull(t.openLoops.closedAt))).orderBy(asc(t.openLoops.openedAt))) as Loop[],
+  /** The person wrote: whatever was open is answered (if Impulse still needs something, it says so again). */
+  answered: (userId: string, at = new Date()) => orm().update(t.openLoops).set({ closedAt: at, outcome: 'answered' }).where(and(eq(t.openLoops.userId, userId), isNull(t.openLoops.closedAt))),
+  /** Open for at least `ms`, not yet reminded. */
+  needingNudge: async (ms: number, now = new Date()) =>
+    (await orm().select().from(t.openLoops).where(and(isNull(t.openLoops.closedAt), isNull(t.openLoops.nudgedAt), lt(t.openLoops.openedAt, new Date(now.getTime() - ms))))) as Loop[],
+  /** Marks it reminded. True for exactly one caller. */
+  async claimNudge(id: string, now = new Date()): Promise<boolean> {
+    return (await orm().update(t.openLoops).set({ nudgedAt: now }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.nudgedAt), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0
+  },
+  /** Open for at least `ms`. */
+  stale: async (ms: number, now = new Date()) => (await orm().select().from(t.openLoops).where(and(isNull(t.openLoops.closedAt), lt(t.openLoops.openedAt, new Date(now.getTime() - ms))))) as Loop[],
+  /** Closes it without a word to the person (it turned out to be covered some other way). */
+  close: (id: string, outcome: string) => orm().update(t.openLoops).set({ closedAt: new Date(), outcome }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.closedAt))),
+  /** Closes it as let go. True for exactly one caller. */
+  async claimLetGo(id: string, now = new Date()): Promise<boolean> {
+    return (await orm().update(t.openLoops).set({ closedAt: now, outcome: 'let_go' }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0
+  },
 }
 
 // ---- Questions -------------------------------------------------------------

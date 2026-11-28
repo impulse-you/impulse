@@ -9,7 +9,7 @@
 //   then        -> the message is stored and the user's agent is woken with
 //                  an event (a 👍 on an open question becomes an answer)
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
+import { events, identities, messages, pendingQuestions, seenEvents, users, type User, loops } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
 import { putObject } from '../storage/r2.ts'
@@ -174,6 +174,9 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     taskId: null,
   })
   await users.touch(user.id, 'user')
+  // They wrote: whatever Impulse was waiting on them for counts as answered. If it still needs something
+  // after replying, it says so again, and the clock for coming back to it starts afresh.
+  await loops.answered(user.id)
   if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
   // Typing indicator while the agent thinks.

@@ -57,6 +57,13 @@
       "when": 1795816115670,
       "tag": "0007_scaling",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795847791830,
+      "tag": "0008_open_loops",
+      "breakpoints": true
     }
   ]
 }

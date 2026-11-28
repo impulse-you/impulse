@@ -1,6 +1,7 @@
 // One wake of a user's main agent: take every new event, build the context,
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
+import { noteWaiting } from './followthrough.ts'
 import { events, identities, jobs, memory, messages, tasks, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
 import { buildContext, describeEvent } from './context.ts'
@@ -40,7 +41,7 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   const kinds = new Set(evs.map((e) => e.kind))
   // Things the person just did themselves (a message, an answer, linking a chat or connecting an account) are replies.
   if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection')) return { origin: 'reply', userScheduled: false }
-  if (kinds.has('nudge')) return { origin: 'nudge', userScheduled: false }
+  if (kinds.has('nudge') || kinds.has('let_go')) return { origin: 'nudge', userScheduled: false }
   const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
@@ -204,7 +205,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // and whatever arrives meanwhile joins it. The person is told once. Results of work already under way
   // and answers to approvals still go through at once, so nothing started is left hanging.
   const u = await usage(user)
-  const PASS = new Set(['answer', 'task_done', 'task_failed', 'task_waiting', 'vault_saved', 'admitted', 'nudge', 'timer', 'connection'])
+  const PASS = new Set(['answer', 'task_done', 'task_failed', 'task_waiting', 'vault_saved', 'admitted', 'nudge', 'let_go', 'timer', 'connection'])
   if (u.over && !opts.waited && !evs.some((e) => PASS.has(e.kind))) {
     if (origin === 'reply' && !(await messages.hasNoticeToday(user.id, 'capacity', u.resetsAt))) {
       const at = u.resetsAt.toLocaleTimeString('en-GB', { timeZone: user.timeZone, hour: '2-digit', minute: '2-digit' })
@@ -253,6 +254,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   await consume()
   // After a reply went out, modules get their turn; nothing they do may break the turn itself.
   if (origin === 'reply' && state.sent > 0) for (const f of repliedHooks) await f(user, state.channel).catch((e) => console.error('[after reply]', e))
+  // Whatever this reply left Impulse waiting for is noted, so it is followed up (see followthrough.ts).
+  if (origin === 'reply' && state.sent > 0) await noteWaiting(user, state.channel).catch((e) => console.error('[follow-through]', String(e).slice(0, 200)))
   return { events: evs.length, sent: state.sent, usd: r.usd }
 }
 
