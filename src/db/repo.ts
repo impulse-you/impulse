@@ -220,17 +220,18 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean } = {}): Promise<Job | undefined> {
+    // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
     return one<Job>(
       `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
        WHERE id = (
          SELECT j.id FROM jobs j
-         WHERE ${CLAIMABLE}
+         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run')
          ORDER BY j.priority, j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
        RETURNING id, kind, user_id as "userId", payload, attempts`,
-      [worker, tasksAtOnce],
+      [worker, tasksAtOnce, o.tasks !== false],
     )
   },
   /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
