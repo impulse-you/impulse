@@ -27,8 +27,9 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         </a>
       </header>
       <main id="main" className="w-full max-w-sm">
-        <h1 className="font-serif text-3xl leading-tight">{title}</h1>
-        {subtitle ? <p className="mt-2 leading-relaxed text-ink-soft">{subtitle}</p> : null}
+        {/* Centred under the centred logo and above full-width buttons; form labels below stay left-aligned. */}
+        <h1 className="text-balance text-center font-serif text-3xl leading-tight">{title}</h1>
+        {subtitle ? <p className="mt-2 text-pretty text-center leading-relaxed text-ink-soft">{subtitle}</p> : null}
         <div className="mt-7">{children}</div>
       </main>
     </div>
@@ -44,7 +45,7 @@ export function AuthSkeleton() {
       </header>
       <main id="main" role="status" aria-busy="true" className="w-full max-w-sm space-y-4">
         <span className="sr-only">Loading</span>
-        <div className="skeleton h-9 w-3/4" />
+        <div className="skeleton mx-auto h-9 w-3/4" />
         <div className="skeleton h-4 w-full" />
         <div className="skeleton mt-7 h-12 w-full rounded-full" />
       </main>
