@@ -11,6 +11,7 @@ import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
 import { getObject, putObject } from '../storage/r2.ts'
+import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
 import { orm } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
@@ -133,11 +134,27 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           url: { type: 'string', description: 'A public URL of an image or PDF.' },
           caption: { type: 'string' },
           reply_to: { type: 'string' },
+          separate: { type: 'boolean', description: 'Send each file as its own message. By default, 2 to 4 task screenshots go as one picture, stacked, with the caption.' },
         },
         additionalProperties: false,
       },
       async run(i) {
-        const ids = [...(Array.isArray(i.file_ids) ? i.file_ids.map(String) : []), ...(i.screenshot_id ? [String(i.screenshot_id)] : [])].slice(0, 10)
+        let ids = [...(Array.isArray(i.file_ids) ? i.file_ids.map(String) : []), ...(i.screenshot_id ? [String(i.screenshot_id)] : [])].slice(0, 10)
+        // Screenshots of one moment (the cart, then the bill below it) arrive as one picture under the text, not as a
+        // captioned message followed by bare ones that read like repeats.
+        const shots = ids.filter((id) => id.replace(/^r2:/, '').startsWith(`shots/${user.id}/`))
+        if (!i.separate && !str(i.url) && shots.length === ids.length && ids.length >= 2 && ids.length <= 4) {
+          const pngs = await Promise.all(ids.map(async (id) => (await getObject(id.replace(/^r2:/, '')))?.data))
+          if (pngs.every(Boolean)) {
+            try {
+              const key = `shots/${user.id}/${randomUUID()}.png`
+              await putObject(key, stackPngs(pngs as Uint8Array[]), 'image/png')
+              ids = [key]
+            } catch (err) {
+              console.error('[send_image] could not stack screenshots', String(err).slice(0, 200))
+            }
+          }
+        }
         type Out = { url: string; mime: string; name?: string }
         const files: Out[] = []
         for (const id of ids) {
