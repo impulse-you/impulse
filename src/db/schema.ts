@@ -36,11 +36,13 @@ export const jobs = pgTable("jobs", {
 	error: text(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }),
+	/** 0 for anything a person is waiting on (a reply, a task, a reminder they set); 1 for Impulse's own follow-ups and check-ins, which may wait. */
+	priority: integer().default(0).notNull(),
 }, (table) => [
 	index("jobs_done_at_run_at_idx").on(table.doneAt, table.runAt),
 	// Jobs not yet done, in order, and by person: claiming the next job checks whether that person already has
 	// one running. Without these, each claim scanned every waiting job once per waiting job (580 ms at 3,000).
-	index("jobs_open_run_at").on(table.runAt).where(sql`done_at IS NULL`),
+	index("jobs_open_run_at").on(table.priority, table.runAt).where(sql`done_at IS NULL`),
 	index("jobs_open_user").on(table.userId, table.kind).where(sql`done_at IS NULL`),
 ]);
 

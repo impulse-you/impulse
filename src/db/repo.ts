@@ -8,6 +8,11 @@ import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
 import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
 
+/**
+ * Events that come from Impulse itself, not from anything the person is waiting on: its reminders, letting go,
+ * check-ins. Their wakes are claimed after everyone else's, so a busy spell delays them, not replies.
+ */
+const BACKGROUND = new Set(['nudge', 'let_go', 'initiative'])
 /** How many rows a background pass takes at once. The next pass, seconds later, takes the next ones. */
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
@@ -205,8 +210,8 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
                AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
 
 export const jobs = {
-  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date): Promise<string> {
-    const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date() }).returning({ id: t.jobs.id })
+  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0): Promise<string> {
+    const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date(), priority }).returning({ id: t.jobs.id })
     return r!.id
   },
   /**
@@ -221,7 +226,7 @@ export const jobs = {
        WHERE id = (
          SELECT j.id FROM jobs j
          WHERE ${CLAIMABLE}
-         ORDER BY j.run_at
+         ORDER BY j.priority, j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
        RETURNING id, kind, user_id as "userId", payload, attempts`,
@@ -243,6 +248,12 @@ export const jobs = {
     const rows = await orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(and(eq(t.jobs.id, id), isNull(t.jobs.doneAt))).returning({ id: t.jobs.id })
     return rows.length > 0
   },
+  /**
+   * A provider said "slow down" (a rate limit, an overloaded model): put the job back to run after a pause,
+   * without counting the try. A busy spell must not use up the tries a reply has and leave someone unanswered.
+   */
+  later: (id: string, error: string, retryInMs: number) =>
+    q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, attempts = greatest(attempts - 1, 0), error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1`, [id, error.slice(0, 2000), retryInMs]),
   failed: (id: string, error: string, retryInMs: number) =>
     orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
   pending: async (userId: string, kind: string) =>
@@ -493,20 +504,22 @@ export const events = {
    */
   async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
     const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
-    await events.wake(userId, opts.at)
+    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
     return r!.id
   },
   /** Records an event that needs no wake (already handled), e.g. an initiative check that found nothing. */
   async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
     await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })
   },
-  async wake(userId: string, at?: Date) {
+  async wake(userId: string, at?: Date, priority = 0) {
     // Only a wake that can still run counts; one that failed 5 times never will.
     // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
     const waiting = first(
       await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, 5), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
     )
-    if (!waiting) await jobs.add('agent_turn', userId, {}, at)
+    if (!waiting) await jobs.add('agent_turn', userId, {}, at, priority)
+    // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
+    else if (priority === 0) await orm().update(t.jobs).set({ priority: 0 }).where(eq(t.jobs.id, waiting.id))
   },
   /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
   pending: async (userId: string) =>
