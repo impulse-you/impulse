@@ -143,8 +143,16 @@ export async function codeRefused(address: string, phone: string, device?: { id:
     const refused = await byBrowser(address, phone, device ?? undefined, tooMany)
     if (refused) return refused
   }
-  if (address && !(await allow(`code:addr:h:${address}`, ceilings.codesPerAddressPerHour(), HOUR))) return tooMany
-  if (address && !(await allow(`code:addr:d:${address}`, ceilings.codesPerAddressPerDay(), DAY))) return tooMany
+  if (address) {
+    // One address can be one home, or a campus, an office or a mobile carrier with thousands of real people
+    // behind it. What tells them apart is that real people enter the codes they asked for, and a script that
+    // asks for code after code never does. So every code entered from an address today earns it more: two
+    // more an hour and three more a day. A crowd in which at least half the people enter their code keeps
+    // signing up without end; a script still stops at the base allowance.
+    const entered = await used(`code:net:entered:${address}`)
+    if (!(await allow(`code:addr:h:${address}`, ceilings.codesPerAddressPerHour() + 2 * entered, HOUR))) return tooMany
+    if (!(await allow(`code:addr:d:${address}`, ceilings.codesPerAddressPerDay() + 3 * entered, DAY))) return tooMany
+  }
   const no = codeNumberRefused(phone)
   if (no) return { status: 400, message: no }
   if (!(await allow(`code:phone:${phone}`, ceilings.codesPerPhonePerDay(), DAY))) return tooMany

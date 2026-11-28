@@ -269,3 +269,31 @@ test('a script looping through phone numbers from one browser is stopped; a pers
   await q(`DELETE FROM limits WHERE key LIKE 'code:%' OR key LIKE 'acct:%'`)
 })
 
+
+test('a crowd behind one address keeps signing up as long as people enter their codes; a script from it still stops at the base allowance', opts, async () => {
+  const { codeEntered, codeEnteredBy, codeRefused } = await import('../src/safety/limits.ts')
+  const was = process.env.IMPULSE_LIMITS
+  delete process.env.IMPULSE_LIMITS
+  try {
+    const campus = '203.0.113.7'
+    let refused = 0
+    // 300 different people in an hour, each on their own phone and browser, only half of them entering the code.
+    for (let i = 0; i < 300; i++) {
+      const device = { id: `dev-campus-${i}`, ageMs: 60_000 }
+      const phone = `+91981${String(1000000 + i * 7919).slice(-7)}`
+      const r = await codeRefused(campus, phone, device)
+      if (r) refused++
+      // Entering the code is recorded the way sign-in records it: for the number and for who asked.
+      else if (i % 2) await Promise.all([codeEntered(phone), codeEnteredBy(campus, device.id)])
+    }
+    assert.equal(refused, 0, 'none of the 300 was turned away')
+    // A script on another address: fresh numbers, a code entered never.
+    const script = '198.51.100.9'
+    let sent = 0
+    for (let i = 0; i < 60; i++) if (!(await codeRefused(script, `+91982${String(1000000 + i * 104729).slice(-7)}`, { id: `dev-script-${i}`, ageMs: 60_000 }))) sent++
+    assert.ok(sent <= 20, `the script got ${sent} codes, no more than the base allowance of 20`)
+  } finally {
+    if (was === undefined) delete process.env.IMPULSE_LIMITS
+    else process.env.IMPULSE_LIMITS = was
+  }
+})

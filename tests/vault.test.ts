@@ -104,6 +104,8 @@ test('a purchase confirmation link takes the CVV, holds it in memory, and approv
   assert.equal((await questions.byId(qid))!.answer, true)
   assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '737')
   // Compare raw bytes: rendering ciphertext as text uses octal escapes (\373…) that can spell "737" by chance.
-  const leaked = await q(`SELECT 1 FROM secure_links WHERE meta::text LIKE '%737%' UNION ALL SELECT 1 FROM vault_items WHERE position(convert_to('737', 'UTF8') in sealed) > 0`)
+  // In the link's details, look for the code as a stored value or under a cvv key: the details also hold random
+  // ids, and an id contains the digits 737 by chance about one time in a hundred, which made this test flaky.
+  const leaked = await q(`SELECT 1 FROM secure_links, jsonb_each_text(meta::jsonb) AS m(k, v) WHERE m.v LIKE '%737%' AND m.v !~ '^[0-9a-f-]{20,}$' OR m.k ILIKE '%cvv%' OR m.k ILIKE '%security%' UNION ALL SELECT 1 FROM vault_items WHERE position(convert_to('737', 'UTF8') in sealed) > 0`)
   assert.equal(leaked.length, 0, 'the CVV is not written anywhere')
 })

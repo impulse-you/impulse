@@ -509,10 +509,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       const m = url.pathname.match(r.pattern)
       if (!m) continue
       ctx.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1] ?? '')]))
-      if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(clientAddress(req.headers, req.socket.remoteAddress))) {
+      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await sessionUser(token)
+      // Someone signed in is counted on their own; anyone else by their network address. Many people can share
+      // one address (a campus, an office, a mobile carrier), and one busy person must not slow the rest of them.
+      if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(ctx.user ? `user:${ctx.user.id}` : clientAddress(req.headers, req.socket.remoteAddress))) {
         throw new AuthError('Too many requests. Please slow down.', 429)
       }
-      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await sessionUser(token)
       // Cross-site writes are refused: the API is only for our own pages.
       if (method !== 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/')) {
         const origin = req.headers.origin
