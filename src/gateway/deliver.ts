@@ -25,6 +25,25 @@ export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): 
   }
 }
 
+/** Waits between tries when a channel says we are sending too fast. Tests shorten it. */
+export const pacing = { waitsMs: [1000, 3000, 9000] }
+
+/**
+ * Sends one message. When the channel refuses for sending too fast (WhatsApp's per-number throughput or
+ * per-person pacing, Telegram's flood limit, an HTTP 429), it waits and tries again, using the channel's own
+ * "retry after" when it gives one, up to three more times. Any other error is passed straight back.
+ */
 export async function deliver(channel: Channel, threadId: string, message: Outbound): Promise<{ messageId: string }> {
-  return channel.send(threadId, fit(message, channel))
+  const fitted = fit(message, channel)
+  for (let i = 0; ; i++) {
+    try {
+      return await channel.send(threadId, fitted)
+    } catch (err) {
+      const text = String(err instanceof Error ? err.message : err)
+      const tooFast = /\b429\b|130429|131056|too many requests|rate.?limit/i.test(text)
+      if (!tooFast || i >= pacing.waitsMs.length) throw err
+      const said = Number(text.match(/retry after (\d+)/i)?.[1])
+      await new Promise((r) => setTimeout(r, Number.isFinite(said) && said > 0 ? Math.min(said * 1000, 30_000) : pacing.waitsMs[i]))
+    }
+  }
 }

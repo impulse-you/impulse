@@ -16,7 +16,9 @@ import { spend } from '../db/repo.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
-  client ??= new Anthropic({ apiKey: need('ANTHROPIC_API_KEY') })
+  // A few retries in place, with the SDK's own backoff and the API's retry-after: a short burst of 429 or 529
+  // mid-turn is absorbed without abandoning a reply half-sent. Longer spells put the job back (worker.ts busyFor).
+  client ??= new Anthropic({ apiKey: need('ANTHROPIC_API_KEY'), maxRetries: 4 })
   return client
 }
 

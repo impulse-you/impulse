@@ -24,6 +24,24 @@ export function onJob(kind: string, f: (job: Job, beat: () => Promise<void>) => 
   handlers.set(kind, f)
 }
 
+/**
+ * How long to wait before trying again, when an error means a provider asked us to slow down (a rate limit, an
+ * overloaded model, too many sandboxes at once); undefined for any other error. Honours the provider's own
+ * "retry after" when it gives one, and spreads the retries so they do not all come back at the same moment.
+ */
+export function busyFor(err: unknown): number | undefined {
+  const e = err as { status?: number; headers?: { get?: (k: string) => string | null } | Record<string, string>; message?: string }
+  const text = String(e?.message ?? err)
+  const status = typeof e?.status === 'number' ? e.status : undefined
+  const busy = status === 429 || status === 529 || /\b(429|529)\b|overloaded|rate.?limit|too many requests|130429|131056|concurren/i.test(text)
+  if (!busy) return undefined
+  const h = e?.headers
+  const header = h && typeof (h as { get?: unknown }).get === 'function' ? (h as { get: (k: string) => string | null }).get('retry-after') : (h as Record<string, string> | undefined)?.['retry-after']
+  const said = Number(header ?? text.match(/retry after (\d+)/i)?.[1])
+  const base = Number.isFinite(said) && said > 0 ? said * 1000 : 30_000
+  return Math.min(10 * 60_000, base) * (1 + Math.random() * 0.5)
+}
+
 export async function runJob(job: Job): Promise<void> {
   const beat = () => jobs.heartbeat(job.id).then(() => {})
   const timer = setInterval(() => void beat(), 30_000)
@@ -37,6 +55,13 @@ export async function runJob(job: Job): Promise<void> {
     }
     await jobs.done(job.id)
   } catch (err) {
+    const pause = busyFor(err)
+    if (pause !== undefined) {
+      // Not a failure: a provider asked us to slow down. Back in the queue, the try not counted.
+      console.warn(`[worker] ${job.kind} ${job.id} put back for ${Math.round(pause / 1000)} s: ${String(err instanceof Error ? err.message : err).slice(0, 140)}`)
+      await jobs.later(job.id, String(err), pause)
+      return
+    }
     console.error(`[worker] ${job.kind} ${job.id} failed:`, err)
     if (err instanceof SpendCapReached) {
       await jobs.failed(job.id, String(err), 3600_000)
