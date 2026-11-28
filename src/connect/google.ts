@@ -89,6 +89,23 @@ export async function findCodes(userId: string, from?: string, minutes = 15) {
 const wrapMail = (m: { from: string; subject: string; date?: string; text?: string; snippet?: string; id: string }) =>
   `<email id="${m.id}" from="${m.from.replace(/"/g, "'")}" subject="${m.subject.replace(/"/g, "'")}"${m.date ? ` date="${m.date}"` : ''}>\n${m.text ?? m.snippet ?? ''}\n</email>`
 
+/**
+ * The edits that fill a new deck: its own first slide becomes the title slide, then one titled slide per item.
+ * Slides refuses object ids shorter than 5 characters, so ours are spelled out.
+ */
+export function slideRequests(title: string, slides: Array<{ heading: string; body: string }>, first?: Json): Json[] {
+  const requests: Json[] = []
+  const titleBox = (first?.pageElements ?? []).find((e: Json) => ['CENTERED_TITLE', 'TITLE'].includes(e.shape?.placeholder?.type)) as Json | undefined
+  if (titleBox && title.trim()) requests.push({ insertText: { objectId: titleBox.objectId, text: title } })
+  slides.forEach((s, n) => {
+    const [slide, head, body] = [`impulse_slide_${n}`, `impulse_title_${n}`, `impulse_body_${n}`]
+    requests.push({ createSlide: { objectId: slide, slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' }, placeholderIdMappings: [{ layoutPlaceholder: { type: 'TITLE', index: 0 }, objectId: head }, { layoutPlaceholder: { type: 'BODY', index: 0 }, objectId: body }] } })
+    if (s.heading.trim()) requests.push({ insertText: { objectId: head, text: s.heading } })
+    if (s.body.trim()) requests.push({ insertText: { objectId: body, text: s.body } })
+  })
+  return requests
+}
+
 export function googleTools(userId: string): Tool[] {
   return [
     {
@@ -261,16 +278,7 @@ export function googleTools(userId: string): Tool[] {
       },
       async run(i) {
         const deck = await gapi(userId, 'https://slides.googleapis.com/v1/presentations', { method: 'POST', json: { title: String(i.title) } })
-        const first = (deck.slides ?? [])[0] as Json | undefined
-        const requests: Json[] = []
-        // The new deck's own first slide becomes the title slide.
-        const titleBox = (first?.pageElements ?? []).find((e: Json) => ['CENTERED_TITLE', 'TITLE'].includes(e.shape?.placeholder?.type)) as Json | undefined
-        if (titleBox) requests.push({ insertText: { objectId: titleBox.objectId, text: String(i.title) } })
-        ;(i.slides as Array<{ heading: string; body: string }>).forEach((s, n) => {
-          requests.push({ createSlide: { objectId: `s${n}`, slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' }, placeholderIdMappings: [{ layoutPlaceholder: { type: 'TITLE' }, objectId: `s${n}t` }, { layoutPlaceholder: { type: 'BODY' }, objectId: `s${n}b` }] } })
-          if (s.heading.trim()) requests.push({ insertText: { objectId: `s${n}t`, text: s.heading } })
-          if (s.body.trim()) requests.push({ insertText: { objectId: `s${n}b`, text: s.body } })
-        })
+        const requests = slideRequests(String(i.title), i.slides as Array<{ heading: string; body: string }>, (deck.slides ?? [])[0] as Json | undefined)
         if (requests.length) await gapi(userId, `https://slides.googleapis.com/v1/presentations/${deck.presentationId}:batchUpdate`, { method: 'POST', json: { requests } })
         return `https://docs.google.com/presentation/d/${deck.presentationId}/edit`
       },
