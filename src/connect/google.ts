@@ -38,14 +38,26 @@ function bodyText(part: Json): string {
   return ''
 }
 
+/** Runs fn over items with at most `limit` calls in flight, keeping the order of items. */
+export async function inFlight<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const lane = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]!) } }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  return out
+}
+
+// Gmail allows each person's account about 50 message reads a second and few requests at once. Reading
+// hundreds of messages all at once (the first read through a new inbox) was refused with 429 and 403 quota
+// errors, and the person's own requests to Impulse stalled behind it. Five at a time stays well inside.
+const GMAIL_AT_ONCE = 5
+
 export async function searchMail(userId: string, query: string, max = 10) {
   const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${max}`)
-  return Promise.all(
-    (list.messages ?? []).map(async (m: Json) => {
-      const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
-      return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: full.snippet as string }
-    }),
-  )
+  return inFlight((list.messages ?? []) as Json[], GMAIL_AT_ONCE, async (m) => {
+    const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
+    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: full.snippet as string }
+  })
 }
 
 export async function readMail(userId: string, id: string) {
