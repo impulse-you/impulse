@@ -108,6 +108,10 @@ async function acquireBrowser(userId: string, keepCountry = false): Promise<Brow
 interface RunState {
   stop: boolean
   ordered: boolean
+  /** This run is on the careful model (task.careful). */
+  careful: boolean
+  /** Set when a step needs the careful model: the run stops and the task carries on there with this note. */
+  escalate?: string
   finishAttempts: number
   cancelled: boolean
 }
@@ -167,6 +171,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
       async run(i) {
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
+        // From here on the task is about money: when it resumes, it runs on the careful model.
+        if (!task.careful) await tasks.update(task.id, { careful: true })
         // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
         // person tops up, only within the per-purchase limit they set. Cards always ask.
         // ...and never in a task Impulse began by itself: nobody asked for it, so the person is asked.
@@ -203,6 +209,12 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const a = await questions.byId(String(i.approval_id))
         if (!a || a.taskId !== task.id || a.kind !== 'purchase') throw new Error('No such approval for this task.')
         if (a.answer !== true) throw new Error('The person has not approved this purchase.')
+        if (!s.careful) {
+          // Never click pay on the faster model: hand the rest of the task to the careful one.
+          s.escalate = `Approval ${a.id} for ${a.text} is approved. Check the checkout page is as approved, then complete it with place_order.`
+          s.stop = true
+          return 'Stop now. Placing the order runs on the careful model, which carries on from this page.'
+        }
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         const page = await session.page()
         await locate(page, String(i.target)).click({ timeout: 20_000 })
@@ -412,7 +424,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   if (!task || task.status === 'cancelled' || task.status === 'done') return
   const user = await users.byId(task.userId)
   if (!user) return
-  const s: RunState = { stop: false, ordered: false, finishAttempts: 0, cancelled: false }
+  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
   let handOver = false
   const beat = setInterval(() => {
@@ -425,7 +437,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
     const r = await runAgent({
       userId: user.id,
       purpose: 'task',
-      model: config.models.main,
+      // Steps that pay, order or book run on the most careful model; finding things and filling a cart on a faster one.
+      model: s.careful ? config.models.main : config.models.clicks,
       system: TASK_SYSTEM,
       tools: await taskTools(user, task, session, s),
       computer: computerFor(session),
@@ -464,6 +477,10 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
     await session.close()
     // Only once the browser has been let go: the copy that carries on must find it free, not take a
     // throwaway copy of it.
+    if (s.escalate) {
+      await tasks.update(task.id, { careful: true })
+      await jobs.add('task_run', user.id, { taskId: task.id, resume: s.escalate })
+    }
     if (handOver) {
       await jobs.add('task_run', user.id, {
         taskId: task.id,

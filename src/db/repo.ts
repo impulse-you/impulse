@@ -280,11 +280,11 @@ export const jobs = {
 // ---- Tasks -----------------------------------------------------------------
 
 export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
-export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title'>>
+export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful'>>
 
 export const tasks = {
-  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null): Promise<Task> {
-    const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions }).returning()
+  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = false): Promise<Task> {
+    const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions, careful }).returning()
     return r as Task
   },
   byId: async (id: string) => first(await orm().select().from(t.tasks).where(eq(t.tasks.id, id))) as Task | undefined,

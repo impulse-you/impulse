@@ -199,6 +199,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           instructions: { type: 'string' },
           reply_to: { type: 'string', description: 'The message that asked for this, so updates thread under it.' },
           needs_from_person: { type: 'string', description: 'If the work can\'t start until they answer something, what you are waiting for (e.g. "delivery address, which pack, how to pay, OK to log in with their number"). The task waits; ask them once.' },
+          careful: { type: 'boolean', description: 'true when the task will pay, place an order, book, or create an account or password. Its steps then run on the most careful model. Leave false for finding things, reading, and filling or changing a cart without checking out: those run faster.' },
         },
         required: ['title', 'instructions'],
         additionalProperties: false,
@@ -210,7 +211,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         // Work the assistant begins by itself (an initiative check, something it planned ahead) is marked, so the task worker and the monitor know nobody asked.
         const onItsOwn = !i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin)
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}`
-        const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions)
+        const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.careful === true)
         if (i.needs_from_person) {
           await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })
           return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`

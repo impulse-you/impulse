@@ -32,7 +32,7 @@ async function tools() {
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
   const user = { id: 'u1' } as User
   const task = { id: 't1', title: 'Order', startedBy: null, channel: null } as unknown as Task
-  return Object.fromEntries((await taskTools(user, task, session, { stop: false, ordered: false, finishAttempts: 0, cancelled: false })).map((t) => [t.name, t]))
+  return Object.fromEntries((await taskTools(user, task, session, { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false })).map((t) => [t.name, t]))
 }
 
 test('a harmless click goes through; a pay button labelled only by aria-label is refused', opts, async () => {

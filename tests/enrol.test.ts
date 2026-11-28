@@ -32,7 +32,7 @@ test('the agent enrols itself as the authenticator without seeing the key (R5.5)
   const u = await users.create('+15550006000', { status: 'active', agentEmail: 'totp01@mail.impulse.you' })
   const item = await vault.add(u.id, 'login', 'Example', { username: 'me', password: 'pw-123456' })
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
-  const tools = Object.fromEntries((await taskTools(u, { id: 't', title: 'x', startedBy: null, channel: null } as unknown as Task, session, { stop: false, ordered: false, finishAttempts: 0, cancelled: false })).map((x) => [x.name, x]))
+  const tools = Object.fromEntries((await taskTools(u, { id: 't', title: 'x', startedBy: null, channel: null } as unknown as Task, session, { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false })).map((x) => [x.name, x]))
   const said = String(await tools.enrol_authenticator!.run({ target: '#key', item_id: item.id }))
   assert.ok(!said.includes('JBSW'), 'the key is not shown to the model')
   assert.equal(await vault.reveal(u.id, item.id, 'totp'), totp('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'))
