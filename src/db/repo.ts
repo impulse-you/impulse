@@ -236,7 +236,8 @@ export const jobs = {
   },
   /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
   async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
-    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE}`, ['-', tasksAtOnce])
+    // Only what people are waiting on: Impulse's own follow-ups and check-ins can wait, and must not add copies.
+    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority = 0`, ['-', tasksAtOnce])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
   heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),
@@ -254,7 +255,11 @@ export const jobs = {
    * without counting the try. A busy spell must not use up the tries a reply has and leave someone unanswered.
    */
   later: (id: string, error: string, retryInMs: number) =>
-    q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, attempts = greatest(attempts - 1, 0), error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1`, [id, error.slice(0, 2000), retryInMs]),
+    // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
+    // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
+    q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+         attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
+         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1`, [id, error.slice(0, 2000), retryInMs]),
   failed: (id: string, error: string, retryInMs: number) =>
     orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
   pending: async (userId: string, kind: string) =>
@@ -335,8 +340,11 @@ export const loops = {
    * and the note is closed. All at once, in one statement.
    */
   closeBesideTasks: async (now = new Date()) =>
-    (await q<{ id: string }>(`UPDATE open_loops SET closed_at = $1, outcome = 'replaced'
-       WHERE closed_at IS NULL AND user_id IN (SELECT user_id FROM tasks WHERE status = 'waiting_on_user') RETURNING id`, [now])).length,
+    // Only a note made in the same exchange as the task's question (within five minutes of it) is the same wait;
+    // a note about something else stays open and is followed up on its own.
+    (await q<{ id: string }>(`UPDATE open_loops l SET closed_at = $1, outcome = 'replaced'
+       WHERE l.closed_at IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = l.user_id AND t.status = 'waiting_on_user'
+         AND t.updated_at BETWEEN l.opened_at - interval '5 minutes' AND l.opened_at + interval '5 minutes') RETURNING l.id`, [now])).length,
   /** Marks it reminded. True for exactly one caller. */
   async claimNudge(id: string, now = new Date()): Promise<boolean> {
     return (await orm().update(t.openLoops).set({ nudgedAt: now }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.nudgedAt), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0

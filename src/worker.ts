@@ -33,7 +33,10 @@ export function busyFor(err: unknown): number | undefined {
   const e = err as { status?: number; headers?: { get?: (k: string) => string | null } | Record<string, string>; message?: string }
   const text = String(e?.message ?? err)
   const status = typeof e?.status === 'number' ? e.status : undefined
-  const busy = status === 429 || status === 529 || /\b(429|529)\b|overloaded|rate.?limit|too many requests|130429|131056|concurren/i.test(text)
+  // Only real signals: an HTTP status of 429 or 529 (on the error, or as our adapters write it, "<api> 429:"),
+  // the Claude API's error types, WhatsApp's rate-limit codes, Telegram's flood reply. Not any "429" in a
+  // message (a total of ₹429 is not a rate limit) and not a database's "concurrent update".
+  const busy = status === 429 || status === 529 || /\s(429|529):|rate_limit_error|overloaded_error|\(#130429\)|\(#131056\)|too many requests/i.test(text)
   if (!busy) return undefined
   const h = e?.headers
   const header = h && typeof (h as { get?: unknown }).get === 'function' ? (h as { get: (k: string) => string | null }).get('retry-after') : (h as Record<string, string> | undefined)?.['retry-after']
@@ -41,6 +44,10 @@ export function busyFor(err: unknown): number | undefined {
   const base = Number.isFinite(said) && said > 0 ? said * 1000 : 30_000
   return Math.min(10 * 60_000, base) * (1 + Math.random() * 0.5)
 }
+
+/** How long to put a job back for after `err`, or undefined to treat it as a failure. Never for a task: a task
+ * gets one try, because it may have paid before it stopped (task.ts reports what happened instead). */
+export const pauseFor = (job: Pick<Job, 'kind'>, err: unknown) => (job.kind === 'task_run' ? undefined : busyFor(err))
 
 export async function runJob(job: Job): Promise<void> {
   const beat = () => jobs.heartbeat(job.id).then(() => {})
@@ -55,7 +62,7 @@ export async function runJob(job: Job): Promise<void> {
     }
     await jobs.done(job.id)
   } catch (err) {
-    const pause = busyFor(err)
+    const pause = pauseFor(job, err)
     if (pause !== undefined) {
       // Not a failure: a provider asked us to slow down. Back in the queue, the try not counted.
       console.warn(`[worker] ${job.kind} ${job.id} put back for ${Math.round(pause / 1000)} s: ${String(err instanceof Error ? err.message : err).slice(0, 140)}`)

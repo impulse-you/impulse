@@ -31,6 +31,7 @@ import { orm } from './db/pool.ts'
 import { scaling } from './db/schema.ts'
 import { jobs } from './db/repo.ts'
 import { alive } from './replicas.ts'
+import { q } from './db/pool.ts'
 
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
@@ -229,6 +230,11 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
     return `${state!.target} copies; ${sight.running} running, ${sight.waiting} waiting; no change`
   }
   if (dryRun()) return `dry run: would go ${state!.target} -> ${d.target} copies: ${d.reason}`
+  // More copies do not help when the model's rate limit is what holds work back: they only add refusals.
+  if (d.target > state!.target) {
+    const [claude] = await q<{ level: string }>(`SELECT level FROM capacity WHERE name = 'Claude requests per minute' AND read_at > now() - interval '10 minutes'`)
+    if (claude?.level === 'critical') return `${state!.target} copies; wanted ${d.target} (${d.reason}) but held: Claude's rate limit is nearly used up, and more copies would only add refusals`
+  }
   try {
     await host.set(d.target)
   } catch (err) {

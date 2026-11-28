@@ -64,7 +64,11 @@ test('what counts as "slow down"', () => {
   assert.ok(busyFor(Object.assign(new Error('Overloaded'), { status: 529 }))! >= 30_000)
   assert.ok(busyFor(new Error('WhatsApp 113/messages 400: (#130429) Rate limit hit')) !== undefined)
   assert.ok(busyFor(new Error('Telegram sendMessage: Too Many Requests: retry after 7'))! < 11_000)
-  assert.ok(busyFor(new Error('Rate limit exceeded: too many concurrent sandboxes')) !== undefined)
+  assert.ok(busyFor(Object.assign(new Error('Rate limit exceeded: too many concurrent sandboxes'), { status: 429 })) !== undefined)
+  assert.ok(busyFor(new Error('400 {"type":"error","error":{"type":"rate_limit_error","message":"..."}}')) !== undefined)
+  // Not every 429 or "concurrent" is a provider asking us to wait.
+  assert.equal(busyFor(new Error('The order total was ₹429, more than the limit you set')), undefined)
+  assert.equal(busyFor(new Error('could not serialize access due to concurrent update')), undefined)
   assert.equal(busyFor(new Error('Cannot read properties of undefined')), undefined)
   assert.equal(busyFor(Object.assign(new Error('bad request'), { status: 400 })), undefined)
 })
@@ -105,4 +109,22 @@ test('tasks take at most their share of a copy\'s workers; replies are still cla
   assert.equal((await jobs.claim('copy-a', undefined, { tasks: false }))?.kind, 'agent_turn')
   assert.equal(await jobs.claim('copy-a', undefined, { tasks: false }), undefined, 'and a task is not taken')
   assert.equal((await jobs.claim('copy-a'))?.kind, 'task_run', 'with a slot free it is')
+})
+
+test('a task is never put back for a "slow down": it has one try, because it may already have paid', async () => {
+  const { pauseFor } = await import('../src/worker.ts')
+  const overloaded = Object.assign(new Error('Overloaded'), { status: 529 })
+  assert.equal(pauseFor({ kind: 'task_run' }, overloaded), undefined)
+  assert.ok(pauseFor({ kind: 'agent_turn' }, overloaded)! > 0)
+})
+
+test('after half an hour of waiting out a provider, tries count again, so a job cannot loop for ever', opts, async () => {
+  const u = await person(31)
+  const id = await jobs.add('agent_turn', u.id, {})
+  await q(`UPDATE jobs SET attempts = 2, created_at = now() - interval '31 minutes' WHERE id = $1`, [id])
+  await jobs.later(id, 'busy', 1000)
+  assert.equal((await q<{ attempts: number }>(`SELECT attempts FROM jobs WHERE id = $1`, [id]))[0]!.attempts, 2, 'counted')
+  await q(`UPDATE jobs SET created_at = now() WHERE id = $1`, [id])
+  await jobs.later(id, 'busy', 1000)
+  assert.equal((await q<{ attempts: number }>(`SELECT attempts FROM jobs WHERE id = $1`, [id]))[0]!.attempts, 1, 'not counted while recent')
 })

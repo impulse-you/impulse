@@ -23,10 +23,10 @@ test('the web API budget is per address, and the address comes from the proxy', 
   const t = 1_000_000
   let last = true
   process.env.IMPULSE_API_PER_MINUTE = '120'
-  for (let i = 0; i < 121; i++) last = apiAllowed('203.0.113.9', t)
+  for (let i = 0; i < 121; i++) last = apiAllowed('203.0.113.9', 1, t)
   assert.equal(last, false)
-  assert.equal(apiAllowed('203.0.113.10', t), true)
-  assert.equal(apiAllowed('203.0.113.9', t + 61_000), true, 'the budget refills after a minute')
+  assert.equal(apiAllowed('203.0.113.10', 1, t), true)
+  assert.equal(apiAllowed('203.0.113.9', 1, t + 61_000), true, 'the budget refills after a minute')
   // A header a visitor can send themselves is not believed: only what the proxy in front of us sets.
   delete process.env.IMPULSE_EDGE_SECRET
   assert.equal(clientAddress({ 'cf-connecting-ip': '198.51.100.7', 'x-real-ip': '203.0.113.5', 'x-forwarded-for': '203.0.113.5' }), '203.0.113.5', 'a forged Cloudflare header does not change who they are')

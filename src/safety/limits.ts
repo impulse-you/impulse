@@ -262,7 +262,8 @@ export function forgedBlocked(address: string, now = Date.now()): boolean {
 }
 
 /** True if this address is within its per-minute budget for the web API. */
-export function apiAllowed(address: string, now = Date.now()): boolean {
+/** Whether one more API request from `address` is allowed this minute: up to `times` the API allowance. */
+export function apiAllowed(address: string, times = 1, now = Date.now()): boolean {
   if (process.env.IMPULSE_LIMITS === '0' || !address) return true
   const h = hits.get(address)
   if (!h || h.until <= now) {
@@ -271,7 +272,7 @@ export function apiAllowed(address: string, now = Date.now()): boolean {
     return true
   }
   h.n++
-  return h.n <= ceilings.apiPerMinute()
+  return h.n <= ceilings.apiPerMinute() * times
 }
 
 /**
