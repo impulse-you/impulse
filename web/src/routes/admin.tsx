@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 interface Metrics {
   asOf: string
   days: number
+  capacity: Array<{ name: string; level: 'ok' | 'warn' | 'critical' | 'unknown'; used: number | null; limit: number | null; unit: string | null; note: string | null; readAt: string }>
   people: { total: number; admitted: number; waitlist: number; deleted: number; newThisWeek: number }
   active: { day: number; week: number; month: number; stickiness: number | null }
   adoption: { rate: number | null; usedATask: number | null; connectedAnAccount: number | null }
@@ -42,6 +43,38 @@ function Tile({ label, value, note }: { label: string; value: ReactNode; note?: 
       <div className="mt-1 font-serif text-3xl leading-none">{value}</div>
       {note ? <div className="mt-2 text-xs text-ink-faint">{note}</div> : null}
     </div>
+  )
+}
+
+const LEVEL = {
+  critical: { label: 'Act now', className: 'bg-bad text-white' },
+  warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-ink' },
+  unknown: { label: 'Not read', className: 'bg-mist text-ink-soft' },
+  ok: { label: 'Fine', className: 'bg-[#dcefe3] text-good' },
+} as const
+
+/** Every limit Impulse depends on, how full it is, read every five minutes by the leading copy. */
+function Capacity({ rows }: { rows: Metrics['capacity'] }) {
+  if (!rows.length) return null
+  return (
+    <Panel title="Capacity" note="Every limit Impulse depends on, read every five minutes. You are alerted at 70% and again at 90%.">
+      <ul className="divide-y divide-line">
+        {rows.map((r) => {
+          const share = r.used !== null && r.limit ? Math.min(1, r.used / r.limit) : null
+          const lvl = LEVEL[r.level] ?? LEVEL.unknown
+          return (
+            <li key={r.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
+              <span className={`w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-medium ${lvl.className}`}>{lvl.label}</span>
+              <span className="min-w-0 flex-1 font-medium">{r.name}</span>
+              <span className="tabular-nums text-ink-soft">
+                {share === null ? (r.note ?? '—') : `${Math.round(share * 100)}% · ${r.used} of ${r.limit} ${r.unit ?? ''}`}
+              </span>
+              {share !== null && r.note ? <span className="w-full pl-28 text-xs text-ink-faint">{r.note}</span> : null}
+            </li>
+          )
+        })}
+      </ul>
+    </Panel>
   )
 }
 
@@ -262,6 +295,8 @@ export function Admin() {
         <Tile label={`Model spend, ${d.days} days`} value={`$${d.spend.usd}`} note={d.spend.perActivePerson === null ? 'No active people yet' : `$${d.spend.perActivePerson} per person active this month`} />
         <Tile label="Invites used" value={d.invites.used} />
       </div>
+
+      <Capacity rows={d.capacity} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Active people per day" note="People who wrote to their Impulse that day."><Daily data={series('active')} kind="line" label="Active people per day" /></Panel>

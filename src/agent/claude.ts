@@ -13,12 +13,22 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import Anthropic from '@anthropic-ai/sdk'
 import { config, need } from '../config.ts'
 import { spend } from '../db/repo.ts'
+import { noteClaudeHeaders } from '../capacity.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
   // A few retries in place, with the SDK's own backoff and the API's retry-after: a short burst of 429 or 529
   // mid-turn is absorbed without abandoning a reply half-sent. Longer spells put the job back (worker.ts busyFor).
-  client ??= new Anthropic({ apiKey: need('ANTHROPIC_API_KEY'), maxRetries: 4 })
+  client ??= new Anthropic({
+    apiKey: need('ANTHROPIC_API_KEY'),
+    maxRetries: 4,
+    // Every response says how much of the rate limit is in use: the capacity watch keeps the latest.
+    fetch: async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const r = await fetch(url, init)
+      noteClaudeHeaders(r.headers)
+      return r
+    },
+  })
   return client
 }
 

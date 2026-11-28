@@ -511,3 +511,15 @@ export const openLoops = pgTable("open_loops", {
 	index("open_loops_user_open").on(table.userId).where(sql`${table.closedAt} is null`),
 	index("open_loops_open_since").on(table.openedAt).where(sql`${table.closedAt} is null`),
 ]);
+
+/** The last reading of each limit Impulse depends on (capacity.ts): one line per limit, shown on the dashboard. */
+export const capacity = pgTable("capacity", {
+	name: text().primaryKey().notNull(),
+	/** ok, warn (70% or more), critical (90% or more), or unknown (could not be read). */
+	level: text().notNull(),
+	used: doublePrecision(),
+	limit: doublePrecision(),
+	unit: text(),
+	note: text(),
+	readAt: timestamp("read_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+});

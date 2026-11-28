@@ -105,9 +105,14 @@ export async function metrics(days = 30, now = new Date()) {
   )
   const admitted = n(u?.admitted)
   const messaged = n(f?.messaged)
+  // The last reading of every limit Impulse depends on (capacity.ts), fullest first.
+  const capacity = await q<{ name: string; level: string; used: number | null; limit: number | null; unit: string | null; note: string | null; read_at: Date }>(
+    `SELECT name, level, used, "limit", unit, note, read_at FROM capacity ORDER BY CASE level WHEN 'critical' THEN 0 WHEN 'warn' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END, coalesce(used / nullif("limit", 0), 0) DESC`,
+  )
   return {
     asOf: now.toISOString(),
     days,
+    capacity: capacity.map((c) => ({ name: c.name, level: c.level, used: c.used, limit: c.limit, unit: c.unit, note: c.note, readAt: c.read_at.toISOString() })),
     people: { total: n(u?.people), admitted, waitlist: n(u?.waitlist), deleted: n(u?.deleted), newThisWeek: n(u?.new7) },
     active: { day: dau, week: wau, month: mau, stickiness: pct(dau, mau) },
     // Adoption: of the people let in, how many have actually used it.
