@@ -4,7 +4,7 @@
 import { onTick, ticks } from './ticks.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job, type Loop } from './db/repo.ts'
+import { events, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { claimSchedule } from './agent/tools.ts'
@@ -68,13 +68,11 @@ export async function fireSchedules(now = new Date()) {
  * pay". So the half hour runs from their last message, and writing about other things does not cancel it.
  */
 export async function sendNudges(now = new Date()) {
-  const quiet = async (userId: string) => {
-    const u = await users.byId(userId)
-    return !!u && (!u.lastUserMsgAt || now.getTime() - u.lastUserMsgAt.getTime() >= NUDGE_AFTER_MS)
-  }
+  // Notes beside a waiting task are that task's wait: closed, so the person hears once.
+  await loops.closeBesideTasks(now)
   let reminded = 0
-  for (const t of await tasks.needingNudge(NUDGE_AFTER_MS)) {
-    if (!(await quiet(t.userId))) continue // still writing: later
+  // A batch each pass, of people who have been quiet for the half hour (checked in the query).
+  for (const t of await tasks.needingNudge(NUDGE_AFTER_MS, now)) {
     // Marked first, and only by one caller: the reminder is sent once however many copies are looking.
     if (!(await tasks.claimNudge(t.id))) continue
     await events.add(t.userId, 'nudge', { taskId: t.id, title: t.title, waitingFor: t.waitingFor, replyTo: t.startedBy })
@@ -82,8 +80,6 @@ export async function sendNudges(now = new Date()) {
   }
   // The same for something asked in chat, outside any task (an address before an order can start).
   for (const l of await loops.needingNudge(NUDGE_AFTER_MS, now)) {
-    if (await sameAsTask(l)) continue
-    if (!(await quiet(l.userId))) continue
     if (!(await loops.claimNudge(l.id, now))) continue
     await events.add(l.userId, 'nudge', { loopId: l.id, about: l.about, need: l.need, replyTo: l.replyTo })
     reminded++
@@ -91,19 +87,6 @@ export async function sendNudges(now = new Date()) {
   return reminded
 }
 
-/**
- * Whether a note of something waited for is the same wait as a task's: the agent sometimes files both in one
- * breath (a task that waits for an address, and a note that it is waiting for the address). The task is the
- * one followed up; the note is closed, so the person hears about it once.
- */
-async function sameAsTask(l: Loop): Promise<boolean> {
-  // Any message from the person closes every note, so a note still open beside a waiting task means both
-  // have been waiting, unanswered, together.
-  const twin = (await tasks.open(l.userId)).find((t) => t.status === 'waiting_on_user')
-  if (!twin) return false
-  await loops.close(l.id, 'replaced')
-  return true
-}
 
 /**
  * Two days with no answer on something Impulse was waiting for: it lets it go, with one short note saying how
@@ -112,16 +95,10 @@ async function sameAsTask(l: Loop): Promise<boolean> {
  * that neither chases for ever nor silently forgets.
  */
 export async function letGo(now = new Date()) {
+  await loops.closeBesideTasks(now)
   let n = 0
-  const daytime = async (userId: string) => {
-    const u = await users.byId(userId)
-    if (!u || u.status !== 'active') return undefined
-    const h = localHour(now, u.timeZone)
-    return h >= 9 && h < 21 ? u : undefined
-  }
+  // A batch each pass, of people for whom it is daytime (checked in the query).
   for (const l of await loops.stale(LET_GO_AFTER_MS, now)) {
-    if (await sameAsTask(l)) continue
-    if (!(await daytime(l.userId))) continue
     if (!(await loops.claimLetGo(l.id, now))) continue
     await events.add(l.userId, 'let_go', { about: l.about, need: l.need, replyTo: l.replyTo })
     n++
@@ -129,7 +106,6 @@ export async function letGo(now = new Date()) {
   for (const t of await tasks.waitingSince(LET_GO_AFTER_MS, now)) {
     // Whether or not they have written about other things since: what matters is that this has had no answer
     // for two days (an answer resumes the task, which takes it out of waiting).
-    if (!(await daytime(t.userId))) continue
     if (!(await tasks.claimLetGo(t.id))) continue
     await events.add(t.userId, 'let_go', { taskId: t.id, about: t.title, need: t.waitingFor ?? 'an answer', replyTo: t.startedBy })
     n++
@@ -150,21 +126,29 @@ export async function reportOrphans() {
  * there is something worth raising. Only then is the main agent woken (and
  * the send policy still caps how often it may speak first).
  */
-export async function initiative(now = new Date(), check = initiativeCheck) {
-  const candidates = await quietUsers(new Date(now.getTime() - INITIATIVE_QUIET_MS))
+export async function initiative(now = new Date(), check = initiativeCheck, limit = Number(process.env.IMPULSE_INITIATIVE_BATCH) || 1000) {
+  // Taken and marked in the database, in their daytime only, longest-waiting first (see quietUsers).
+  const batch = await quietUsers(new Date(now.getTime() - INITIATIVE_QUIET_MS), now, limit)
   let woke = 0
-  for (const u of candidates) {
-    const h = localHour(now, u.timeZone)
-    if (h < 9 || h >= 21) continue
-    if (u.lastCheck && now.getTime() - u.lastCheck.getTime() < INITIATIVE_QUIET_MS) continue
-    const verdict = await check(u.id, now)
-    if (verdict.worth) {
-      await events.add(u.id, 'initiative', { reason: verdict.reason })
-      woke++
-    } else {
-      await events.note(u.id, 'initiative_check', { reason: verdict.reason }, now)
+  // Several at once: each is a call to a fast model, and one at a time would not get through a large batch.
+  let next = 0
+  const one = async () => {
+    while (next < batch.length) {
+      const u = batch[next++]!
+      try {
+        const verdict = await check(u.id, now)
+        if (verdict.worth) {
+          await events.add(u.id, 'initiative', { reason: verdict.reason })
+          woke++
+        } else {
+          await events.note(u.id, 'initiative_check', { reason: verdict.reason }, now)
+        }
+      } catch (err) {
+        console.error('[initiative]', u.id, String(err).slice(0, 160))
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(16, batch.length) }, one))
   return woke
 }
 
@@ -241,6 +225,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
   const running = new Set<Promise<void>>()
   let lastTick = 0
   let lastInitiative = 0
+  let periodic = false
+  let initiating = false
   let lastSweep = 0
   let lastBeat = 0
   let lastScale = 0
@@ -260,7 +246,12 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     // and it asks whether it still leads each time (see leader.ts).
     if (now - lastTick > 15_000) {
       lastTick = now
-      if (await leading().catch(() => false)) await Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()])
+      // In the background, so this copy keeps taking work and saying it is alive while it runs; and never two
+      // passes at once.
+      if (!periodic && (await leading().catch(() => false))) {
+        periodic = true
+        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).finally(() => (periodic = false))
+      }
     }
     for (const t of ticks) {
       if (now - t.last < t.everyMs) continue
@@ -288,7 +279,10 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     }
     if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
       lastInitiative = now
-      if (await leading().catch(() => false)) void initiative().catch((e) => console.error('[initiative]', e))
+      if (!initiating && (await leading().catch(() => false))) {
+        initiating = true
+        void initiative().catch((e) => console.error('[initiative]', e)).finally(() => (initiating = false))
+      }
     }
     if (running.size < concurrency) {
       const job = await jobs.claim(WORKER)

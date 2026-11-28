@@ -64,6 +64,13 @@
       "when": 1795847791830,
       "tag": "0008_open_loops",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795867816368,
+      "tag": "0009_scale_loops",
+      "breakpoints": true
     }
   ]
 }
