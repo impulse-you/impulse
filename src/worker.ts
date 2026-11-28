@@ -151,7 +151,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
   const { beat, leave, sweepReplicas } = await import('./replicas.ts')
   const { liveCalls } = await import('./voice/calls.ts')
   const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
-  while (!stopping) {
+  /** One pass of the loop. True when a job was taken, so the next pass follows at once. */
+  const turn = async (): Promise<boolean> => {
     const now = Date.now()
     if (now - lastBeat > 10_000) {
       lastBeat = now
@@ -197,8 +198,24 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
         busy++
         const p = runJob(job).finally(() => { running.delete(p); busy-- })
         running.add(p)
-        continue
+        return true
       }
+    }
+    return false
+  }
+  // The database going away for a moment (a restart, a move, a network blink) must not end this loop: an
+  // error here once took the whole process down, and with it every page and call. It is logged, the loop
+  // waits a little longer each time (up to five seconds), and carries on when the database is back.
+  let failures = 0
+  while (!stopping) {
+    try {
+      if (await turn()) continue
+      failures = 0
+    } catch (err) {
+      failures++
+      if (failures === 1 || failures % 20 === 0) console.error(`[worker] the loop hit an error (${failures} in a row); carrying on:`, String(err instanceof Error ? err.message : err).slice(0, 200))
+      await new Promise((r) => setTimeout(r, Math.min(5000, 250 * failures)))
+      continue
     }
     await new Promise((r) => setTimeout(r, running.size >= concurrency ? 500 : 250))
   }
