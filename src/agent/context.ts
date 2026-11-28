@@ -4,7 +4,7 @@
 // schedules, and the new events that woke it.
 import { callText, recentCalls } from '../voice/history.ts'
 import { callNumber } from '../gateway/numbers.ts'
-import { identities, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
+import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { localDay } from './policy.ts'
 import { contacts } from '../people/people.ts'
 
@@ -101,6 +101,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
   const scheds = await schedules.active(user.id, 15)
   const openQs = await questions.open(user.id)
+  const waitingOn = await loops.waiting(user.id)
   const lines: string[] = []
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
@@ -134,6 +135,18 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const phoned = reset ? [] : await recentCalls(user.id, 3, 14, now)
   if (phoned.length) lines.push(`\n## Recent phone calls with them (you are "Impulse"; what was said there counts as said to you, so don't ask for it again)\n${phoned.reverse().map((c) => callText(c, localTime(c.at, tz), 2500)).join('\n\n')}`)
   if (open.length) lines.push(`\n## Open tasks (the progress shown is all you know of each; never describe progress beyond it)\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}; started ${ago(t.createdAt, now)} ago; ${progressOf(t.notes)}`).join('\n')}`)
+  // What it is waiting on them for. When they write about something else, one light line about it at the end
+  // of the answer is what a person would do (Instinct, asked for a reminder: "And whenever you want those wafers,
+  // just send the delivery address"), once, not every time.
+  // Asked in chat, or asked by a task that is waiting on them: either way, when it was last raised (the reminder
+  // if there was one, else the asking).
+  const waits = [
+    ...waitingOn.map((l) => ({ what: `${l.need} (about: ${l.about})`, raised: l.nudgedAt ?? l.openedAt, reminded: !!l.nudgedAt })),
+    ...open.filter((t) => t.status === 'waiting_on_user').map((t) => ({ what: `${t.waitingFor ?? 'an answer'} (task ${t.id}: "${t.title}")`, raised: t.nudgedAt ?? t.updatedAt, reminded: !!t.nudgedAt })),
+  ]
+  if (waits.length) {
+    lines.push(`\n## Still waiting on them for (you will be woken to remind them and later to let it go, so do not chase)\n${waits.map((w) => `- ${w.what}; last raised ${ago(w.raised, now)} ago${w.reminded ? ', after one reminder' : ''}`).join('\n')}\nIf they write about something else, answer that first. If several hours have passed since you last raised it and you have not mentioned it in the conversation since, you may add one short line about it at the end, with what you would do by default so that one word from them is enough. Never more than that, and not if you raised it within the last few hours.`)
+  }
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)

@@ -38,8 +38,13 @@ export async function noteWaiting(user: User, channel: string | undefined, judge
   const reply = ours.join('\n')
   const last = theirs.at(-1)
   if (!last) return
-  // A task that is waiting for them is followed up as a task, so a question in this reply is not a new wait.
+  // A task that is waiting for them is followed up as a task, so a question in this reply is not a new wait,
+  // and a note the agent filed in this same exchange for the same wait is dropped (one thing, said once).
   const taskWaits = (await tasks.open(user.id)).some((t) => t.status === 'waiting_on_user')
+  if (taskWaits) {
+    for (const l of open.filter((x) => x.openedAt >= last.createdAt)) await loops.close(l.id, 'replaced')
+    open.splice(0, open.length, ...open.filter((x) => x.openedAt < last.createdAt))
+  }
   const mayBeNew = reply.includes('?') && !taskWaits
   // Nothing was open and nothing was asked: nothing to judge, and no model call.
   if (!open.length && !mayBeNew) return

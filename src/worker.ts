@@ -61,26 +61,30 @@ export async function fireSchedules(now = new Date()) {
 }
 
 /** One reminder ~30 minutes after a task started waiting on the person, never more (R9.10). */
-export async function sendNudges() {
-  const waiting = await tasks.needingNudge(NUDGE_AFTER_MS)
-  for (const t of waiting) {
-    const user = await users.byId(t.userId)
-    // Only if the person has not written since the task started waiting.
-    // Marked first, and only by one caller: the nudge is sent once however many copies are looking.
+/**
+ * One reminder, half an hour after the person goes quiet, for each thing Impulse is still waiting on them for.
+ * As Instinct does: it asked for an address at 10:40, the person went on asking about cards, UPI and wallets
+ * until 11:02, and at 11:32 came "Whenever you're ready, send me the delivery address and how you want to
+ * pay". So the half hour runs from their last message, and writing about other things does not cancel it.
+ */
+export async function sendNudges(now = new Date()) {
+  const quiet = async (userId: string) => {
+    const u = await users.byId(userId)
+    return !!u && (!u.lastUserMsgAt || now.getTime() - u.lastUserMsgAt.getTime() >= NUDGE_AFTER_MS)
+  }
+  let reminded = 0
+  for (const t of await tasks.needingNudge(NUDGE_AFTER_MS)) {
+    if (!(await quiet(t.userId))) continue // still writing: later
+    // Marked first, and only by one caller: the reminder is sent once however many copies are looking.
     if (!(await tasks.claimNudge(t.id))) continue
-    if (user?.lastUserMsgAt && user.lastUserMsgAt > t.updatedAt) continue
     await events.add(t.userId, 'nudge', { taskId: t.id, title: t.title, waitingFor: t.waitingFor, replyTo: t.startedBy })
+    reminded++
   }
   // The same for something asked in chat, outside any task (an address before an order can start).
-  const asked = await loops.needingNudge(NUDGE_AFTER_MS)
-  let reminded = waiting.length
-  for (const l of asked) {
+  for (const l of await loops.needingNudge(NUDGE_AFTER_MS, now)) {
     if (await sameAsTask(l)) continue
-    if (!(await loops.claimNudge(l.id))) continue
-    // A reminder is for someone who has gone quiet. If they have written since (about something else, or it
-    // would be settled), they are around and have chosen not to answer yet: no reminder, as with a task.
-    const u = await users.byId(l.userId)
-    if (u?.lastUserMsgAt && u.lastUserMsgAt > l.openedAt) continue
+    if (!(await quiet(l.userId))) continue
+    if (!(await loops.claimNudge(l.id, now))) continue
     await events.add(l.userId, 'nudge', { loopId: l.id, about: l.about, need: l.need, replyTo: l.replyTo })
     reminded++
   }
