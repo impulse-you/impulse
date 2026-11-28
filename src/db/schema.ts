@@ -475,3 +475,28 @@ export const scaling = pgTable("scaling", {
 	/** Since when fewer copies would have been enough, if they would; cleared when load comes back. */
 	lowSince: timestamp("low_since", { precision: 3, mode: 'date' }),
 });
+
+/**
+ * Something Impulse is waiting on a person for, outside a running task: it asked for an address, a choice, a
+ * code, and cannot go on until it has it. Kept so that it can come back to it as a good assistant would: one
+ * reminder if they say nothing for a while, and a short note letting it go if they still say nothing two days on.
+ * A message from the person closes every open one; if Impulse is still waiting after answering, it says so again.
+ */
+export const openLoops = pgTable("open_loops", {
+	id: text().primaryKey().notNull(),
+	userId: text("user_id").notNull(),
+	/** What it is about, in a few words ("the Balaji wafers order on Blinkit"). */
+	about: text().notNull(),
+	/** What the person has to send for it to go on ("the delivery address and how to pay"). */
+	need: text().notNull(),
+	/** The person's message this started from, to thread the reminder under. */
+	replyTo: text("reply_to"),
+	channel: text(),
+	openedAt: timestamp("opened_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	nudgedAt: timestamp("nudged_at", { precision: 3, mode: 'date' }),
+	closedAt: timestamp("closed_at", { precision: 3, mode: 'date' }),
+	/** How it ended: answered (they wrote), let_go (two days of silence), replaced (asked again about the same thing). */
+	outcome: text(),
+}, (table) => [
+	index("open_loops_user_open").on(table.userId).where(sql`${table.closedAt} is null`),
+]);

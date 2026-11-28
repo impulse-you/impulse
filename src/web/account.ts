@@ -38,6 +38,7 @@ export async function deleteAccount(userId: string) {
   await db.delete(t.sessions).where(eq(t.sessions.userId, userId))
   await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
   await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
+  await db.delete(t.openLoops).where(eq(t.openLoops.userId, userId))
   await db.delete(t.schedules).where(eq(t.schedules.userId, userId))
   await db.delete(t.pages).where(eq(t.pages.userId, userId))
   await db.delete(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))

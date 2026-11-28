@@ -190,7 +190,7 @@ test('woken on its own with nothing worth saying, it sends nothing', opts, async
   const r = await turn(u, undefined, m)
   assert.equal(r.sent, 0)
   assert.equal(wa.sent.length, 0)
-  assert.match(m.shown(), /Initiative check: nothing from the person/)
+  assert.match(m.shown(), /Nobody has written, and you have a reason to speak first: Nothing in particular\. .*Stay silent only if/)
   assert.deepEqual(await q(`SELECT DISTINCT purpose FROM spend`), [{ purpose: 'main:checkin' }])
 })
 

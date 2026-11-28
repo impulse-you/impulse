@@ -70,13 +70,25 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     channel: kind,
     now,
     timeZone: user.timeZone,
-    lastUserMsgAt: user.lastUserMsgAt,
+    // WhatsApp's 24 hours run from their last message on WhatsApp, not from a text sent somewhere else.
+    // (Someone with no WhatsApp message on record is judged by when they last wrote at all, as before.)
+    lastUserMsgAt: kind === 'whatsapp' ? ((await messages.lastInboundAt(user.id, 'whatsapp')) ?? user.lastUserMsgAt) : user.lastUserMsgAt,
     unpromptedToday: counts.today,
     unansweredUnprompted: counts.unanswered,
     hasLink: /https?:\/\//.test(text),
     ...(o.userScheduled ? { userScheduled: true } : {}),
   })
-  if (!verdict.ok) return { sent: false, channel: kind, blocked: verdict }
+  if (!verdict.ok) {
+    // WhatsApp will not carry a message more than a day after they last wrote there (an approved template
+    // would; Meta has not granted one). A follow-up that falls outside it goes by another way the person
+    // already uses, if there is one, so it is not silently dropped.
+    if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
+      const others = (await identities.forUser(user.id)).map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && channels().get(c as ChannelKind))
+      const next = others.find((c) => c === user.homeChannel) ?? others[0]
+      if (next) return sendToUser(user, message, { ...o, channel: next, now })
+    }
+    return { sent: false, channel: kind, blocked: verdict }
+  }
   // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
   if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
   // A chat reply goes out like a person texting: one plain message, after a

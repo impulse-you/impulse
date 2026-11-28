@@ -4,7 +4,7 @@
 import { onTick, ticks } from './ticks.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, jobs, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
+import { events, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job, type Loop } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { claimSchedule } from './agent/tools.ts'
@@ -14,6 +14,8 @@ import { config } from './config.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
+/** How long Impulse waits on a person before letting something go. */
+export const LET_GO_AFTER_MS = 48 * 3600_000
 const INITIATIVE_QUIET_MS = 4 * 3600_000
 
 /** Job kinds other modules handle (observations, connectors, voice). */
@@ -69,7 +71,60 @@ export async function sendNudges() {
     if (user?.lastUserMsgAt && user.lastUserMsgAt > t.updatedAt) continue
     await events.add(t.userId, 'nudge', { taskId: t.id, title: t.title, waitingFor: t.waitingFor, replyTo: t.startedBy })
   }
-  return waiting.length
+  // The same for something asked in chat, outside any task (an address before an order can start).
+  const asked = await loops.needingNudge(NUDGE_AFTER_MS)
+  let reminded = waiting.length
+  for (const l of asked) {
+    if (await sameAsTask(l)) continue
+    if (!(await loops.claimNudge(l.id))) continue
+    await events.add(l.userId, 'nudge', { loopId: l.id, about: l.about, need: l.need, replyTo: l.replyTo })
+    reminded++
+  }
+  return reminded
+}
+
+/**
+ * Whether a note of something waited for is the same wait as a task's: the agent sometimes files both in one
+ * breath (a task that waits for an address, and a note that it is waiting for the address). The task is the
+ * one followed up; the note is closed, so the person hears about it once.
+ */
+async function sameAsTask(l: Loop): Promise<boolean> {
+  // Any message from the person closes every note, so a note still open beside a waiting task means both
+  // have been waiting, unanswered, together.
+  const twin = (await tasks.open(l.userId)).find((t) => t.status === 'waiting_on_user')
+  if (!twin) return false
+  await loops.close(l.id, 'replaced')
+  return true
+}
+
+/**
+ * Two days of silence on something Impulse was waiting for: it lets it go, with one short note saying how to
+ * pick it back up, in the person's daytime. An assistant that neither chases for ever nor silently forgets.
+ */
+export async function letGo(now = new Date()) {
+  let n = 0
+  const daytime = async (userId: string) => {
+    const u = await users.byId(userId)
+    if (!u || u.status !== 'active') return undefined
+    const h = localHour(now, u.timeZone)
+    return h >= 9 && h < 21 ? u : undefined
+  }
+  for (const l of await loops.stale(LET_GO_AFTER_MS, now)) {
+    if (await sameAsTask(l)) continue
+    if (!(await daytime(l.userId))) continue
+    if (!(await loops.claimLetGo(l.id, now))) continue
+    await events.add(l.userId, 'let_go', { about: l.about, need: l.need, replyTo: l.replyTo })
+    n++
+  }
+  for (const t of await tasks.waitingSince(LET_GO_AFTER_MS, now)) {
+    const u = await daytime(t.userId)
+    // Only if they have said nothing at all since it started waiting.
+    if (!u || (u.lastUserMsgAt && u.lastUserMsgAt > t.updatedAt)) continue
+    if (!(await tasks.claimLetGo(t.id))) continue
+    await events.add(t.userId, 'let_go', { taskId: t.id, about: t.title, need: t.waitingFor ?? 'an answer', replyTo: t.startedBy })
+    n++
+  }
+  return n
 }
 
 export async function reportOrphans() {
@@ -106,18 +161,51 @@ export async function initiative(now = new Date(), check = initiativeCheck) {
 async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string }> {
   const u = (await users.byId(userId))!
   const mem = await memory.latest(userId, 25)
-  const recent = (await messages.recent(userId, 12)).reverse()
+  // Far enough back to still see what was asked yesterday, on a call or in chat.
+  const recent = await messages.recent(userId, 40) // oldest first
   const sched = await schedules.active(userId, 10)
+  const waiting = await loops.waiting(userId)
+  const work = (await tasks.recent(userId, 6)).map((t) => `- "${t.title}": ${t.status}${t.status === 'failed' && t.result ? ` (${String(t.result).slice(0, 140)})` : ''}`)
+  const last = recent.at(-1)?.createdAt
+  const quietHours = last ? Math.round((now.getTime() - last.getTime()) / 3600_000) : undefined
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now)
+  const lines = [
+    `Local time: ${local}.${quietHours !== undefined ? ` Last exchange: about ${quietHours} hours ago.` : ''}`,
+    'Memory:',
+    mem.map((m) => `- [${m.kind}] ${m.text}`).join('\n') || '(none)',
+    'Schedules:',
+    sched.map((s) => `- ${s.title}`).join('\n') || '(none)',
+    'Waiting on them for:',
+    waiting.map((l) => `- ${l.need} (about: ${l.about})`).join('\n') || '(nothing)',
+    'Recent work for them:',
+    work.join('\n') || '(none)',
+    'Conversation (oldest first):',
+    recent.map((m) => `${m.direction === 'in' ? 'Them' : 'You'}: ${String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n') || '(none)',
+  ]
   return decide<{ worth: boolean; reason: string }>({
     userId,
     purpose: 'initiative_check',
     model: config.models.fast,
-    system: 'You decide whether a personal assistant should act or message its person right now, unprompted. Say worth=true only for something concrete and useful now: something of theirs that is due today or very soon and that the assistant could get done or must warn them about, a timely offer that fits what is known about them and the moment (their local day and time), a finding, something they would thank you for. Not small talk, not repeating what was just discussed or already handled. Most of the time the answer is false.',
-    input: `Local time: ${local}.\nMemory:\n${mem.map((m) => `- [${m.kind}] ${m.text}`).join('\n') || '(none)'}\nSchedules:\n${sched.map((s) => `- ${s.title}`).join('\n') || '(none)'}\nRecent messages (newest first):\n${recent.map((m) => `- ${m.direction === 'in' ? 'Them' : 'Assistant'}: ${(m.body ?? '').slice(0, 200)}`).join('\n')}`,
-    schema: { type: 'object', properties: { worth: { type: 'boolean' }, reason: { type: 'string', description: 'What to do or raise, in one line, or why not.' } }, required: ['worth', 'reason'], additionalProperties: false },
+    system: INITIATIVE_RULE,
+    input: lines.join('\n'),
+    schema: { type: 'object', properties: { worth: { type: 'boolean' }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' } }, required: ['worth', 'reason'], additionalProperties: false },
   })
 }
+
+/**
+ * When Impulse should speak first. It used to say "most of the time the answer is false", and over a day and
+ * a half with an unfinished order, a flight check-in asked for on a call and a failed order, it said nothing.
+ */
+export const INITIATIVE_RULE = `You decide whether a personal assistant should message its person right now, without being asked. A good assistant does not wait to be asked: it comes back to things, and it would rather mention something twice than let a deadline pass in silence.
+
+Say worth=true when any of these holds:
+1. Something they asked for is not done and has a time on it today or tomorrow (a flight, a check-in, a booking, a bill, a delivery). Raise it now, with the next step or the one thing needed from them, even if it was already mentioned before: the time on it is the reason, and a night or a working day has passed.
+2. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
+3. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
+
+Say worth=false when the only thing to say would be small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; or when they asked not to be contacted.
+
+In reason, say in one line exactly what to do or raise, most pressing first.`
 
 // Periodic work other modules add (observations, watches, the waitlist), each at its own interval.
 // The list lives in its own module with no imports, so a module can register while this one is still loading.
@@ -162,7 +250,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
     // and it asks whether it still leads each time (see leader.ts).
     if (now - lastTick > 15_000) {
       lastTick = now
-      if (await leading().catch(() => false)) await Promise.allSettled([fireSchedules(), sendNudges(), reportOrphans()])
+      if (await leading().catch(() => false)) await Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()])
     }
     for (const t of ticks) {
       if (now - t.last < t.everyMs) continue

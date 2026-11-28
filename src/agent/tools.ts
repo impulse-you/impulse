@@ -4,7 +4,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { progressOf } from './context.ts'
 import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
-import { jobs, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
@@ -74,7 +74,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
   return [
     {
       name: 'send_message',
-      description: 'Send a text message to the person. Keep it short; send several calls for several messages. reply_to threads it under one of their messages. Set ask_yes_no when the message asks for a yes/no decision (a 👍 reaction then counts as yes).',
+      description: 'Send a text message to the person. Keep it short; send several calls for several messages. reply_to threads it under one of their messages. Set ask_yes_no when the message asks for a yes/no decision (a 👍 reaction then counts as yes). Set waiting_on whenever this message asks them for something you need before you can go on (an address, a choice, a code, a go-ahead): you will then be reminded to come back to it if they go quiet.',
       input_schema: {
         type: 'object',
         properties: {
@@ -82,6 +82,16 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           reply_to: { type: 'string', description: 'Message id to reply to (threaded).' },
           ask_yes_no: { type: 'boolean' },
           task_id: { type: 'string', description: 'The task this message is about, if any.' },
+          waiting_on: {
+            type: 'object',
+            description: 'Set when you cannot go on until they answer this message. Not for a task that is itself waiting (that is followed up already), and not for small talk or optional offers.',
+            properties: {
+              about: { type: 'string', description: 'What it is about, in a few words, as you would name it to them: "the Balaji wafers order on Blinkit".' },
+              need: { type: 'string', description: 'Exactly what you need from them: "the delivery address and how they want to pay".' },
+            },
+            required: ['about', 'need'],
+            additionalProperties: false,
+          },
           effect: { type: 'string', enum: ['confetti', 'loud'], description: 'iMessage effect, rarely, for real celebrations.' },
         },
         required: ['text'],
@@ -92,6 +102,13 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (r.sent && i.ask_yes_no && r.messageId) {
           const id = await route(user, r.channel)
           await questions.add({ userId: user.id, taskId: str(i.task_id) ?? null, messageId: r.messageId, threadKey: id ? threadOf(id) : '', text: String(i.text) })
+        }
+        // What this message waits on, kept so it is followed up. Not on a reminder itself (that would ask for
+        // another reminder, without end), and not for a task's own question, which has its own follow-up.
+        const w = i.waiting_on as { about?: unknown; need?: unknown } | undefined
+        if (r.sent && w && str(w.about) && str(w.need) && !i.task_id && state.origin !== 'nudge' && state.origin !== 'task') {
+          const from = str(i.reply_to) ?? (r.channel ? await messages.lastInboundProviderId(user.id, r.channel) : undefined)
+          await loops.open(user.id, str(w.about)!, str(w.need)!, { replyTo: from ?? null, channel: r.channel ?? null })
         }
         return sentText(r)
       },
