@@ -77,6 +77,10 @@ export async function sendNudges() {
   for (const l of asked) {
     if (await sameAsTask(l)) continue
     if (!(await loops.claimNudge(l.id))) continue
+    // A reminder is for someone who has gone quiet. If they have written since (about something else, or it
+    // would be settled), they are around and have chosen not to answer yet: no reminder, as with a task.
+    const u = await users.byId(l.userId)
+    if (u?.lastUserMsgAt && u.lastUserMsgAt > l.openedAt) continue
     await events.add(l.userId, 'nudge', { loopId: l.id, about: l.about, need: l.need, replyTo: l.replyTo })
     reminded++
   }
@@ -98,8 +102,10 @@ async function sameAsTask(l: Loop): Promise<boolean> {
 }
 
 /**
- * Two days of silence on something Impulse was waiting for: it lets it go, with one short note saying how to
- * pick it back up, in the person's daytime. An assistant that neither chases for ever nor silently forgets.
+ * Two days with no answer on something Impulse was waiting for: it lets it go, with one short note saying how
+ * to pick it back up, in the person's daytime. They may have written about other things meanwhile (in the chat
+ * this copies, they asked about the weather and a wallet and never came back to the order). An assistant
+ * that neither chases for ever nor silently forgets.
  */
 export async function letGo(now = new Date()) {
   let n = 0
@@ -117,9 +123,9 @@ export async function letGo(now = new Date()) {
     n++
   }
   for (const t of await tasks.waitingSince(LET_GO_AFTER_MS, now)) {
-    const u = await daytime(t.userId)
-    // Only if they have said nothing at all since it started waiting.
-    if (!u || (u.lastUserMsgAt && u.lastUserMsgAt > t.updatedAt)) continue
+    // Whether or not they have written about other things since: what matters is that this has had no answer
+    // for two days (an answer resumes the task, which takes it out of waiting).
+    if (!(await daytime(t.userId))) continue
     if (!(await tasks.claimLetGo(t.id))) continue
     await events.add(t.userId, 'let_go', { taskId: t.id, about: t.title, need: t.waitingFor ?? 'an answer', replyTo: t.startedBy })
     n++
