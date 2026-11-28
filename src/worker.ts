@@ -9,7 +9,7 @@ import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { claimSchedule } from './agent/tools.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
-import { localHour } from './agent/policy.ts'
+import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 
 const WORKER = REPLICA
@@ -228,6 +228,8 @@ Say worth=true when any of these holds:
 1. Something they asked for is not done and has a time on it today or tomorrow (a flight, a check-in, a booking, a bill, a delivery). Raise it now, with the next step or the one thing needed from them, even if it was already mentioned before: the time on it is the reason, and a night or a working day has passed.
 2. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
 3. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
+
+Something found in their mail counts only when it meets this bar: ${MAIL_WORTH_RAISING}
 
 Say worth=false when the only thing to say would be small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; or when they asked not to be contacted.
 

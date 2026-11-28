@@ -9,7 +9,10 @@ import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.t
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
 
-/** The identity to reach a user on: the channel of their last message, else their chosen channel. */
+/**
+ * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
+ * app they asked for (set_channel_choice), else the one they use most, else the one they chose at sign-up.
+ */
 export async function route(user: User, prefer?: string): Promise<Identity | undefined> {
   const ids = await identities.forUser(user.id)
   const usable = ids.filter((i) => i.channel !== 'email')
@@ -17,8 +20,8 @@ export async function route(user: User, prefer?: string): Promise<Identity | und
     const p = usable.find((i) => i.channel === prefer)
     if (p) return p
   }
-  const lastCh = await messages.lastInboundChannel(user.id)
-  return usable.find((i) => i.channel === lastCh) ?? usable.find((i) => i.channel === user.homeChannel) ?? usable[0]
+  const main = user.channelChoice ?? (await messages.mainChannel(user.id))
+  return usable.find((i) => i.channel === main) ?? usable.find((i) => i.channel === user.channelChoice) ?? usable.find((i) => i.channel === user.homeChannel) ?? usable[0]
 }
 
 /** How to address a user on a channel: the thread id the adapter expects. */
@@ -84,7 +87,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     // already uses, if there is one, so it is not silently dropped.
     if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
       const others = (await identities.forUser(user.id)).map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && channels().get(c as ChannelKind))
-      const next = others.find((c) => c === user.homeChannel) ?? others[0]
+      const next = others.find((c) => c === user.channelChoice) ?? others.find((c) => c === user.homeChannel) ?? others[0]
       if (next) return sendToUser(user, message, { ...o, channel: next, now })
     }
     return { sent: false, channel: kind, blocked: verdict }
