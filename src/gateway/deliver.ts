@@ -40,7 +40,7 @@ export async function deliver(channel: Channel, threadId: string, message: Outbo
       return await channel.send(threadId, fitted)
     } catch (err) {
       const text = String(err instanceof Error ? err.message : err)
-      const tooFast = /\b429\b|130429|131056|too many requests|rate.?limit/i.test(text)
+      const tooFast = /\s429:|\(#130429\)|\(#131056\)|too many requests/i.test(text)
       if (!tooFast || i >= pacing.waitsMs.length) throw err
       const said = Number(text.match(/retry after (\d+)/i)?.[1])
       await new Promise((r) => setTimeout(r, Number.isFinite(said) && said > 0 ? Math.min(said * 1000, 30_000) : pacing.waitsMs[i]))

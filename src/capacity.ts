@@ -121,7 +121,10 @@ export const gauges: Gauge[] = [
       if (!config.e2bKey) return undefined
       const list = await fetchJson('https://api.e2b.app/sandboxes', { headers: { 'X-API-Key': config.e2bKey } })
       const n = Array.isArray(list) ? list.length : 0
-      return { used: n, limit: Number(process.env.IMPULSE_E2B_MAX_SANDBOXES) || 100, unit: 'sandboxes', raise: 'E2B plan concurrency (set IMPULSE_E2B_MAX_SANDBOXES to the plan\'s figure); E2B raises it on request.' }
+      // E2B does not say what the plan allows, so the figure must be set; a guessed limit would read as fine.
+      const limit = Number(process.env.IMPULSE_E2B_MAX_SANDBOXES)
+      if (!(limit > 0)) return undefined
+      return { used: n, limit, unit: 'sandboxes', raise: 'A larger E2B plan, or a higher concurrency limit from E2B on request (then update IMPULSE_E2B_MAX_SANDBOXES).' }
     },
   },
   {
