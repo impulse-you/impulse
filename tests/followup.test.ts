@@ -14,6 +14,7 @@ import { mainTools } from '../src/agent/tools.ts'
 import { describeEvent } from '../src/agent/context.ts'
 import { originOf } from '../src/agent/turn.ts'
 import { sendToUser } from '../src/agent/outbox.ts'
+import { MAIL_WORTH_RAISING } from '../src/agent/policy.ts'
 import { INITIATIVE_RULE, LET_GO_AFTER_MS, NUDGE_AFTER_MS, letGo, sendNudges } from '../src/worker.ts'
 import '../src/routes.ts'
 
@@ -49,7 +50,7 @@ async function person() {
   return (await users.byId(u.id))!
 }
 const ask = { about: 'the Balaji wafers order on Blinkit', need: 'the delivery address and how they want to pay' }
-const sendTool = (u: Awaited<ReturnType<typeof person>>, origin: 'reply' | 'nudge' | 'task' = 'reply') => mainTools(u, { ended: false, sent: 0, origin }).find((t) => t.name === 'send_message')!
+const sendTool = (u: Awaited<ReturnType<typeof person>>, origin: 'reply' | 'nudge' | 'task' | 'checkin' | 'reminder' | 'finding' = 'reply') => mainTools(u, { ended: false, sent: 0, origin }).find((t) => t.name === 'send_message')!
 const nudges = async (userId: string) => (await events.pending(userId)).filter((e) => e.kind === 'nudge' || e.kind === 'let_go')
 /** A weekday noon in India, so "daytime" does not depend on when the tests run. */
 const noon = (daysFromNow: number) => {
@@ -193,6 +194,46 @@ test('past WhatsApp\'s day-long window a follow-up goes by another way they use;
   const only = await sendToUser(me, { kind: 'text', text: "I'll let the wafers go for now." }, { origin: 'nudge' })
   assert.equal(only.sent, false)
   assert.equal(tg.sent.length, 1)
+})
+
+test('a question Impulse raised by itself is an offer: it is not chased when they stay quiet', opts, async () => {
+  const u = await person()
+  for (const origin of ['checkin', 'reminder', 'finding'] as const) {
+    await sendTool(u, origin).run({ text: 'Was it you who reset your Zoom password this morning?', waiting_on: { about: 'the Zoom password reset', need: 'whether it was them' } })
+  }
+  assert.equal((await loops.waiting(u.id)).length, 0)
+})
+
+test('what Impulse starts goes to the app they mostly use, not to wherever they last wrote once', opts, async () => {
+  const u = await person()
+  await identities.upsert(u.id, 'telegram', 'tg-302')
+  for (let i = 0; i < 4; i++) await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: `wamid.m${i}`, replyTo: null, kind: 'text', body: `hi ${i}`, meta: {}, taskId: null })
+  // One stray question on Telegram, after all of that.
+  await messages.add({ userId: u.id, groupId: null, channel: 'telegram', direction: 'in', providerId: 'tg-stray', replyTo: null, kind: 'text', body: 'What can you do in groups?', meta: {}, taskId: null })
+  await q(`UPDATE messages SET created_at = now() + interval '1 minute' WHERE provider_id = 'tg-stray'`)
+  assert.equal(await messages.lastInboundChannel(u.id), 'telegram')
+  assert.equal(await messages.mainChannel(u.id), 'whatsapp')
+  const me = (await users.byId(u.id))!
+  const r = await sendToUser(me, { kind: 'text', text: 'Your flight check-in opens tomorrow at 7.' }, { origin: 'checkin', now: noon(1) })
+  assert.equal(r.channel, 'whatsapp')
+  // An answer still goes where they asked.
+  const reply = await sendToUser(me, { kind: 'text', text: 'I can plan and book for the group.' }, { origin: 'reply', channel: 'telegram' })
+  assert.equal(reply.channel, 'telegram')
+  // They can ask for one app in particular, and it holds even though they use WhatsApp most.
+  const tool = mainTools(me, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'set_channel_choice')!
+  assert.match(String(await tool.run({ channel: 'imessage' })), /no imessage connected/)
+  await tool.run({ channel: 'telegram' })
+  const chosen = await sendToUser((await users.byId(u.id))!, { kind: 'text', text: 'Your table is confirmed for 8.' }, { origin: 'checkin', now: noon(1) })
+  assert.equal(chosen.channel, 'telegram')
+  await tool.run({ channel: '' })
+  assert.equal((await users.byId(u.id))!.channelChoice, null)
+  // With nothing from them in the past week, the last channel they used.
+  assert.equal(await messages.mainChannel(u.id, new Date(Date.now() + 8 * 86400_000)), 'telegram', 'nothing in the past week: the last channel they used')
+})
+
+test('mail is raised unasked only for a person waiting on them or money or a deadline due soon', () => {
+  for (const must of [/real person wrote to them and needs a reply/, /security alerts/, /password resets/, /recruiter/, /phishing/, /did not take up/]) assert.match(MAIL_WORTH_RAISING, must)
+  assert.ok(INITIATIVE_RULE.includes(MAIL_WORTH_RAISING))
 })
 
 test('the rule for speaking first names what to speak up for, and no longer leans on silence', () => {

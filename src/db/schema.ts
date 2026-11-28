@@ -125,6 +125,8 @@ export const users = pgTable("users", {
 	language: text(),
 	status: text().default('waitlist').notNull(),
 	homeChannel: text("home_channel"),
+	/** The app they asked Impulse to always message them on first ("always use WhatsApp"); null = the one they use most. */
+	channelChoice: text("channel_choice"),
 	agentEmail: text("agent_email"),
 	trainingOptIn: boolean("training_opt_in").default(true).notNull(),
 	connectionsOn: boolean("connections_on").default(true).notNull(),

@@ -4,7 +4,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { progressOf } from './context.ts'
 import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
-import { jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
@@ -103,10 +103,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           const id = await route(user, r.channel)
           await questions.add({ userId: user.id, taskId: str(i.task_id) ?? null, messageId: r.messageId, threadKey: id ? threadOf(id) : '', text: String(i.text) })
         }
-        // What this message waits on, kept so it is followed up. Not on a reminder itself (that would ask for
-        // another reminder, without end), and not for a task's own question, which has its own follow-up.
+        // What this message waits on, kept so it is followed up. Only in a reply to them: a question Impulse
+        // raised by itself (a check-in, something planned ahead, a finding) is an offer, and silence is an answer.
+        // Never on a reminder itself (that would ask for another reminder, without end), nor a task's own question.
         const w = i.waiting_on as { about?: unknown; need?: unknown } | undefined
-        if (r.sent && w && str(w.about) && str(w.need) && !i.task_id && state.origin !== 'nudge' && state.origin !== 'task') {
+        if (r.sent && w && str(w.about) && str(w.need) && !i.task_id && state.origin === 'reply') {
           const from = str(i.reply_to) ?? (r.channel ? await messages.lastInboundProviderId(user.id, r.channel) : undefined)
           await loops.open(user.id, str(w.about)!, str(w.need)!, { replyTo: from ?? null, channel: r.channel ?? null })
         }
@@ -379,6 +380,17 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run(i) {
         await users.update(user.id, { language: String(i.language) })
         return 'Saved.'
+      },
+    },
+    {
+      name: 'set_channel_choice',
+      description: 'When the person says which app you should message them on when you write first ("always use WhatsApp", "text me on iMessage"), remember it. Replies still go where they write. Pass "" to go back to the app they use most.',
+      input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', ''] } }, required: ['channel'], additionalProperties: false },
+      async run(i) {
+        const ch = String(i.channel)
+        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
+        await users.update(user.id, { channelChoice: ch || null })
+        return ch ? `Saved. What you start goes to ${ch}${ch === 'whatsapp' ? ' while WhatsApp allows it (24 hours after their last message there), otherwise their next app' : ''}.` : 'Saved. Back to the app they use most.'
       },
     },
     {

@@ -9,6 +9,13 @@
 //   message; beyond it a message needs an approved template (blocked today).
 // - Linq: no links in the first message of a new chat.
 
+/**
+ * When an email is worth messaging the person about without being asked. The same bar Instinct states to its
+ * users: a real person who needs a reply or action from them soon, or money or a deadline due soon. Everything
+ * else in an inbox stays quiet, kept as an observation for when they ask.
+ */
+export const MAIL_WORTH_RAISING = 'Mail is worth raising unasked only when a real person wrote to them and needs a reply or an action by a date soon (a customer waiting on an answer, a colleague or friend asking something), or a bill, payment or deadline is due within a few days. Never raise automated mail on your own: security alerts, sign-in codes, password resets, new-device notices, shipping and delivery updates, newsletters, promotions, cold outreach and recruiter mail, or likely phishing. Those stay as notes, for when they ask. Never raise again something you already told them about that they did not take up.'
+
 /** Added to a task the assistant started by itself, ahead of a deadline. The task worker and the monitor read it. */
 export const ON_ITS_OWN = '[Started by the assistant on its own, ahead of a deadline. The person has not asked for this yet.]'
 

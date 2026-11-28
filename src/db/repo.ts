@@ -25,7 +25,7 @@ const first = <T>(rows: T[]): T | undefined => rows[0]
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'homeChannel' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'homeChannel' | 'channelChoice' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
@@ -141,6 +141,17 @@ export const messages = {
   /** When the person last wrote on a channel. */
   async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
+  },
+  /**
+   * The channel the person mostly talks to Impulse on: the most messages from them in the past week (not
+   * email), the latest of those breaking a tie. One stray message on another app does not move everything there.
+   */
+  async mainChannel(userId: string, now = new Date()): Promise<string | undefined> {
+    const rows = await orm().select({ c: t.messages.channel, n: sql<number>`count(*)::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
+      .where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'), gte(t.messages.createdAt, new Date(now.getTime() - 7 * 86400_000))))
+      .groupBy(t.messages.channel)
+    rows.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
+    return rows[0]?.c ?? (await this.lastInboundChannel(userId))
   },
   /** The channel of the person's last message (not email). */
   async lastInboundChannel(userId: string): Promise<string | undefined> {
