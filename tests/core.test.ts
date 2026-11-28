@@ -196,8 +196,8 @@ test('past the daily allowance replies slow down instead of stopping, and the pe
   const waiting = (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { slow?: boolean }).slow)
   assert.equal(waiting.length, 1, 'one delayed wake, however many messages arrive')
   const [due] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE id = $1`, [waiting[0]!.id])
-  assert.equal(new Date(due!.run_at).getTime(), now.getTime() + slowReplyMs(), 'it runs after the wait (five minutes by default)')
-  assert.equal(slowReplyMs(), 300_000)
+  assert.equal(new Date(due!.run_at).getTime(), now.getTime() + slowReplyMs(), 'it runs after the wait (two minutes by default)')
+  assert.equal(slowReplyMs(), 120_000)
   // When the wait is over the same messages are answered: nothing was dropped.
   let shown = ''
   const r = await agentTurn(u.id, new Date(now.getTime() + slowReplyMs()), async (o) => ((shown = String(o.input)), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }), 1, { waited: true })

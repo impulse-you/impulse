@@ -1,6 +1,6 @@
 // The daily usage allowance (R14.6): each person's model spend per local
 // day, reset at their midnight. Past it, replies are not stopped but slowed
-// (each waits five minutes) and the person is told once; replies to an
+// (each waits two minutes) and the person is told once; replies to an
 // approval already in flight still go through at once. Calls have their own
 // allowance, in minutes, with the same reset (see voice/calls.ts).
 //
