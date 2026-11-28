@@ -3,10 +3,17 @@
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
-import { one, orm } from './pool.ts'
+import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
 import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
+
+/** How many rows a background pass takes at once. The next pass, seconds later, takes the next ones. */
+const BATCH = 500
+const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
+const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
+/** True in the person's daytime (09:00 to 20:59 in their time zone; an unknown zone counts as UTC). `$NOW` is the moment. */
+const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between 9 and 20`
 
 const first = <T>(rows: T[]): T | undefined => rows[0]
 
@@ -268,11 +275,19 @@ export const tasks = {
     const rows = await orm().update(t.tasks).set({ nudgedAt: new Date() }).where(and(eq(t.tasks.id, id), isNull(t.tasks.nudgedAt))).returning({ id: t.tasks.id })
     return rows.length > 0
   },
-  needingNudge: async (ms: number) =>
-    (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), isNull(t.tasks.nudgedAt), lt(t.tasks.updatedAt, new Date(Date.now() - ms))))) as Task[],
-  /** Waiting on the person for at least `ms`. */
-  waitingSince: async (ms: number, now = new Date()) =>
-    (await orm().select().from(t.tasks).where(and(eq(t.tasks.status, 'waiting_on_user'), lt(t.tasks.updatedAt, new Date(now.getTime() - ms))))) as Task[],
+  /**
+   * Waiting on the person for at least `ms`, not yet reminded, and the person has been quiet for at least `ms` too.
+   * A batch at a time, oldest first: a pass never takes longer than a moment, however many are due.
+   */
+  needingNudge: async (ms: number, now = new Date(), limit = BATCH) =>
+    (await q<Task>(`SELECT ${TASK_COLS} FROM tasks t JOIN users u ON u.id = t.user_id
+       WHERE t.status = 'waiting_on_user' AND t.nudged_at IS NULL AND t.updated_at < $1 AND (u.last_user_msg_at IS NULL OR u.last_user_msg_at <= $1)
+       ORDER BY t.updated_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
+  /** Waiting on the person for at least `ms`, and it is daytime for them. A batch at a time, oldest first. */
+  waitingSince: async (ms: number, now = new Date(), limit = BATCH) =>
+    (await q<Task>(`SELECT ${TASK_COLS} FROM tasks t JOIN users u ON u.id = t.user_id
+       WHERE t.status = 'waiting_on_user' AND t.updated_at < $1 AND u.status = 'active' AND ${DAYTIME.replace('$NOW', '$2')}
+       ORDER BY t.updated_at LIMIT $3`, [new Date(now.getTime() - ms), now, limit])),
   /** Ends a task that waited too long for its person. True for exactly one caller. */
   async claimLetGo(id: string): Promise<boolean> {
     return (await orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.status, 'waiting_on_user'))).returning({ id: t.tasks.id })).length > 0
@@ -298,14 +313,27 @@ export const loops = {
   /** The person wrote: whatever was open is answered (if Impulse still needs something, it says so again). */
   answered: (userId: string, at = new Date()) => orm().update(t.openLoops).set({ closedAt: at, outcome: 'answered' }).where(and(eq(t.openLoops.userId, userId), isNull(t.openLoops.closedAt))),
   /** Open for at least `ms`, not yet reminded. */
-  needingNudge: async (ms: number, now = new Date()) =>
-    (await orm().select().from(t.openLoops).where(and(isNull(t.openLoops.closedAt), isNull(t.openLoops.nudgedAt), lt(t.openLoops.openedAt, new Date(now.getTime() - ms))))) as Loop[],
+  /** Open for at least `ms`, not yet reminded, and the person has been quiet for at least `ms`. A batch, oldest first. */
+  needingNudge: async (ms: number, now = new Date(), limit = BATCH) =>
+    (await q<Loop>(`SELECT ${LOOP_COLS} FROM open_loops l JOIN users u ON u.id = l.user_id
+       WHERE l.closed_at IS NULL AND l.nudged_at IS NULL AND l.opened_at < $1 AND (u.last_user_msg_at IS NULL OR u.last_user_msg_at <= $1)
+       ORDER BY l.opened_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
+  /**
+   * A note beside a task that waits on the same person is the same wait said twice: the task is followed up,
+   * and the note is closed. All at once, in one statement.
+   */
+  closeBesideTasks: async (now = new Date()) =>
+    (await q<{ id: string }>(`UPDATE open_loops SET closed_at = $1, outcome = 'replaced'
+       WHERE closed_at IS NULL AND user_id IN (SELECT user_id FROM tasks WHERE status = 'waiting_on_user') RETURNING id`, [now])).length,
   /** Marks it reminded. True for exactly one caller. */
   async claimNudge(id: string, now = new Date()): Promise<boolean> {
     return (await orm().update(t.openLoops).set({ nudgedAt: now }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.nudgedAt), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0
   },
   /** Open for at least `ms`. */
-  stale: async (ms: number, now = new Date()) => (await orm().select().from(t.openLoops).where(and(isNull(t.openLoops.closedAt), lt(t.openLoops.openedAt, new Date(now.getTime() - ms))))) as Loop[],
+  stale: async (ms: number, now = new Date(), limit = BATCH) =>
+    (await q<Loop>(`SELECT ${LOOP_COLS} FROM open_loops l JOIN users u ON u.id = l.user_id
+       WHERE l.closed_at IS NULL AND l.opened_at < $1 AND u.status = 'active' AND ${DAYTIME.replace('$NOW', '$2')}
+       ORDER BY l.opened_at LIMIT $3`, [new Date(now.getTime() - ms), now, limit])),
   /** Closes it without a word to the person (it turned out to be covered some other way). */
   close: (id: string, outcome: string) => orm().update(t.openLoops).set({ closedAt: new Date(), outcome }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.closedAt))),
   /** Closes it as let go. True for exactly one caller. */
@@ -544,10 +572,19 @@ export const schedules = {
 }
 
 /** Quiet people who may hear from their agent first (R9.9): active, nothing either way since `before`. */
-export async function quietUsers(before: Date) {
-  const rows = await orm()
-    .select({ id: t.users.id, timeZone: t.users.timeZone })
-    .from(t.users)
-    .where(and(eq(t.users.status, 'active'), isNotNull(t.users.lastUserMsgAt), lt(t.users.lastUserMsgAt, before), sql`coalesce(${t.users.lastAgentMsgAt}, ${t.users.lastUserMsgAt}) < ${before}`))
-  return Promise.all(rows.map(async (r) => ({ ...r, lastCheck: await events.lastInitiative(r.id) })))
+/**
+ * The next people to consider for an unprompted message: quiet since `before`, not considered since `before`,
+ * in their daytime, longest-waiting first, at most `limit`. They are marked considered in the same statement,
+ * so two copies never take the same person and a pass never loads everyone (it used to load every quiet
+ * person into memory with a query each, which ran the process out of memory at 10 lakh people).
+ */
+export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
+  return q<{ id: string; timeZone: string }>(`UPDATE users SET initiative_at = $2 WHERE id IN (
+      SELECT u.id FROM users u
+      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1
+        AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
+        AND (u.initiative_at IS NULL OR u.initiative_at < $1)
+        AND ${DAYTIME.replace('$NOW', '$2')}
+      ORDER BY u.initiative_at NULLS FIRST LIMIT $3 FOR UPDATE SKIP LOCKED)
+    RETURNING id, time_zone AS "timeZone"`, [before, now, limit])
 }

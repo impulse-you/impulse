@@ -38,6 +38,10 @@ export const jobs = pgTable("jobs", {
 	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	index("jobs_done_at_run_at_idx").on(table.doneAt, table.runAt),
+	// Jobs not yet done, in order, and by person: claiming the next job checks whether that person already has
+	// one running. Without these, each claim scanned every waiting job once per waiting job (580 ms at 3,000).
+	index("jobs_open_run_at").on(table.runAt).where(sql`done_at IS NULL`),
+	index("jobs_open_user").on(table.userId, table.kind).where(sql`done_at IS NULL`),
 ]);
 
 export const signInCodes = pgTable("sign_in_codes", {
@@ -99,6 +103,7 @@ export const tasks = pgTable("tasks", {
 	instructions: text(),
 }, (table) => [
 	index("tasks_user_id_status_idx").on(table.userId, table.status),
+	index("tasks_waiting_since").on(table.updatedAt).where(sql`status = 'waiting_on_user'`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -128,7 +133,10 @@ export const users = pgTable("users", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
+	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
+	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
 }, (table) => [
+	index("users_initiative_due").on(table.initiativeAt).where(sql`status = 'active'`),
 	uniqueIndex("users_agent_email_key").on(table.agentEmail),
 	uniqueIndex("users_phone_key").on(table.phone),
 ]);
@@ -499,4 +507,5 @@ export const openLoops = pgTable("open_loops", {
 	outcome: text(),
 }, (table) => [
 	index("open_loops_user_open").on(table.userId).where(sql`${table.closedAt} is null`),
+	index("open_loops_open_since").on(table.openedAt).where(sql`${table.closedAt} is null`),
 ]);
