@@ -7,12 +7,25 @@
 // What the host does with a change, measured on Railway (2026-11-28): the number of copies is the
 // `numReplicas` of the service's region in `multiRegionConfig`; changing it starts a fresh set of that many
 // copies from the same image (no rebuild, about forty seconds) and then stops the old set. So a change
-// replaces every copy, the one deciding included. That is why:
+// replaces every copy, the one deciding included. Railway's documentation says a change of count no longer
+// redeploys; on this project it does, through its own command line as well (measured both ways, twice), so
+// this is built for what was seen. If Railway's behaviour comes to match its documentation, nothing here
+// breaks: changes just get cheaper. That is why:
 //   - the state lives in the database (`scaling`), not in a copy's memory;
 //   - changes are kept few: up in one jump to what is needed, down one step at a time after a long quiet;
 //   - a copy being replaced finishes its work and hands tasks over (see server.ts and agent/task.ts).
 //
-// It runs on the leading copy only (leader.ts) and is off unless IMPULSE_AUTOSCALE=1.
+// It runs on the leading copy only (leader.ts) and is off unless IMPULSE_AUTOSCALE=1. With
+// IMPULSE_AUTOSCALE=dry it looks and decides but changes nothing, and logs what it would have done.
+//
+// Compared with what exists publicly (Railway's own guide, a handful of small open-source autoscalers, and
+// the practice Kubernetes set: up at once, down slowly, one step at a time), this one differs where Impulse
+// does: it measures waiting work in the job queue, not requests in flight or CPU, because the work here is
+// jobs; it keeps its state in the database, since the copy deciding is itself replaced; it runs inside the
+// app on the one leading copy, not as a second service to pay for; and it tells people when it fails.
+// Taken from them: it changes the count the way Railway's command line does, reads the configured count
+// before deciding and adopts a change made by hand, holds until the copies asked for are actually running,
+// and has a dry run.
 import { eq } from 'drizzle-orm'
 import { orm } from './db/pool.ts'
 import { scaling } from './db/schema.ts'
@@ -24,7 +37,9 @@ const num = (name: string, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
-export const scalingOn = () => process.env.IMPULSE_AUTOSCALE === '1'
+export const scalingOn = () => process.env.IMPULSE_AUTOSCALE === '1' || dryRun()
+/** Decide and log, change nothing. */
+export const dryRun = () => process.env.IMPULSE_AUTOSCALE === 'dry'
 
 /** The knobs, each an environment variable. */
 export const knobs = () => ({
@@ -41,6 +56,8 @@ export const knobs = () => ({
   waitMs: num('IMPULSE_SCALE_WAIT_SECONDS', 20) * 1000,
   /** After a change, nothing is changed again for this long: the new copies need time to start and take work. */
   settleMs: num('IMPULSE_SCALE_SETTLE_SECONDS', 180) * 1000,
+  /** How long to wait for the copies asked for to be the copies running, before saying something is wrong. */
+  convergeMs: num('IMPULSE_SCALE_CONVERGE_MINUTES', 10) * 60_000,
 })
 
 /** What the autoscaler sees. */
@@ -98,27 +115,56 @@ export function decide(sight: Sight, state: State, now: Date, k = knobs()): Deci
 
 // ---- The host -----------------------------------------------------------------
 
-/** Asks the host for a number of copies. Railway in production; tests stand in for it. */
-export type Host = (copies: number) => Promise<void>
+/** The host that runs the copies. Railway in production; tests stand in for it. */
+export interface Host {
+  /** How many copies the host is set to run, or undefined if it cannot say. */
+  read?(): Promise<number | undefined>
+  /** Sets how many copies to run. */
+  set(copies: number): Promise<void>
+}
 
-/** Railway's Public API, with a project token (IMPULSE_RAILWAY_TOKEN). The ids are ones Railway gives every copy. */
-export const railway: Host = async (copies) => {
+/** Where on Railway this app runs. Railway gives every copy these. */
+function place() {
   const token = process.env.IMPULSE_RAILWAY_TOKEN
   const serviceId = process.env.RAILWAY_SERVICE_ID
   const environmentId = process.env.RAILWAY_ENVIRONMENT_ID
   const region = process.env.IMPULSE_SCALE_REGION ?? process.env.RAILWAY_REPLICA_REGION
   if (!token || !serviceId || !environmentId || !region) throw new Error('scaling is not set up: it needs IMPULSE_RAILWAY_TOKEN and the host\'s service, environment and region')
+  return { token, serviceId, environmentId, region }
+}
+
+/** One call to Railway's Public API with the project token. An answer with errors in it is a failure, whatever its status. */
+async function ask<T>(token: string, query: string, variables: Record<string, unknown>): Promise<T> {
   const r = await fetch('https://backboard.railway.com/graphql/v2', {
     method: 'POST',
     headers: { 'project-access-token': token, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      query: 'mutation ($s: String!, $e: String!, $i: ServiceInstanceUpdateInput!) { serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: $i) }',
-      variables: { s: serviceId, e: environmentId, i: { multiRegionConfig: { [region]: { numReplicas: copies } } } },
-    }),
+    body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(20_000),
   })
-  const d = (await r.json().catch(() => ({}))) as { data?: { serviceInstanceUpdate?: boolean }; errors?: Array<{ message: string }> }
-  if (!r.ok || d.errors?.length || d.data?.serviceInstanceUpdate !== true) throw new Error(`the host refused the change (${r.status}): ${d.errors?.map((e) => e.message).join('; ') ?? 'no reason given'}`)
+  const d = (await r.json().catch(() => ({}))) as { data?: T; errors?: Array<{ message: string }> }
+  if (!r.ok || d.errors?.length || !d.data) throw new Error(`the host refused (${r.status}): ${d.errors?.map((e) => e.message).join('; ') ?? 'no reason given'}`)
+  return d.data
+}
+
+/**
+ * Railway. The count is read from the environment's configuration and changed by committing a patch to it,
+ * which is what Railway's own command line does (`railway scale`). The older way, setting `numReplicas` on
+ * the service, is accepted and ignored once a region is configured.
+ */
+export const railway: Host = {
+  async read() {
+    const { token, serviceId, environmentId, region } = place()
+    const d = await ask<{ environment: { config: { services?: Record<string, { deploy?: { multiRegionConfig?: Record<string, { numReplicas?: number } | null> } }> } } }>(token, 'query ($e: String!) { environment(id: $e) { config } }', { e: environmentId })
+    return d.environment.config.services?.[serviceId]?.deploy?.multiRegionConfig?.[region]?.numReplicas
+  },
+  async set(copies) {
+    const { token, serviceId, environmentId, region } = place()
+    await ask(token, 'mutation ($e: String!, $p: EnvironmentConfig!, $m: String) { environmentPatchCommit(environmentId: $e, patch: $p, commitMessage: $m) }', {
+      e: environmentId,
+      m: `Autoscaler: ${copies} ${copies === 1 ? 'copy' : 'copies'}`,
+      p: { services: { [serviceId]: { deploy: { multiRegionConfig: { [region]: { numReplicas: copies } } } } } },
+    })
+  },
 }
 
 // ---- One look ------------------------------------------------------------------
@@ -156,11 +202,23 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
     ;[state] = await orm().insert(scaling).values({ id: ROW, target, reason: 'started' }).onConflictDoNothing().returning()
     if (!state) [state] = await orm().select().from(scaling).where(eq(scaling.id, ROW))
   }
-  const settled = now.getTime() - state!.changedAt.getTime() >= k.settleMs
-  // What was asked for has not come about, well after it should have: say so, and do not pile changes on top.
-  if (settled && sight.copies !== state!.target) {
-    void alert('scale:mismatch', `${state!.target} copies of the app were asked for, and ${sight.copies} are running, ${Math.round((now.getTime() - state!.changedAt.getTime()) / 60_000)} minutes after the change. Check the host.`)
-    if (sight.copies === 0) return `no copy is reporting; nothing changed`
+  const since = now.getTime() - state!.changedAt.getTime()
+  const settled = since >= k.settleMs
+  if (sight.copies === 0) return `no copy is reporting; nothing changed`
+  // What the host is set to. If someone changed it by hand (or a deploy did), that is the new starting point:
+  // an autoscaler that fights the people who run it is worse than none.
+  if (host.read && settled) {
+    const configured = await host.read().catch(() => undefined)
+    if (configured !== undefined && configured !== state!.target) {
+      await orm().update(scaling).set({ target: configured, changedAt: now, reason: 'changed outside the autoscaler', lowSince: null }).where(eq(scaling.id, ROW))
+      return `${state!.target} -> ${configured} copies: changed outside the autoscaler; taken as the new starting point`
+    }
+  }
+  // The copies asked for are not yet the copies running. Wait for them, and decide nothing on a half-made
+  // change; if it goes on too long, say so and carry on with what is there.
+  if (sight.copies !== state!.target) {
+    if (since < k.convergeMs) return `${state!.target} copies asked for, ${sight.copies} running; waiting for them`
+    void alert('scale:mismatch', `${state!.target} copies of the app were asked for, and ${sight.copies} are running, ${Math.round(since / 60_000)} minutes after the change. Check the host.`)
   }
   const d = decide(sight, state!, now, k)
   if (!d.reason) {
@@ -170,8 +228,9 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
     }
     return `${state!.target} copies; ${sight.running} running, ${sight.waiting} waiting; no change`
   }
+  if (dryRun()) return `dry run: would go ${state!.target} -> ${d.target} copies: ${d.reason}`
   try {
-    await host(d.target)
+    await host.set(d.target)
   } catch (err) {
     void alert('scale:failed', `the number of copies could not be changed from ${state!.target} to ${d.target}: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`)
     return `wanted ${d.target} copies (${d.reason}); the host refused: ${String(err instanceof Error ? err.message : err).slice(0, 160)}`

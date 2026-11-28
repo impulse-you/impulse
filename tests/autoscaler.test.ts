@@ -10,7 +10,7 @@ import { decide, look, scaleOnce, type Sight, type State } from '../src/autoscal
 import { setChannels } from '../src/gateway/channels.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
-const K = { min: 1, max: 5, upAt: 0.75, downAt: 0.4, quietMs: 10 * 60_000, waitMs: 20_000, settleMs: 180_000 }
+const K = { min: 1, max: 5, upAt: 0.75, downAt: 0.4, quietMs: 10 * 60_000, waitMs: 20_000, settleMs: 180_000, convergeMs: 10 * 60_000 }
 const NOW = new Date('2026-11-28T10:00:00Z')
 const ago = (ms: number) => new Date(NOW.getTime() - ms)
 const sight = (o: Partial<Sight>): Sight => ({ copies: 1, perCopy: 16, running: 0, waiting: 0, oldestMs: 0, ...o })
@@ -81,7 +81,7 @@ test('a number outside the limits is brought back inside them', () => {
 
 test('one look reads the real queue and copies, asks the host, and remembers what it asked for', opts, async () => {
   const asked: number[] = []
-  const host = async (n: number) => void asked.push(n)
+  const host = { set: async (n: number) => void asked.push(n) }
   const u = await users.create('+12025550951', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'scale1@mail.impulse.you' })
   await beat({ running: 0, capacity: 4, calls: 0, draining: false }, 'copy-a')
   // Quiet: the first look records the one copy that is running, and asks for nothing.
@@ -115,14 +115,14 @@ test('one look reads the real queue and copies, asks the host, and remembers wha
 
   // The host refuses: nothing is recorded as changed, and the next look tries again.
   await q(`UPDATE scaling SET target = 1, changed_at = now() - interval '1 hour'`)
-  const refused = await scaleOnce(async () => { throw new Error('the host is down') }, new Date(), K)
+  const refused = await scaleOnce({ set: async () => { throw new Error('the host is down') } }, new Date(), K)
   assert.match(refused, /^wanted 5 copies .*the host refused: the host is down$/)
   assert.equal((await q<{ target: number }>(`SELECT target FROM scaling`))[0]!.target, 1)
 })
 
 test('the quiet clock survives the copies being replaced, because it is kept in the database', opts, async () => {
   const asked: number[] = []
-  const host = async (n: number) => void asked.push(n)
+  const host = { set: async (n: number) => void asked.push(n) }
   for (const id of ['copy-a', 'copy-b', 'copy-c']) await beat({ running: 0, capacity: 4, calls: 0, draining: false }, id)
   await q(`INSERT INTO scaling (id, target, changed_at) VALUES ('app', 3, now() - interval '1 hour')`)
   const t0 = new Date()
@@ -135,4 +135,45 @@ test('the quiet clock survives the copies being replaced, because it is kept in 
   for (const id of ['copy-a', 'copy-b', 'copy-c']) await q(`UPDATE replicas SET heartbeat_at = $2 WHERE id = $1`, [id, new Date(t0.getTime() + 10 * 60_000)])
   assert.match(await scaleOnce(host, new Date(t0.getTime() + 10 * 60_000 + 1000), K), /^3 -> 2 copies: quiet for 10 minutes/)
   assert.deepEqual(asked, [2])
+})
+
+test('it waits for the copies it asked for before deciding again, adopts a count changed by hand, and a dry run changes nothing', opts, async () => {
+  const asked: number[] = []
+  let configured: number | undefined = 3
+  const host = { read: async () => configured, set: async (n: number) => void asked.push(n) }
+  await beat({ running: 4, capacity: 4, calls: 0, draining: false }, 'copy-a')
+  // Three copies were asked for two minutes ago; one is running so far, and it is full with work waiting.
+  await q(`INSERT INTO scaling (id, target, changed_at) VALUES ('app', 3, now() - interval '4 minutes')`)
+  const u = await users.create('+12025550971', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'scale9@mail.impulse.you' })
+  for (let i = 0; i < 9; i++) await jobs.add('agent_turn', (await users.create(`+1202555098${i}`, { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: `scw${i}@mail.impulse.you` })).id, {}, new Date(Date.now() - 60_000))
+  assert.equal(await scaleOnce(host, new Date(), K), '3 copies asked for, 1 running; waiting for them')
+  assert.deepEqual([...asked], [], 'nothing is decided on a half-made change')
+  // The other two arrive: now it decides, on what is really there.
+  await beat({ running: 4, capacity: 4, calls: 0, draining: false }, 'copy-b')
+  await beat({ running: 4, capacity: 4, calls: 0, draining: false }, 'copy-c')
+  assert.match(await scaleOnce(host, new Date(), K), /^3 -> 5 copies: more work than the copies can take/)
+  assert.deepEqual([...asked], [5])
+  // Someone sets the count to 2 by hand. Once the last change has settled, that is taken as the starting point.
+  await q(`UPDATE scaling SET changed_at = now() - interval '20 minutes'`)
+  configured = 2
+  assert.equal(await scaleOnce(host, new Date(), K), '5 -> 2 copies: changed outside the autoscaler; taken as the new starting point')
+  assert.deepEqual([...asked], [5], 'and the host is not told anything')
+  assert.equal((await q<{ target: number }>(`SELECT target FROM scaling`))[0]!.target, 2)
+  // If the host cannot say what it is set to, the look goes on with what is known.
+  await q(`DELETE FROM replicas WHERE id = 'copy-c'`)
+  await q(`UPDATE scaling SET changed_at = now() - interval '20 minutes'`)
+  const blind = { read: async (): Promise<number | undefined> => { throw new Error('unreachable') }, set: async (n: number) => void asked.push(n) }
+  assert.match(await scaleOnce(blind, new Date(), K), /^2 -> 5 copies/)
+  // A dry run says what it would do and does none of it.
+  await q(`UPDATE scaling SET target = 2, changed_at = now() - interval '20 minutes'`)
+  configured = 2
+  process.env.IMPULSE_AUTOSCALE = 'dry'
+  try {
+    assert.match(await scaleOnce(host, new Date(), K), /^dry run: would go 2 -> 5 copies: more work than the copies can take/)
+  } finally {
+    delete process.env.IMPULSE_AUTOSCALE
+  }
+  assert.deepEqual([...asked], [5, 5])
+  assert.equal((await q<{ target: number }>(`SELECT target FROM scaling`))[0]!.target, 2)
+  void u
 })

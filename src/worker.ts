@@ -269,7 +269,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS 
       if (await leading().catch(() => false)) {
         void scaleOnce().then((did) => {
           // Changes are always logged; the steady state once every ten minutes.
-          if (did.includes('->') || did.includes('refused') || now - lastScaleLog > 10 * 60_000) {
+          if (did.includes('->') || did.includes('refused') || did.includes('waiting for them') || now - lastScaleLog > 10 * 60_000) {
             lastScaleLog = now
             console.log(`[scale] ${did}`)
           }
