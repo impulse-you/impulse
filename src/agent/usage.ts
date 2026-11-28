@@ -3,10 +3,13 @@
 // (each waits five minutes) and the person is told once; replies to an
 // approval already in flight still go through at once. Calls have their own
 // allowance, in minutes, with the same reset (see voice/calls.ts).
+//
+// The people who run Impulse (IMPULSE_ADMIN_PHONES) have no allowance: they test and demo it all day.
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { spend } from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
+import { isAdmin } from '../admins.ts'
 
 export const dailyAllowanceUsd = () => Number(process.env.IMPULSE_DAILY_ALLOWANCE_USD ?? 5)
 
@@ -22,8 +25,9 @@ export async function usedToday(user: Pick<User, 'id' | 'timeZone'>, now = new D
   return Number(r?.usd ?? 0)
 }
 
-export async function usage(user: Pick<User, 'id' | 'timeZone'>, now = new Date()) {
+export async function usage(user: Pick<User, 'id' | 'timeZone'> & { phone?: string | null }, now = new Date()) {
   const used = await usedToday(user, now)
   const allowance = dailyAllowanceUsd()
-  return { used, allowance, percent: Math.min(100, Math.round((used / allowance) * 100)), over: used >= allowance, resetsAt: new Date(localMidnight(now, user.timeZone).getTime() + 24 * 3600_000) }
+  const unlimited = isAdmin(user.phone)
+  return { used, allowance, percent: unlimited ? 0 : Math.min(100, Math.round((used / allowance) * 100)), over: !unlimited && used >= allowance, resetsAt: new Date(localMidnight(now, user.timeZone).getTime() + 24 * 3600_000) }
 }
