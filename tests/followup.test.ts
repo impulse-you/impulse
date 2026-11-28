@@ -72,8 +72,22 @@ test('a message that asks for something Impulse needs is remembered as waiting, 
   await sendTool(u, 'nudge').run({ text: 'Whenever you are ready.', waiting_on: { about: 'z', need: 'w' } })
   await sendTool(u, 'task').run({ text: 'The shop asks which size.', waiting_on: { about: 'v', need: 'u' } })
   assert.equal((await loops.waiting(u.id)).length, 1)
-  // They write: it is settled. If Impulse still needs something, it says so again in its reply.
-  await handleInbound(inbound('12 MG Road, pay on delivery'), deps)
+  // A message about something else does not settle it (in the chat this copies, the person asked about the
+  // weather and a wallet and never came back to the order).
+  const { noteWaiting } = await import('../src/agent/followthrough.ts')
+  const reply = (body: string) => messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'out', providerId: `r${++n}`, replyTo: null, kind: 'text', body, meta: {}, taskId: null })
+  type Judge = Parameters<typeof noteWaiting>[2]
+  await handleInbound(inbound("How's the weather in Ahmedabad?"), deps)
+  await reply('Sunny and dry, about 30 degrees.')
+  let shown = ''
+  await noteWaiting(u, 'whatsapp', (async (o: { input: string }) => ((shown = o.input), { was: [{ n: 1, settled: false }], waiting: false, about: '', need: '' })) as unknown as Judge)
+  assert.match(shown, /Was waiting for:\n1\. the address, the payment and which pack \(about: The Balaji wafers order on Blinkit\)/)
+  assert.match(shown, /They wrote: How's the weather in Ahmedabad\?/)
+  assert.equal((await loops.waiting(u.id)).length, 1, 'still waiting for the address')
+  // They give what was asked: settled.
+  await handleInbound(inbound('12 MG Road, pay on delivery, the small pack'), deps)
+  await reply('Got it, starting the order now.')
+  await noteWaiting(u, 'whatsapp', (async () => ({ was: [{ n: 1, settled: true }], waiting: false, about: '', need: '' })) as unknown as Judge)
   assert.deepEqual(await loops.waiting(u.id), [])
   assert.equal((await q<{ outcome: string }>(`SELECT outcome FROM open_loops WHERE closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 1`))[0]!.outcome, 'answered')
 })
@@ -84,6 +98,7 @@ test('half an hour of silence brings one reminder, however many copies are looki
   await Promise.all([sendNudges(), sendNudges()])
   assert.deepEqual(await nudges(u.id), [], 'not yet: they have had no time to answer')
   await q(`UPDATE open_loops SET opened_at = now() - $1::interval`, [`${Math.round(NUDGE_AFTER_MS / 1000) + 30} seconds`])
+  await q(`UPDATE users SET last_user_msg_at = now() - $1::interval`, [`${Math.round(NUDGE_AFTER_MS / 1000) + 60} seconds`])
   await Promise.all([sendNudges(), sendNudges(), sendNudges()])
   const [ev, ...rest] = await nudges(u.id)
   assert.deepEqual(rest, [], 'one reminder')
@@ -95,14 +110,15 @@ test('half an hour of silence brings one reminder, however many copies are looki
   assert.equal(originOf([ev!]).origin, 'nudge')
   await sendNudges()
   assert.equal((await nudges(u.id)).length, 1, 'never a second reminder')
-  // Someone who answers within the half hour is not reminded.
+  // Someone who has written since (about this or anything else) is around: they are not reminded.
   await wipe()
   const v = await person()
   await sendTool(v).run({ text: 'Where should it go?', waiting_on: ask })
-  await handleInbound(inbound('12 MG Road'), deps)
   await q(`UPDATE open_loops SET opened_at = now() - interval '2 hours'`)
+  await handleInbound(inbound("How's the weather?"), deps)
   await sendNudges()
   assert.deepEqual(await nudges(v.id), [])
+  assert.equal((await loops.waiting(v.id)).length, 1, 'it is still open, to be let go later if it is never answered')
 })
 
 test('two days of silence: it is let go with one note on how to pick it up, in their daytime, and not chased again', opts, async () => {
@@ -128,7 +144,7 @@ test('two days of silence: it is let go with one note on how to pick it up, in t
   assert.equal(await letGo(new Date(day.getTime() + 86400_000)), 0)
 })
 
-test('a task that waited two days for its person is closed and let go the same way; one they have written about since is left alone', opts, async () => {
+test('a task that waited two days for its person is closed and let go the same way, whatever else they wrote about meanwhile', opts, async () => {
   const u = await person()
   const t = await tasks.create(u.id, 'Order Maggi on Zepto', 'wamid.ask', 'whatsapp', 'Order it')
   const since = noon(-3)
@@ -139,12 +155,17 @@ test('a task that waited two days for its person is closed and let go the same w
   assert.equal((await tasks.byId(t.id))!.status, 'cancelled')
   const [ev] = await nudges(u.id)
   assert.match(describeEvent(ev!, 'Asia/Kolkata'), /asked the person for: the code Zepto texted \(about: Order Maggi on Zepto\).*task .* has been closed/s)
-  // A second task: they wrote something after it started waiting, so it is theirs to steer, not ours to drop.
+  // A second task. They have written since, about other things, and never answered what it needs: it is
+  // let go all the same, two days after it stalled.
   const t2 = await tasks.create(u.id, 'Book a table', null, 'whatsapp', 'Book it')
   await q(`UPDATE tasks SET status = 'waiting_on_user', waiting_for = 'a time', updated_at = $2 WHERE id = $1`, [t2.id, since])
-  await q(`UPDATE users SET last_user_msg_at = $2 WHERE id = $1`, [u.id, new Date(since.getTime() + 3600_000)])
+  await q(`UPDATE users SET last_user_msg_at = $2 WHERE id = $1`, [u.id, new Date(since.getTime() + 26 * 3600_000)])
+  assert.equal(await letGo(day), 1)
+  assert.equal((await tasks.byId(t2.id))!.status, 'cancelled')
+  // A task they did answer is running again, not waiting, and is left alone.
+  const t3 = await tasks.create(u.id, 'Order tea', null, 'whatsapp', 'Order it')
+  await q(`UPDATE tasks SET status = 'running', updated_at = $2 WHERE id = $1`, [t3.id, since])
   assert.equal(await letGo(day), 0)
-  assert.equal((await tasks.byId(t2.id))!.status, 'waiting_on_user')
 })
 
 test('past WhatsApp\'s day-long window a follow-up goes by another way they use; a reply is never moved; with no other way it is held', opts, async () => {
@@ -186,7 +207,7 @@ test('when the agent asks for something and files nothing, the reply itself is r
     asked++
     assert.match(o.input, /They wrote: Can you order a Balaji Masala wafer from Blinkit for me\?/)
     assert.match(o.input, /Where should it go\?/)
-    return { waiting: true, about: 'the Balaji wafers order on Blinkit', need: 'the delivery address' }
+    return { was: [], waiting: true, about: 'the Balaji wafers order on Blinkit', need: 'the delivery address' }
   }) as unknown as Parameters<typeof noteWaiting>[2]
   // A reply that asks nothing costs no judgement at all.
   await out('Done, your reminder is set.')
@@ -199,18 +220,20 @@ test('when the agent asks for something and files nothing, the reply itself is r
   assert.equal(asked, 1)
   const [l] = await loops.waiting(u.id)
   assert.deepEqual([l!.about, l!.need, l!.replyTo], ['the Balaji wafers order on Blinkit', 'the delivery address', 'wamid.ask'])
-  // Already recorded (by the agent itself, or a moment ago): not judged again.
-  await noteWaiting(u, 'whatsapp', judge)
-  assert.equal(asked, 1)
-  // A question that is only conversation leaves nothing waiting.
+  // While something is open, each later exchange is judged, to see whether it settled it.
+  await noteWaiting(u, 'whatsapp', (async () => ((asked++), { was: [{ n: 1, settled: false }], waiting: false, about: '', need: '' })) as unknown as Parameters<typeof noteWaiting>[2])
+  assert.equal(asked, 2)
+  assert.equal((await loops.waiting(u.id)).length, 1)
+  // A question that is only conversation leaves nothing new waiting.
   await loops.answered(u.id)
-  await noteWaiting(u, 'whatsapp', (async () => ({ waiting: false, about: '', need: '' })) as unknown as Parameters<typeof noteWaiting>[2])
+  await noteWaiting(u, 'whatsapp', (async () => ({ was: [], waiting: false, about: '', need: '' })) as unknown as Parameters<typeof noteWaiting>[2])
   assert.deepEqual(await loops.waiting(u.id), [])
-  // While a task is itself waiting on them, that is what gets followed up.
+  // While a task is itself waiting on them, a question in the reply is not a second wait.
   const t = await tasks.create(u.id, 'Order tea', null, 'whatsapp', 'Order it')
   await q(`UPDATE tasks SET status = 'waiting_on_user' WHERE id = $1`, [t.id])
+  const before = asked
   await noteWaiting(u, 'whatsapp', judge)
-  assert.equal(asked, 1)
+  assert.equal(asked, before, 'nothing open and a task already waiting: no judgement needed')
 })
 
 test('a note and a task that wait for the same thing bring one reminder and one closing note, not two of each', opts, async () => {

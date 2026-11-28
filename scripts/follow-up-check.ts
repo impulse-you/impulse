@@ -72,6 +72,35 @@ check(out.length === 1, `it sent one closing note (${out.length}), by ${out[0]?.
 check((await waitingNow()).length === 0, 'nothing is waited on any more')
 check(!/sorry|apolog/i.test(out.join(' ')), 'no apology')
 
+console.log('\n== 3b. As it happened with Instinct: they chat about other things and never come back to the order')
+await wipe()
+const w = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'fu44@mail.impulse.you' })
+await users.update(w.id, { name: 'Test User' })
+await identities.upsert(w.id, 'whatsapp', phone)
+const theyW = async (text: string) => {
+  console.log(`\n> ${text}`)
+  await handleInbound({ id: `fu${++n}`, channel: 'whatsapp', from: phone, threadId: phone, at: new Date(), kind: 'text', text }, { channel: (k) => (k === 'whatsapp' ? wa : tg) })
+  await agentTurn(w.id)
+  show(said())
+}
+const waitingW = async () => [...(await loops.waiting(w.id)).map((l) => `"${l.need}"`), ...(await tasks.open(w.id)).filter((t) => t.status === 'waiting_on_user').map((t) => `"${t.waitingFor}" (task)`)]
+await theyW('Can you order a Balaji Masala wafer from Blinkit for me?')
+await theyW("How's the weather in Ahmedabad?")
+await theyW('Does Swiggy have a wallet?')
+check((await waitingW()).length === 1, `after two unrelated questions it is still waiting on the order: ${(await waitingW()).join('; ') || 'nothing'}`)
+// Two days after the order stalled; their last message (the wallet question) was 21 hours ago, as with Instinct.
+const day2 = new Date(Date.now() + 2 * 86400_000)
+day2.setUTCHours(6, 0, 0, 0)
+await q(`UPDATE open_loops SET opened_at = $1`, [new Date(day2.getTime() - 49 * 3600_000)])
+await q(`UPDATE tasks SET updated_at = $1 WHERE status = 'waiting_on_user'`, [new Date(day2.getTime() - 49 * 3600_000)])
+await q(`UPDATE messages SET created_at = $2 WHERE user_id = $1`, [w.id, new Date(day2.getTime() - 21 * 3600_000)])
+await q(`UPDATE users SET last_user_msg_at = $2, last_agent_msg_at = $2 WHERE id = $1`, [w.id, new Date(day2.getTime() - 21 * 3600_000)])
+check((await letGo(day2)) === 1, 'the order is let go, two days after it stalled')
+await agentTurn(w.id, day2)
+out = said()
+show(out)
+check(out.length === 1 && out[0]!.startsWith('[whatsapp]'), `one closing note, on WhatsApp (they wrote 21 hours ago, so the window is open): ${out.length} message(s)`)
+
 console.log('\n== 4. The morning after an unfinished evening: does it speak first?')
 await wipe()
 const v = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'fu43@mail.impulse.you' })
