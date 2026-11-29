@@ -759,7 +759,7 @@ test('calls have a daily allowance of minutes, in and out together, that resets 
 
 test('past the calling allowance calls stop altogether until it resets: in, to a business, and to the person', opts, async () => {
   const u = await person('+12025550127')
-  await hadCall(u.id, 11, 0.6)
+  await hadCall(u.id, 11, 0.01) // moments ago, so it is today in the person's zone whatever the clock says
   const r = await ring('+12025550127')
   assert.match(r.xml, /^<Response><Say>You have used today's 10 minutes of calls with Impulse\. They reset at (midnight|\d\d:\d\d)\. You can still message me\.<\/Say><Hangup\/><\/Response>$/)
   await assert.rejects((await tool(u, 'call_business')).run({ phone: '+14155550127', purpose: 'Book', details: 'x' }), /No call was placed: they have used today's 10 minutes of calls, which reset at (midnight|\d\d:\d\d); message them instead/)
@@ -767,7 +767,7 @@ test('past the calling allowance calls stop altogether until it resets: in, to a
   assert.equal(dialed.length, 0, 'nothing was dialed')
   assert.equal((await q(`SELECT 1 FROM calls WHERE status IN ('ringing','dialing')`)).length, 0)
   const fresh = await person('+12025550128')
-  await hadCall(fresh.id, 9, 0.6)
+  await hadCall(fresh.id, 9, 0.01)
   assert.match((await ring('+12025550128')).xml, /<Stream /, 'someone with time left is put through')
 })
 

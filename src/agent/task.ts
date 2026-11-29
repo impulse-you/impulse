@@ -442,6 +442,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       system: TASK_SYSTEM,
       tools: await taskTools(user, task, session, s),
       computer: computerFor(session),
+      sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order'],
+      pageMark: async () => (session.open ? (await session.page()).url() : ''),
       input: await taskInput(user, task, resume),
       effort: 'medium',
       maxTurns: 50,

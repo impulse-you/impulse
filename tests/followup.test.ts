@@ -210,9 +210,11 @@ test('what Impulse starts goes to the app they mostly use, not to wherever they 
   for (let i = 0; i < 4; i++) await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: `wamid.m${i}`, replyTo: null, kind: 'text', body: `hi ${i}`, meta: {}, taskId: null })
   // One stray question on Telegram, after all of that.
   await messages.add({ userId: u.id, groupId: null, channel: 'telegram', direction: 'in', providerId: 'tg-stray', replyTo: null, kind: 'text', body: 'What can you do in groups?', meta: {}, taskId: null })
-  await q(`UPDATE messages SET created_at = now() + interval '1 minute' WHERE provider_id = 'tg-stray'`)
+  // All of it an hour before the moment the check-in goes out, so WhatsApp's 24 hours are open whatever the clock says.
+  await q(`UPDATE messages SET created_at = $2::timestamptz - interval '1 hour' WHERE user_id = $1`, [u.id, noon(1)])
+  await q(`UPDATE messages SET created_at = $1::timestamptz - interval '50 minutes' WHERE provider_id = 'tg-stray'`, [noon(1)])
   assert.equal(await messages.lastInboundChannel(u.id), 'telegram')
-  assert.equal(await messages.mainChannel(u.id), 'whatsapp')
+  assert.equal(await messages.mainChannel(u.id, noon(1)), 'whatsapp')
   const me = (await users.byId(u.id))!
   const r = await sendToUser(me, { kind: 'text', text: 'Your flight check-in opens tomorrow at 7.' }, { origin: 'checkin', now: noon(1) })
   assert.equal(r.channel, 'whatsapp')
@@ -228,7 +230,7 @@ test('what Impulse starts goes to the app they mostly use, not to wherever they 
   await tool.run({ channel: '' })
   assert.equal((await users.byId(u.id))!.channelChoice, null)
   // With nothing from them in the past week, the last channel they used.
-  assert.equal(await messages.mainChannel(u.id, new Date(Date.now() + 8 * 86400_000)), 'telegram', 'nothing in the past week: the last channel they used')
+  assert.equal(await messages.mainChannel(u.id, new Date(Date.now() + 10 * 86400_000)), 'telegram', 'nothing in the past week: the last channel they used')
 })
 
 test('mail is raised unasked only for a person waiting on them or money or a deadline due soon', () => {

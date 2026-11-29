@@ -251,3 +251,34 @@ test('a script that runs out fails the test instead of calling the real model', 
   uninstall()
   await assert.rejects(runAgent({ ...base, tools: [] }), /No model is installed/)
 })
+
+test('several page actions in one step: the same action six times is deliberate, not stuck', opts, async () => {
+  const remove = recorder('browser_click', 'removed')
+  const six = Array.from({ length: 6 }, () => ({ name: 'browser_click', input: { target: 'role=button name=Remove' } }))
+  const m = new ScriptedModel([{ calls: six }, { text: 'Cart cleared.' }]).install()
+  await runAgent({ ...base, tools: [remove.tool], sequential: ['browser_click'] })
+  assert.equal(remove.calls.length, 6, 'all six ran')
+  assert.ok(m.results(1).every((r) => !/same|Not run/.test(resultText(r))), 'no stuck warning inside one step')
+  m.done()
+})
+
+test('once a page action fails or the page changes, the rest of that step is not run', opts, async () => {
+  let url = 'https://shop.example/cart'
+  const click = recorder('browser_click', (i) => {
+    if (i.target === 'fails') throw new Error('not found')
+    if (i.target === 'checkout') url = 'https://shop.example/checkout'
+    return 'clicked'
+  })
+  const read = recorder('browser_read', 'page text')
+  const m = new ScriptedModel([
+    { calls: [{ name: 'browser_click', input: { target: 'a' } }, { name: 'browser_click', input: { target: 'fails' } }, { name: 'browser_click', input: { target: 'b' } }, { name: 'browser_read' }] },
+    { calls: [{ name: 'browser_click', input: { target: 'checkout' } }, { name: 'browser_click', input: { target: 'pay' } }] },
+    { text: 'Stopped to look.' },
+  ]).install()
+  await runAgent({ ...base, tools: [click.tool, read.tool], sequential: ['browser_click'], pageMark: async () => url })
+  assert.deepEqual(click.calls.map((c) => c.target), ['a', 'fails', 'checkout'], 'b and pay were never clicked')
+  assert.match(resultText(m.results(1)[2]!), /Not run: an earlier action in this step failed/)
+  assert.equal(resultText(m.results(1)[3]!), 'page text', 'reading the page still works')
+  assert.match(resultText(m.results(2)[1]!), /Not run: the page changed \(now https:\/\/shop\.example\/checkout\)/)
+  m.done()
+})
