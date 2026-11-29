@@ -147,11 +147,18 @@ export const messages = {
    * email), the latest of those breaking a tie. One stray message on another app does not move everything there.
    */
   async mainChannel(userId: string, now = new Date()): Promise<string | undefined> {
-    const rows = await orm().select({ c: t.messages.channel, n: sql<number>`count(*)::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
-      .where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'), gte(t.messages.createdAt, new Date(now.getTime() - 7 * 86400_000))))
+    return (await this.channelsByUse(userId, now))[0]
+  },
+  /**
+   * The apps the person writes to Impulse on, most used first: by messages from them in the past week (the
+   * latest breaking a tie), then any they used before that, latest first. Not email.
+   */
+  async channelsByUse(userId: string, now = new Date()): Promise<string[]> {
+    const rows = await orm().select({ c: t.messages.channel, n: sql<number>`count(*) filter (where ${t.messages.createdAt} >= ${new Date(now.getTime() - 7 * 86400_000)})::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
+      .where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email')))
       .groupBy(t.messages.channel)
     rows.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
-    return rows[0]?.c ?? (await this.lastInboundChannel(userId))
+    return rows.map((r) => r.c)
   },
   /** The channel of the person's last message (not email). */
   async lastInboundChannel(userId: string): Promise<string | undefined> {

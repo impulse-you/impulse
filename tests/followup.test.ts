@@ -321,3 +321,25 @@ test('a note filed in the same exchange as a waiting task, for the same wait, is
   assert.deepEqual(await loops.waiting(u.id), [], 'the task is the one followed up')
   assert.equal(judged, 0, 'and with nothing else open, nothing needs judging')
 })
+
+test("past WhatsApp's 24 hours, a follow-up goes to the app they use most after WhatsApp, as Instinct does", opts, async () => {
+  const sms = new FakeChannel('sms')
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : k === 'sms' ? sms : undefined) })
+  try {
+    const u = await person()
+    await identities.upsert(u.id, 'telegram', 'tg-303')
+    await identities.upsert(u.id, 'sms', PHONE)
+    // WhatsApp most of all, but its 24 hours are over; then Telegram three times; SMS once, the app they signed up on.
+    for (let i = 0; i < 2; i++) await messages.add({ userId: u.id, groupId: null, channel: 'telegram', direction: 'in', providerId: `tg-${i}`, replyTo: null, kind: 'text', body: 'hi', meta: {}, taskId: null })
+    await messages.add({ userId: u.id, groupId: null, channel: 'telegram', direction: 'in', providerId: 'tg-2', replyTo: null, kind: 'text', body: 'hi', meta: {}, taskId: null })
+    await messages.add({ userId: u.id, groupId: null, channel: 'sms', direction: 'in', providerId: 'sms-1', replyTo: null, kind: 'text', body: 'hi', meta: {}, taskId: null })
+    for (let i = 0; i < 4; i++) await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: `wamid.x${i}`, replyTo: null, kind: 'text', body: 'hi', meta: {}, taskId: null })
+    await q(`UPDATE messages SET created_at = $2::timestamptz - interval '30 hours' WHERE user_id = $1`, [u.id, noon(1)])
+    await q(`UPDATE users SET home_channel = 'sms', last_user_msg_at = $2::timestamptz - interval '30 hours' WHERE id = $1`, [u.id, noon(1)])
+    const r = await sendToUser((await users.byId(u.id))!, { kind: 'text', text: "Whenever you're ready, send the address." }, { origin: 'nudge', now: noon(1) })
+    assert.deepEqual([r.sent, r.channel], [true, 'telegram'], 'Telegram, used more than SMS, though they signed up on SMS')
+    assert.equal(sms.sent.length, 0)
+  } finally {
+    setChannels({ get: (k) => (k === 'whatsapp' ? wa : k === 'telegram' ? tg : undefined) })
+  }
+})

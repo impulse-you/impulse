@@ -87,7 +87,9 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     // already uses, if there is one, so it is not silently dropped.
     if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
       const others = (await identities.forUser(user.id)).map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && channels().get(c as ChannelKind))
-      const next = others.find((c) => c === user.channelChoice) ?? others.find((c) => c === user.homeChannel) ?? others[0]
+      // As Instinct: past WhatsApp's 24 hours, the app they asked for, else the one they use most after WhatsApp.
+      const used = await messages.channelsByUse(user.id, now)
+      const next = others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
       if (next) return sendToUser(user, message, { ...o, channel: next, now })
     }
     return { sent: false, channel: kind, blocked: verdict }
