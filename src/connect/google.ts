@@ -3,7 +3,7 @@
 // Sending email waits for the person's yes unless a house rule says
 // otherwise (the prompt holds that; drafts are always fine).
 import type { Tool } from '../agent/claude.ts'
-import { accessToken } from './oauth.ts'
+import { accessToken, accountsOf, currentAccount } from './oauth.ts'
 
 type Json = Record<string, any>
 
@@ -117,7 +117,7 @@ export function slideRequests(title: string, slides: Array<{ heading: string; bo
   return requests
 }
 
-export function googleTools(userId: string): Tool[] {
+function googleToolsFor(userId: string): Tool[] {
   return [
     {
       name: 'gmail_search',
@@ -373,4 +373,30 @@ export function googleTools(userId: string): Tool[] {
       },
     },
   ]
+}
+
+/** Searches that look across every connected Google account when no account is named. */
+const ACROSS = new Set(['gmail_search', 'find_sign_in_code', 'calendar_events', 'drive_search', 'contacts_search'])
+
+/**
+ * The Google tools, for however many Google accounts the person has connected (personal and work, say). Each
+ * takes an optional account: an action without one uses the main account (the first connected); a search
+ * without one looks in every account and says which account each result came from.
+ */
+export function googleTools(userId: string): Tool[] {
+  return googleToolsFor(userId).map((t): Tool => {
+    const schema = t.input_schema as { properties?: Record<string, unknown> }
+    return {
+      ...t,
+      input_schema: { ...schema, properties: { ...(schema.properties ?? {}), account: { type: 'string', description: 'Which connected Google account (its email). Leave out for the main one' + (ACROSS.has(t.name) ? '; a search then covers all of them.' : '.') } } } as Tool['input_schema'],
+      run: async (i) => {
+        const { account, ...rest } = i as Record<string, unknown> & { account?: string }
+        if (account) return currentAccount.run(String(account), () => t.run(rest))
+        const all = ACROSS.has(t.name) ? await accountsOf(userId, 'google') : []
+        if (all.length < 2) return t.run(rest)
+        const parts = await Promise.all(all.map((a) => currentAccount.run(a, () => t.run(rest)).then((out) => `In ${a}:\n${typeof out === 'string' ? out : JSON.stringify(out)}`, (e: unknown) => `In ${a}: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`)))
+        return parts.join('\n\n')
+      },
+    }
+  })
 }

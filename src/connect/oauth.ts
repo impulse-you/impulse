@@ -1,6 +1,7 @@
 // Connecting accounts (R7): one OAuth flow for every provider. The agent
 // sends a link in chat (or the person clicks Connect in Settings); the
 // tokens are sealed with the vault's KMS envelope and refreshed when needed.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { route, json } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
 import { config } from '../config.ts'
@@ -48,7 +49,7 @@ export function providers(): Record<string, Provider> {
     google: {
       id: 'google', name: 'Google', authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
       scopes: GOOGLE_SCOPES, clientId: config.google.clientId, clientSecret: config.google.clientSecret,
-      params: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' },
+      params: { access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true' },
       account: async (t) => ((await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${t}` } })).json()) as { email?: string }).email,
     },
     outlook: {
@@ -94,9 +95,11 @@ export async function connectedProviders(userId: string): Promise<Set<string>> {
   return new Set((await connectedAccounts(userId)).keys())
 }
 
-/** Each connected provider and the account on it (an email address, when the provider says). */
-export async function connectedAccounts(userId: string): Promise<Map<string, string | null>> {
-  return new Map((await orm().select({ p: connectors.provider, a: connectors.account }).from(connectors).where(eq(connectors.userId, userId))).map((r) => [r.p, r.a]))
+/** Each connected provider and the accounts on it (email addresses, when the provider says), main one first. */
+export async function connectedAccounts(userId: string): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  for (const r of await orm().select({ p: connectors.provider, a: connectors.account }).from(connectors).where(eq(connectors.userId, userId)).orderBy(connectors.createdAt)) out.set(r.p, [...(out.get(r.p) ?? []), r.a])
+  return out
 }
 
 /** The link the agent sends in chat to connect an account (works once, 24 hours). */
@@ -140,22 +143,34 @@ async function tokenRequest(p: Provider, body: Record<string, string>): Promise<
 export async function saveTokens(userId: string, provider: string, t: Tokens, account?: string) {
   const sealed = Buffer.from(await seal(t, aad(userId, provider)))
   const scopes = (t.scope ?? '').split(/[ ,]+/).filter(Boolean)
+  // Connecting the same account again refreshes it; a different account is added beside it.
   await orm()
     .insert(connectors)
-    .values({ userId, provider, account: account ?? null, scopes, sealed })
-    .onConflictDoUpdate({ target: [connectors.userId, connectors.provider], set: { account: sql`coalesce(excluded.account, ${connectors.account})`, scopes, sealed } })
+    .values({ userId, provider, account: (account ?? '').toLowerCase(), scopes, sealed })
+    .onConflictDoUpdate({ target: [connectors.userId, connectors.provider, connectors.account], set: { scopes, sealed } })
 }
 
+/** The accounts connected on a provider, the first connected (the main one) first. */
+export async function accountsOf(userId: string, provider: string): Promise<string[]> {
+  return (await orm().select({ a: connectors.account }).from(connectors).where(theirs(userId, provider)).orderBy(connectors.createdAt)).map((r) => r.a)
+}
+
+/** The Google account a tool call is acting on, set around each call (see connect/google.ts). */
+export const currentAccount = new AsyncLocalStorage<string | undefined>()
+
 /** A working access token for a connected account, refreshed when it is about to expire. */
-export async function accessToken(userId: string, provider: string): Promise<string> {
-  const [row] = await orm().select({ sealed: connectors.sealed, account: connectors.account }).from(connectors).where(theirs(userId, provider))
-  if (!row) throw new Error(`${provider} is not connected. Send the person a connect link (connect_account).`)
+export async function accessToken(userId: string, provider: string, account = currentAccount.getStore()): Promise<string> {
+  const rows = await orm().select({ sealed: connectors.sealed, account: connectors.account }).from(connectors).where(theirs(userId, provider)).orderBy(connectors.createdAt)
+  const want = account?.trim().toLowerCase()
+  const row = want ? rows.find((r) => r.account === want) : rows[0]
+  if (!rows.length) throw new Error(`${provider} is not connected. Send the person a connect link (connect_account).`)
+  if (!row) throw new Error(`${account} is not one of their connected ${provider} accounts (${rows.map((r) => r.account).join(', ')}).`)
   const t = await unseal<Tokens>(row.sealed, aad(userId, provider))
   if (!t.expires_at || t.expires_at > Date.now() + 60_000) return t.access_token
   if (!t.refresh_token) throw new Error(`${provider} access expired; ask the person to connect again.`)
   const p = providers()[provider]!
   const fresh = await tokenRequest(p, { grant_type: 'refresh_token', refresh_token: t.refresh_token })
-  await saveTokens(userId, provider, { ...t, ...fresh, refresh_token: fresh.refresh_token ?? t.refresh_token }, row.account ?? undefined)
+  await saveTokens(userId, provider, { ...t, ...fresh, refresh_token: fresh.refresh_token ?? t.refresh_token }, row.account)
   return fresh.access_token
 }
 
@@ -202,13 +217,15 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
   const account = await p.account?.(tokens.access_token).catch(() => undefined)
   await saveTokens(l.userId, p.id, tokens, account)
   // Look at what the account shows, then tell the agent (R7.7): it offers something useful.
-  await jobs.add('observe', l.userId, { provider: p.id, announce: true })
+  await jobs.add('observe', l.userId, { provider: p.id, announce: true, ...(account ? { account: account.toLowerCase() } : {}) })
   back(`connected=${p.id}`)
 })
 
 route('POST', '/api/connectors/:provider/disconnect', async (_req, res, ctx) => {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
-  await orm().delete(connectors).where(theirs(ctx.user.id, ctx.params.provider!))
+  // One account when named (a person may have several Google accounts connected), else all of the provider.
+  const account = String(JSON.parse(ctx.raw || '{}').account ?? '').trim().toLowerCase()
+  await orm().delete(connectors).where(account ? and(theirs(ctx.user.id, ctx.params.provider!), eq(connectors.account, account)) : theirs(ctx.user.id, ctx.params.provider!))
   json(res, 200, { ok: true })
 })
 

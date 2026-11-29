@@ -167,13 +167,14 @@ export const connectors = pgTable("connectors", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
 	userId: text("user_id").notNull(),
 	provider: text().notNull(),
-	account: text(),
+	account: text().default("").notNull(),
 	scopes: text().array().default(sql`ARRAY[]::text[]`),
 	sealed: bytea("sealed").notNull(),
 	indexedAt: timestamp("indexed_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
-	uniqueIndex("connectors_user_id_provider_key").on(table.userId, table.provider),
+	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
+	uniqueIndex("connectors_user_provider_account_key").on(table.userId, table.provider, table.account),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],

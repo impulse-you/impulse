@@ -3,7 +3,7 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, ChevronDown, ExternalLink, KeyRound, Mail, MessageCircle, Phone, Smartphone, User, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, ChevronDown, ExternalLink, Plus, KeyRound, Mail, MessageCircle, Phone, Smartphone, User, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Row, Section, Tag } from '@/components/ui/card'
@@ -22,7 +22,7 @@ interface Connector {
   id: string
   name: string
   description: string
-  account?: string | null
+  accounts?: string[]
   beta: boolean
   available: boolean
   connected: boolean
@@ -213,26 +213,40 @@ export function Settings() {
           <>
             {/* What works today first, with its logo; what is on the way is folded away below, with no logo. */}
             {connectors.data.connectors.filter((c) => c.connected || c.available).map((c) => (
-              <Row
-                key={c.id}
-                icon={hasBrand(c.id) ? <BrandIcon id={c.id} /> : <ExternalLink />}
-                title={<>{c.name}{c.beta ? <Tag>Beta</Tag> : null}</>}
-                detail={c.connected ? <><span className="font-medium text-good">Connected</span>{c.account ? ` as ${c.account}` : ''}</> : c.description}
-                stack={c.connected}
-              >
-                {c.connected ? (
-                  <>
+              <div key={c.id}>
+                <Row
+                  icon={hasBrand(c.id) ? <BrandIcon id={c.id} /> : <ExternalLink />}
+                  title={<>{c.name}{c.beta ? <Tag>Beta</Tag> : null}</>}
+                  detail={c.connected ? <span className="font-medium text-good">Connected</span> : c.description}
+                >
+                  {c.connected ? (
+                    // Another account (work and personal), or the same one again to refresh its access.
+                    c.id === 'google' ? (
+                      <Button size="sm" variant="outline" asChild>
+                        <a href={`/api/connect/${c.id}`} aria-label={`Add another ${c.name} account`}><Plus aria-hidden /> Add account</a>
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" asChild>
+                        <a href={`/api/connect/${c.id}`} aria-label={`Reconnect ${c.name}`}>Reconnect</a>
+                      </Button>
+                    )
+                  ) : (
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`/api/connect/${c.id}`} aria-label={`Reconnect ${c.name}`}>Reconnect</a>
+                      <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect <ExternalLink aria-hidden /></a>
                     </Button>
-                    <Button size="sm" variant="ghost" aria-label={`Disconnect ${c.name}`} onClick={() => setDisconnecting(c)}>Disconnect</Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="outline" asChild>
-                    <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect <ExternalLink aria-hidden /></a>
-                  </Button>
-                )}
-              </Row>
+                  )}
+                </Row>
+                {c.connected ? (
+                  <ul className="pb-2 pl-16 pr-4" aria-label={`Connected ${c.name} accounts`}>
+                    {(c.accounts?.length ? c.accounts : ['']).map((a, n) => (
+                      <li key={a || n} className="flex min-h-11 items-center justify-between gap-3 border-t border-line/70 first:border-t-0">
+                        <span className="min-w-0 break-words py-2 text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : 'Your account'}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
+                        <Button size="sm" variant="ghost" aria-label={`Disconnect ${a || c.name}`} onClick={() => setDisconnecting({ ...c, accounts: a ? [a] : [] })}>Disconnect</Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             ))}
             {connectors.data.connectors.some((c) => !c.connected && !c.available) ? (
               <details className="group">
@@ -337,11 +351,12 @@ export function Settings() {
       <Confirm
         open={!!disconnecting}
         onOpenChange={(o) => !o && setDisconnecting(undefined)}
-        title={`Disconnect ${disconnecting?.name ?? ''}?`}
+        title={`Disconnect ${disconnecting?.accounts?.[0] ?? disconnecting?.name ?? ''}?`}
         description="Impulse stops using this account straight away. You can connect it again at any time."
         action="Disconnect"
         onConfirm={async () => {
-          if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, {}), `${disconnecting.name} disconnected`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
+          const account = disconnecting?.accounts?.[0]
+          if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, account ? { account } : {}), `${account ?? disconnecting.name} disconnected`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
         }}
       />
       <Confirm
