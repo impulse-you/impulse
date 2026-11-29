@@ -30,7 +30,7 @@ addTaskTools(async (user) => accountTools(user.id))
 
 onJob('observe', observeJob)
 onJob('observe_backfill', async (job) => {
-  if (job.userId) await backfill(job.userId)
+  if (job.userId) await backfill(job.userId, (job.payload as { account?: string }).account)
 })
 onTick('observations', 10 * 60_000, () => queueObservations())
 onTick('habits', 30 * 60_000, async () => (await import('../memory/patterns.ts')).habitTick())

@@ -67,7 +67,7 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
 /** The accounts a person can connect, and which they have. */
 export async function connectorList(userId: string) {
   const have = await connectedAccounts(userId)
-  return { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id), account: have.get(c.id) ?? null })) }
+  return { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id), accounts: (have.get(c.id) ?? []).filter(Boolean) })) }
 }
 
 route('GET', '/api/connectors', async (_req, res, ctx) => {

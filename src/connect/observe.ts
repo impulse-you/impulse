@@ -12,6 +12,7 @@ import { events, jobs, memory, users, type Job } from '../db/repo.ts'
 import { orm } from '../db/pool.ts'
 import { connectors } from '../db/schema.ts'
 import { gapi, searchMail } from './google.ts'
+import { accountsOf, currentAccount } from './oauth.ts'
 
 const EVERY_MS = 6 * 3600_000
 
@@ -20,7 +21,14 @@ interface Distilled {
   highlight: string
 }
 
-async function googleDigest(userId: string): Promise<string> {
+/** The digest of every connected Google account (or one), each under its address when there are several. */
+async function googleDigest(userId: string, account?: string): Promise<string> {
+  const all = account ? [account] : await accountsOf(userId, 'google')
+  if (all.length < 2) return currentAccount.run(all[0], () => oneDigest(userId))
+  return (await Promise.all(all.map((a) => currentAccount.run(a, () => oneDigest(userId)).then((d) => `### ${a}\n${d}`)))).join('\n\n')
+}
+
+async function oneDigest(userId: string): Promise<string> {
   const mail = await searchMail(userId, 'newer_than:7d -category:social', 60)
   const now = new Date()
   const cal = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=80&timeMin=${new Date(now.getTime() - 7 * 86400_000).toISOString()}&timeMax=${new Date(now.getTime() + 30 * 86400_000).toISOString()}`)
@@ -33,10 +41,11 @@ async function googleDigest(userId: string): Promise<string> {
   ].join('\n')
 }
 
-export async function observe(userId: string, provider: string, announce = false): Promise<Distilled | undefined> {
+export async function observe(userId: string, provider: string, announce = false, account?: string): Promise<Distilled | undefined> {
   const user = await users.byId(userId)
   if (!user || provider !== 'google') return undefined
-  const digest = await googleDigest(userId)
+  // Just connected: that account. Otherwise every Google account they have connected.
+  const digest = await googleDigest(userId, announce ? account : undefined)
   const known = (await memory.observations(userId, 80)).map((o) => `- ${o.text}`).join('\n')
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full' }).format(new Date())
   const out = await decide<Distilled>({
@@ -66,11 +75,11 @@ export async function observe(userId: string, provider: string, announce = false
 }
 
 export async function observeJob(job: Job) {
-  const { provider, announce } = job.payload as { provider: string; announce?: boolean }
+  const { provider, announce, account } = job.payload as { provider: string; announce?: boolean; account?: string }
   if (!job.userId) return
-  await observe(job.userId, provider, !!announce)
-  // On a new connection, read back through the past year too, then learn habits from it.
-  if (announce && provider === 'google') await jobs.add('observe_backfill', job.userId, { provider })
+  await observe(job.userId, provider, !!announce, account)
+  // On a new connection, read back through the past year of that account too, then learn habits from it.
+  if (announce && provider === 'google') await jobs.add('observe_backfill', job.userId, { provider, ...(account ? { account } : {}) })
 }
 
 /**
@@ -78,7 +87,12 @@ export async function observeJob(job: Job) {
  * bills, and the calendar) into dated observations, so habits can be learned
  * from the first day rather than after months of use.
  */
-export async function backfill(userId: string) {
+export async function backfill(userId: string, account?: string) {
+  if (account) return currentAccount.run(account, () => backfillOne(userId))
+  return backfillOne(userId)
+}
+
+async function backfillOne(userId: string) {
   const user = await users.byId(userId)
   if (!user) return
   const mail = await searchMail(userId, 'newer_than:365d (receipt OR invoice OR order OR booking OR booked OR itinerary OR ticket OR ride OR trip OR "e-ticket" OR renewal OR subscription OR delivered OR reservation)', 400)
