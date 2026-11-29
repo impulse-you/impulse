@@ -13,6 +13,7 @@ import { ErrorText, LoadError, Progress, Switch } from '@/components/ui/misc'
 import { attempt, reason } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
+import { SayHi } from '@/components/say-hi'
 
 interface Connector {
   id: string
@@ -92,6 +93,7 @@ export function Settings() {
   return (
     <div className="space-y-10">
       <h1 className="font-serif text-3xl">Settings</h1>
+      {user.chatted ? null : <SayHi />}
 
       <Section title="Contact" description="Ways to reach your Impulse.">
         <Row title="Messages" detail={fmt(numbers.imessage)}>
@@ -188,6 +190,7 @@ export function Settings() {
         </Row>
       </Section>
 
+      <div id="connectors" className="scroll-mt-24">
       <Section title="Connectors" description="Let Impulse use your accounts. You can disconnect any time.">
         {connectors.data ? (
           connectors.data.connectors.map((c) => (
@@ -209,6 +212,7 @@ export function Settings() {
           <RowsSkeleton rows={4} bare />
         )}
       </Section>
+      </div>
 
       <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. Optionally, let it pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
         <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off: always ask'} detail="You'll still get a message each time it pays." stack={editing === 'limit'}>

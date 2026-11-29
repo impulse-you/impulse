@@ -236,7 +236,7 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
 })
 
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
 }
 
 route('GET', '/api/me', async (_req, res, ctx) => {
@@ -346,7 +346,6 @@ const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],
   [/^\/admin\/?$/, 'src/routes/admin.tsx'],
   [/^\/profile\/?$/, 'src/routes/profile.tsx'],
-  [/^\/get-started\/?$/, 'src/routes/get-started.tsx'],
   [/^\/shortcut\/?$/, 'src/routes/shortcut.tsx'],
   [/^\/connect\/whatsapp\/?$/, 'src/routes/connect-whatsapp.tsx'],
   [/^\/invite\/[^/]+\/?$/, 'src/routes/invite.tsx'],

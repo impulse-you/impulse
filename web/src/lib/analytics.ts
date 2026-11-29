@@ -3,7 +3,7 @@
 // business on a page with a card form. If it was loaded earlier in this visit, entering such a page
 // reloads once so the page starts clean. No phone numbers or names are ever sent.
 const GTM_ID = 'GTM-TKGTM48V'
-const PUBLIC = [/^\/signin$/, /^\/start$/, /^\/invite\//, /^\/profile$/, /^\/get-started$/, /^\/connect\/whatsapp$/, /^\/shortcut$/]
+const PUBLIC = [/^\/signin$/, /^\/start$/, /^\/invite\//, /^\/profile$/, /^\/connect\/whatsapp$/, /^\/shortcut$/]
 
 declare global {
   interface Window {

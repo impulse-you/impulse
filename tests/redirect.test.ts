@@ -1,0 +1,23 @@
+// Where a page request is sent first. Someone who opens a connect link and signs up comes back to it after
+// the profile step, and new people land on Settings, not straight in a chat app.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { pageRedirect } from '../src/web/boot.ts'
+import type { User } from '../src/db/repo.ts'
+
+const go = (path: string, user?: Partial<User>) => pageRedirect(new URL(`https://app.impulse.you${path}`), user as User | undefined)
+const fresh = { id: 'u', name: null, email: null } as Partial<User>
+const done = { id: 'u', name: 'Dipali', email: 'd@example.com', birthDate: '1994-01-19', gender: 'female' } as unknown as Partial<User>
+
+test('the profile step keeps where they were going', () => {
+  assert.equal(go('/signin?next=%2Fc%2Fabc%3Fsend%3D1', fresh), '/profile?next=%2Fc%2Fabc%3Fsend%3D1')
+  assert.equal(go('/signin?next=https%3A%2F%2Fevil.example', fresh), '/profile', 'only same-site paths are kept')
+  assert.equal(go('/settings', fresh), '/profile', 'Settings is where they land anyway')
+  assert.equal(go('/connections', fresh), '/profile?next=%2Fconnections')
+  assert.equal(go('/signin?next=%2Fc%2Fabc%3Fsend%3D1', done), '/c/abc?send=1', 'a complete profile goes straight there')
+})
+
+test('the old get-started step leads to Settings', () => {
+  assert.equal(go('/get-started', done), '/settings')
+  assert.equal(go('/get-started'), '/signin')
+})
