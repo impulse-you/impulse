@@ -60,7 +60,7 @@ export function SayHi() {
         </div>
       )}
       <ErrorText>{error}</ErrorText>
-      <p className="text-sm text-ink-soft">Then connect Google under <a href="#connectors" className="underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>
+      <p className="text-sm text-ink-soft">Then connect Google under <a href="#connectors" className="inline-flex min-h-6 items-center underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>
     </section>
   )
 }

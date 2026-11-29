@@ -3,10 +3,13 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink } from 'lucide-react'
+import { ArrowUpRight, AtSign, ChevronDown, ExternalLink, KeyRound, Mail, MessageCircle, Phone, Smartphone, User, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Row, Section } from '@/components/ui/card'
+import { Row, Section, Tag } from '@/components/ui/card'
+import { CopyButton } from '@/components/ui/copy'
+import { BrandIcon, hasBrand } from '@/components/brand'
+import { formatPhone } from '@/lib/phone'
 import { Input } from '@/components/ui/input'
 import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { ErrorText, LoadError, Progress, Switch } from '@/components/ui/misc'
@@ -19,15 +22,14 @@ interface Connector {
   id: string
   name: string
   description: string
+  account?: string | null
   beta: boolean
   available: boolean
   connected: boolean
 }
 
-function fmt(n?: string) {
-  if (!n) return '—'
-  const d = n.replace(/\D/g, '')
-  return d.length === 11 && d.startsWith('1') ? `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}` : n
+function fmt(n?: string | null) {
+  return formatPhone(n)
 }
 
 /**
@@ -60,6 +62,16 @@ function Edit({ label, initial, onSave, onCancel, before, ...field }: { label: s
   )
 }
 
+/** "Open" on a computer; on a phone a compact arrow, so the number or address beside it has room. */
+function Opens({ label = 'Open' }: { label?: string }) {
+  return (
+    <>
+      <span className="max-sm:hidden">{label}</span>
+      <ArrowUpRight className="sm:hidden" aria-hidden />
+    </>
+  )
+}
+
 export function Settings() {
   useTitle('Settings')
   const me = useMe()
@@ -70,6 +82,7 @@ export function Settings() {
   const [editing, setEditing] = useState<'name' | 'icloud' | 'limit'>()
   const [addingPasskey, setAddingPasskey] = useState(false)
   const [confirmImported, setConfirmImported] = useState(false)
+  const [disconnecting, setDisconnecting] = useState<Connector>()
   const [confirm, setConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string>()
@@ -91,34 +104,37 @@ export function Settings() {
   const stopEditing = () => setEditing(undefined)
 
   return (
-    <div className="space-y-10">
-      <h1 className="font-serif text-3xl">Settings</h1>
+    <div className="space-y-10 max-sm:[&>h1+*]:!mt-0">
+      {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
+      <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
       {user.chatted ? null : <SayHi />}
 
-      <Section title="Contact" description="Ways to reach your Impulse.">
-        <Row title="Messages" detail={fmt(numbers.imessage)}>
-          {numbers.imessage ? <Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages">Open</a></Button> : null}
+      <Section title="Contact">
+        <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
+          {numbers.imessage ? <><CopyButton value={numbers.imessage} what="Messages number" /><Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages"><Opens /></a></Button></> : null}
         </Row>
         {wa && numbers.whatsapp ? (
-          <Row title="WhatsApp" detail={fmt(numbers.whatsapp)}>
-            <Button size="sm" variant="outline" asChild><a href={`https://wa.me/${numbers.whatsapp.replace(/\D/g, '')}`} aria-label="Open WhatsApp">Open</a></Button>
+          <Row icon={<BrandIcon id="whatsapp" />} title="WhatsApp" detail={fmt(numbers.whatsapp)}>
+            <CopyButton value={numbers.whatsapp} what="WhatsApp number" />
+            <Button size="sm" variant="outline" asChild><a href={`https://wa.me/${numbers.whatsapp.replace(/\D/g, '')}`} aria-label="Open WhatsApp"><Opens /></a></Button>
           </Row>
         ) : null}
-        <Row title="Email" detail={user.agentEmail ?? '—'}>
-          {user.agentEmail ? <Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email">Open</a></Button> : null}
+        <Row icon={<Mail />} title="Email" detail={user.agentEmail ? <>{user.agentEmail.split('@')[0]}@<wbr />{user.agentEmail.split('@')[1]}</> : '—'}>
+          {user.agentEmail ? <><CopyButton value={user.agentEmail} what="email address" /><Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email"><Opens /></a></Button></> : null}
         </Row>
         {numbers.call ? (
-          <Row title="Phone call" detail={fmt(numbers.call)}>
-            <Button size="sm" variant="outline" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse">Call</a></Button>
+          <Row icon={<Phone />} title="Phone call" detail={fmt(numbers.call)}>
+            <CopyButton value={numbers.call} what="phone number" />
+            <Button size="sm" variant="outline" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
           </Row>
         ) : null}
-        <Row title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
-          {numbers.telegram ? <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram">Open</a></Button> : null}
+        <Row icon={<BrandIcon id="telegram" />} title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
+          {numbers.telegram ? <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram"><Opens /></a></Button> : null}
         </Row>
       </Section>
 
       <Section title="WhatsApp">
-        <Row title={wa ? 'Connected' : 'Not connected'} detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
+        <Row icon={<BrandIcon id="whatsapp" />} title={wa ? 'Connected' : 'Not connected'} detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
           <Button size="sm" variant="outline" asChild>
             <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
           </Button>
@@ -126,15 +142,15 @@ export function Settings() {
       </Section>
 
       <Section title="Account">
-        <Row title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
+        <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
           {editing === 'name' ? (
             <Edit label="Name" initial={user.name ?? ''} autoComplete="name" required maxLength={80} onCancel={stopEditing} onSave={async (name) => ((await change({ name: name.trim() }, 'Name saved')) ? (stopEditing(), true) : false)} />
           ) : (
             <Button size="sm" variant="outline" aria-label="Change name" onClick={() => setEditing('name')}>Change</Button>
           )}
         </Row>
-        <Row title="Phone" detail={fmt(user.phone)} />
-        <Row title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'So iMessages you send from your email reach Impulse.')} stack={editing === 'icloud'}>
+        <Row icon={<Smartphone />} title="Phone" detail={fmt(user.phone)} />
+        <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'So iMessages you send from your email reach Impulse.')} stack={editing === 'icloud'}>
           {editing === 'icloud' ? (
             <Edit
               label="iCloud email for iMessage"
@@ -157,12 +173,13 @@ export function Settings() {
             <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
           )}
         </Row>
-        <Row title="Action Button" detail="Press, speak, sent: talk to Impulse from your iPhone's Action Button.">
+        <Row icon={<Zap />} title="Action Button" detail="Press, speak, sent: talk to Impulse from your iPhone's Action Button.">
           <Button size="sm" variant="outline" asChild>
             <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
           </Button>
         </Row>
         <Row
+          icon={<KeyRound />}
           title="Secure sign-in"
           detail={pk.data?.passkeys.length ? `Passkey set up (${pk.data.passkeys.length})` : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Sign in with a passkey. Available once this device has been signed in for 3 days.'}
         >
@@ -191,21 +208,49 @@ export function Settings() {
       </Section>
 
       <div id="connectors" className="scroll-mt-24">
-      <Section title="Connectors" description="Let Impulse use your accounts. You can disconnect any time.">
+      <Section title="Connectors" description="You can disconnect any time.">
         {connectors.data ? (
-          connectors.data.connectors.map((c) => (
-            <Row key={c.id} title={<>{c.name}{c.beta ? <span className="ml-2 rounded-full bg-mist px-2 py-0.5 text-xs text-ink-soft">Beta</span> : null}</>} detail={c.description}>
-              {c.connected ? (
-                <span className="text-sm font-medium text-good">Connected</span>
-              ) : c.available ? (
-                <Button size="sm" variant="outline" asChild>
-                  <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect <ExternalLink aria-hidden /></a>
-                </Button>
-              ) : (
-                <span className="text-sm text-ink-soft">Coming soon</span>
-              )}
-            </Row>
-          ))
+          <>
+            {/* What works today first, with its logo; what is on the way is folded away below, with no logo. */}
+            {connectors.data.connectors.filter((c) => c.connected || c.available).map((c) => (
+              <Row
+                key={c.id}
+                icon={hasBrand(c.id) ? <BrandIcon id={c.id} /> : <ExternalLink />}
+                title={<>{c.name}{c.beta ? <Tag>Beta</Tag> : null}</>}
+                detail={c.connected ? <><span className="font-medium text-good">Connected</span>{c.account ? ` as ${c.account}` : ''}</> : c.description}
+                stack={c.connected}
+              >
+                {c.connected ? (
+                  <>
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={`/api/connect/${c.id}`} aria-label={`Reconnect ${c.name}`}>Reconnect</a>
+                    </Button>
+                    <Button size="sm" variant="ghost" aria-label={`Disconnect ${c.name}`} onClick={() => setDisconnecting(c)}>Disconnect</Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="outline" asChild>
+                    <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect <ExternalLink aria-hidden /></a>
+                  </Button>
+                )}
+              </Row>
+            ))}
+            {connectors.data.connectors.some((c) => !c.connected && !c.available) ? (
+              <details className="group">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm text-ink-soft [&::-webkit-details-marker]:hidden">
+                  More coming soon
+                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <ul className="divide-y divide-line/70 border-t border-line/70">
+                  {connectors.data.connectors.filter((c) => !c.connected && !c.available).map((c) => (
+                    <li key={c.id} className="px-4 py-3">
+                      <div className="text-[15px] font-medium">{c.name}<Tag>{c.beta ? 'Beta, coming soon' : 'Coming soon'}</Tag></div>
+                      <div className="text-sm leading-relaxed text-ink-soft">{c.description}</div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </>
         ) : connectors.isError ? (
           <div className="p-3"><LoadError what="connectors" retry={() => void connectors.refetch()} busy={connectors.isFetching} /></div>
         ) : (
@@ -233,7 +278,7 @@ export function Settings() {
         </Row>
       </Section>
 
-      <Section title="Usage" description="A daily allowance that resets at your midnight.">
+      <Section title="Usage" description="Resets at your midnight.">
         <div className="space-y-2 p-4">
           <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
           <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
@@ -289,6 +334,16 @@ export function Settings() {
         </Row>
       </Section>
 
+      <Confirm
+        open={!!disconnecting}
+        onOpenChange={(o) => !o && setDisconnecting(undefined)}
+        title={`Disconnect ${disconnecting?.name ?? ''}?`}
+        description="Impulse stops using this account straight away. You can connect it again at any time."
+        action="Disconnect"
+        onConfirm={async () => {
+          if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, {}), `${disconnecting.name} disconnected`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
+        }}
+      />
       <Confirm
         open={confirmImported}
         onOpenChange={setConfirmImported}

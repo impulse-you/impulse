@@ -91,7 +91,12 @@ const theirs = (userId: string, provider: string) => and(eq(connectors.userId, u
 
 /** Which providers a person has connected. */
 export async function connectedProviders(userId: string): Promise<Set<string>> {
-  return new Set((await orm().select({ p: connectors.provider }).from(connectors).where(eq(connectors.userId, userId))).map((r) => r.p))
+  return new Set((await connectedAccounts(userId)).keys())
+}
+
+/** Each connected provider and the account on it (an email address, when the provider says). */
+export async function connectedAccounts(userId: string): Promise<Map<string, string | null>> {
+  return new Map((await orm().select({ p: connectors.provider, a: connectors.account }).from(connectors).where(eq(connectors.userId, userId))).map((r) => [r.p, r.a]))
 }
 
 /** The link the agent sends in chat to connect an account (works once, 24 hours). */
