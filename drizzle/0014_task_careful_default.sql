@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ALTER COLUMN "careful" SET DEFAULT true;

@@ -99,6 +99,13 @@
       "when": 1795900630046,
       "tag": "0013_task_careful",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795932581333,
+      "tag": "0014_task_careful_default",
+      "breakpoints": true
     }
   ]
 }

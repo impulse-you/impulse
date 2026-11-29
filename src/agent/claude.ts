@@ -187,6 +187,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   let last: Anthropic.Beta.BetaMessage | undefined
   let lastCall = ''
   let lastCallTurn = 0
+  let sameInStep = 1
   let repeats = 0
   const max = o.maxTurns ?? 30
   while (turns < max) {
@@ -226,18 +227,26 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     let pageChanged = ''
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
-      // Computer toolset calls run in order; after a failure the rest are not executed.
+      // Computer toolset calls run in order. They share the step's stop with the page actions: after any failure,
+      // or once the page's address changed, the rest of the step is not run.
       if ((block as { toolset_name?: string }).toolset_name === 'computer') {
         const echo = { toolset_name: 'computer' } as Record<string, unknown>
-        if (computerFailed || !o.computer) {
-          results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: 'Not executed: an earlier computer action in this turn failed.', ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
+        if (computerFailed || pageChanged || !o.computer) {
+          results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: computerFailed || !pageChanged ? 'Not executed: an earlier computer action in this turn failed.' : `Not run: ${pageChanged}. Look at the page again before acting.`, ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
           continue
         }
+        const looks = ['screenshot', 'zoom', 'cursor_position', 'mouse_move', 'wait'].includes(block.name)
+        const before = !looks && o.pageMark ? await o.pageMark().catch(() => '') : ''
         try {
           const out = await o.computer(block.name, block.input as Record<string, unknown>)
+          if (before) {
+            const after = await o.pageMark!().catch(() => '')
+            if (after && after !== before) pageChanged = `the page changed (now ${after.slice(0, 120)}) after ${block.name}`
+          }
           results.push({ type: 'tool_result', tool_use_id: block.id, content: (typeof out === "string" ? [{ type: "text", text: out }] : out) as unknown as Anthropic.Beta.BetaToolResultBlockParam["content"], ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
         } catch (err) {
           computerFailed = true
+          pageChanged ||= `an earlier action in this step failed (${block.name})`
           results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err), ...echo } as Anthropic.Beta.BetaToolResultBlockParam)
         }
         continue
@@ -252,6 +261,11 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       // several times in one step is deliberate (remove six items with the same button), so it counts once.
       const key = `${block.name}:${JSON.stringify(block.input)}`
       if (!(key === lastCall && lastCallTurn === turns)) repeats = key === lastCall ? repeats + 1 : 1
+      else if (++sameInStep > 10) {
+        results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: `Not run: more than 10 of the same ${block.name} in one step. Look at the page, then do the rest in another step.` })
+        continue
+      }
+      if (!(key === lastCall && lastCallTurn === turns)) sameInStep = 1
       lastCall = key
       lastCallTurn = turns
       const markBefore = acts && o.pageMark ? await o.pageMark().catch(() => '') : ''

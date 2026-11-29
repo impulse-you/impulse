@@ -170,3 +170,22 @@ test('the faster model never clicks pay: asking for approval makes the task care
   await careful.tools.place_order!.run({ approval_id: asked, ...press })
   assert.equal(await page.title(), 'ORDERED 1')
 })
+
+test('tasks run on the careful model unless started as fast; a finish after a change must look at the page first', opts, async () => {
+  const { user } = await setup()
+  const { mainTools } = await import('../src/agent/tools.ts')
+  const start = mainTools(user, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'start_task')!
+  await start.run({ title: 'Book a table', instructions: 'Reserve a table for two at 8.' })
+  await start.run({ title: 'Fill the cart', instructions: 'Add Maggi to the Zepto cart. No checkout.', fast: true })
+  const rows = await q<{ title: string; careful: boolean }>(`SELECT title, careful FROM tasks WHERE title IN ('Book a table', 'Fill the cart') ORDER BY title`)
+  assert.deepEqual(rows.map((r) => [r.title, r.careful]), [['Book a table', true], ['Fill the cart', false]], 'careful unless said otherwise')
+
+  await page.setContent('<html><body><ul id="cart"></ul><button onclick="document.getElementById(\'cart\').innerHTML=\'<li>Maggi</li>\'">Add Maggi</button></body></html>')
+  const task = await tasks.create(user.id, 'Fill the cart', 'in-3', 'whatsapp', 'Add Maggi.', false)
+  const { tools } = await toolsFor(user, task, false)
+  await tools.browser_click!.run({ target: 'text=Add Maggi' })
+  assert.match(String(await tools.finish!.run({ result: 'Added Maggi to the cart.', success: true })), /Not finished: the page changed since you last looked/)
+  assert.equal((await tasks.byId(task.id))!.status, 'running', 'not reported yet')
+  await tools.browser_read!.run({})
+  assert.equal(await tools.finish!.run({ result: 'Added Maggi to the cart.', success: true }), 'Done.')
+})

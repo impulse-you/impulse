@@ -282,3 +282,44 @@ test('once a page action fails or the page changes, the rest of that step is not
   assert.match(resultText(m.results(2)[1]!), /Not run: the page changed \(now https:\/\/shop\.example\/checkout\)/)
   m.done()
 })
+
+test('page actions and screen clicks share one stop: a failure or page change in either stops the rest of the step', opts, async () => {
+  let url = 'https://shop.example/cart'
+  const click = recorder('browser_click', (i) => {
+    if (i.target === 'fails') throw new Error('not found')
+    return 'clicked'
+  })
+  const screen: string[] = []
+  const m = new ScriptedModel([
+    // A failed page click, then a screen click: the screen click is not carried out.
+    { calls: [{ name: 'browser_click', input: { target: 'fails' } }, { name: 'left_click', input: { coordinate: [5, 5] }, computer: true }] },
+    // A screen click that opens checkout, then a page click: the page click is not run.
+    { calls: [{ name: 'left_click', input: { coordinate: [9, 9] }, computer: true }, { name: 'browser_click', input: { target: 'pay' } }] },
+    { text: 'Stopped to look.' },
+  ]).install()
+  await runAgent({
+    ...base,
+    tools: [click.tool],
+    sequential: ['browser_click'],
+    pageMark: async () => url,
+    computer: async (name, input) => {
+      screen.push(`${name}@${JSON.stringify(input.coordinate)}`)
+      if (JSON.stringify(input.coordinate) === '[9,9]') url = 'https://shop.example/checkout'
+      return 'ok'
+    },
+  })
+  assert.deepEqual(screen, ['left_click@[9,9]'], 'the screen click after the failed page click never happened')
+  assert.deepEqual(click.calls.map((c) => c.target), ['fails'], 'pay was never clicked')
+  assert.match(resultText(m.results(1)[1]!), /Not run: an earlier action in this step failed/)
+  assert.match(resultText(m.results(2)[1]!), /Not run: the page changed/)
+  m.done()
+})
+
+test('no more than 10 of the same action in one step', opts, async () => {
+  const plus = recorder('browser_click', 'added')
+  const m = new ScriptedModel([{ calls: Array.from({ length: 13 }, () => ({ name: 'browser_click', input: { target: 'role=button name=+' } })) }, { text: 'ok' }]).install()
+  await runAgent({ ...base, tools: [plus.tool], sequential: ['browser_click'] })
+  assert.equal(plus.calls.length, 10)
+  assert.match(resultText(m.results(1)[10]!), /more than 10 of the same/)
+  m.done()
+})

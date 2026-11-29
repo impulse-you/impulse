@@ -290,7 +290,7 @@ export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'runn
 export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful'>>
 
 export const tasks = {
-  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = false): Promise<Task> {
+  async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = true): Promise<Task> {
     const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions, careful }).returning()
     return r as Task
   },
