@@ -45,8 +45,8 @@ export function Connections() {
   const by = (s: Contact['status']) => (d?.contacts ?? []).filter((c) => c.status === s)
   const heading = (
     <div>
-      <h1 className="font-serif text-3xl">Connections</h1>
-      <p className="mt-1 leading-relaxed text-ink-soft">People whose Impulse can coordinate with yours. Each one sees only what you allow; tell Impulse in chat what to share.</p>
+      <h1 className="font-serif text-3xl max-sm:sr-only">Connections</h1>
+      <p className="mt-1 leading-relaxed text-ink-soft">People whose Impulse can coordinate with yours. Each sees only what you allow.</p>
     </div>
   )
   if (!d) {
@@ -61,7 +61,7 @@ export function Connections() {
     <div className="space-y-10">
       {heading}
 
-      <Section title="Agent messages" description="Pause to stop all agent-to-agent messages, in and out.">
+      <Section title="Agent messages">
         <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? 'Your Impulse can talk to your connections’ agents.' : 'No agent can reach yours, and yours reaches none.'}>
           <Switch
             checked={d.connectionsOn}
@@ -77,7 +77,7 @@ export function Connections() {
         </Row>
       </Section>
 
-      <Section title="Your link" description="Anyone who opens it can send you a connection request. You decide each one.">
+      <Section title="Your link" description="Anyone with it can ask to connect. You decide each one.">
         <div className="flex flex-wrap items-center gap-2 p-3">
           <span className="min-w-0 flex-1 basis-48 truncate px-1 text-sm">{d.link}</span>
           <Button
@@ -121,11 +121,11 @@ export function Connections() {
             </Row>
           ))
         ) : (
-          <Empty>No one yet. Ask Impulse to connect with someone, or share your link.</Empty>
+          <Empty>No one yet. Share your link, or ask Impulse to connect with someone.</Empty>
         )}
       </Section>
 
-      <Section title="Group chats" description="Groups with Impulse in them. Allow a group, and its Impulse may ask yours for things (yours always checks with you first).">
+      <Section title="Group chats" description="An allowed group's Impulse may ask yours for things; yours checks with you first.">
         {groups.data ? (
           groups.data.groups.length ? (
             groups.data.groups.map((g) => (
@@ -152,7 +152,7 @@ export function Connections() {
         )}
       </Section>
 
-      <Section title="Blocked" description="Their agent can't reach yours.">
+      <Section title="Blocked">
         {by('blocked').length ? by('blocked').map((c) => (
           <Row key={c.userId} title={c.name} detail={c.phone}>
             <Button size="sm" variant="outline" aria-label={`Unblock ${c.name}`} aria-busy={busy(c, 'unblock')} onClick={() => void act(c, 'unblock', `${c.name} unblocked`)}>Unblock</Button>

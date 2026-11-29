@@ -1,8 +1,9 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
+/** A group of rows: white on the page, edged with a hairline and the faintest shadow rather than a drawn border. */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-2xl border border-line bg-white', className)} {...props} />
+  return <div className={cn('rounded-2xl bg-white shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)]', className)} {...props} />
 }
 
 /** A titled group of rows. The group is named by its heading. */
@@ -15,11 +16,11 @@ export function Section({ title, description, action, children }: { title: strin
           <h2 id={id} className="font-serif text-xl">
             {title}
           </h2>
-          {description ? <p className="text-sm leading-relaxed text-ink-soft">{description}</p> : null}
+          {description ? <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">{description}</p> : null}
         </div>
         {action}
       </div>
-      <Card className="divide-y divide-line">{children}</Card>
+      <Card className="divide-y divide-line/70">{children}</Card>
     </section>
   )
 }
@@ -30,18 +31,27 @@ export function Section({ title, description, action, children }: { title: strin
  * on one line, like a link, asks for `clip`. With `stack`, the control drops below the text on a narrow
  * screen, for controls too wide to sit beside it (a form being edited).
  */
-export function Row({ title, detail, children, clip, stack }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; clip?: boolean; stack?: boolean }) {
+export function Row({ title, detail, children, clip, stack, icon }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; clip?: boolean; stack?: boolean; icon?: React.ReactNode }) {
   return (
     <div className={cn('flex min-h-14 justify-between gap-x-4 gap-y-3 px-4 py-3', stack ? 'flex-col sm:flex-row sm:items-center' : 'items-center')}>
-      <div className="min-w-0 flex-1">
-        <div className="text-[15px] font-medium">{title}</div>
-        {detail ? <div className={cn('text-sm leading-relaxed text-ink-soft', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-mist text-ink [&_svg]:size-[18px]" aria-hidden>{icon}</div> : null}
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-medium">{title}</div>
+          {detail ? <div className={cn('text-sm leading-relaxed text-ink-soft', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
+        </div>
       </div>
       {children ? <div className={cn('flex shrink-0 items-center gap-2', stack && 'max-sm:w-full')}>{children}</div> : null}
     </div>
   )
 }
 
+/** An empty group: one quiet line, not a tall box. */
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="px-4 py-8 text-center text-sm text-ink-soft">{children}</div>
+  return <div className="px-4 py-3.5 text-sm text-ink-faint">{children}</div>
+}
+
+/** A small label beside a title: "Beta", "Coming soon". */
+export function Tag({ children }: { children: React.ReactNode }) {
+  return <span className="ml-2 inline-flex items-center rounded-full bg-mist px-2 py-0.5 align-middle text-xs font-normal text-ink-soft">{children}</span>
 }

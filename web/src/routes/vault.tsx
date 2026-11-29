@@ -37,7 +37,8 @@ export function Vault() {
   return (
     <div className="space-y-10">
       <div>
-        <h1 className="font-serif text-3xl">Vault</h1>
+        {/* On a phone the tab bar already names the page; the reassurance stays in view. */}
+        <h1 className="font-serif text-3xl max-sm:sr-only">Vault</h1>
         <p className="mt-1 leading-relaxed text-ink-soft">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
       </div>
       {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
@@ -74,14 +75,14 @@ export function Vault() {
               <RowsSkeleton rows={1} bare />
             ) : list.length ? (
               list.map((i) => (
-                <Row key={i.id} title={<span className="flex items-center gap-2"><s.icon className="size-4 shrink-0 text-ink-faint" aria-hidden />{i.label}</span>} detail={i.hint ?? i.sites.join(', ')}>
+                <Row key={i.id} icon={<s.icon />} title={i.label} detail={i.hint ?? i.sites.join(', ')}>
                   <Button size="icon" variant="ghost" className="size-10" aria-label={`Delete ${i.label}`} onClick={() => setRemoving(i)}>
                     <Trash2 aria-hidden />
                   </Button>
                 </Row>
               ))
             ) : (
-              <Empty>{s.id === 'agent' ? 'Nothing yet.' : 'Nothing saved yet.'}</Empty>
+              <Empty>{s.id === 'agent' ? 'None yet.' : 'Nothing saved yet.'}</Empty>
             )}
           </Section>
         )
