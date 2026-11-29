@@ -21,3 +21,8 @@ test('the old get-started step leads to Settings', () => {
   assert.equal(go('/get-started', done), '/settings')
   assert.equal(go('/get-started'), '/signin')
 })
+
+test('the old get-started address is still answered (and redirected), not a 404', async () => {
+  const { isPage } = await import('../src/web/boot.ts')
+  assert.equal(isPage('/get-started'), true)
+})
