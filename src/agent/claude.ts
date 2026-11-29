@@ -150,6 +150,12 @@ export interface RunOptions {
    * mid-turn). A returned note holds the call back: the tool doesn't run and the agent reads the note instead.
    */
   interject?: (tool: string) => Promise<string | undefined>
+  /**
+   * Actions that change a page. Several in one step run in order; once one fails, or the page's address
+   * (pageMark) changes under one, the rest of that step is not run, so nothing acts on a page not yet seen.
+   */
+  sequential?: string[]
+  pageMark?: () => Promise<string>
   /** Stop the loop early, after the tool calls of the current turn (e.g. the agent ended its turn). */
   shouldStop?: () => boolean
 }
@@ -180,6 +186,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   let turns = 0
   let last: Anthropic.Beta.BetaMessage | undefined
   let lastCall = ''
+  let lastCallTurn = 0
   let repeats = 0
   const max = o.maxTurns ?? 30
   while (turns < max) {
@@ -216,6 +223,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     if (last.stop_reason !== 'tool_use') break
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
     let computerFailed = false
+    let pageChanged = ''
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
       // Computer toolset calls run in order; after a failure the rest are not executed.
@@ -235,10 +243,18 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         continue
       }
       const tool = o.tools.find((t) => t.name === block.name)
-      // A model stuck repeating the same call gets told on the 3rd, and stopped from the 6th.
+      const acts = o.sequential?.includes(block.name) ?? false
+      if (acts && pageChanged) {
+        results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: `Not run: ${pageChanged}. Look at the page again before acting.` })
+        continue
+      }
+      // A model stuck repeating the same call gets told on the 3rd, and stopped from the 6th. The same action
+      // several times in one step is deliberate (remove six items with the same button), so it counts once.
       const key = `${block.name}:${JSON.stringify(block.input)}`
-      repeats = key === lastCall ? repeats + 1 : 1
+      if (!(key === lastCall && lastCallTurn === turns)) repeats = key === lastCall ? repeats + 1 : 1
       lastCall = key
+      lastCallTurn = turns
+      const markBefore = acts && o.pageMark ? await o.pageMark().catch(() => '') : ''
       try {
         if (!tool) throw new Error(`unknown tool ${block.name}`)
         if (repeats >= 6) throw new Error(`Not run: you have called ${block.name} with the same input ${repeats} times in a row. Do something different, or finish and say what is blocking you.`)
@@ -250,9 +266,14 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         const blocked = await o.guard?.(block.name, block.input as Record<string, unknown>)
         if (blocked) throw new Error(`Blocked by the safety monitor: ${blocked}. Ask the person if this is really what they want.`)
         const out = await tool.run(block.input as Record<string, unknown>)
+        if (acts && o.pageMark) {
+          const markAfter = await o.pageMark().catch(() => '')
+          if (markBefore && markAfter && markAfter !== markBefore) pageChanged = `the page changed (now ${markAfter.slice(0, 120)}) after ${block.name}`
+        }
         const note = repeats >= 3 && typeof out === 'string' ? `\n\n(Note: this is the same ${block.name} call ${repeats} times in a row. It will not give a different result. Change your approach.)` : ''
         results.push({ type: 'tool_result', tool_use_id: block.id, content: note ? out + note : out })
       } catch (err) {
+        if (acts) pageChanged = `an earlier action in this step failed (${block.name})`
         results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err) })
       }
     }
