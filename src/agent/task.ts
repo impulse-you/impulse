@@ -112,6 +112,9 @@ interface RunState {
   careful: boolean
   /** Set when a step needs the careful model: the run stops and the task carries on there with this note. */
   escalate?: string
+  /** The page was changed and has not been looked at since. */
+  unverified?: boolean
+  verifyAsked?: boolean
   finishAttempts: number
   cancelled: boolean
 }
@@ -140,9 +143,20 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       if (PAY_BUTTON.test(await controlLabel(page.locator(':focus').first(), String(i.key).toLowerCase().includes('enter')))) refuse()
     },
   }
+  const ACTS = new Set(['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault'])
+  const LOOKS = new Set(['browser_read', 'browser_find', 'browser_screenshot'])
   const guarded = base.map((t): Tool => {
     const g = guard[t.name]
-    return g ? { ...t, run: async (i) => (await g(i), t.run(i)) } : t
+    const run = g ? async (i: Record<string, unknown>) => (await g(i), t.run(i)) : t.run
+    return {
+      ...t,
+      run: async (i) => {
+        const out = await run(i)
+        if (ACTS.has(t.name)) s.unverified = true
+        else if (LOOKS.has(t.name)) s.unverified = false
+        return out
+      },
+    }
   })
   /** Writes where the task is paused, so a resumed run (maybe in a fresh browser) can pick up. */
   const savePlace = async (waitingFor: string) => {
@@ -371,6 +385,11 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
       async run(i) {
         const result = String(i.result)
+        // Report only what the page shows: after a change, look before saying what happened.
+        if (s.unverified && !s.verifyAsked && i.success) {
+          s.verifyAsked = true
+          return 'Not finished: the page changed since you last looked at it. Look now (browser_read, browser_find or a screenshot), check it shows exactly what you are about to report, then finish with what it shows.'
+        }
         s.finishAttempts++
         // Did it happen? Check a claim of a booking or order against the page.
         if ((s.ordered || CLAIMS_DONE.test(result)) && session.open && s.finishAttempts === 1) {
@@ -441,7 +460,15 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       model: s.careful ? config.models.main : config.models.clicks,
       system: TASK_SYSTEM,
       tools: await taskTools(user, task, session, s),
-      computer: computerFor(session),
+      computer: (() => {
+        const act = computerFor(session)
+        return async (name: string, input: Record<string, unknown>) => {
+          const out = await act(name, input)
+          if (name === 'screenshot' || name === 'zoom') s.unverified = false
+          else if (!['cursor_position', 'mouse_move', 'wait'].includes(name)) s.unverified = true
+          return out
+        }
+      })(),
       sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order'],
       pageMark: async () => (session.open ? (await session.page()).url() : ''),
       input: await taskInput(user, task, resume),
