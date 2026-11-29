@@ -23,7 +23,7 @@ export async function meData(u: User) {
 /** The pages of the signed-in workspace. */
 export const WORKSPACE = /^\/(settings|vault|connections|admin)\/?$/
 /** Every address the app itself answers (the rest are not found). */
-const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
