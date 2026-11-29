@@ -1,7 +1,7 @@
 // The one profile form after the first code (R1.3): name, email, birth date,
 // gender; 18 and over only.
 import { useEffect, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { useTitle } from '@/lib/page'
 export function Profile() {
   const me = useMe()
   const navigate = useNavigate()
+  const search = useSearch({ strict: false }) as { next?: string }
   const qc = useQueryClient()
   const [f, setF] = useState({ name: '', email: '', birthDate: '', gender: '' })
   const [busy, setBusy] = useState(false)
@@ -37,7 +38,10 @@ export function Profile() {
           try {
             await api('/me/profile', f)
             await qc.invalidateQueries({ queryKey: ['me'] })
-            void navigate({ to: '/get-started' })
+            // Back to where they started (a connect or invite link), else Settings, where they say hi to Impulse
+            // and see the connectors. Same-site paths only.
+            const next = search.next
+            window.location.href = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings'
           } catch (err) {
             setError(reason(err))
           } finally {

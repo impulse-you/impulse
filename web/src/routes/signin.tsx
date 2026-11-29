@@ -95,7 +95,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const signedIn = me.data?.user
   useEffect(() => {
     if (!signedIn) return
-    if (!signedIn.name || !signedIn.email) void navigate({ to: '/profile' })
+    if (!signedIn.name || !signedIn.email) void navigate({ to: '/profile', search: { next: search.next } })
     else window.location.replace(afterSignIn(search.next))
   }, [signedIn, navigate, search.next])
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') })
@@ -159,7 +159,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       visitor.signedOut = false
       await qc.resetQueries({ queryKey: ['me'] })
       track('signed_in', { new_account: !!r.isNew })
-      if (r.needsProfile) void navigate({ to: '/profile' })
+      if (r.needsProfile) void navigate({ to: '/profile', search: { next: search.next } })
       else window.location.href = afterSignIn(search.next)
     } catch (e) {
       setError(reason(e))
@@ -222,7 +222,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
                   const r = await api<{ needsProfile: boolean }>('/auth/passkey/verify', { key, response })
                   visitor.signedOut = false
                   await qc.resetQueries({ queryKey: ['me'] })
-                  if (r.needsProfile) void navigate({ to: '/profile' })
+                  if (r.needsProfile) void navigate({ to: '/profile', search: { next: search.next } })
                   else window.location.href = afterSignIn(search.next)
                 } catch (e) {
                   setError(e instanceof ApiError ? e.message : 'No passkey was used. Sign in with a code, then set one up in Settings.')

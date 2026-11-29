@@ -34,6 +34,8 @@ export interface Me {
     timeZone: string
     country: string | null
     homeChannel: string | null
+    /** Has written to Impulse at least once. */
+    chatted?: boolean
     invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean

@@ -108,7 +108,7 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   assert.deepEqual(boot.passkeys.passkeys, [])
   // Other workspace pages carry who is signed in and the invites popup; pages outside it only who is signed in.
   assert.deepEqual(Object.keys(bootOf(await (await get('/vault', cookie)).text())!).sort(), ['invites', 'me'])
-  assert.deepEqual(Object.keys(bootOf(await (await get('/get-started', cookie)).text())!), ['me'])
+  assert.deepEqual(Object.keys(bootOf(await (await get('/shortcut', cookie)).text())!), ['me'])
   // Nobody signed in: the plain page, which a browser may keep and check.
   const anon = await get('/signin')
   assert.equal(anon.headers.get('cache-control'), 'no-cache')
@@ -161,7 +161,7 @@ test('an address the app does not have is answered as not found; a missing file 
   const real = await get('/assets/index-abc123.js')
   assert.equal(real.status, 200)
   assert.equal(real.headers.get('cache-control'), 'public, max-age=31536000, immutable')
-  for (const p of ['/signin', '/start', '/profile', '/get-started', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
+  for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
 })
 
 test('every answer says how long the server took', opts, async () => {

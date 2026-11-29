@@ -1,7 +1,7 @@
 // A shared connect link (R10.1): send its owner a connection request. New
 // to Impulse? The same link signs you up first (R10.3).
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
@@ -19,14 +19,31 @@ export function ConnectLink() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   useTitle('Connect')
+  // Back from signing in or up through this link: they already chose to connect, so the request goes now.
+  const auto = (useSearch({ strict: false }) as { send?: string | number }).send
+  const tried = useRef(false)
+  const signedIn = !!me.data
+  useEffect(() => {
+    if (!auto || tried.current || !signedIn || !link.data || link.data.self) return
+    tried.current = true
+    void api(`/c/${token}`, {}).then(() => setSent(true), (e) => setError(e instanceof ApiError ? e.message : 'Something went wrong.'))
+  }, [auto, signedIn, link.data, token])
   if (link.isLoading || me.isLoading) return <AuthSkeleton />
   if (link.isError) return <AuthShell title="This link has expired" subtitle="Ask for a new one." children={null} />
   const first = link.data!.name.split(' ')[0]
-  if (sent) return <AuthShell title="Request sent" subtitle={`${first}'s Impulse will ask them. You'll hear from yours when they accept.`}><CheckCircle2 className="size-10 text-good" aria-hidden /></AuthShell>
+  if (sent)
+    return (
+      <AuthShell title="Request sent" subtitle={`${first}'s Impulse will ask them. You'll hear from yours when they accept.`}>
+        <div className="flex flex-col items-center gap-5">
+          <CheckCircle2 className="size-10 text-good" aria-hidden />
+          <Button asChild size="lg" className="w-full"><a href="/settings">Continue to Impulse</a></Button>
+        </div>
+      </AuthShell>
+    )
   if (signedOut(me.error))
     return (
       <AuthShell title={`Connect with ${first}`} subtitle={`So your Impulse and ${first}'s can coordinate: find times, share plans, pass messages. Each of you decides what the other may see.`}>
-        <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/signin', search: { next: `/c/${token}` } })}>
+        <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/signin', search: { next: `/c/${token}?send=1` } })}>
           Sign in or sign up to continue
         </Button>
       </AuthShell>

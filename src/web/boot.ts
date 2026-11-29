@@ -23,7 +23,7 @@ export async function meData(u: User) {
 /** The pages of the signed-in workspace. */
 export const WORKSPACE = /^\/(settings|vault|connections|admin)\/?$/
 /** Every address the app itself answers (the rest are not found). */
-const PAGES = [/^\/$/, /^\/(signin|start|profile|get-started|shortcut)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
@@ -37,9 +37,13 @@ export const safeNext = (next: string | null | undefined) => (next && next.start
  */
 export function pageRedirect(url: URL, user: User | undefined): string | undefined {
   const path = url.pathname
+  // The profile step keeps where they were going (a connect or invite link), so they get there afterwards.
+  const profile = (next: string | null | undefined) => (next && next !== '/settings' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
   if (path === '/') return user ? (complete(user) ? '/settings' : '/profile') : '/signin'
-  if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : '/profile') : undefined
-  if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : '/profile') : `/signin?next=${encodeURIComponent(path + url.search)}`
+  // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
+  if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
+  if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
+  if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
   return undefined
 }
 

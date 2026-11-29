@@ -116,12 +116,24 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
       }
     }
     try {
-      messageId = (await deliver(ch, threadOf(id), part)).messageId
+      try {
+        messageId = (await deliver(ch, threadOf(id), part)).messageId
+      } catch (err) {
+        // A reply that can't be threaded (an id the channel doesn't accept) still has to arrive.
+        if (part.kind !== 'text' || !part.replyTo) throw err
+        console.warn(`[outbox] threaded send failed on ${kind}, sending unthreaded:`, String(err).slice(0, 160))
+        messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
+      }
     } catch (err) {
-      // A reply that can't be threaded (an id the channel doesn't accept) still has to arrive.
-      if (part.kind !== 'text' || !part.replyTo) throw err
-      console.warn(`[outbox] threaded send failed on ${kind}, sending unthreaded:`, String(err).slice(0, 160))
-      messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
+      // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear
+      // about the kind that needs them (WhatsApp's test number only reaches numbers registered with Meta).
+      const why = String(err instanceof Error ? err.message : err).slice(0, 300)
+      console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)
+      if (kind === 'whatsapp' && /131030|allowed list|not in allowed/i.test(why)) {
+        const { alertOwner } = await import('../safety/alerts.ts')
+        await alertOwner(`whatsapp-recipient:${user.id}`, `Impulse alert: Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`).catch(() => {})
+      }
+      throw err
     }
     await messages.add({
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
