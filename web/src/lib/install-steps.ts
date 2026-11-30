@@ -2,7 +2,7 @@
 // goes with it (components/install-guide.tsx draws them).
 import type { Browser } from './install.ts'
 
-export type Scene = 'safari' | 'safari26' | 'safari26-menu' | 'chrome' | 'other' | 'sheet' | 'confirm' | 'confirm26' | 'home' | 'android-bar' | 'android-menu' | 'android-confirm'
+export type Scene = 'safari' | 'safari26' | 'safari26-menu' | 'chrome' | 'other' | 'sheet' | 'confirm' | 'confirm26' | 'home' | 'android-bar' | 'android-menu' | 'android-confirm' | 'drawer' | 'drag'
 export interface GuideStep {
   scene: Scene
   /** The step in words. */
@@ -19,7 +19,9 @@ export function stepsFor(b: Browser): GuideStep[] {
   switch (b) {
     case 'safari26':
       return [
-        { scene: 'safari26', text: 'Tap the More button (three dots) beside the address bar.', strong: 'More' },
+        // The owner's iPhone, December 2026: the button is three lines inside the address bar itself (earlier
+        // releases of this Safari had three dots beside the bar instead; both open the same menu).
+        { scene: 'safari26', text: 'Tap the menu button (three lines) in the address bar.', strong: 'menu button' },
         { scene: 'safari26-menu', text: 'Tap Share.', strong: 'Share' },
         SHEET,
         { scene: 'confirm26', text: 'Leave "Open as Web App" on, and tap Add.', strong: 'Add' },
@@ -40,3 +42,14 @@ export function stepsFor(b: Browser): GuideStep[] {
       ]
   }
 }
+
+/**
+ * After Android has installed it. The phone decides where a new app's icon goes: on many it lands only in the
+ * list of all apps, not on the home screen, and a page has no say in that. So the person is shown the one
+ * thing left to do.
+ */
+export const AFTER_INSTALL: GuideStep[] = [
+  { scene: 'drawer', text: 'Impulse is installed. Open your list of apps and find it.', strong: 'list of apps' },
+  { scene: 'drag', text: 'Press and hold Impulse, then drag it onto your Home screen.', strong: 'Press and hold' },
+  { scene: 'home', text: 'Impulse is on your Home screen. Open it from there.' },
+]
