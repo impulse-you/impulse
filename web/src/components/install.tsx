@@ -66,15 +66,19 @@ export function InstallDialogs({ added }: { added?: boolean }) {
         </DialogContent>
       </Dialog>
       <Dialog open={after} onOpenChange={(open) => { setAfter(open); if (!open) setShowHow(false) }}>
-        <DialogContent title={s.ready ? 'Impulse is installed' : 'Installing Impulse'} description={s.ready ? 'It is on this phone now, with your other apps.' : 'Your phone is putting it in place. This takes a few seconds.'}>
-          {/* The phone needs a few seconds to put the app in place; until it says so, there is nothing to open. */}
+        <DialogContent
+          title={s.ready || s.unsure ? 'Impulse is installed' : 'Installing Impulse'}
+          description={s.ready ? 'It is on this phone now, with your other apps.' : s.unsure ? 'Open it from your list of apps, or from your Home screen.' : 'Your phone is putting it in place. This can take up to a minute.'}
+        >
+          {/* Open is offered only once the browser confirms the app is there: before that, a link meant for the
+              app finds only browsers and the phone asks which one to use. */}
           {s.ready ? (
             <Button asChild className="w-full"><a href={openAppLink()}>Open Impulse</a></Button>
-          ) : (
+          ) : s.unsure ? null : (
             <Button className="w-full" disabled aria-busy><Spinner /> Finishing the install…</Button>
           )}
-          {showHow ? (
-            <div className="mt-6"><InstallGuide steps={AFTER_INSTALL} /></div>
+          {showHow || s.unsure ? (
+            <div className={s.unsure ? undefined : 'mt-6'}><InstallGuide steps={AFTER_INSTALL} /></div>
           ) : (
             <p className="mt-4 text-sm leading-relaxed text-ink-soft">
               Not on your Home screen? Some phones put new apps only in the list of all apps.{' '}
