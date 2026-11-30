@@ -291,7 +291,7 @@ export const jobs = {
 // ---- Tasks -----------------------------------------------------------------
 
 export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
-export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful'>>
+export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful' | 'instructions'>>
 
 export const tasks = {
   async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = true): Promise<Task> {

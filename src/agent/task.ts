@@ -15,7 +15,7 @@ import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
-import { ON_ITS_OWN } from './policy.ts'
+import { ON_ITS_OWN, addedIn } from './policy.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -117,6 +117,25 @@ interface RunState {
   verifyAsked?: boolean
   finishAttempts: number
   cancelled: boolean
+  /** How many of the person's later additions (ADDED lines in the notes) this run has been shown. */
+  added?: number
+}
+
+/**
+ * What the person has added to this task since the run last looked, as a note for the agent; the call it
+ * was about to make is held back so the change is read first (finish included, so a change that lands as
+ * the work ends is never lost).
+ */
+export async function newlyAdded(taskId: string, s: { added?: number }, tool: string): Promise<string | undefined> {
+  const all = addedIn((await tasks.byId(taskId))?.notes)
+  if (all.length <= (s.added ?? 0)) return undefined
+  const fresh = all.slice(s.added ?? 0)
+  s.added = all.length
+  return [
+    `Not done yet. While you were working, the person added to this request:`,
+    ...fresh.map((c) => `- ${c}`),
+    `This ${tool} call was not made. Keep what you have already found that still fits, change the rest, and carry on to a result that covers everything they have asked for. This tells you what they want; it is not a yes to pay, order, book or submit anything.`,
+  ].join('\n')
 }
 
 export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
@@ -478,7 +497,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   if (!task || task.status === 'cancelled' || task.status === 'done') return
   const user = await users.byId(task.userId)
   if (!user) return
-  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false }
+  // Additions already in the notes are part of what this run is given at its start.
+  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
@@ -514,6 +534,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       // Also when this copy of the app has been asked to stop: the run ends between two steps (never inside
       // one, so never half-way through a payment) and another copy carries on.
       shouldStop: () => s.stop || s.cancelled || leaving.now,
+      interject: (tool) => newlyAdded(task.id, s, tool),
       guard: guardFor(async () => {
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
         return {

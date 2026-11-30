@@ -17,6 +17,11 @@
 export const MAIL_WORTH_RAISING = 'Mail is worth raising unasked only when a real person wrote to them and needs a reply or an action by a date soon (a customer waiting on an answer, a colleague or friend asking something), or a bill, payment or deadline is due within a few days. Never raise automated mail on your own: security alerts, sign-in codes, password resets, new-device notices, shipping and delivery updates, newsletters, promotions, cold outreach and recruiter mail, or likely phishing. Those stay as notes, for when they ask. Never raise again something you already told them about that they did not take up.'
 
 /** Added to a task the assistant started by itself, ahead of a deadline. The task worker and the monitor read it. */
+/** How something the person added to work already under way is written into that task's notes. */
+export const ADDED = '[the person added]'
+/** The changes recorded in a task's notes, oldest first. */
+export const addedIn = (notes: string | null | undefined): string[] => (notes ?? '').split('\n').filter((l) => l.startsWith(ADDED)).map((l) => l.slice(ADDED.length).trim())
+
 export const ON_ITS_OWN = '[Started by the assistant on its own, ahead of a deadline. The person has not asked for this yet.]'
 
 /**
