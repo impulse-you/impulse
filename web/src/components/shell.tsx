@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, KeyRound, LogOut, Settings, Smartphone, Ticket, Users } from 'lucide-react'
-import { openAppLink, shouldOfferOpen, useInstall } from '@/lib/install'
+import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
 import { InstallDialogs } from '@/components/install'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
@@ -128,7 +127,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const u = me.data?.user
-  const install = useInstall()
   // Not signed in is one thing; the server not answering (a tunnel, a train) is another, and must not throw
   // a signed-in person back to the sign-in page.
   const [header, setHeader] = useState<HTMLElement | null>(null)
@@ -191,11 +189,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               {me.data?.admin ? (
                 <MenuItem onSelect={() => void navigate({ to: '/admin' })}>
                   <BarChart3 className="size-4" aria-hidden /> Dashboard
-                </MenuItem>
-              ) : null}
-              {shouldOfferOpen(install) ? (
-                <MenuItem onSelect={() => window.location.assign(openAppLink())}>
-                  <Smartphone className="size-4" aria-hidden /> Open the app
                 </MenuItem>
               ) : null}
               <MenuItem

@@ -12,19 +12,6 @@ interface InstallPrompt extends Event {
 
 let offered: InstallPrompt | undefined
 let installed = false
-/**
- * After the install dialog is accepted: 'waiting' while the phone puts the app in place, then 'done', when
- * "Open Impulse" is offered. Done on the phone's word ('appinstalled'), on the browser confirming the app is
- * there, or two seconds after accepting, whichever comes first. Waiting for the browser alone left "Finishing
- * the install…" turning indefinitely on the owner's phone, whose Chrome never confirmed it (2026-12-01).
- */
-let installing: 'no' | 'waiting' | 'done' = 'no'
-export const OPEN_AFTER_MS = 2000
-const installDone = () => {
-  if (installing !== 'waiting') return
-  installing = 'done'
-  changed()
-}
 /** Whether Impulse is installed on this device, where the browser can say (Chrome on Android); undefined where it cannot (an iPhone). */
 let installedHere: boolean | undefined
 
@@ -56,7 +43,6 @@ export function watchInstall() {
     installed = true
     offered = undefined
     changed()
-    installDone()
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
   // Installed or removed while the page was in the background: look again when it comes back.
@@ -100,15 +86,16 @@ export interface InstallState {
   inApp: boolean
   /** Installed on this device, when the browser can tell (see lookForInstall). */
   installedHere?: boolean
-  /** Just installed, and it can be opened now. */
-  ready: boolean
 }
 
 /**
  * Whether to offer "Add to Home Screen" here.
+ * The same rule on every phone: shown until the app is installed, hidden once it is, shown again once it is
+ * removed, as far as the phone lets a page know.
  * - Running from the home screen, or the phone says the app is installed: no.
- * - Android, and a computer: only when the browser can install it in one tap. The browser withdraws that offer
- *   once the app is installed and makes it again when it is removed, so nobody is given steps to follow by hand.
+ * - Android, and a computer: only when the browser can install it in one tap. Chrome makes that offer only
+ *   while the app is not installed, so it is also the way to know it was removed (Chrome's direct answer,
+ *   getInstalledRelatedApps, never answered on the owner's phone).
  * - iPhone and iPad, in the browser: unless the account has been opened from the home screen lately
  *   (`recently`, from the server). Safari cannot tell a page whether its icon is there, so this is all there is
  *   to go by; it lapses when the app has not been opened from the home screen for a few days, which is how the
@@ -120,12 +107,6 @@ export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'instal
   return s.canPrompt
 }
 
-/**
- * Whether to offer "Open" in place of "Add": the page is open in the browser on a phone that says the app is
- * installed. Only Android can say that, and only Android can open the app from a link; an iPhone can do neither.
- */
-export const shouldOfferOpen = (s: Pick<InstallState, 'done' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere === true && s.platform === 'android'
-
 const asks = new Set<() => void>()
 /** Someone tapped "Add to Home Screen" (in Settings or in the menu): the one place that shows the dialogs answers. */
 export const requestInstall = () => asks.forEach((a) => a())
@@ -133,9 +114,9 @@ export const onInstallRequest = (f: () => void) => (asks.add(f), () => void asks
 
 let snapshot: InstallState | undefined
 function state(): InstallState {
-  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready: installing === 'done' || (installing === 'waiting' && installedHere === true), ...(installedHere === undefined ? {} : { installedHere }) }
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ...(installedHere === undefined ? {} : { installedHere }) }
   // The same object while nothing changed, as useSyncExternalStore requires.
-  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready) snapshot = next
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere) snapshot = next
   return snapshot
 }
 
@@ -151,21 +132,7 @@ export async function askToInstall(): Promise<boolean> {
   const { outcome } = await p.userChoice
   // The browser allows one use per offer.
   offered = undefined
-  if (outcome === 'accepted') {
-    installed = true
-    installing = 'waiting'
-    setTimeout(installDone, OPEN_AFTER_MS)
-  }
+  if (outcome === 'accepted') installed = true
   changed()
   return outcome === 'accepted'
-}
-
-/**
- * A link that opens the installed app from the browser on Android. An ordinary link to our own pages stays
- * in the browser; an Android "intent" link asks the phone to open the address with the app that handles it,
- * which for our pages is the installed Impulse. If nothing takes it, the browser loads the same page instead.
- */
-export function openAppLink(origin = location.origin, path = '/settings'): string {
-  const u = new URL(path, origin)
-  return `intent://${u.host}${u.pathname}#Intent;scheme=${u.protocol.replace(':', '')};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(u.href)};end`
 }
