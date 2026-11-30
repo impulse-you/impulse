@@ -2,6 +2,7 @@
 // camelCase with the column types the schema declares. The job claim stays
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
+import { canonicalZone } from '../zones.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
@@ -17,6 +18,11 @@ const BACKGROUND = new Set(['nudge', 'let_go', 'initiative'])
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
 const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
+/** Active people whose stored zone the database does not know: for them "daytime" would silently mean UTC. Should always be empty. */
+export async function unknownZones(): Promise<Array<{ id: string; timeZone: string }>> {
+  return q<{ id: string; timeZone: string }>(`SELECT id, time_zone AS "timeZone" FROM users WHERE status = 'active' AND time_zone NOT IN (SELECT name FROM pg_timezone_names) LIMIT 50`)
+}
+
 /** True in the person's daytime (09:00 to 20:59 in their time zone; an unknown zone counts as UTC). `$NOW` is the moment. */
 const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between 9 and 20`
 
@@ -34,12 +40,19 @@ export const users = {
   async create(phone: string, fields: { country?: string; timeZone?: string; status?: string; invitedBy?: string; agentEmail: string }): Promise<User> {
     const [u] = await orm()
       .insert(t.users)
-      .values({ phone, country: fields.country ?? null, timeZone: fields.timeZone ?? 'UTC', status: fields.status ?? 'waitlist', invitedBy: fields.invitedBy ?? null, agentEmail: fields.agentEmail })
+      .values({ phone, country: fields.country ?? null, timeZone: canonicalZone(fields.timeZone) ?? 'UTC', status: fields.status ?? 'waitlist', invitedBy: fields.invitedBy ?? null, agentEmail: fields.agentEmail })
       .returning()
     return u as User
   },
   async update(id: string, fields: UserFields) {
     if (!Object.keys(fields).length) return
+    // A zone is always stored under the name the database knows (see zones.ts); one that is no zone at all is not stored.
+    if (fields.timeZone !== undefined) {
+      const zone = canonicalZone(fields.timeZone)
+      if (zone) fields = { ...fields, timeZone: zone }
+      else { const { timeZone: _, ...rest } = fields; fields = rest }
+      if (!Object.keys(fields).length) return
+    }
     await orm().update(t.users).set(fields).where(eq(t.users.id, id))
   },
   touch: (id: string, who: 'user' | 'agent') =>

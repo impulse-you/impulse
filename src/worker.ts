@@ -145,6 +145,21 @@ export async function letGo(now = new Date()) {
   return n
 }
 
+/**
+ * Says so, once a day, if anyone's time zone is one the database does not know. Their daytime would be judged
+ * by UTC without a word (as it was for everyone in India): messages meant for the day going out at night.
+ */
+export async function reportUnknownZones() {
+  const { unknownZones } = await import('./db/repo.ts')
+  const odd = await unknownZones()
+  if (!odd.length) return 0
+  const zones = [...new Set(odd.map((u) => u.timeZone))].slice(0, 8).join(', ')
+  console.error(`[zones] ${odd.length} active people have a time zone the database does not know: ${zones}`)
+  const { alertOwner } = await import('./safety/alerts.ts')
+  await alertOwner('unknown-zones', `${odd.length} active ${odd.length === 1 ? 'person has' : 'people have'} a time zone the database does not know (${zones}). Their daytime is being judged by UTC. Add the name to src/zones.ts.`)
+  return odd.length
+}
+
 export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
     // Closed first, and only by one caller, so the person is told once.
@@ -307,6 +322,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       lastSweep = now
       if (await leading().catch(() => false)) {
         void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
+        void reportUnknownZones().catch((e) => console.error('[zones]', e))
         void sweepReplicas().catch((e) => console.error('[replica]', e))
       }
     }

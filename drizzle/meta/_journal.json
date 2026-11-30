@@ -127,6 +127,13 @@
       "when": 1796051694530,
       "tag": "0017_trusted_access_like_instinct",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796066688007,
+      "tag": "0018_zone_names",
+      "breakpoints": true
     }
   ]
 }
