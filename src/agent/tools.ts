@@ -86,7 +86,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     // A chat shows one reaction per message: a second one in the same turn (the agent's own react after a
     // tool already put 👍 there, or the other way round) would only replace the first.
     if (m.kind !== 'reaction') return sendOne(m, extra)
-    if (reacted.has(m.target)) return { sent: true }
+    // Their message may also carry the reaction put on it at first glance, the moment it arrived.
+    if (reacted.has(m.target) || (await messages.acked(user.id, m.target))) {
+      state.sent++ // they do have a reaction on it, so this turn has not left them without a sign
+      return { sent: true }
+    }
     const r = await sendOne(m, extra)
     // Only one that landed counts: a reaction that failed must not stop the next try, or be reported as there.
     if (r.sent) reacted.add(m.target)

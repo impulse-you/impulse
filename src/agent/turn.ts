@@ -260,7 +260,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // doesn't matter here; what it started or sent the first time does, so the context is built afresh.
   const theirs = evs.filter((e) => e.kind === 'message')
   // A voice note or file that already carries its 🎧 or 👀, and was acted on, has had its answer.
-  const acknowledged = did.length > 0 && theirs.every((e) => (e.payload as { ack?: string }).ack)
+  const seen = async (e: AgentEvent) => { const p = e.payload as { ack?: string; providerId?: string }; return !!p.ack || (!!p.providerId && (await messages.acked(userId, p.providerId))) }
+  const acknowledged = did.length > 0 && (await Promise.all(theirs.map(seen))).every(Boolean)
   if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
     console.warn(`[turn] ${userId.slice(0, 8)} ended a wake holding their message without sending anything; running it again`)
     state.ended = false
