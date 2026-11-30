@@ -148,6 +148,13 @@
       "when": 1796069329550,
       "tag": "0020_home_screen",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796075294986,
+      "tag": "0021_drop_home_screen",
+      "breakpoints": true
     }
   ]
 }
