@@ -437,6 +437,37 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
   ].filter(Boolean).join('\n')
 }
 
+/**
+ * Keeps the person posted on a long task without flooding the chat: one short line once it has run 90
+ * seconds with nothing said, at most one more a few minutes later, only when there is new progress to tell,
+ * and never within a minute of anything else Impulse sent them. Tasks Impulse began by itself say nothing.
+ */
+export interface Posted { startedAt: number; count: number; lastAt: number; lastNote: string }
+export async function postProgress(task: Task, user: User, p: Posted, now = Date.now(), phrase: typeof decide = decide): Promise<boolean> {
+  if (String(task.instructions ?? '').includes(ON_ITS_OWN)) return false
+  if (now - p.startedAt < 90_000 || p.count >= 2 || now - p.lastAt < 150_000) return false
+  const t = await tasks.byId(task.id)
+  if (!t || t.status !== 'running') return false
+  const note = (t.notes ?? '').trim().split('\n').filter((l) => l && !l.startsWith('[')).at(-1) ?? ''
+  if (!note || note === p.lastNote) return false
+  const last = (await messages.recent(user.id, 1))[0]
+  if (last && last.direction === 'out' && now - last.createdAt.getTime() < 60_000) return false
+  p.count++
+  p.lastAt = now
+  p.lastNote = note
+  const out = await phrase<{ line: string }>({
+    userId: user.id,
+    purpose: 'task_progress',
+    model: config.models.fast,
+    system: `Turn a work note into one short, friendly progress line for the person the work is for, as their assistant texting them: under 15 words, plain, present tense ("Logged in to Swiggy, adding your items now."). No promises of how long it will take, no ids, no internal details.${user.language ? ` Write in ${user.language}.` : ''}`,
+    input: `Task: ${task.title}\nLatest note: ${note}`,
+    schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'], additionalProperties: false },
+  })
+  if (!out.line.trim()) return false
+  await sendToUser(user, { kind: 'text', text: out.line.trim() }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+  return true
+}
+
 export async function runTask(job: Job, heartbeat: () => Promise<void> = async () => {}): Promise<void> {
   const { taskId, resume } = job.payload as { taskId: string; resume?: string }
   const task = await tasks.byId(taskId)
@@ -446,8 +477,10 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
   let handOver = false
+  const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
   const beat = setInterval(() => {
     void heartbeat()
+    void postProgress(task, user, posted).catch((err) => console.warn('[task] progress', String(err).slice(0, 160)))
     void tasks.byId(task.id).then((t) => {
       if (t?.status === 'cancelled') s.cancelled = true
     })
