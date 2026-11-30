@@ -110,6 +110,12 @@ export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'instal
   return !remembered
 }
 
+/**
+ * Whether to offer "Open" in place of "Add": the page is open in the browser on a phone that says the app is
+ * installed. Only Android can say that, and only Android can open the app from a link; an iPhone can do neither.
+ */
+export const shouldOfferOpen = (s: Pick<InstallState, 'done' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere === true && s.platform === 'android'
+
 /** Whether "Add to Home Screen" belongs in the account menu: on any phone not running it as an app, so there is always a way back to it. */
 export const offerInMenu = (s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere !== true && (s.canPrompt || s.platform !== 'other')
 
