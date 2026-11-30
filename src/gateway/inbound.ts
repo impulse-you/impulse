@@ -158,6 +158,12 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
 
   const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  // A voice note or a file gets a reaction at once (🎧, 👀), before it is transcribed or read, so they know it
+  // landed while Impulse works on it. Plain messages get none: the reply itself is the answer.
+  const ack = e.kind === 'voice_note' ? '🎧' : e.kind === 'text' && e.attachments?.length ? '👀' : undefined
+  // It answers the message that has just arrived, in its own chat, so it goes straight to the channel.
+  const ackCh = ack && user.status === 'active' ? deps.channel(e.channel) : undefined
+  if (ack && ackCh) void ackCh.send(e.threadId, { kind: 'reaction', emoji: ack, target: e.id }).catch((err) => console.warn('[inbound] reaction', String(err).slice(0, 160)))
   if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
   // Voice notes are transcribed before the agent sees them (R2.5).
   const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
