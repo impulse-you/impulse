@@ -5,6 +5,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet,
 import './styles.css'
 import { startFromPage } from './lib/boot'
 import { watchInstall } from './lib/install'
+import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
 import { Toaster } from './components/ui/toast'
@@ -25,6 +26,8 @@ const queryClient = new QueryClient({
 })
 // The browser's offer to install the app comes once, early: listen for it before anything else is shown.
 watchInstall()
+// A page left open, or the app on a home screen, moves itself to a new build when it comes back into view.
+keepFresh()
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 

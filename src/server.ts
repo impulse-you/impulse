@@ -3,6 +3,7 @@
 // plain Node HTTP server; it can also run the worker in the same process
 // (IMPULSE_WORKER=1, the default in development).
 import { REPLICA, STARTED_AT } from './replica.ts'
+import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
@@ -239,6 +240,16 @@ export function publicUser(u: User) {
   return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
 }
 
+/**
+ * The build now being served. A page left open, or an app opened from the home screen and never closed, keeps
+ * running the build it loaded: it asks here when it comes back into view, and reloads itself if it is behind.
+ * (Seen: an iPhone still showed a section in its old place a day after it had moved.)
+ */
+route('GET', '/api/version', async (_req, res) => {
+  await pageTemplate('/')
+  json(res, 200, { build: template?.build ?? null })
+})
+
 route('GET', '/api/me', async (_req, res, ctx) => {
   const { meData } = await import('./web/boot.ts')
   json(res, 200, await meData(requireUser(ctx)))
@@ -366,7 +377,7 @@ interface Built { file: string; imports?: string[]; isEntry?: boolean }
  * and not discover them one after another: the two typefaces every page uses, and (per page) that page's own
  * code. Without the second, a page's code is asked for only after the app's main file has arrived and run.
  */
-let template: { html: string; mtime: number; file: string; manifest: Record<string, Built> } | undefined
+let template: { html: string; mtime: number; file: string; manifest: Record<string, Built>; build: string } | undefined
 async function pageTemplate(pathname: string): Promise<string | undefined> {
   const file = join(dist(), 'index.html')
   const at = (await stat(file).catch(() => undefined))?.mtimeMs
@@ -376,7 +387,11 @@ async function pageTemplate(pathname: string): Promise<string | undefined> {
     const fonts = (await readdir(join(dist(), 'assets')).catch(() => [])).filter((f) => /^(geist|newsreader)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
     html = html.replace('</head>', `${fonts.map((f) => `<link rel="preload" href="/assets/${f}" as="font" type="font/woff2" crossorigin>`).join('')}</head>`)
     const manifest = JSON.parse(await readFile(join(dist(), '.vite', 'manifest.json'), 'utf8').catch(() => '{}')) as Record<string, Built>
-    template = { html, mtime: at, file, manifest }
+    // Which build this page is: the page names its own files by their contents, so any change to the app
+    // changes it. The page carries it, and asks now and then whether it is still the latest (see /api/version).
+    const build = createHash('sha256').update(html).digest('hex').slice(0, 12)
+    html = html.replace('</head>', `<meta name="impulse-build" content="${build}"></head>`)
+    template = { html, mtime: at, file, manifest, build }
   }
   const source = PAGE_CODE.find(([p]) => p.test(pathname))?.[1]
   if (!source || !template.manifest[source]) return template.html
