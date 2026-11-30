@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, users } from '../src/db/repo.ts'
 import { beat } from '../src/replicas.ts'
-import { decide, look, scaleOnce, type Sight, type State } from '../src/autoscaler.ts'
+import { decide, forgetMismatch, look, scaleOnce, type Sight, type State } from '../src/autoscaler.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -176,4 +176,48 @@ test('it waits for the copies it asked for before deciding again, adopts a count
   assert.deepEqual([...asked], [5, 5])
   assert.equal((await q<{ target: number }>(`SELECT target FROM scaling`))[0]!.target, 2)
   void u
+})
+
+test('two copies side by side during a deploy raise no alert; a mismatch that lasts does', opts, async () => {
+  // Seen live: "1 copies of the app were asked for, and 2 are running, 3643 minutes after the change", sent at
+  // every deploy, because the old copy and the new one overlap for some seconds. The count had been right for
+  // days; what was measured was the time since the last change, not how long the mismatch had lasted.
+  forgetMismatch()
+  const said: string[] = []
+  const log = console.error
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
+  const alerts = () => said.filter((x) => x.startsWith('[alert]') && x.includes('asked for'))
+  const host = { read: async () => 1, set: async () => {} }
+  const settle = () => new Promise((r) => setTimeout(r, 60))
+  try {
+    await q(`INSERT INTO scaling (id, target, changed_at) VALUES ('app', 1, now() - interval '3 days')`)
+    const t0 = new Date()
+    await beat({ running: 0, capacity: 4, calls: 0, draining: false }, 'old-copy')
+    await beat({ running: 0, capacity: 4, calls: 0, draining: false }, 'new-copy')
+    await scaleOnce(host, t0, K)
+    await settle()
+    assert.deepEqual(alerts(), [], 'the overlap of a deploy is not a fault')
+    // The old copy leaves, as it does a few seconds into every deploy: the count is right again.
+    await q(`DELETE FROM replicas WHERE id = 'old-copy'`)
+    await scaleOnce(host, new Date(t0.getTime() + 30_000), K)
+    // Later, a second copy appears and stays: after ten minutes of it, the owner is told, with how long it has lasted.
+    const t1 = new Date(t0.getTime() + 3600_000)
+    const both = (at: Date) => q(`INSERT INTO replicas (id, started_at, heartbeat_at, running, capacity, calls, draining) VALUES ('stray', $1, $1, 0, 4, 0, false) ON CONFLICT (id) DO UPDATE SET heartbeat_at = $1`, [at]).then(() => q(`UPDATE replicas SET heartbeat_at = $1`, [at]))
+    await both(t1)
+    await scaleOnce(host, t1, K)
+    const t2 = new Date(t1.getTime() + 5 * 60_000)
+    await both(t2)
+    await scaleOnce(host, t2, K)
+    await settle()
+    assert.deepEqual(alerts(), [], 'five minutes is still within the time allowed')
+    const t3 = new Date(t1.getTime() + 11 * 60_000)
+    await both(t3)
+    await scaleOnce(host, t3, K)
+    await settle()
+    assert.equal(alerts().length, 1)
+    assert.match(alerts()[0]!, /1 copy of the app was asked for, and 2 have been running for 11 minutes\. Check the host\./)
+  } finally {
+    console.error = log
+    forgetMismatch()
+  }
 })
