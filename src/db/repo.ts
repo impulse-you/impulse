@@ -31,7 +31,7 @@ const first = <T>(rows: T[]): T | undefined => rows[0]
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'homeChannel' | 'channelChoice' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
@@ -643,6 +643,20 @@ export const schedules = {
  * so two copies never take the same person and a pass never loads everyone (it used to load every quiet
  * person into memory with a query each, which ran the process out of memory at 10 lakh people).
  */
+/**
+ * People whose evening it is (20:00 to 20:59 their time) and who have not had tonight's pass: taken and
+ * marked in one step, so however many copies run, each person is looked at once a night.
+ */
+export async function eveningUsers(now = new Date(), limit = 500) {
+  return q<{ id: string; timeZone: string }>(`UPDATE users SET evening_at = $1 WHERE id IN (
+      SELECT u.id FROM users u
+      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL
+        AND (u.evening_at IS NULL OR u.evening_at < $1::timestamptz - interval '12 hours')
+        AND extract(hour from ($1::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) = 20
+      ORDER BY u.evening_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING id, time_zone AS "timeZone"`, [now, limit])
+}
+
 export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
   return q<{ id: string; timeZone: string }>(`UPDATE users SET initiative_at = $2 WHERE id IN (
       SELECT u.id FROM users u

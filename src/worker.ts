@@ -2,9 +2,10 @@
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
 import { onTick, ticks } from './ticks.ts'
+import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
+import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { claimSchedule } from './agent/tools.ts'
@@ -173,7 +174,7 @@ export async function reportOrphans() {
  * there is something worth raising. Only then is the main agent woken (and
  * the send policy still caps how often it may speak first).
  */
-export async function initiative(now = new Date(), check = initiativeCheck, limit = Number(process.env.IMPULSE_INITIATIVE_BATCH) || 1000) {
+export async function initiative(now = new Date(), check: (userId: string, now: Date) => Promise<{ worth: boolean; reason: string; kind?: Kind }> = initiativeCheck, limit = Number(process.env.IMPULSE_INITIATIVE_BATCH) || 1000) {
   // Taken and marked in the database, in their daytime only, longest-waiting first (see quietUsers).
   const batch = await quietUsers(new Date(now.getTime() - INITIATIVE_QUIET_MS), now, limit)
   let woke = 0
@@ -184,11 +185,13 @@ export async function initiative(now = new Date(), check = initiativeCheck, limi
       const u = batch[next++]!
       try {
         const verdict = await check(u.id, now)
-        if (verdict.worth) {
-          await events.add(u.id, 'initiative', { reason: verdict.reason })
+        // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
+        const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(u.id)))
+        if (verdict.worth && !held) {
+          await events.add(u.id, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
           woke++
         } else {
-          await events.note(u.id, 'initiative_check', { reason: verdict.reason }, now)
+          await events.note(u.id, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
         }
       } catch (err) {
         console.error('[initiative]', u.id, String(err).slice(0, 160))
@@ -199,7 +202,7 @@ export async function initiative(now = new Date(), check = initiativeCheck, limi
   return woke
 }
 
-export async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string }> {
+export async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string; kind?: Kind }> {
   const u = (await users.byId(userId))!
   const mem = await memory.latest(userId, 25)
   // Far enough back to still see what was asked yesterday, on a call or in chat.
@@ -223,34 +226,101 @@ export async function initiativeCheck(userId: string, now: Date): Promise<{ wort
     'Conversation (oldest first):',
     recent.map((m) => `${m.direction === 'in' ? 'Them' : 'You'}: ${String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n') || '(none)',
   ]
-  return decide<{ worth: boolean; reason: string }>({
+  const v = await decide<{ worth: boolean; kind: Kind | 'none'; reason: string }>({
     userId,
     purpose: 'initiative_check',
     model: config.models.fast,
     system: INITIATIVE_RULE,
     input: lines.join('\n'),
-    schema: { type: 'object', properties: { worth: { type: 'boolean' }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' } }, required: ['worth', 'reason'], additionalProperties: false },
+    schema: { type: 'object', properties: { worth: { type: 'boolean' }, kind: { type: 'string', enum: ['work', 'time_sensitive', 'mail', 'follow_up', 'idea', 'none'] }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' } }, required: ['worth', 'kind', 'reason'], additionalProperties: false },
   })
+  return { worth: v.worth && v.kind !== 'none', reason: v.reason, ...(v.kind !== 'none' ? { kind: v.kind } : {}) }
+}
+
+/** The evening pass for people whose evening it is: at most one light check-in each, if they want them. */
+export async function evening(now = new Date(), check = eveningCheck, limit = 500) {
+  let woke = 0
+  for (const u of await eveningUsers(now, limit)) {
+    try {
+      const prefs = prefsOf(await users.byId(u.id))
+      // Nobody is asked to decide about check-ins they have turned off.
+      if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) continue
+      const verdict = await check(u.id, now)
+      const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
+      const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)
+      if (ok) {
+        await events.add(u.id, 'initiative', { reason: verdict.reason, kind: verdict.kind })
+        woke++
+      } else {
+        await events.note(u.id, 'initiative_check', { reason: verdict.reason, evening: true }, now)
+      }
+    } catch (err) {
+      console.error('[evening]', u.id, String(err).slice(0, 160))
+    }
+  }
+  return woke
+}
+
+export async function eveningCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string; kind?: Kind }> {
+  const u = (await users.byId(userId))!
+  const day = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, ...o }).format(d)
+  const tomorrow = new Date(now.getTime() + 24 * 3600_000)
+  // Tomorrow's calendar, when one is connected; what is known from their mail and bookings either way.
+  let calendar = ''
+  const { connected } = await import('./connect/oauth.ts')
+  if (await connected(userId, 'google').catch(() => false)) {
+    const { gapi } = await import('./connect/google.ts')
+    const d = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=20&timeMin=${now.toISOString()}&timeMax=${new Date(now.getTime() + 36 * 3600_000).toISOString()}`).catch(() => ({ items: [] }))
+    calendar = ((d.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date}: ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}${e.recurringEventId ? ' (repeats)' : ''}`).join('\n')
+  }
+  const known = await memory.observations(userId, 40)
+  const recent = await messages.recent(userId, 30)
+  const v = await decide<{ worth: boolean; kind: 'night_before' | 'weekend' | 'none'; reason: string }>({
+    userId,
+    purpose: 'evening_check',
+    model: config.models.fast,
+    system: EVENING_RULE,
+    input: [
+      `Now: ${day(now, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}. Tomorrow is ${day(tomorrow, { weekday: 'long', day: 'numeric', month: 'long' })}.`,
+      `Their calendar, from now to the end of tomorrow:\n${calendar || '(no calendar connected, or nothing on it)'}`,
+      `What is known from their mail and bookings:\n${known.map((o) => `- ${o.text}`).join('\n') || '(nothing)'}`,
+      `Conversation (oldest first):\n${recent.map((m) => `${m.direction === 'in' ? 'Them' : 'You'}: ${String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 200)}`).join('\n') || '(none)'}`,
+    ].join('\n\n'),
+    schema: { type: 'object', properties: { worth: { type: 'boolean' }, kind: { type: 'string', enum: ['night_before', 'weekend', 'none'] }, reason: { type: 'string' } }, required: ['worth', 'kind', 'reason'], additionalProperties: false },
+  })
+  return { worth: v.worth && v.kind !== 'none', reason: v.reason, ...(v.kind !== 'none' ? { kind: v.kind } : {}) }
 }
 
 /**
  * When Impulse should speak first. It used to say "most of the time the answer is false", and over a day and
  * a half with an unfinished order, a flight check-in asked for on a call and a failed order, it said nothing.
  */
-export const INITIATIVE_RULE = `You decide whether a personal assistant should message its person right now, without being asked. A good assistant does not wait to be asked: it comes back to things, and it would rather mention something twice than let a deadline pass in silence.
+export const INITIATIVE_RULE = `You decide whether a personal assistant should message its person right now, without being asked. It messages first only when there is a reason to, and it would rather mention something with a clock on it twice than let the deadline pass in silence. It stays quiet when the matter is not worth interrupting them for.
 
-Say worth=true when any of these holds:
-1. Something they asked for is not done and has a time on it today or tomorrow (a flight, a check-in, a booking, a bill, a delivery). Raise it now, with the next step or the one thing needed from them, even if it was already mentioned before: the time on it is the reason, and a night or a working day has passed.
-2. Something they asked you to find or arrange is still waiting on their choice or their go-ahead, and it has a date in the next few days that will not wait (a hotel, a flight or a train, a table, tickets: these sell out and their prices move). Options you sent that they have not chosen from are an open item, not a finished one, even though your last message already asked. Once a few hours have passed in silence, come back to it: name the date and the one thing you need from them ("Still thinking about Udaipur? 2 Dec is close, so tell me which hotel and I'll take it from there"). Once only: if you have already come back to it and they have not answered, leave it, unless its date is now today or tomorrow.
-3. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
-4. Something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over, at a reasonable hour, is welcome ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
-5. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
+Say worth=true, with its kind, only for one of these:
+- work: something they asked for failed or stalled the last time you spoke, and hours have passed (telling them it failed is not the same as coming back to it: offer another try or another way). Or something they asked you to find or arrange is still waiting on their choice or their go-ahead, and it has a date in the next few days that will not wait (a hotel, a flight or a train, a table, tickets: these sell out and their prices move). Options you sent that they have not chosen from are an open item, not a finished one, even though your last message already asked. Once a few hours have passed in silence, come back to it: name the date and the one thing you need from them ("Still thinking about Udaipur? 2 Dec is close, so tell me which hotel and I'll take it from there"). Once only: if you have already come back to it and they have not answered, leave it, unless its date is now today or tomorrow.
+- time_sensitive: something where waiting would cost them money, a deadline or their reputation, and it is not done and has a time on it today or tomorrow, or within the few days it needs: a bill or a payment due, a registration or an offer closing, a booking about to lapse, a check-in that has opened, a clash in the next day or two. Raise it now, with the next step or the one thing needed from them, even if it was mentioned before: the time on it is the reason.
+- mail: ${MAIL_WORTH_RAISING}
+- follow_up: something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
+- idea: one specific, useful thing to offer that fits what is known about them and the moment (their plans, something they mentioned wanting). Rare. Never a guess from habit that they might want to order or buy something ("snack run tonight?"), and never small talk.
 
-Something found in their mail counts only when it meets this bar: ${MAIL_WORTH_RAISING}
+Their weekend plans and a note about what tomorrow holds are handled separately, in the evening: do not raise those here.
 
-Say worth=false when the only thing to say would be small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; or when they asked not to be contacted.
+Say worth=false (kind none) for everything else, and in particular: newsletters, promotions, digests, shipping and delivery alerts; routine updates with nothing for them to do; their unsent drafts or old threads; anything about their money or accounts beyond what they asked you to do; an optional offer of yours they did not take up; small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; or when they asked not to be contacted.
 
 In reason, say in one line exactly what to do or raise, most pressing first.`
+
+/**
+ * The evening pass: the two light check-ins, and nothing else. It runs once a day in the person's evening,
+ * whether or not they have been quiet, because both are about a moment (the night before; Thursday evening),
+ * not about silence.
+ */
+export const EVENING_RULE = `It is evening for the person a personal assistant works for. You decide whether it should send them one of its two light check-ins tonight. There are only these two.
+
+- night_before: tomorrow has something on it they would want to walk into prepared: an appointment, a booking, a flight or a train, a meeting with someone, something due. A short note: what it is and when, and the one thing you could take off their plate for it if there is one (a cab, directions, a document to have ready). Not for the routine things of every day or every week (a daily stand-up, the gym), not for something you already spoke about today, and not when tomorrow is empty.
+- weekend: only when today is Thursday. One line asking about their weekend, with one concrete suggestion that fits what is known about them. Not if the weekend has already come up in the conversation this week, and not if they have something booked for it that you know of (then there is nothing to ask).
+
+If both fit, choose night_before. Say worth=false (kind none) otherwise. In reason, say in one line exactly what to say or raise.`
 
 // Periodic work other modules add (observations, watches, the waitlist), each at its own interval.
 // The list lives in its own module with no imports, so a module can register while this one is still loading.
@@ -342,7 +412,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       lastInitiative = now
       if (!initiating && (await leading().catch(() => false))) {
         initiating = true
-        void initiative().catch((e) => console.error('[initiative]', e)).finally(() => (initiating = false))
+        void Promise.allSettled([initiative(), evening()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[initiative]', x.reason))).finally(() => (initiating = false))
       }
     }
     if (running.size < concurrency) {

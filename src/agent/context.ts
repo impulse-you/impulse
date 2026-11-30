@@ -6,6 +6,7 @@ import { callText, recentCalls } from '../voice/history.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
+import { paceLine, prefsOf } from './pace.ts'
 import { contacts } from '../people/people.ts'
 
 function localTime(d: Date, tz: string): string {
@@ -108,6 +109,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const google = (await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')).filter(Boolean)
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
+  lines.push(paceLine(prefsOf(user)))
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)
   const seen = await messages.lastLocation(user.id)
