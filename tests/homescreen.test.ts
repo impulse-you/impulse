@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { browser, insideAnotherApp, platform } from '../web/src/lib/install.ts'
-import { stepsFor } from '../web/src/lib/install-steps.ts'
+import { AFTER_INSTALL, stepsFor } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -67,7 +67,9 @@ test('the guided demo follows the person\'s own browser', () => {
   assert.equal(browser('Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0', 5), 'android')
   // Safari on iOS 26 hides Share behind a "more" button; older Safari has it in the bottom bar.
   assert.deepEqual(stepsFor('safari26').map((s) => s.scene), ['safari26', 'safari26-menu', 'sheet', 'confirm26', 'home'])
-  assert.match(stepsFor('safari26')[0]!.text, /More button \(three dots\) beside the address bar/)
+  // The button is three lines inside the address bar itself (the owner's iPhone, December 2026), not three dots beside it.
+  assert.match(stepsFor('safari26')[0]!.text, /menu button \(three lines\) in the address bar/)
+  assert.doesNotMatch(stepsFor('safari26').map((s) => s.text).join(' '), /three dots/)
   assert.match(stepsFor('safari26')[3]!.text, /Leave "Open as Web App" on/)
   assert.deepEqual(stepsFor('safari').map((s) => s.scene), ['safari', 'sheet', 'confirm', 'home'])
   assert.match(stepsFor('safari')[0]!.text, /Share, in the middle of the bar at the bottom/)
@@ -80,4 +82,12 @@ test('the guided demo follows the person\'s own browser', () => {
     for (const s of steps) if (s.strong) assert.ok(s.text.includes(s.strong), `${b}: "${s.strong}" is in "${s.text}"`)
     assert.ok(steps.some((s) => /Add to Home [Ss]creen/.test(s.text)), b)
   }
+})
+
+test('after Android installs it, the person is shown how to bring the icon to the home screen', () => {
+  // Where a new app's icon lands is the phone's choice: on many it is only the list of all apps.
+  assert.deepEqual(AFTER_INSTALL.map((s) => s.scene), ['drawer', 'drag', 'home'])
+  assert.match(AFTER_INSTALL[0]!.text, /Impulse is installed\. Open your list of apps and find it/)
+  assert.match(AFTER_INSTALL[1]!.text, /Press and hold Impulse, then drag it onto your Home screen/)
+  for (const s of AFTER_INSTALL) if (s.strong) assert.ok(s.text.includes(s.strong))
 })

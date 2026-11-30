@@ -6,8 +6,8 @@
 // screens. It is decoration for someone who can see it: the same steps are read out as a list.
 import { useEffect, useState, type ReactNode } from 'react'
 
-export { stepsFor } from '@/lib/install-steps'
-import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Ellipsis, EllipsisVertical, Link2, Plus, RotateCw, Settings, Share, Smartphone, SquarePlus, Star } from 'lucide-react'
+export { AFTER_INSTALL, stepsFor } from '@/lib/install-steps'
+import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Ellipsis, EllipsisVertical, Link2, Menu, Plus, RotateCw, Settings, Share, Smartphone, SquarePlus, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { GuideStep, Scene } from '@/lib/install-steps'
@@ -66,16 +66,20 @@ function SceneView({ scene }: { scene: Scene }) {
         <>
           <PageBehind dim={scene === 'safari26-menu'} />
           {scene === 'safari26-menu' ? (
-            <div className="absolute bottom-12 right-2 w-32 space-y-0.5 rounded-xl border border-line bg-paper p-1.5 shadow-lg animate-[rise_220ms_ease-out]">
+            <div className="absolute bottom-12 left-9 w-32 space-y-0.5 rounded-xl border border-line bg-paper p-1.5 shadow-lg animate-[rise_220ms_ease-out]">
               <SheetRow icon={<Share />} on>Share</SheetRow>
               <SheetRow icon={<Bookmark />}>Add Bookmark</SheetRow>
-              <SheetRow icon={<RotateCw />}>Reload</SheetRow>
+              <SheetRow icon={<BookOpen />}>Show Reader</SheetRow>
             </div>
           ) : null}
           <div className="absolute inset-x-2 bottom-3 flex items-center gap-1.5">
             <span className="grid size-7 place-items-center rounded-full bg-mist text-ink-soft [&_svg]:size-3.5"><ChevronLeft /></span>
-            <Address className="h-7 flex-1" />
-            {scene === 'safari26' ? <Tap round className="size-7 [&_svg]:size-3.5"><Ellipsis /></Tap> : <span className="grid size-7 place-items-center rounded-full bg-mist text-ink-soft [&_svg]:size-3.5"><Ellipsis /></span>}
+            {/* The menu button sits inside the address bar, at its left end. */}
+            <div className="flex h-7 flex-1 items-center gap-1 rounded-full bg-mist pl-1 pr-2 text-[8px] text-ink-soft">
+              {scene === 'safari26' ? <Tap round className="size-5 [&_svg]:size-3"><Menu /></Tap> : <span className="grid size-5 place-items-center rounded-full bg-line text-ink [&_svg]:size-3"><Menu /></span>}
+              <span className="flex-1 truncate text-center">app.impulse.you</span>
+              <RotateCw className="size-3" />
+            </div>
           </div>
         </>
       )
@@ -176,6 +180,39 @@ function SceneView({ scene }: { scene: Scene }) {
             <div className="mt-3 flex items-center justify-end gap-3 text-[9px]"><span className="text-ink-soft">Cancel</span><Tap className="h-6 rounded-full px-3 font-medium">Install</Tap></div>
           </div>
         </>
+      )
+    case 'drawer':
+      return (
+        <div className="absolute inset-0 bg-paper px-3 pt-4">
+          <div className="flex h-6 items-center rounded-full bg-mist px-2 text-[8px] text-ink-faint">Search apps</div>
+          <div className="mt-3 grid grid-cols-4 gap-x-2 gap-y-3">
+            {[0, 1, 2, 3, 4].map((k) => <span key={k} className="aspect-square rounded-[22%] bg-line" />)}
+            <span className="flex flex-col items-center gap-1.5">
+              <span className="relative block w-full">
+                <span className="pointer-events-none absolute -inset-1 rounded-[26%] border-2 border-ink/60 animate-[tap-ring_1.4s_ease-out_infinite]" />
+                <AppIcon className="aspect-square w-full" />
+              </span>
+              <span className="text-[7px] leading-none">Impulse</span>
+            </span>
+            {[0, 1, 2, 3, 4, 5].map((k) => <span key={k} className="aspect-square rounded-[22%] bg-line" />)}
+          </div>
+        </div>
+      )
+    case 'drag':
+      return (
+        <div className="absolute inset-0 bg-mist px-3 pt-8">
+          <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+            {[0, 1, 2, 3, 4, 5].map((k) => <span key={k} className="aspect-square rounded-[22%] bg-line" />)}
+            <span className="aspect-square rounded-[22%] border-2 border-dashed border-ink/40" />
+            <span className="aspect-square rounded-[22%] bg-line" />
+          </div>
+          {/* The icon, held under a finger, travels up to the empty place. */}
+          <span className="absolute left-[58%] top-[30%] block w-9 animate-[drag-in_1.8s_ease-in-out_infinite]">
+            <AppIcon className="aspect-square w-full shadow-lg" />
+            <span className="absolute -bottom-2 -right-2 size-4 rounded-full border-2 border-ink/60 bg-ink/15" />
+          </span>
+          <div className="absolute inset-x-3 bottom-3 grid grid-cols-4 gap-2 rounded-2xl bg-paper/70 p-2">{[0, 1, 2, 3].map((k) => <span key={k} className="aspect-square rounded-[22%] bg-line" />)}</div>
+        </div>
       )
     case 'home':
       return (
