@@ -36,8 +36,6 @@ export interface Me {
     homeChannel: string | null
     /** Has written to Impulse at least once. */
     chatted?: boolean
-    /** Has Impulse on their home screen already. */
-    homeScreen?: boolean
     invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean

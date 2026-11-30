@@ -90,12 +90,11 @@ export function platform(ua = navigator.userAgent, touchPoints = navigator.maxTo
 }
 
 /**
- * Which browser's own steps to show. Safari moved Share behind a "more" button in iOS 26; Chrome on iPhone
+ * Which iPhone browser's own steps to show (only an iPhone needs steps). Safari moved Share behind a "more" button in iOS 26; Chrome on iPhone
  * keeps it in the address bar; other iPhone browsers have it somewhere in their menu.
  */
-export type Browser = 'safari26' | 'safari' | 'chrome-ios' | 'other-ios' | 'android'
+export type Browser = 'safari26' | 'safari' | 'chrome-ios' | 'other-ios'
 export function browser(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): Browser {
-  if (platform(ua, touchPoints) !== 'ios') return 'android'
   if (/CriOS/i.test(ua)) return 'chrome-ios'
   if (/FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave/i.test(ua)) return 'other-ios'
   // Safari reports its own version; the system version in the same string stopped moving at 18.
@@ -122,19 +121,19 @@ export interface InstallState {
 }
 
 /**
- * Whether to offer "Add to Home Screen" here. What this device says comes first: a browser that offers to
- * install the app, or says it is not installed, is believed over anything remembered (someone who removed
- * the app is offered it again). Only where the device cannot tell, as on an iPhone, does what the account
- * remembers decide.
+ * Whether to offer "Add to Home Screen" here.
+ * - Running from the home screen, or the phone says the app is installed: no.
+ * - Android, and a computer: only when the browser can install it in one tap. That offer is withdrawn by the
+ *   browser once the app is installed and made again when it is removed, so the option follows the phone
+ *   without anything being remembered, and nobody is given steps to carry out by hand.
+ * - iPhone and iPad: always, in the browser. Safari cannot tell a page whether its icon is on the home screen,
+ *   so anything remembered about it goes stale the moment the icon is deleted (seen: the option never came
+ *   back). Offering it to someone who already has the icon costs nothing.
  */
-export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>, remembered: boolean | undefined): boolean {
-  if (s.done) return false
-  if (s.canPrompt) return true
-  if (s.installedHere === true) return false
-  // A computer has the option only when its browser can install the app.
-  if (s.platform === 'other') return false
-  if (s.installedHere === false) return true
-  return !remembered
+export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>): boolean {
+  if (s.done || s.installedHere === true) return false
+  if (s.platform === 'ios') return true
+  return s.canPrompt
 }
 
 /**
@@ -142,9 +141,6 @@ export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'instal
  * installed. Only Android can say that, and only Android can open the app from a link; an iPhone can do neither.
  */
 export const shouldOfferOpen = (s: Pick<InstallState, 'done' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere === true && s.platform === 'android'
-
-/** Whether "Add to Home Screen" belongs in the account menu: on any phone not running it as an app, so there is always a way back to it. */
-export const offerInMenu = (s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere !== true && (s.canPrompt || s.platform !== 'other')
 
 const asks = new Set<() => void>()
 /** Someone tapped "Add to Home Screen" (in Settings or in the menu): the one place that shows the dialogs answers. */

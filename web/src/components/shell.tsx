@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, Settings, Smartphone, Ticket, Users } from 'lucide-react'
-import { offerInMenu, openAppLink, requestInstall, shouldOfferOpen, useInstall } from '@/lib/install'
+import { openAppLink, shouldOfferOpen, useInstall } from '@/lib/install'
 import { InstallDialogs } from '@/components/install'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
@@ -198,11 +198,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   <Smartphone className="size-4" aria-hidden /> Open the app
                 </MenuItem>
               ) : null}
-              {offerInMenu(install) ? (
-                <MenuItem onSelect={requestInstall}>
-                  <Smartphone className="size-4" aria-hidden /> Add to Home Screen
-                </MenuItem>
-              ) : null}
               <MenuItem
                 onSelect={() =>
                   void attempt(async () => {
@@ -219,7 +214,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </MenuRoot>
         </div>
       </header>
-      <InstallDialogs added={u?.homeScreen} />
+      <InstallDialogs />
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.

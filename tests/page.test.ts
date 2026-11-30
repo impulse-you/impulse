@@ -222,22 +222,6 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
   }
 })
 
-test('once Impulse is on their home screen, that is remembered, so the offer to add it is not shown again', opts, async () => {
-  const { u, cookie } = await person()
-  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { homeScreen?: boolean } }).user.homeScreen
-  assert.equal(await me(), false)
-  const post = () => fetch(base + '/api/me/home-screen', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
-  assert.equal((await post()).status, 200)
-  assert.equal(await me(), true)
-  const first = (await users.byId(u.id))!.homeScreenAt
-  assert.ok(first)
-  // Opening the app again does not move the date.
-  await post()
-  assert.deepEqual((await users.byId(u.id))!.homeScreenAt, first)
-  // Not signed in: nothing to remember.
-  assert.equal((await fetch(base + '/api/me/home-screen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
-})
-
 test('every page says which build it is, and the server says which is current, so an open page can catch up', opts, async () => {
   const { cookie } = await person()
   const buildOn = (html: string) => html.match(/<meta name="impulse-build" content="([0-9a-f]{12})">/)?.[1]
