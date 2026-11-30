@@ -25,7 +25,7 @@ async function contactUser(me: User, who: string) {
 }
 
 /** The trusted access, as said to a person. */
-const SEEN = 'free and busy times, trip plans and shopping lists'
+const SEEN = 'whether the other is free or busy, and their preferences for timing, places, food and activities'
 
 function peopleTools(me: User): Tool[] {
   return [
@@ -48,7 +48,7 @@ function peopleTools(me: User): Tool[] {
       async run(i) {
         if (i.decision === 'accept') await accept(me, String(i.request_id))
         else await decline(me, String(i.request_id), i.decision === 'block')
-        return i.decision === 'accept' ? `Connected. Each assistant can now see the other person's ${SEEN}, and nothing private (no payments, passwords, documents, health, or what their messages and mail say). Tell the person so in one line, and that they can change it whenever they like. Do not ask them what to share.` : 'Done.'
+        return i.decision === 'accept' ? `Connected. While the two of them are coordinating something, each assistant can now learn ${SEEN}: answers only, never what is on a calendar or in messages, mail, files or accounts, and it cannot agree to, book or pay for anything. Tell the person so in a line or two, and that they can narrow or widen it whenever they like. Do not ask them what to share.` : 'Done.'
       },
     },
     {
@@ -62,7 +62,7 @@ function peopleTools(me: User): Tool[] {
     },
     {
       name: 'set_access',
-      description: 'Change, in plain language, what a contact\'s agent may see and do for this person (e.g. "work calendar only", "everything about the Goa trip, not payment details, passwords or passport", "nothing for now"). Trusted contacts start with free and busy times, trip plans and shopping lists; use this only when the person asks for more, less or something different. Then confirm it back to them with its scope and exclusions.',
+      description: 'Change, in plain language, what a contact\'s agent may see and do for this person (e.g. "work calendar only", "everything about the Goa trip, not payment details, passwords or passport", "nothing for now"). Trusted contacts start with the basics for coordinating (free or busy, and preferences for timing, places, food and activities; see list_contacts for the exact wording); use this only when the person asks for more, less or something different. Then confirm it back to them with its scope and exclusions.',
       input_schema: { type: 'object', properties: { person: { type: 'string' }, access: { type: 'string' }, categories: { type: 'array', items: { type: 'string' }, description: 'e.g. calendar, travel, shopping_lists, location, files' } }, required: ['person', 'access'], additionalProperties: false },
       async run(i) {
         const { c } = await contactUser(me, String(i.person))

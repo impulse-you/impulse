@@ -87,15 +87,16 @@ export async function requestConnection(from: User, phone: string, name?: string
 }
 
 /**
- * What two people who have made each other trusted contacts let each other's assistant see, from the moment
- * they connect and without being asked (the owner's decision, 2026-11-30: one of them asked for the link and
- * the other accepted it, so asking again what may be seen is one question too many). Enough for the two
- * assistants to coordinate; nothing that could cost money or identify them. Either can change it in chat
- * ("he should only see my work calendar", "nothing for now"), and every use is still reported to its owner.
+ * What two people who have made each other trusted contacts let each other's assistant have, from the
+ * moment they connect and without being asked. It is what Instinct gives a trusted contact (its own answer
+ * to "what can her Instinct access about me?", seen by the owner, 2026-11-30): the basics two assistants
+ * need to settle a plan, shared as answers and only while the two are coordinating, and nothing that shows
+ * what is in a calendar, an inbox or an account. Agreeing, booking and paying always stay with the person.
+ * Either can narrow it, widen it or remove it in chat, and every use is still reported to its owner.
  */
 export const TRUSTED_ACCESS = {
-  text: 'Calendar free and busy times, trip plans and bookings, and shopping lists, so the two assistants can coordinate. Not payment details, passwords, identity documents, health matters, or what their messages and mail say.',
-  categories: ['calendar', 'travel', 'shopping_lists'],
+  text: 'Only while the two of them are coordinating something, and as answers, never the records themselves. May share: whether they are free or busy (not what is on the calendar, nor why); their timing preferences (times of day they prefer, how much notice they like, how long things should run); the areas they like to meet in and how far they will travel; dietary needs and food preferences for shared plans; activities they enjoy; and help with finding times and handling invitations. May not see: event titles or details, their location, messages, mail, documents or files, budgets, payments, bank or card details, logins, or anything about their work or business. May not agree to a plan, book or pay for anything: each of those needs their own yes.',
+  categories: ['free_busy', 'timing_preferences', 'areas', 'food', 'activities', 'logistics'],
 }
 
 /** `me` accepts a request made to them: both directions become active, each with the trusted access above unless one was already set. */

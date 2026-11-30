@@ -50,8 +50,11 @@ test('a request reaches the other person\'s agent, says whether they know the nu
   // Trusted contacts can coordinate from the start, without either being asked what the other may see.
   assert.equal(cb!.myGrant, TRUSTED_ACCESS.text)
   assert.equal(cb!.theirGrant, TRUSTED_ACCESS.text, 'both ways')
-  assert.match(TRUSTED_ACCESS.text, /^Calendar free and busy times, trip plans and bookings, and shopping lists/)
-  assert.match(TRUSTED_ACCESS.text, /Not payment details, passwords, identity documents, health matters/)
+  // What Instinct gives a trusted contact: the basics for settling a plan, as answers, while coordinating.
+  for (const must of [/^Only while the two of them are coordinating something, and as answers, never the records themselves/, /whether they are free or busy \(not what is on the calendar, nor why\)/, /timing preferences/, /how far they will travel/, /dietary needs and food preferences/, /activities they enjoy/, /finding times and handling invitations/]) assert.match(TRUSTED_ACCESS.text, must)
+  for (const must of [/May not see: event titles or details, their location, messages, mail, documents or files, budgets, payments, bank or card details, logins, or anything about their work or business/, /May not agree to a plan, book or pay for anything/]) assert.match(TRUSTED_ACCESS.text, must)
+  assert.doesNotMatch(TRUSTED_ACCESS.text, /trip plans|shopping lists/)
+  assert.deepEqual(TRUSTED_ACCESS.categories, ['free_busy', 'timing_preferences', 'areas', 'food', 'activities', 'logistics'])
   // A message between their assistants carries it.
   await events.take(a.id)
   await messageAgent(a, b, 'Is Vikram free Saturday 7pm?')
@@ -74,7 +77,8 @@ test('an access someone chose, or took away, is not replaced when they connect a
 test('the person is told what a new trusted contact can see, and is not asked', opts, async () => {
   const { describeEvent } = await import('../src/agent/context.ts')
   const said = describeEvent({ id: 'e1', kind: 'connection_accepted', payload: { byName: 'Vikram', byUserId: 'x' }, createdAt: new Date() } as never, 'Asia/Kolkata')
-  assert.match(said, /each assistant can now see the other's free and busy times, trip plans and shopping lists/)
+  assert.match(said, /each assistant can learn whether the other is free or busy and their preferences for timing, places, food and activities \(answers only/)
+  assert.match(said, /plans, bookings and spending stay their own call/)
   assert.match(said, /do not ask what Vikram may see, and do not set waiting_on/)
   assert.doesNotMatch(said, /ask what Vikram may see \(set_access\)/)
 })

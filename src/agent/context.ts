@@ -66,7 +66,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'admitted':
       return `[${at}] Their spot on the waitlist just opened: they can use Impulse now. Send one short, warm message saying so, then introduce yourself as in a first conversation.`
     case 'connection_accepted':
-      return `[${at}] ${p.byName} accepted the connection. Tell the person in one line: they are connected, and each assistant can now see the other's free and busy times, trip plans and shopping lists to coordinate (nothing private: no payments, passwords, documents, health, or what their messages and mail say), and they can change that whenever they like. This is news, not a question: do not ask what ${p.byName} may see, and do not set waiting_on.`
+      return `[${at}] ${p.byName} accepted the connection. Tell the person in a line or two: they are connected; while the two of them are coordinating something, each assistant can learn whether the other is free or busy and their preferences for timing, places, food and activities (answers only: never what is on a calendar or in messages, mail, files or accounts); plans, bookings and spending stay their own call; and they can narrow or widen this whenever they like. This is news, not a question: do not ask what ${p.byName} may see, and do not set waiting_on.`
     case 'grant_used':
       return `[${at}] ${p.byName}'s Impulse used the permission you gave: ${p.what}. Tell the person briefly.`
     case 'probe':
