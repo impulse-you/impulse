@@ -322,15 +322,23 @@ export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max
 export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
   await checkCap()
   const model = o.model ?? config.models.fast
-  const r = (await anthropic().messages.create({
-    model,
-    max_tokens: 2000,
-    system: o.system,
-    messages: [{ role: 'user', content: o.input }],
-    output_config: { format: { type: 'json_schema', schema: o.schema } },
-  } as unknown as Anthropic.MessageCreateParamsNonStreaming)) as Anthropic.Message
-  const cost = costOf(model, r.usage)
-  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+  // Most answers are a line or two. One that does not fit (a year of mail distilled into observations) came
+  // back cut off mid-sentence and could not be read, and the job that asked failed the same way every time
+  // it was retried. So an answer that runs out of room is asked for again with four times as much.
+  let r!: Anthropic.Message
+  for (const max of [2000, 8000]) {
+    r = (await anthropic().messages.create({
+      model,
+      max_tokens: max,
+      system: o.system,
+      messages: [{ role: 'user', content: o.input }],
+      output_config: { format: { type: 'json_schema', schema: o.schema } },
+    } as unknown as Anthropic.MessageCreateParamsNonStreaming)) as Anthropic.Message
+    const cost = costOf(model, r.usage)
+    await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+    if (r.stop_reason !== 'max_tokens') break
+  }
+  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in 8000 tokens`)
   if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
   const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   return JSON.parse(text) as T

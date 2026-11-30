@@ -70,6 +70,7 @@ export class ScriptedModel {
     const a = this.answers.shift()
     const value = typeof a === 'function' ? (a as (r: Request) => unknown)(p) : a
     if (value === REFUSE) return { content: [], stop_reason: 'refusal', usage }
+    if (value === CUT_OFF) return { content: [{ type: 'text', text: '{"observations":[{"text":"Flight to Goa on the 12' }], stop_reason: 'max_tokens', usage }
     return { content: [{ type: 'text', text: JSON.stringify(value) }], stop_reason: 'end_turn', usage }
   }
 
@@ -94,6 +95,8 @@ export class ScriptedModel {
 
 /** Script this as a decision's answer to have the model refuse it. */
 export const REFUSE = Symbol('refuse')
+/** Script this as a decision's answer to have it run out of room and stop mid-answer. */
+export const CUT_OFF = Symbol('cut off')
 
 /** Puts back a model that fails on any call, so nothing after a test can reach the API. */
 export function uninstall() {
