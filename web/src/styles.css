@@ -109,23 +109,3 @@ h1[tabindex="-1"]:focus { outline: none; }
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(8px); }
 }
-
-/* Opened from the home screen, it should behave like an app, not a web page in a frame: no rubber-band
-   past the edges, no grey flash under a tap, no menu on a long press of the navigation. */
-@media (display-mode: standalone) {
-  html { overscroll-behavior-y: none; }
-  body { -webkit-tap-highlight-color: transparent; }
-  nav, header { -webkit-touch-callout: none; user-select: none; }
-}
-
-/* The guided demo for adding Impulse to the home screen: the thing to tap pulses, sheets rise, the icon lands. */
-@keyframes tap-ring {
-  0% { opacity: 0.9; transform: scale(0.92); }
-  70%, 100% { opacity: 0; transform: scale(1.35); }
-}
-@keyframes rise {
-  from { opacity: 0; transform: translateY(14px); }
-}
-@keyframes icon-in {
-  from { opacity: 0; transform: scale(0.4); }
-}
