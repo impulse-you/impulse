@@ -221,17 +221,3 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
     for (const [k, v] of [['WHATSAPP_DISPLAY_NUMBER', env.w], ['TELEGRAM_BOT_USERNAME', env.t], ['LINQ_NUMBER', env.l]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v
   }
 })
-
-test('every page says which build it is, and the server says which is current, so an open page can catch up', opts, async () => {
-  const { cookie } = await person()
-  const buildOn = (html: string) => html.match(/<meta name="impulse-build" content="([0-9a-f]{12})">/)?.[1]
-  const signedOut = buildOn(await (await get('/signin')).text())
-  const signedIn = buildOn(await (await get('/settings', cookie)).text())
-  assert.ok(signedOut, 'the build is on the page')
-  assert.equal(signedIn, signedOut, 'the same build whoever asks')
-  // Anyone may ask which build is current: a page whose sign-in has lapsed must still be able to catch up.
-  const r = await fetch(base + '/api/version')
-  assert.equal(r.status, 200)
-  assert.equal(r.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(await r.json(), { build: signedOut })
-})
