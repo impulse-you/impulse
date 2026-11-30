@@ -17,6 +17,7 @@ import { attempt, reason } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
+import { AddToHomeScreen } from '@/components/install'
 
 interface Connector {
   id: string
@@ -140,6 +141,8 @@ export function Settings() {
           </Button>
         </Row>
       </Section>
+
+      <AddToHomeScreen />
 
       <Section title="Account">
         <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>

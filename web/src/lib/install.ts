@@ -1,0 +1,79 @@
+// Adding Impulse to the phone's home screen, so it opens like an app: its own icon, no browser bar.
+//
+// Android (Chrome, Edge, Samsung Internet) offers a real install dialog, but only through an event the browser
+// fires once, soon after the page loads; it is kept here so a button can use it later. iPhone and iPad have no
+// such dialog: the person adds it themselves from the Share menu, so they are shown how.
+import { useSyncExternalStore } from 'react'
+
+interface InstallPrompt extends Event {
+  prompt(): Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+let offered: InstallPrompt | undefined
+let installed = false
+const listeners = new Set<() => void>()
+const changed = () => listeners.forEach((l) => l())
+
+/** Starts listening. Called once, as early as the app starts, because the browser's offer is not repeated. */
+export function watchInstall() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault() // keep the browser's own banner back; the button in Settings asks instead
+    offered = e as InstallPrompt
+    changed()
+  })
+  window.addEventListener('appinstalled', () => {
+    installed = true
+    offered = undefined
+    changed()
+  })
+  window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
+}
+
+/** Already opened from the home screen. */
+export const runningAsApp = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+export type Platform = 'ios' | 'android' | 'other'
+export function platform(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): Platform {
+  // An iPad says it is a Mac; it is told apart by its touch screen.
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) return 'ios'
+  if (/Android/i.test(ua)) return 'android'
+  return 'other'
+}
+
+/** A browser inside another app (WhatsApp, Instagram, Gmail) cannot add to the home screen: the page has to be opened in the phone's own browser first. */
+export const insideAnotherApp = (ua = navigator.userAgent) => /\b(WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|GSA\/|Snapchat|LinkedInApp|; wv\))/i.test(ua)
+
+export interface InstallState {
+  /** Nothing to offer: already running from the home screen, or just installed. */
+  done: boolean
+  platform: Platform
+  /** The browser's own install dialog is on hand (Android, and Chrome on a computer). */
+  canPrompt: boolean
+  inApp: boolean
+}
+
+let snapshot: InstallState | undefined
+function state(): InstallState {
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp() }
+  // The same object while nothing changed, as useSyncExternalStore requires.
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp) snapshot = next
+  return snapshot
+}
+
+export function useInstall(): InstallState {
+  return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), state)
+}
+
+/** Shows the browser's install dialog. True when the person agreed. */
+export async function askToInstall(): Promise<boolean> {
+  const p = offered
+  if (!p) return false
+  await p.prompt()
+  const { outcome } = await p.userChoice
+  // The browser allows one use per offer.
+  offered = undefined
+  if (outcome === 'accepted') installed = true
+  changed()
+  return outcome === 'accepted'
+}
