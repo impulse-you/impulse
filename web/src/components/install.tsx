@@ -8,13 +8,23 @@ import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { askToInstall, browser, onInstallRequest, openAppLink, requestInstall, shouldOffer, useInstall } from '@/lib/install'
+import { askToInstall, browser, onInstallRequest, openAppLink, requestInstall, shouldOffer, shouldOfferOpen, useInstall } from '@/lib/install'
 import { Spinner } from '@/components/ui/misc'
 import { AFTER_INSTALL, InstallGuide, stepsFor } from '@/components/install-guide'
 
 /** The option itself, first thing in Settings. */
 export function AddToHomeScreen({ added }: { added?: boolean }) {
   const s = useInstall()
+  // Already installed on this phone, and this is the browser: the same place offers to open the app instead.
+  if (shouldOfferOpen(s)) {
+    return (
+      <Section title="App">
+        <Row icon={<Smartphone />} title="Impulse is installed" detail="Open it as an app, without the browser bar.">
+          <Button size="sm" variant="outline" asChild><a href={openAppLink()}>Open</a></Button>
+        </Row>
+      </Section>
+    )
+  }
   if (!shouldOffer(s, added)) return null
   return (
     <Section title="App">

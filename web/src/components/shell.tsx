@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, Settings, Smartphone, Ticket, Users } from 'lucide-react'
-import { offerInMenu, requestInstall, useInstall } from '@/lib/install'
+import { offerInMenu, openAppLink, requestInstall, shouldOfferOpen, useInstall } from '@/lib/install'
 import { InstallDialogs } from '@/components/install'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
@@ -191,6 +191,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               {me.data?.admin ? (
                 <MenuItem onSelect={() => void navigate({ to: '/admin' })}>
                   <BarChart3 className="size-4" aria-hidden /> Dashboard
+                </MenuItem>
+              ) : null}
+              {shouldOfferOpen(install) ? (
+                <MenuItem onSelect={() => window.location.assign(openAppLink())}>
+                  <Smartphone className="size-4" aria-hidden /> Open the app
                 </MenuItem>
               ) : null}
               {offerInMenu(install) ? (

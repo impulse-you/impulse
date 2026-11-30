@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { browser, insideAnotherApp, offerInMenu, openAppLink, platform, shouldOffer } from '../web/src/lib/install.ts'
+import { browser, insideAnotherApp, offerInMenu, openAppLink, platform, shouldOffer, shouldOfferOpen } from '../web/src/lib/install.ts'
 import { AFTER_INSTALL, stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
@@ -133,4 +133,19 @@ test('"Open Impulse" after an Android install asks the phone for the app, and fa
   // An ordinary link to our own pages stays in the browser; an intent link is handed to whatever app takes that address.
   assert.equal(link, 'intent://app.impulse.you/settings#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=https%3A%2F%2Fapp.impulse.you%2Fsettings;end')
   assert.match(openAppLink('http://localhost:3100', '/vault'), /^intent:\/\/localhost:3100\/vault#Intent;scheme=http;/)
+})
+
+test('in the browser on a phone that has the app, "Open" takes the place of "Add" (Android only)', () => {
+  const android = { done: false, canPrompt: false, platform: 'android' as const }
+  // Chrome on Android says the app is installed: offer to open it, and do not offer to add it.
+  assert.equal(shouldOfferOpen({ ...android, installedHere: true }), true)
+  assert.equal(shouldOffer({ ...android, installedHere: true }, true), false)
+  // Not installed, or not known: nothing to open.
+  assert.equal(shouldOfferOpen({ ...android, installedHere: false }), false)
+  assert.equal(shouldOfferOpen(android), false)
+  // Already running as the app: nothing to open either.
+  assert.equal(shouldOfferOpen({ ...android, done: true, installedHere: true }), false)
+  // An iPhone cannot say whether it was added, and a page cannot open a home-screen app there.
+  assert.equal(shouldOfferOpen({ done: false, platform: 'ios' }), false)
+  assert.equal(shouldOfferOpen({ done: false, platform: 'ios', installedHere: true }), false)
 })
