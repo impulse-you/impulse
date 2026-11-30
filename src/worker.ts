@@ -184,7 +184,7 @@ export async function initiative(now = new Date(), check = initiativeCheck, limi
   return woke
 }
 
-async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string }> {
+export async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string }> {
   const u = (await users.byId(userId))!
   const mem = await memory.latest(userId, 25)
   // Far enough back to still see what was asked yesterday, on a call or in chat.
@@ -226,9 +226,10 @@ export const INITIATIVE_RULE = `You decide whether a personal assistant should m
 
 Say worth=true when any of these holds:
 1. Something they asked for is not done and has a time on it today or tomorrow (a flight, a check-in, a booking, a bill, a delivery). Raise it now, with the next step or the one thing needed from them, even if it was already mentioned before: the time on it is the reason, and a night or a working day has passed.
-2. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
-3. Something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over, at a reasonable hour, is welcome ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
-4. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
+2. Something they asked you to find or arrange is still waiting on their choice or their go-ahead, and it has a date in the next few days that will not wait (a hotel, a flight or a train, a table, tickets: these sell out and their prices move). Options you sent that they have not chosen from are an open item, not a finished one, even though your last message already asked. Once a few hours have passed in silence, come back to it: name the date and the one thing you need from them ("Still thinking about Udaipur? 2 Dec is close, so tell me which hotel and I'll take it from there"). Once only: if you have already come back to it and they have not answered, leave it, unless its date is now today or tomorrow.
+3. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
+4. Something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over, at a reasonable hour, is welcome ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
+5. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
 
 Something found in their mail counts only when it meets this bar: ${MAIL_WORTH_RAISING}
 

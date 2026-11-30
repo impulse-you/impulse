@@ -241,6 +241,10 @@ test('mail is raised unasked only for a person waiting on them or money or a dea
 test('the rule for speaking first names what to speak up for, and no longer leans on silence', () => {
   for (const must of [/not done and has a time on it today or tomorrow/, /failed or stalled/, /one specific, useful thing to offer/, /small talk/, /asked not to be contacted/, /rather mention something twice than let a deadline pass/]) assert.match(INITIATIVE_RULE, must)
   assert.doesNotMatch(INITIATIVE_RULE, /Most of the time the answer is false/)
+  // Seen side by side with Instinct: hotel options for a trip two days away sat unanswered for five hours.
+  // Instinct came back to it ("Still thinking about Udaipur? Dec 2 is close"); Impulse's check said nothing
+  // was due "today or tomorrow".
+  for (const must of [/still waiting on their choice or their go-ahead, and it has a date in the next few days/, /Options you sent that they have not chosen from are an open item/, /Once only: if you have already come back to it and they have not answered, leave it/]) assert.match(INITIATIVE_RULE, must)
 })
 
 test('when the agent asks for something and files nothing, the reply itself is read and the wait is recorded', opts, async () => {
