@@ -309,3 +309,21 @@ test('their message that joins a wake begun by a finished task still gets its an
   assert.deepEqual(wa.transcript(PHONE), ['Yes, here! Three hotels found.'])
   m.done()
 })
+
+test('the second go is told what the first already did, so nothing is done twice', opts, async () => {
+  const u = await person()
+  const m = new ScriptedModel([{ calls: [{ name: 'set_language', input: { language: 'Hindi' } }, end] }, { calls: [say('Done, Hindi from now on.'), end] }])
+  await turn(u, 'Hindi mein baat karo', m)
+  assert.match(m.shown(1), /already did the following, and it took effect\. Do none of it again[^]*- set_language \{\\?"language\\?":\\?"Hindi\\?"\}/)
+  assert.deepEqual(wa.transcript(PHONE), ['Done, Hindi from now on.'])
+  m.done()
+})
+
+test('a voice note that already has its 🎧 and was acted on needs no second go', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.vn', kind: 'voice_note', text: '[voice note] make it two nights', ack: '🎧' })
+  const m = new ScriptedModel([{ calls: [{ name: 'start_task', input: { title: 'Two nights', instructions: 'Search again for two nights.', fast: true } }, end] }]).install()
+  await agentTurn(u.id)
+  assert.deepEqual(wa.transcript(PHONE), [])
+  m.done()
+})

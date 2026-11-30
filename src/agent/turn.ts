@@ -225,7 +225,14 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   }))].filter((l) => !l.includes('/s/') && !l.includes('/api/')).slice(0, 10)
   const gr = [...evs, ...lately].find((e) => e.kind === 'group_request')?.payload as { groupId: string; askedAt: string; groupName: string } | undefined
   const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
-  const tools = await allMainTools(user, state)
+  // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
+  const did: string[] = []
+  const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])
+  const tools = (await allMainTools(user, state)).map((tl) => QUIET.has(tl.name) ? tl : { ...tl, run: async (i: Record<string, unknown>) => {
+    const out = await tl.run(i)
+    did.push(`${tl.name} ${JSON.stringify(i).slice(0, 200)}`)
+    return out
+  } })
   const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
   const ownAddresses = new Set((await identities.forUser(userId)).filter((i) => i.channel === 'email').map((i) => bareEmail(i.externalId)))
   const reviewed = guardFor(async () => ({ userId, request: monitorRequest(evs, user.timeZone, await monitorBackground(userId, evs)), rules: (await memory.rules(userId)).map((r) => r.text) }))
@@ -251,11 +258,15 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // They wrote and nothing went back (not even a reaction): never leave them in silence. One more go, told so.
   // Their message may have joined a wake that began as something else (a finished task), so the wake's origin
   // doesn't matter here; what it started or sent the first time does, so the context is built afresh.
-  if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && evs.some((e) => e.kind === 'message')) {
+  const theirs = evs.filter((e) => e.kind === 'message')
+  // A voice note or file that already carries its 🎧 or 👀, and was acted on, has had its answer.
+  const acknowledged = did.length > 0 && theirs.every((e) => (e.payload as { ack?: string }).ack)
+  if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
     console.warn(`[turn] ${userId.slice(0, 8)} ended a wake holding their message without sending anything; running it again`)
     state.ended = false
     const first = r.usd
-    r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting. Check the open tasks below for anything you already started and do not start it again. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${await buildContext(user, evs, now)}`)
+    const done = did.length ? `\nIn that attempt you already did the following, and it took effect. Do none of it again; tell them what was done:\n${did.map((d) => `- ${d}`).join('\n')}\n` : ''
+    r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting.${done} Check the open tasks below for anything you already started and do not start it again. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${await buildContext(user, evs, now)}`)
     r = { ...r, usd: r.usd + first }
   }
   // A reply wake that sent nothing would leave the person hanging; say so plainly.

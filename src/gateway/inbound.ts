@@ -163,7 +163,10 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   const ack = e.kind === 'voice_note' ? '🎧' : e.kind === 'text' && e.attachments?.length ? '👀' : undefined
   // It answers the message that has just arrived, in its own chat, so it goes straight to the channel.
   const ackCh = ack && user.status === 'active' ? deps.channel(e.channel) : undefined
-  if (ack && ackCh) void ackCh.send(e.threadId, { kind: 'reaction', emoji: ack, target: e.id }).catch((err) => console.warn('[inbound] reaction', String(err).slice(0, 160)))
+  // Sent now, and noted on the message only if it landed (it runs alongside the transcription below).
+  const acked: Promise<boolean> = ack && ackCh
+    ? ackCh.send(e.threadId, { kind: 'reaction', emoji: ack, target: e.id }).then(() => true, (err) => (console.warn('[inbound] reaction', String(err).slice(0, 160)), false))
+    : Promise.resolve(false)
   if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
   // Voice notes are transcribed before the agent sees them (R2.5).
   const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
@@ -175,6 +178,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
       ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
       ...(e.profileName ? { profileName: e.profileName } : {}),
+      ...((await acked) ? { ack } : {}),
       threadId: e.threadId,
     },
     taskId: null,
@@ -202,6 +206,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     text: bodyOf(e),
     ...((e.kind === 'text' || e.kind === 'voice_note') && e.replyTo ? { replyTo: e.replyTo } : {}),
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
+    ...((await acked) ? { ack } : {}),
     ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
     ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
     ...(e.kind === 'reaction' ? { target: e.target } : {}),

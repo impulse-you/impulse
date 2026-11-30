@@ -77,7 +77,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     if (state.origin !== 'reply' || !state.channel) return state.origin === 'reply' ? none : ''
     const last = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'in' && m.channel === state.channel && (!target || m.providerId === target)).at(-1)
     if (!last?.providerId) return none
-    if (last.kind === 'voice_note' || (last.meta as { attachments?: unknown[] } | null)?.attachments?.length) return ' Their message already carries your reaction.'
+    if ((last.meta as { ack?: string } | null)?.ack) return ' Their message already carries your reaction.'
     const r = await send({ kind: 'reaction', emoji: '👍', target: last.providerId }).catch(() => undefined)
     return r?.sent ? ' 👍 is on their message.' : none
   }

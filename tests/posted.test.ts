@@ -46,6 +46,9 @@ test('a voice note gets 🎧 and a photo 👀 at once; a plain message gets no r
   await handleInbound({ ...base, id: 'wamid.t1', kind: 'text', text: 'What is the weather?' } as never, deps)
   await settle()
   assert.deepEqual(reactions(), [{ kind: 'reaction', emoji: '🎧', target: 'wamid.v1' }])
+  // The reaction is noted on the message once it has landed, so nothing later replaces it or doubts it.
+  const rows = await q<{ provider_id: string; ack: string | null }>(`SELECT provider_id, meta->>'ack' AS ack FROM messages WHERE direction = 'in' ORDER BY created_at`)
+  assert.deepEqual(rows.map((r) => [r.provider_id, r.ack]), [['wamid.v1', '🎧'], ['wamid.t1', null]])
 })
 
 test('starting a task puts 👍 on the message that asked for it', opts, async () => {
@@ -62,7 +65,7 @@ test('where no 👍 can go, the agent is told to say it is on it; a voice note k
   const onCall = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'call' }).find((t) => t.name === 'start_task')!
   assert.match(String(await onCall.run({ title: 'Find hotels', instructions: 'Find hotels in Udaipur.', fast: true })), /No reaction could be put on their message, so tell them in one line/)
   // A voice note already has its 🎧: a chat shows one reaction per message, so no 👍 replaces it.
-  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.vn', replyTo: null, kind: 'voice_note', body: '[voice note] find me a hotel', meta: {}, taskId: null })
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.vn', replyTo: null, kind: 'voice_note', body: '[voice note] find me a hotel', meta: { ack: '🎧' }, taskId: null })
   const byVoice = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
   assert.match(String(await byVoice.run({ title: 'Find hotels', instructions: 'Find hotels in Udaipur.', fast: true })), /already carries your reaction/)
   // Work that first needs an answer from them gets a question, not a 👍.
