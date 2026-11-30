@@ -67,6 +67,12 @@ async function fileName(userId: string, id: string): Promise<{ name?: string }> 
 }
 
 export function mainTools(user: User, state: TurnState): Tool[] {
+  /** 👍 on their latest message when work starts or resumes for it (only in reply to them). */
+  const thumbsUp = async (target?: string) => {
+    if (state.origin !== 'reply' || !state.channel) return
+    const id = target ?? (await messages.lastInboundProviderId(user.id, state.channel))
+    if (id) await send({ kind: 'reaction', emoji: '👍', target: id }).catch(() => {})
+  }
   const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
@@ -214,10 +220,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
         // 👍 on the message that asked for it: they see at once that it is under way, without another message.
-        if (state.origin === 'reply' && state.channel) {
-          const target = str(i.reply_to) ?? (await messages.lastInboundProviderId(user.id, state.channel))
-          if (target) await send({ kind: 'reaction', emoji: '👍', target }).catch(() => {})
-        }
+        await thumbsUp(str(i.reply_to))
         if (i.needs_from_person) {
           await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })
           return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`
@@ -236,6 +239,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (t.status !== 'waiting_on_user') return `Task is ${t.status}, not waiting.`
         await tasks.update(t.id, { status: 'running', waitingFor: null })
         await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
+        await thumbsUp()
         return 'Resumed.'
       },
     },

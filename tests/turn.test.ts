@@ -244,7 +244,7 @@ test('when the model refuses or runs out of room on a reply, the person still he
 test('a retry after an error is told so, so it does not repeat itself', opts, async () => {
   const u = await person()
   await handleInbound(text('order wafers'), deps)
-  const m = new ScriptedModel([{ calls: [end] }]).install()
+  const m = new ScriptedModel([{ calls: [end] }, { calls: [end] }]).install()
   await agentTurn(u.id, new Date(), runAgent, 2)
   assert.match(m.shown(), /^## Note\nThis wake is a retry after an error\./)
 })
@@ -253,7 +253,7 @@ test('the language they ask for is stored and shown to the agent from then on', 
   const u = await person()
   await turn(u, 'Hindi mein baat karo', new ScriptedModel([{ calls: [{ name: 'set_language', input: { language: 'Hindi' } }] }, { calls: [say('Zaroor.'), end] }]))
   assert.equal((await users.byId(u.id))!.language, 'Hindi')
-  const m = new ScriptedModel([{ calls: [end] }])
+  const m = new ScriptedModel([{ calls: [end] }, { calls: [end] }])
   await turn(u, 'ok', m)
   assert.match(m.shown(), /Hindi/)
 })
@@ -273,4 +273,21 @@ test('the agent ends its turn as soon as it says so: later scripted calls are ne
   await agentTurn(u.id)
   assert.equal(m.requests.length, 1)
   assert.deepEqual(wa.transcript(PHONE), ['Hello!'])
+})
+
+test('a reply turn that ends without sending anything runs once more, so the person is never left in silence', opts, async () => {
+  const u = await person()
+  // Seen live: "Hey are you there?" arrived with a finished task, and the turn ended without a word.
+  const m = new ScriptedModel([{ calls: [end] }, { calls: [say('Yes, here! The shortlist is ready.'), end] }])
+  await turn(u, 'Hey are you there?', m)
+  assert.deepEqual(wa.transcript(PHONE), ['Yes, here! The shortlist is ready.'])
+  assert.match(m.shown(1), /ended without sending them anything/)
+  m.done()
+  // Work it began by itself may rightly say nothing: no second go.
+  wa.sent.length = 0
+  await events.add(u.id, 'initiative', {})
+  const quiet = new ScriptedModel([{ calls: [end] }])
+  await turn(u, undefined, quiet)
+  assert.deepEqual(wa.transcript(PHONE), [])
+  quiet.done()
 })
