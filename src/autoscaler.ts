@@ -194,6 +194,11 @@ export async function look(now = new Date()): Promise<Sight> {
  * One look, and a change if one is due. Returns what was done, for the log. It fails safe: if the work cannot
  * be read or the host refuses, nothing changes, and the people who run Impulse are told once a day.
  */
+/** Since when the copies running have differed from the copies asked for, as this copy of the app has seen it. */
+let apart: { since: number } | undefined
+/** For tests: forget any mismatch seen so far. */
+export const forgetMismatch = () => void (apart = undefined)
+
 export async function scaleOnce(host: Host = railway, now = new Date(), k = knobs()): Promise<string> {
   const sight = await look(now)
   let [state] = await orm().select().from(scaling).where(eq(scaling.id, ROW))
@@ -219,7 +224,15 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
   // change; if it goes on too long, say so and carry on with what is there.
   if (sight.copies !== state!.target) {
     if (since < k.convergeMs) return `${state!.target} copies asked for, ${sight.copies} running; waiting for them`
-    void alert('scale:mismatch', `${state!.target} copies of the app were asked for, and ${sight.copies} are running, ${Math.round(since / 60_000)} minutes after the change. Check the host.`)
+    // Days after the last change, the count can still be off for a moment: during every deploy the old copy
+    // and the new one run side by side for some seconds. That is not a fault, and it raised this alert at each
+    // deploy ("1 asked for, 2 running, 3643 minutes after the change"). So it is the mismatch itself that has
+    // to last, not the time since the change.
+    apart ??= { since: now.getTime() }
+    const lasted = now.getTime() - apart.since
+    if (lasted >= k.convergeMs) void alert('scale:mismatch', `${state!.target} ${state!.target === 1 ? 'copy' : 'copies'} of the app ${state!.target === 1 ? 'was' : 'were'} asked for, and ${sight.copies} have been running for ${Math.round(lasted / 60_000)} minutes. Check the host.`)
+  } else {
+    apart = undefined
   }
   const d = decide(sight, state!, now, k)
   if (!d.reason) {

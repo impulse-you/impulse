@@ -51,7 +51,6 @@ export function InstallDialogs({ added }: { added?: boolean }) {
       <Dialog open={how} onOpenChange={setHow}>
         <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? `This page is open inside another app. Open it in ${ios ? 'Safari' : 'Chrome'} first: tap the menu here and choose "Open in ${ios ? 'Safari' : 'Chrome'}" or "Open in browser".` : undefined}>
           <InstallGuide steps={stepsFor(browser())} />
-          <p className="mt-4 text-sm leading-relaxed text-ink-soft">The first time you open it from the Home Screen, you may need to sign in once more.</p>
         </DialogContent>
       </Dialog>
       <Dialog open={after} onOpenChange={setAfter}>
