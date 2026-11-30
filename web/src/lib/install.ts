@@ -12,6 +12,8 @@ interface InstallPrompt extends Event {
 
 let offered: InstallPrompt | undefined
 let installed = false
+/** The phone has finished putting the app in place (it takes a few seconds after the dialog is accepted), so it can be opened. */
+let ready = false
 /** Whether Impulse is installed on this device, where the browser can say (Chrome on Android); undefined where it cannot (an iPhone). */
 let installedHere: boolean | undefined
 
@@ -41,6 +43,7 @@ export function watchInstall() {
   })
   window.addEventListener('appinstalled', () => {
     installed = true
+    ready = true
     offered = undefined
     changed()
   })
@@ -87,6 +90,8 @@ export interface InstallState {
   inApp: boolean
   /** Installed on this device, when the browser can tell (see lookForInstall). */
   installedHere?: boolean
+  /** Just installed, and in place: it can be opened now. */
+  ready: boolean
 }
 
 /**
@@ -115,9 +120,9 @@ export const onInstallRequest = (f: () => void) => (asks.add(f), () => void asks
 
 let snapshot: InstallState | undefined
 function state(): InstallState {
-  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ...(installedHere === undefined ? {} : { installedHere }) }
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready, ...(installedHere === undefined ? {} : { installedHere }) }
   // The same object while nothing changed, as useSyncExternalStore requires.
-  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere) snapshot = next
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready) snapshot = next
   return snapshot
 }
 
@@ -133,7 +138,22 @@ export async function askToInstall(): Promise<boolean> {
   const { outcome } = await p.userChoice
   // The browser allows one use per offer.
   offered = undefined
-  if (outcome === 'accepted') installed = true
+  if (outcome === 'accepted') {
+    installed = true
+    // The phone says when it is in place ('appinstalled'). If that word never comes, do not leave the person
+    // looking at a button that will not wake: after a while it is taken as done.
+    setTimeout(() => { if (!ready) { ready = true; changed() } }, 15_000)
+  }
   changed()
   return outcome === 'accepted'
+}
+
+/**
+ * A link that opens the installed app from the browser on Android. An ordinary link to our own pages stays
+ * in the browser; an Android "intent" link asks the phone to open the address with the app that handles it,
+ * which for our pages is the installed Impulse. If nothing takes it, the browser loads the same page instead.
+ */
+export function openAppLink(origin = location.origin, path = '/settings'): string {
+  const u = new URL(path, origin)
+  return `intent://${u.host}${u.pathname}#Intent;scheme=${u.protocol.replace(':', '')};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(u.href)};end`
 }

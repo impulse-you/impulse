@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { browser, insideAnotherApp, offerInMenu, platform, shouldOffer } from '../web/src/lib/install.ts'
+import { browser, insideAnotherApp, offerInMenu, openAppLink, platform, shouldOffer } from '../web/src/lib/install.ts'
 import { AFTER_INSTALL, stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
@@ -126,4 +126,11 @@ test('a swipe across the demo turns the step; a scroll does not', () => {
   assert.equal(swipeTurn(-30, 0), 0, 'too short to mean it')
   assert.equal(swipeTurn(-60, 70), 0, 'mostly up and down: the popup scrolls')
   assert.equal(swipeTurn(0, 0), 0)
+})
+
+test('"Open Impulse" after an Android install asks the phone for the app, and falls back to the page', () => {
+  const link = openAppLink('https://app.impulse.you')
+  // An ordinary link to our own pages stays in the browser; an intent link is handed to whatever app takes that address.
+  assert.equal(link, 'intent://app.impulse.you/settings#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=https%3A%2F%2Fapp.impulse.you%2Fsettings;end')
+  assert.match(openAppLink('http://localhost:3100', '/vault'), /^intent:\/\/localhost:3100\/vault#Intent;scheme=http;/)
 })
