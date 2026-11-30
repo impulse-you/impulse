@@ -168,6 +168,7 @@ Impulse is a proactive personal assistant, a concierge: it starts conversations 
 | R9.8 | Phones the user only for urgent things: on WhatsApp when they use it and allow it (Impulse asks once, in the chat), otherwise on their phone number | live | live: a reminder call placed to the owner on WhatsApp from the test number, 27 Nov 2026 (rang, spoke, took a request); `tests/calls.test.ts` (WhatsApp first, phone fallback, permission request once) |
 | R9.12 | Acts on learned habits before being asked: offers the usual at the right moment (book the 05:45 cab the evening before), asks by default, calls if time-critical and unanswered, acts alone only under a house rule | live | live: `scripts/habit-check.ts` (an offer scheduled for the evening before the flight); `src/memory/patterns.ts` |
 | R9.13 | A short, warm follow-up once something it helped with has happened (a flight landed, an appointment was today): once, at a reasonable hour | built | `INITIATIVE_RULE` item 3 in `src/worker.ts`; `tests/forms.test.ts` (prompt only, untested live) |
+| R9.14 | Comes back, once, to something still waiting on the person's choice when its date is a few days away (a hotel, a flight, a table), after a few hours of silence, naming the date and the one thing needed | live | live: the unprompted check with the real fast model on six made-up conversations (speaks for a trip two days away; quiet for one three weeks away, one already followed up, one declined, one booked, and small talk); `tests/followup.test.ts` |
 
 ## R10. Trusted people: agent to agent (Phase 3)
 
