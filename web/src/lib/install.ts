@@ -13,30 +13,17 @@ interface InstallPrompt extends Event {
 let offered: InstallPrompt | undefined
 let installed = false
 /**
- * After the install dialog is accepted, whether the app can be opened yet. Accepting it only starts the
- * install: the phone takes anything from a few seconds to a minute to put the app in place, and until then a
- * link meant for the app finds only browsers (seen: "Open Impulse" brought up a list of browsers to choose
- * from). So nothing is offered to open until the browser itself says the app is there. 'unknown' when it
- * cannot say, or has not said after a long wait: then the person is pointed to their list of apps instead.
+ * After the install dialog is accepted: 'waiting' while the phone puts the app in place, then 'done', when
+ * "Open Impulse" is offered. Done on the phone's word ('appinstalled'), on the browser confirming the app is
+ * there, or two seconds after accepting, whichever comes first. Waiting for the browser alone left "Finishing
+ * the install…" turning indefinitely on the owner's phone, whose Chrome never confirmed it (2026-12-01).
  */
-let installing: 'no' | 'waiting' | 'unknown' = 'no'
-let watch: ReturnType<typeof setInterval> | undefined
-function watchForIt(everyMs = 1500, forMs = 90_000) {
-  const can = typeof (navigator as Navigator & { getInstalledRelatedApps?: unknown }).getInstalledRelatedApps === 'function'
-  installing = can ? 'waiting' : 'unknown'
+let installing: 'no' | 'waiting' | 'done' = 'no'
+export const OPEN_AFTER_MS = 2000
+const installDone = () => {
+  if (installing !== 'waiting') return
+  installing = 'done'
   changed()
-  if (!can) return
-  const until = Date.now() + forMs
-  clearInterval(watch)
-  watch = setInterval(() => {
-    void lookForInstall().then(() => {
-      if (installedHere === true || Date.now() > until) {
-        clearInterval(watch)
-        if (installedHere !== true) installing = 'unknown'
-        changed()
-      }
-    })
-  }, everyMs)
 }
 /** Whether Impulse is installed on this device, where the browser can say (Chrome on Android); undefined where it cannot (an iPhone). */
 let installedHere: boolean | undefined
@@ -69,8 +56,7 @@ export function watchInstall() {
     installed = true
     offered = undefined
     changed()
-    // The phone's word that it is done: look at once, without waiting for the next turn of the watch.
-    void lookForInstall()
+    installDone()
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
   // Installed or removed while the page was in the background: look again when it comes back.
@@ -114,25 +100,23 @@ export interface InstallState {
   inApp: boolean
   /** Installed on this device, when the browser can tell (see lookForInstall). */
   installedHere?: boolean
-  /** Just installed, and the browser confirms it is in place: it can be opened now. */
+  /** Just installed, and it can be opened now. */
   ready: boolean
-  /** Just installed, but the browser cannot confirm it (or has not, after a long wait): open it from the list of apps. */
-  unsure: boolean
 }
 
 /**
  * Whether to offer "Add to Home Screen" here.
  * - Running from the home screen, or the phone says the app is installed: no.
- * - Android, and a computer: only when the browser can install it in one tap. That offer is withdrawn by the
- *   browser once the app is installed and made again when it is removed, so the option follows the phone
- *   without anything being remembered, and nobody is given steps to carry out by hand.
- * - iPhone and iPad: always, in the browser. Safari cannot tell a page whether its icon is on the home screen,
- *   so anything remembered about it goes stale the moment the icon is deleted (seen: the option never came
- *   back). Offering it to someone who already has the icon costs nothing.
+ * - Android, and a computer: only when the browser can install it in one tap. The browser withdraws that offer
+ *   once the app is installed and makes it again when it is removed, so nobody is given steps to follow by hand.
+ * - iPhone and iPad, in the browser: unless the account has been opened from the home screen lately
+ *   (`recently`, from the server). Safari cannot tell a page whether its icon is there, so this is all there is
+ *   to go by; it lapses when the app has not been opened from the home screen for a few days, which is how the
+ *   option comes back after the icon is deleted.
  */
-export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>): boolean {
+export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>, recently?: boolean): boolean {
   if (s.done || s.installedHere === true) return false
-  if (s.platform === 'ios') return true
+  if (s.platform === 'ios') return !recently
   return s.canPrompt
 }
 
@@ -149,9 +133,9 @@ export const onInstallRequest = (f: () => void) => (asks.add(f), () => void asks
 
 let snapshot: InstallState | undefined
 function state(): InstallState {
-  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready: installing !== 'no' && installedHere === true, unsure: installing === 'unknown' && installedHere !== true, ...(installedHere === undefined ? {} : { installedHere }) }
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready: installing === 'done' || (installing === 'waiting' && installedHere === true), ...(installedHere === undefined ? {} : { installedHere }) }
   // The same object while nothing changed, as useSyncExternalStore requires.
-  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready || snapshot.unsure !== next.unsure) snapshot = next
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready) snapshot = next
   return snapshot
 }
 
@@ -169,7 +153,8 @@ export async function askToInstall(): Promise<boolean> {
   offered = undefined
   if (outcome === 'accepted') {
     installed = true
-    watchForIt()
+    installing = 'waiting'
+    setTimeout(installDone, OPEN_AFTER_MS)
   }
   changed()
   return outcome === 'accepted'

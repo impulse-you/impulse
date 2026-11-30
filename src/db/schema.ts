@@ -141,7 +141,7 @@ export const users = pgTable("users", {
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
-	/** No longer used: whether to offer the home-screen app is decided by the phone, not remembered (see web/src/lib/install.ts). */
+	/** The last time Impulse was opened from their home screen (written at most hourly): an iPhone's browser stops offering to add it for a few days after (src/server.ts HOME_SCREEN_KEEP_MS). */
 	homeScreenAt: timestamp("home_screen_at", { precision: 3, mode: 'date' }),
 	/** When the evening pass (the night-before note, the Thursday weekend check-in) last looked at them. */
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),

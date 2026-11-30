@@ -2,16 +2,18 @@
 // Android installs the app in one tap, through the browser's own dialog, and is then offered "Open". An iPhone
 // or iPad has no such dialog, so it is shown a guided demo of doing it by hand (install-guide.tsx).
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/misc'
+import { api } from '@/lib/api'
 import { askToInstall, browser, onInstallRequest, openAppLink, requestInstall, shouldOffer, shouldOfferOpen, useInstall } from '@/lib/install'
 import { InstallGuide, stepsFor } from '@/components/install-guide'
 
 /** The option itself, first thing in Settings. */
-export function AddToHomeScreen() {
+export function AddToHomeScreen({ recently }: { recently?: boolean }) {
   const s = useInstall()
   // Already installed on this phone, and this is the browser: the same place offers to open the app instead.
   if (shouldOfferOpen(s)) {
@@ -23,7 +25,7 @@ export function AddToHomeScreen() {
       </Section>
     )
   }
-  if (!shouldOffer(s)) return null
+  if (!shouldOffer(s, recently)) return null
   return (
     <Section title="App">
       <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app, from its own icon.">
@@ -36,6 +38,13 @@ export function AddToHomeScreen() {
 /** The dialogs, mounted once for the whole workspace. */
 export function InstallDialogs() {
   const s = useInstall()
+  const qc = useQueryClient()
+  // Opened from the home screen: the account is told, each time, which is all an iPhone's browser has to go by
+  // later (see shouldOffer). The server keeps it for a few days after the last time.
+  useEffect(() => {
+    if (!s.done) return
+    void api('/me/home-screen', {}).then(() => qc.invalidateQueries({ queryKey: ['me'] })).catch(() => {})
+  }, [s.done, qc])
   const [how, setHow] = useState(false)
   const [after, setAfter] = useState(false)
   useEffect(() => onInstallRequest(async () => {
@@ -52,15 +61,11 @@ export function InstallDialogs() {
       </Dialog>
       <Dialog open={after} onOpenChange={setAfter}>
         <DialogContent
-          title={s.ready || s.unsure ? 'Impulse is installed' : 'Installing Impulse'}
-          description={s.ready ? 'It is on this phone now, with your other apps.' : s.unsure ? 'It is on this phone now. Open it from your apps.' : 'Your phone is putting it in place. This can take up to a minute.'}
+          title={s.ready ? 'Impulse is installed' : 'Installing Impulse'}
+          description={s.ready ? 'It is on this phone now, with your other apps.' : 'Your phone is putting it in place.'}
         >
-          {/* Open is offered only once the browser confirms the app is there: before that, a link meant for the
-              app finds only browsers and the phone asks which one to use. */}
           {s.ready ? (
             <Button asChild className="w-full"><a href={openAppLink()}>Open Impulse</a></Button>
-          ) : s.unsure ? (
-            <Button className="w-full" variant="outline" onClick={() => setAfter(false)}>Done</Button>
           ) : (
             <Button className="w-full" disabled aria-busy><Spinner /> Finishing the install…</Button>
           )}

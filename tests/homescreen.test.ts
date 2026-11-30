@@ -82,7 +82,7 @@ test('the guided demo is for iPhones, and follows the person\'s own browser ther
   }
 })
 
-test('the option follows the phone, with nothing remembered: Android by what its browser offers, an iPhone always', () => {
+test('the option follows the phone: Android by what its browser offers, an iPhone by recent use from the home screen', () => {
   const android = { done: false, canPrompt: false, platform: 'android' as const }
   const iphone = { done: false, canPrompt: false, platform: 'ios' as const }
   // Android installs in one tap, so "Add" is there exactly when the browser offers to install it: not once
@@ -92,9 +92,13 @@ test('the option follows the phone, with nothing remembered: Android by what its
   assert.equal(shouldOffer({ ...android, installedHere: false }), false, 'not installed, but this browser cannot install it')
   assert.equal(shouldOffer({ ...android, installedHere: true }), false, 'installed, though opened in the browser')
   assert.equal(shouldOffer({ ...android, installedHere: true, canPrompt: true }), false)
-  // Seen live: the icon was deleted from an iPhone and the option never came back, because the account
-  // remembered it as added and Safari cannot say otherwise. In the browser, an iPhone is always offered it.
+  // An iPhone cannot say whether the icon is there. The account knows when Impulse was last opened from the home
+  // screen; for a few days after, Safari does not offer it again. Seen live: remembered for good, the option
+  // never came back after the icon was deleted, so it lapses (the server decides; see page.test.ts).
   assert.equal(shouldOffer(iphone), true)
+  assert.equal(shouldOffer(iphone, false), true)
+  assert.equal(shouldOffer(iphone, true), false)
+  assert.equal(shouldOffer({ ...android, canPrompt: true }, true), true, 'Android goes by its browser, not by the account')
   // Running as the app: never. A computer: only when its browser can install it.
   assert.equal(shouldOffer({ ...iphone, done: true }), false)
   assert.equal(shouldOffer({ ...android, done: true, canPrompt: true }), false)
