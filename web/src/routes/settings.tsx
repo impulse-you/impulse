@@ -17,6 +17,7 @@ import { attempt, reason } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
+import { AddToHomeScreen } from '@/components/install'
 
 interface Connector {
   id: string
@@ -108,6 +109,7 @@ export function Settings() {
       {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
       <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
       {user.chatted ? null : <SayHi />}
+      <AddToHomeScreen />
 
       <Section title="Contact">
         <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
