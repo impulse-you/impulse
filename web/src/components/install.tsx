@@ -8,7 +8,8 @@ import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { askToInstall, browser, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
+import { askToInstall, browser, onInstallRequest, openAppLink, requestInstall, shouldOffer, useInstall } from '@/lib/install'
+import { Spinner } from '@/components/ui/misc'
 import { AFTER_INSTALL, InstallGuide, stepsFor } from '@/components/install-guide'
 
 /** The option itself, first thing in Settings. */
@@ -33,6 +34,7 @@ export function InstallDialogs({ added }: { added?: boolean }) {
   const qc = useQueryClient()
   const [how, setHow] = useState(false)
   const [after, setAfter] = useState(false)
+  const [showHow, setShowHow] = useState(false)
   // Running from the home screen now, or the install dialog was just accepted: remembered on the account, which
   // is all an iPhone's browser has to go by later.
   useEffect(() => {
@@ -53,9 +55,22 @@ export function InstallDialogs({ added }: { added?: boolean }) {
           <InstallGuide steps={stepsFor(browser())} />
         </DialogContent>
       </Dialog>
-      <Dialog open={after} onOpenChange={setAfter}>
-        <DialogContent title="Impulse is installed" description="If its icon is not on your Home screen yet, here is how to put it there.">
-          <InstallGuide steps={AFTER_INSTALL} />
+      <Dialog open={after} onOpenChange={(open) => { setAfter(open); if (!open) setShowHow(false) }}>
+        <DialogContent title={s.ready ? 'Impulse is installed' : 'Installing Impulse'} description={s.ready ? 'It is on this phone now, with your other apps.' : 'Your phone is putting it in place. This takes a few seconds.'}>
+          {/* The phone needs a few seconds to put the app in place; until it says so, there is nothing to open. */}
+          {s.ready ? (
+            <Button asChild className="w-full"><a href={openAppLink()}>Open Impulse</a></Button>
+          ) : (
+            <Button className="w-full" disabled aria-busy><Spinner /> Finishing the install…</Button>
+          )}
+          {showHow ? (
+            <div className="mt-6"><InstallGuide steps={AFTER_INSTALL} /></div>
+          ) : (
+            <p className="mt-4 text-sm leading-relaxed text-ink-soft">
+              Not on your Home screen? Some phones put new apps only in the list of all apps.{' '}
+              <button type="button" className="inline-flex min-h-6 items-center underline underline-offset-4" onClick={() => setShowHow(true)}>See how to put it there</button>
+            </p>
+          )}
         </DialogContent>
       </Dialog>
     </>
