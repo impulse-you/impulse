@@ -400,7 +400,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'finish',
-      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why.',
+      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why. success is true when you bring back something they can use, even if part is missing or unchecked (say which part); false only when you come back with nothing they asked for, or the thing they wanted done did not happen.',
       input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
       async run(i) {
         const result = String(i.result)
@@ -417,7 +417,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           const v = await decide<{ supported: boolean; missing: string }>({
             userId: user.id,
             purpose: 'did_it_happen',
-            system: 'You check an assistant\'s claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.',
+            system: 'You check an assistant\'s claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done. If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.',
             input: `Claim:\n${result}\n\nCurrent page:\n${seen}`,
             schema: { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
           })
