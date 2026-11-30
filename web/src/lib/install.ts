@@ -41,6 +41,20 @@ export function platform(ua = navigator.userAgent, touchPoints = navigator.maxTo
   return 'other'
 }
 
+/**
+ * Which browser's own steps to show. Safari moved Share behind a "more" button in iOS 26; Chrome on iPhone
+ * keeps it in the address bar; other iPhone browsers have it somewhere in their menu.
+ */
+export type Browser = 'safari26' | 'safari' | 'chrome-ios' | 'other-ios' | 'android'
+export function browser(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): Browser {
+  if (platform(ua, touchPoints) !== 'ios') return 'android'
+  if (/CriOS/i.test(ua)) return 'chrome-ios'
+  if (/FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave/i.test(ua)) return 'other-ios'
+  // Safari reports its own version; the system version in the same string stopped moving at 18.
+  const v = Number(ua.match(/Version\/(\d+)/)?.[1] ?? 0)
+  return v >= 26 ? 'safari26' : 'safari'
+}
+
 /** A browser inside another app (WhatsApp, Instagram, Gmail) cannot add to the home screen: the page has to be opened in the phone's own browser first. */
 export const insideAnotherApp = (ua = navigator.userAgent) => /\b(WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|GSA\/|Snapchat|LinkedInApp|; wv\))/i.test(ua)
 

@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { insideAnotherApp, platform } from '../web/src/lib/install.ts'
+import { browser, insideAnotherApp, platform } from '../web/src/lib/install.ts'
+import { stepsFor } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -55,4 +56,28 @@ test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and
   assert.equal(insideAnotherApp('Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/142.0.0.0 Mobile Safari/537.36'), true)
   assert.equal(insideAnotherApp(iphone), false)
   assert.equal(insideAnotherApp(android), false)
+})
+
+test('the guided demo follows the person\'s own browser', () => {
+  const base = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  assert.equal(browser(`${base} Version/26.1 Mobile/15E148 Safari/604.1`, 5), 'safari26')
+  assert.equal(browser(`${base} Version/18.5 Mobile/15E148 Safari/604.1`, 5), 'safari')
+  assert.equal(browser(`${base} CriOS/142.0.7444.59 Mobile/15E148 Safari/604.1`, 5), 'chrome-ios')
+  assert.equal(browser(`${base} FxiOS/144.0 Mobile/15E148 Safari/605.1.15`, 5), 'other-ios')
+  assert.equal(browser('Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0', 5), 'android')
+  // Safari on iOS 26 hides Share behind a "more" button; older Safari has it in the bottom bar.
+  assert.deepEqual(stepsFor('safari26').map((s) => s.scene), ['safari26', 'safari26-menu', 'sheet', 'confirm26', 'home'])
+  assert.match(stepsFor('safari26')[0]!.text, /More button \(three dots\) beside the address bar/)
+  assert.match(stepsFor('safari26')[3]!.text, /Leave "Open as Web App" on/)
+  assert.deepEqual(stepsFor('safari').map((s) => s.scene), ['safari', 'sheet', 'confirm', 'home'])
+  assert.match(stepsFor('safari')[0]!.text, /Share, in the middle of the bar at the bottom/)
+  assert.match(stepsFor('chrome-ios')[0]!.text, /Share, at the end of the address bar/)
+  assert.deepEqual(stepsFor('android').map((s) => s.scene), ['android-bar', 'android-menu', 'android-confirm', 'home'])
+  // Every flow ends on the home screen, and the thing to tap is named in the words of each step.
+  for (const b of ['safari26', 'safari', 'chrome-ios', 'other-ios', 'android'] as const) {
+    const steps = stepsFor(b)
+    assert.equal(steps.at(-1)!.scene, 'home', b)
+    for (const s of steps) if (s.strong) assert.ok(s.text.includes(s.strong), `${b}: "${s.strong}" is in "${s.text}"`)
+    assert.ok(steps.some((s) => /Add to Home [Ss]creen/.test(s.text)), b)
+  }
 })
