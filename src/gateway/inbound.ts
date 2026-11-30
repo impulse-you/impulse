@@ -32,12 +32,51 @@ export interface InboundDeps {
   group?: (e: Inbound) => Promise<void>
   /** Hands an arriving call to the voice bridge. */
   call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
+  /** The reaction to put on a text the moment it arrives, or '' for none (see `glance`). */
+  glance?: (user: User, said: string, before: string | undefined) => Promise<string>
+}
+
+const GLANCES = ['', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
+export const GLANCE_RULE = `You are the first glance a personal assistant gives a message from the person they work for, the moment it lands and before any reply is written. Choose the one reaction a thoughtful human assistant would tap on it at once, or none.
+
+React when the message hands them something to act on or settles something:
+- 👍 They ask for something to be done, add to or change something already asked for, or send what they were asked for (a code, an address, a detail, a choice). Also a yes, an approval, a go-ahead.
+- 👋 A hello that opens a conversation.
+- 🔑 It is about signing in to an account, a login or a password.
+- 🙏 or ❤️ Thanks or praise.
+- 🎉 Good news of theirs. 😂 A joke.
+
+No reaction (an empty string) when a reaction would add nothing or could grate:
+- A plain question that will simply be answered in a moment ("what's the weather?", "are you there?", "how long will it take?").
+- A bare acknowledgement that ends an exchange ("ok", "fine", "hmm").
+- Anything sad, worried, angry or critical, a complaint, a correction of a mistake, bad news, health or money trouble: words are needed there, never an emoji.
+- Anything you are unsure about.
+
+You are given what the assistant last said (it may be empty) and then their message. Reply with the reaction only.`
+
+/**
+ * The instant reaction on a text: a quick look by the fast model, in about a second, so the person sees their
+ * message was taken in long before the full reply or the work is ready (the main agent's own 👍 came 4 to 25
+ * seconds later in a live run). Most questions get none: the reply itself is the answer.
+ */
+export async function glance(user: User, said: string, before: string | undefined): Promise<string> {
+  if (process.env.IMPULSE_GLANCE === '0') return ''
+  const { decide } = await import('../agent/claude.ts')
+  const out = await decide<{ reaction: string }>({
+    userId: user.id,
+    purpose: 'glance',
+    system: GLANCE_RULE,
+    input: `The assistant last said: ${before ? before.slice(-400) : '(nothing yet)'}\n\nTheir message: ${said.slice(0, 600)}`,
+    schema: { type: 'object', properties: { reaction: { type: 'string', enum: [...GLANCES] } }, required: ['reaction'], additionalProperties: false },
+  })
+  return (GLANCES as readonly string[]).includes(out.reaction) ? out.reaction : ''
 }
 
 const live: InboundDeps = {
   channel: (k) => channels().get(k),
   group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
   call: async (e, user) => (await import('../voice/wire.ts')).whatsappCall(e.callId, e.sdp, user),
+  glance,
 }
 
 function bodyOf(e: Inbound): string | null {
@@ -183,6 +222,18 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     },
     taskId: null,
   })
+  // A text gets its reaction at first glance, without waiting for the reply to be thought through. It is
+  // noted on the message once it has landed, so nothing later replaces it or counts the message as unseen.
+  if (e.kind === 'text' && !e.attachments?.length && e.text.trim() && user.status === 'active' && deps.glance) {
+    const to = deps.channel(e.channel)
+    const { id: providerId, threadId, text: said } = e
+    const before = (await messages.recent(user.id, 4)).filter((m) => m.direction === 'out' && m.kind === 'text').at(-1)?.body ?? undefined
+    if (to) void deps.glance(user, said, before).then(async (emoji) => {
+      if (!emoji) return
+      await to.send(threadId, { kind: 'reaction', emoji, target: providerId })
+      await messages.ack(user!.id, providerId, emoji)
+    }).catch((err) => console.warn('[inbound] glance', String(err).slice(0, 160)))
+  }
   await users.touch(user.id, 'user')
   if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })

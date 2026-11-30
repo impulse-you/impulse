@@ -183,6 +183,14 @@ export const messages = {
   async hasNoticeToday(userId: string, notice: string, until: Date): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`, gte(t.messages.createdAt, new Date(until.getTime() - 24 * 3600_000)))).limit(1))
   },
+  /** Notes the reaction Impulse put on one of the person's messages, once it has landed. */
+  async ack(userId: string, providerId: string, emoji: string): Promise<void> {
+    await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ ack: emoji })}::jsonb` }).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in')))
+  },
+  /** Whether one of the person's messages already carries a reaction from Impulse. */
+  async acked(userId: string, providerId: string): Promise<boolean> {
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in'), sql`${t.messages.meta}->>'ack' IS NOT NULL`)).limit(1))
+  },
   /** When a notice of this kind last went to the person (e.g. a progress line from any of their tasks). */
   async lastNoticeAt(userId: string, notice: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`)).orderBy(desc(t.messages.createdAt)).limit(1))?.at

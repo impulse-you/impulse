@@ -14,7 +14,7 @@ import { wipe } from '../helpers/testdb.ts'
 import { Sandbox } from 'e2b'
 import { FakeChannel } from '../../src/gateway/fake.ts'
 import { setChannels } from '../../src/gateway/channels.ts'
-import { handleInbound } from '../../src/gateway/inbound.ts'
+import { glance, handleInbound } from '../../src/gateway/inbound.ts'
 import { identities, jobs, users } from '../../src/db/repo.ts'
 import { closeDb, q } from '../../src/db/pool.ts'
 import { runJob } from '../../src/worker.ts'
@@ -28,6 +28,7 @@ import { LocalKek, setKek } from '../../src/vault/kms.ts'
 process.env.IMPULSE_TYPING_DELAY ??= '0'
 process.env.IMPULSE_DEBOUNCE_MS ??= '0'
 process.env.IMPULSE_LIMITS ??= '0'
+process.env.IMPULSE_GLANCE = '1' // the first-glance reaction is part of what is checked
 const PHONE = '+919800000199'
 const wa = new FakeChannel('whatsapp')
 const apiKey = process.env.E2B_API_KEY!
@@ -53,7 +54,7 @@ setBrowserFactory(async (userId, keepCountry) => {
 let n = 0
 async function say(text: string) {
   console.log(`  [${at()}] person: ${text}`)
-  await handleInbound({ id: `htl${++n}`, channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date(), kind: 'text', text }, { channel: () => wa })
+  await handleInbound({ id: `htl${++n}`, channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date(), kind: 'text', text }, { channel: () => wa, glance })
 }
 
 // Work runs side by side, as in production: a search keeps going while the next message is answered.

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { handleInbound } from '../src/gateway/inbound.ts'
-import { events, identities, jobs, memory, users } from '../src/db/repo.ts'
+import { events, identities, jobs, memory, messages, users } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { agentTurn, monitorRequest } from '../src/agent/turn.ts'
 import { runAgent } from '../src/agent/claude.ts'
@@ -322,6 +322,17 @@ test('the second go is told what the first already did, so nothing is done twice
 test('a voice note that already has its 🎧 and was acted on needs no second go', opts, async () => {
   const u = await person()
   await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.vn', kind: 'voice_note', text: '[voice note] make it two nights', ack: '🎧' })
+  const m = new ScriptedModel([{ calls: [{ name: 'start_task', input: { title: 'Two nights', instructions: 'Search again for two nights.', fast: true } }, end] }]).install()
+  await agentTurn(u.id)
+  assert.deepEqual(wa.transcript(PHONE), [])
+  m.done()
+})
+
+test('a request that got its first-glance reaction and was acted on needs no second go', opts, async () => {
+  const u = await person()
+  await handleInbound(text('Make it two nights'), deps)
+  const [row] = await q<{ provider_id: string }>(`SELECT provider_id FROM messages WHERE direction = 'in' ORDER BY created_at DESC LIMIT 1`)
+  await messages.ack(u.id, row!.provider_id, '👍')
   const m = new ScriptedModel([{ calls: [{ name: 'start_task', input: { title: 'Two nights', instructions: 'Search again for two nights.', fast: true } }, end] }]).install()
   await agentTurn(u.id)
   assert.deepEqual(wa.transcript(PHONE), [])

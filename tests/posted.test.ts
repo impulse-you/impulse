@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { identities, messages, tasks, users } from '../src/db/repo.ts'
-import { handleInbound } from '../src/gateway/inbound.ts'
+import { GLANCE_RULE, handleInbound } from '../src/gateway/inbound.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
@@ -49,6 +49,42 @@ test('a voice note gets 🎧 and a photo 👀 at once; a plain message gets no r
   // The reaction is noted on the message once it has landed, so nothing later replaces it or doubts it.
   const rows = await q<{ provider_id: string; ack: string | null }>(`SELECT provider_id, meta->>'ack' AS ack FROM messages WHERE direction = 'in' ORDER BY created_at`)
   assert.deepEqual(rows.map((r) => [r.provider_id, r.ack]), [['wamid.v1', '🎧'], ['wamid.t1', null]])
+})
+
+test('a text gets its reaction at first glance, noted on the message once it has landed; a question gets none', opts, async () => {
+  const u = await person()
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'out', providerId: 'o0', replyTo: null, kind: 'text', body: 'Shall I book the 8pm table?', meta: {}, taskId: null })
+  const base = { channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date() }
+  const looked: Array<[string, string | undefined]> = []
+  const glance = async (_u: unknown, said: string, before: string | undefined) => (looked.push([said, before]), /weather/.test(said) ? '' : '👍')
+  await handleInbound({ ...base, id: 'wamid.g1', kind: 'text', text: 'Yes, book it' } as never, { ...deps, glance })
+  await handleInbound({ ...base, id: 'wamid.g2', kind: 'text', text: 'What is the weather?' } as never, { ...deps, glance })
+  // A voice note keeps its 🎧 and is not looked at twice.
+  await handleInbound({ ...base, id: 'wamid.g3', kind: 'voice_note', audio: { url: 'http://127.0.0.1:9/none', mime: 'audio/ogg' } } as never, { ...deps, glance })
+  await settle()
+  assert.deepEqual(looked, [['Yes, book it', 'Shall I book the 8pm table?'], ['What is the weather?', 'Shall I book the 8pm table?']], 'it sees what Impulse last said, so a bare yes makes sense')
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]).sort(), [['👍', 'wamid.g1'], ['🎧', 'wamid.g3']].sort())
+  assert.equal(await messages.acked(u.id, 'wamid.g1'), true)
+  assert.equal(await messages.acked(u.id, 'wamid.g2'), false)
+  // The 👍 for starting work does not replace it.
+  const start = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
+  wa.sent.length = 0
+  await handleInbound({ ...base, id: 'wamid.g4', kind: 'text', text: 'Can you sign in to my MakeMyTrip account?' } as never, { ...deps, glance: async () => '🔑' })
+  await settle()
+  assert.match(String(await start.run({ title: 'Sign in to MakeMyTrip', instructions: 'Sign in.', fast: true })), /already carries your reaction/)
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['🔑', 'wamid.g4']])
+  // Nor does the agent's own react: one reaction per message, and the turn still counts as having answered.
+  const state = { ended: false, sent: 0, origin: 'reply' as const, channel: 'whatsapp' }
+  await mainTools(u, state).find((t) => t.name === 'react')!.run({ message_id: 'wamid.g4', emoji: '👍' })
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['🔑', 'wamid.g4']])
+  assert.equal(state.sent, 1)
+  // Someone on the waitlist is not Impulse's to react to yet.
+  await users.update(u.id, { status: 'waitlist' })
+  wa.sent.length = 0
+  await handleInbound({ ...base, id: 'wamid.g5', kind: 'text', text: 'Hello' } as never, { ...deps, glance: async () => '👋' })
+  await settle()
+  assert.deepEqual(reactions(), [])
+  for (const must of [/A plain question that will simply be answered in a moment/, /Anything sad, worried, angry or critical/, /Anything you are unsure about/]) assert.match(GLANCE_RULE, must)
 })
 
 test('starting a task puts 👍 on the message that asked for it', opts, async () => {
