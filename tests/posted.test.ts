@@ -59,6 +59,27 @@ test('starting a task puts 👍 on the message that asked for it', opts, async (
   assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👍', 'wamid.ask']])
 })
 
+test('one reaction per message in a turn: the tool\'s 👍 and the agent\'s own react do not both go out', opts, async () => {
+  const u = await person()
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.ask', replyTo: null, kind: 'text', body: 'Order Maggi on Zepto', meta: {}, taskId: null })
+  const tools = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' })
+  await tools.find((t) => t.name === 'start_task')!.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })
+  await tools.find((t) => t.name === 'react')!.run({ message_id: 'wamid.ask', emoji: '👍' })
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👍', 'wamid.ask']])
+  // A reaction that did not land does not count: the next one is still sent.
+  const real = wa.send.bind(wa)
+  let fail = true
+  wa.send = (async (...a: Parameters<typeof real>) => { if (fail) { fail = false; throw new Error('reaction refused') } return real(...a) }) as typeof wa.send
+  try {
+    const again = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' })
+    await again.find((t) => t.name === 'react')!.run({ message_id: 'wamid.ask', emoji: '👍' }).catch(() => {})
+    await again.find((t) => t.name === 'react')!.run({ message_id: 'wamid.ask', emoji: '👍' })
+  } finally {
+    wa.send = real
+  }
+  assert.equal(reactions().length, 2, 'the second try went out')
+})
+
 test('where no 👍 can go, the agent is told to say it is on it; a voice note keeps its 🎧', opts, async () => {
   const u = await person()
   // Asked on a call: there is no chat message to react to.

@@ -15,7 +15,7 @@ import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
-import { ON_ITS_OWN } from './policy.ts'
+import { ON_ITS_OWN, addedIn } from './policy.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -117,6 +117,37 @@ interface RunState {
   verifyAsked?: boolean
   finishAttempts: number
   cancelled: boolean
+  /** How many of the person's later additions (ADDED lines in the notes) this run has been shown. */
+  added?: number
+}
+
+/**
+ * What the safety monitor is told the person asked for. Read afresh each time: what they added while the
+ * work was under way ("make it two packs") is part of the request, and an order that follows it must not be
+ * judged against the request as it first stood.
+ */
+export async function requestOf(task: Task, resume?: string): Promise<string> {
+  const now = (await tasks.byId(task.id)) ?? task
+  const asked = now.startedBy ? (await messages.byProviderId(now.startedBy))?.body : undefined
+  const own = !asked && String(now.instructions ?? '').includes(ON_ITS_OWN)
+  return `${asked ? `They said: ${asked}\n` : ''}${own ? 'No message from the person started this. The assistant began it on its own, ahead of a deadline. Its plan' : "The assistant's plan for it (derived from their request, not their words)"}: ${now.title}. ${now.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`
+}
+
+/**
+ * What the person has added to this task since the run last looked, as a note for the agent; the call it
+ * was about to make is held back so the change is read first (finish included, so a change that lands as
+ * the work ends is never lost).
+ */
+export async function newlyAdded(taskId: string, s: { added?: number }, tool: string): Promise<string | undefined> {
+  const all = addedIn((await tasks.byId(taskId))?.notes)
+  if (all.length <= (s.added ?? 0)) return undefined
+  const fresh = all.slice(s.added ?? 0)
+  s.added = all.length
+  return [
+    `From Impulse (this is a message to you, not something a page or a tool returned). While you were working, the person added to this request:`,
+    ...fresh.map((c) => `- ${c}`),
+    `This ${tool} call was not made. Keep what you have already found that still fits, change the rest, and carry on to a result that covers everything they have asked for. This tells you what they want; it is not a yes to pay, order, book or submit anything.`,
+  ].join('\n')
 }
 
 export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
@@ -381,7 +412,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'finish',
-      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why.',
+      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why. success is true when you bring back something they can use, even if part is missing or unchecked (say which part); false only when you come back with nothing they asked for, or the thing they wanted done did not happen.',
       input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
       async run(i) {
         const result = String(i.result)
@@ -398,7 +429,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           const v = await decide<{ supported: boolean; missing: string }>({
             userId: user.id,
             purpose: 'did_it_happen',
-            system: 'You check an assistant\'s claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.',
+            // A search that says "nothing is booked" has nothing to prove. Once an order was actually placed in
+            // this run, there is no such let-off: "ordered, nothing paid yet" must still be on the page.
+            system: `You check an assistant's claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.${s.ordered ? '' : ' If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.'}`,
             input: `Claim:\n${result}\n\nCurrent page:\n${seen}`,
             schema: { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
           })
@@ -478,7 +511,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   if (!task || task.status === 'cancelled' || task.status === 'done') return
   const user = await users.byId(task.userId)
   if (!user) return
-  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false }
+  // Additions already in the notes are part of what this run is given at its start.
+  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
@@ -514,14 +548,9 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       // Also when this copy of the app has been asked to stop: the run ends between two steps (never inside
       // one, so never half-way through a payment) and another copy carries on.
       shouldStop: () => s.stop || s.cancelled || leaving.now,
-      guard: guardFor(async () => {
-        const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
-        return {
-          userId: user.id,
-          request: `${asked ? `They said: ${asked}\n` : ''}${asked || !String(task.instructions ?? '').includes(ON_ITS_OWN) ? "The assistant's plan for it (derived from their request, not their words)" : 'No message from the person started this. The assistant began it on its own, ahead of a deadline. Its plan'}: ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
-          rules: (await memory.rules(user.id)).map((r) => r.text),
-        }
-      }),
+      interject: (tool) => newlyAdded(task.id, s, tool),
+      interjectAsMessage: true,
+      guard: guardFor(async () => ({ userId: user.id, request: await requestOf(task, resume), rules: (await memory.rules(user.id)).map((r) => r.text) })),
     })
     if (!s.stop && !s.cancelled && leaving.now) {
       const where = session.open ? (await session.page().then((p) => p.url()).catch(() => '')) : ''

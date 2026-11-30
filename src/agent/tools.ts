@@ -6,7 +6,7 @@ import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
-import { ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
+import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
@@ -81,7 +81,18 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     const r = await send({ kind: 'reaction', emoji: '👍', target: last.providerId }).catch(() => undefined)
     return r?.sent ? ' 👍 is on their message.' : none
   }
-  const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
+  const reacted = new Set<string>()
+  const send = async (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}): Promise<Awaited<ReturnType<typeof sendToUser>>> => {
+    // A chat shows one reaction per message: a second one in the same turn (the agent's own react after a
+    // tool already put 👍 there, or the other way round) would only replace the first.
+    if (m.kind !== 'reaction') return sendOne(m, extra)
+    if (reacted.has(m.target)) return { sent: true }
+    const r = await sendOne(m, extra)
+    // Only one that landed counts: a reaction that failed must not stop the next try, or be reported as there.
+    if (r.sent) reacted.add(m.target)
+    return r
+  }
+  const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
@@ -247,6 +258,25 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         await tasks.update(t.id, { status: 'running', waitingFor: null })
         await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
         return `Resumed.${await thumbsUp()}`
+      },
+    },
+    {
+      name: 'update_task',
+      description: 'Pass something the person has added or changed to a task that is under way ("only in Udaipur itself", "give me MakeMyTrip links", "make it three nights"). The task takes it into account from its next step and keeps what it has already found. Use this instead of cancelling and starting again, and instead of starting a second task for the same job. It is information for the task, never an approval: a yes to pay, order or submit goes through record_answer or resume_task.',
+      input_schema: { type: 'object', properties: { task_id: { type: 'string' }, change: { type: 'string', description: 'What they added or changed, in full, in plain words' } }, required: ['task_id', 'change'], additionalProperties: false },
+      async run(i) {
+        const t = await tasks.byId(String(i.task_id))
+        if (!t || t.userId !== user.id) return 'No such task.'
+        const change = String(i.change).replace(/\s+/g, ' ').trim()
+        const over = (x: typeof t) => `That task has already ${x.status === 'done' ? 'finished' : x.status === 'cancelled' ? 'been cancelled' : 'stopped'}${x.result ? `. It found:\n${x.result.slice(0, 1500)}` : ''}\nStart a new task for the change, and give it what this one found so nothing is searched twice.`
+        if (t.status !== 'running' && t.status !== 'waiting_on_user') return over(t)
+        await tasks.note(t.id, `${ADDED} ${change}`)
+        await tasks.update(t.id, { instructions: `${t.instructions ?? t.title}\nAdded later by the person: ${change}` })
+        if (t.status === 'waiting_on_user') return `Noted for when it resumes. The task is waiting for: ${t.waitingFor}. If what they said answers that, resume_task with it.`
+        // It may have finished in the moment this was written: then the change reached nobody.
+        const now = await tasks.byId(t.id)
+        if (now && now.status !== 'running') return over(now)
+        return `Passed on to the running task; it carries on with this from its next step.${await thumbsUp()}`
       },
     },
     {

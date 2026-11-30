@@ -5,7 +5,7 @@
 import { callText, recentCalls } from '../voice/history.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
-import { localDay } from './policy.ts'
+import { ADDED, localDay } from './policy.ts'
 import { contacts } from '../people/people.ts'
 
 function localTime(d: Date, tz: string): string {
@@ -84,7 +84,8 @@ const ago = (then: Date, now: Date) => {
 
 /** What a task last recorded about its own progress, for whoever answers the person. */
 export function progressOf(notes: string | null | undefined): string {
-  const last = (notes ?? '').trim().split('\n').filter(Boolean).slice(-2).join(' / ')
+  // What the person added is part of the request, not progress.
+  const last = (notes ?? '').trim().split('\n').filter((l) => l && !l.startsWith(ADDED)).slice(-2).join(' / ')
   return last ? `latest progress note: ${last.length > 500 ? `…${last.slice(-500)}` : last}` : 'no progress recorded yet'
 }
 
