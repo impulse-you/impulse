@@ -1,7 +1,9 @@
 // "Add to Home Screen" in Settings. On Android one tap opens the browser's own install dialog; on an iPhone or
 // iPad, and on Android browsers without that dialog, it shows the two taps to do it by hand. Not shown once
 // Impulse is running from the home screen, nor on a computer that has nothing to offer.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
 import { EllipsisVertical, PlusSquare, Share, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
@@ -17,10 +19,17 @@ function Step({ n, icon, children }: { n: number; icon: React.ReactNode; childre
   )
 }
 
-export function AddToHomeScreen() {
+export function AddToHomeScreen({ added }: { added?: boolean }) {
   const s = useInstall()
+  const qc = useQueryClient()
   const [how, setHow] = useState(false)
-  if (s.done) return null
+  // Once it is on their home screen (running from there now, or the install dialog was just accepted), that is
+  // remembered for the person, so the offer is gone in the browser too and on their next visit.
+  useEffect(() => {
+    if (!s.done || added) return
+    void api('/me/home-screen', {}).then(() => qc.invalidateQueries({ queryKey: ['me'] })).catch(() => {})
+  }, [s.done, added, qc])
+  if (s.done || added) return null
   // A computer gets the option only when its browser can install the app; a phone always does.
   if (s.platform === 'other' && !s.canPrompt) return null
   const ios = s.platform === 'ios'

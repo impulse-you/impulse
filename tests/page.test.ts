@@ -221,3 +221,19 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
     for (const [k, v] of [['WHATSAPP_DISPLAY_NUMBER', env.w], ['TELEGRAM_BOT_USERNAME', env.t], ['LINQ_NUMBER', env.l]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v
   }
 })
+
+test('once Impulse is on their home screen, that is remembered, so the offer to add it is not shown again', opts, async () => {
+  const { u, cookie } = await person()
+  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { homeScreen?: boolean } }).user.homeScreen
+  assert.equal(await me(), false)
+  const post = () => fetch(base + '/api/me/home-screen', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.equal((await post()).status, 200)
+  assert.equal(await me(), true)
+  const first = (await users.byId(u.id))!.homeScreenAt
+  assert.ok(first)
+  // Opening the app again does not move the date.
+  await post()
+  assert.deepEqual((await users.byId(u.id))!.homeScreenAt, first)
+  // Not signed in: nothing to remember.
+  assert.equal((await fetch(base + '/api/me/home-screen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+})
