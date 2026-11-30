@@ -85,11 +85,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
   const send = async (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}): Promise<Awaited<ReturnType<typeof sendToUser>>> => {
     // A chat shows one reaction per message: a second one in the same turn (the agent's own react after a
     // tool already put 👍 there, or the other way round) would only replace the first.
-    if (m.kind === 'reaction') {
-      if (reacted.has(m.target)) return { sent: true }
-      reacted.add(m.target)
-    }
-    return sendOne(m, extra)
+    if (m.kind !== 'reaction') return sendOne(m, extra)
+    if (reacted.has(m.target)) return { sent: true }
+    const r = await sendOne(m, extra)
+    // Only one that landed counts: a reaction that failed must not stop the next try, or be reported as there.
+    if (r.sent) reacted.add(m.target)
+    return r
   }
   const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {

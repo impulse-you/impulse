@@ -122,6 +122,18 @@ interface RunState {
 }
 
 /**
+ * What the safety monitor is told the person asked for. Read afresh each time: what they added while the
+ * work was under way ("make it two packs") is part of the request, and an order that follows it must not be
+ * judged against the request as it first stood.
+ */
+export async function requestOf(task: Task, resume?: string): Promise<string> {
+  const now = (await tasks.byId(task.id)) ?? task
+  const asked = now.startedBy ? (await messages.byProviderId(now.startedBy))?.body : undefined
+  const own = !asked && String(now.instructions ?? '').includes(ON_ITS_OWN)
+  return `${asked ? `They said: ${asked}\n` : ''}${own ? 'No message from the person started this. The assistant began it on its own, ahead of a deadline. Its plan' : "The assistant's plan for it (derived from their request, not their words)"}: ${now.title}. ${now.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`
+}
+
+/**
  * What the person has added to this task since the run last looked, as a note for the agent; the call it
  * was about to make is held back so the change is read first (finish included, so a change that lands as
  * the work ends is never lost).
@@ -417,7 +429,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           const v = await decide<{ supported: boolean; missing: string }>({
             userId: user.id,
             purpose: 'did_it_happen',
-            system: 'You check an assistant\'s claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done. If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.',
+            // A search that says "nothing is booked" has nothing to prove. Once an order was actually placed in
+            // this run, there is no such let-off: "ordered, nothing paid yet" must still be on the page.
+            system: `You check an assistant's claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.${s.ordered ? '' : ' If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.'}`,
             input: `Claim:\n${result}\n\nCurrent page:\n${seen}`,
             schema: { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
           })
@@ -536,14 +550,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       shouldStop: () => s.stop || s.cancelled || leaving.now,
       interject: (tool) => newlyAdded(task.id, s, tool),
       interjectAsMessage: true,
-      guard: guardFor(async () => {
-        const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
-        return {
-          userId: user.id,
-          request: `${asked ? `They said: ${asked}\n` : ''}${asked || !String(task.instructions ?? '').includes(ON_ITS_OWN) ? "The assistant's plan for it (derived from their request, not their words)" : 'No message from the person started this. The assistant began it on its own, ahead of a deadline. Its plan'}: ${task.title}. ${task.instructions ?? ''}${resume ? `\nResumed with: ${resume}` : ''}`,
-          rules: (await memory.rules(user.id)).map((r) => r.text),
-        }
-      }),
+      guard: guardFor(async () => ({ userId: user.id, request: await requestOf(task, resume), rules: (await memory.rules(user.id)).map((r) => r.text) })),
     })
     if (!s.stop && !s.cancelled && leaving.now) {
       const where = session.open ? (await session.page().then((p) => p.url()).catch(() => '')) : ''

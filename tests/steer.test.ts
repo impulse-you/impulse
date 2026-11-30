@@ -9,7 +9,8 @@ import { events, identities, jobs, messages, tasks, users } from '../src/db/repo
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
-import { newlyAdded, runTask, setBrowserFactory } from '../src/agent/task.ts'
+import { newlyAdded, requestOf, runTask, setBrowserFactory } from '../src/agent/task.ts'
+import { progressOf } from '../src/agent/context.ts'
 import { ADDED, addedIn } from '../src/agent/policy.ts'
 import { MAIN_SYSTEM, TASK_SYSTEM } from '../src/agent/prompts.ts'
 import { ScriptedModel, resultText, uninstall } from './helpers/model.ts'
@@ -129,6 +130,23 @@ test('a change already in the notes when a run starts is part of what it is give
   assert.match(m.shown(), /Your notes so far:\n\[the person added\] Only in Udaipur itself/)
   assert.equal((await tasks.byId(t.id))!.status, 'done')
   m.done()
+})
+
+test('the safety monitor judges an order against the request as it stands after a change', opts, async () => {
+  const u = await person()
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.order', replyTo: null, kind: 'text', body: 'Order one pack of Maggi', meta: {}, taskId: null })
+  const t = await tasks.create(u.id, 'Order Maggi', 'wamid.order', 'whatsapp', 'Order one pack of Maggi on Zepto.', true)
+  assert.doesNotMatch(await requestOf(t), /two packs/)
+  await tool(u, 'update_task').run({ task_id: t.id, change: 'Make it two packs' })
+  // `t` is the copy the run was started with; the monitor must still see what was added since.
+  const request = await requestOf(t)
+  assert.match(request, /^They said: Order one pack of Maggi\n/)
+  assert.match(request, /Order one pack of Maggi on Zepto\.\nAdded later by the person: Make it two packs$/)
+})
+
+test('what the person added is not reported as the task\'s progress', () => {
+  assert.equal(progressOf(`Opened Booking.com\n${ADDED} MakeMyTrip links please`), 'latest progress note: Opened Booking.com')
+  assert.equal(progressOf(`${ADDED} MakeMyTrip links please`), 'no progress recorded yet')
 })
 
 test('the assistant and the task are told to steer, not restart; partial results are not failures', () => {
