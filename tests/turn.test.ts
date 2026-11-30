@@ -283,6 +283,8 @@ test('a reply turn that ends without sending anything runs once more, so the per
   assert.deepEqual(wa.transcript(PHONE), ['Yes, here! The shortlist is ready.'])
   assert.match(m.shown(1), /ended without sending them anything/)
   m.done()
+  // The retry is told what is already open, so it does not start the same work twice.
+  assert.match(m.shown(1), /do not start it again/)
   // Work it began by itself may rightly say nothing: no second go.
   wa.sent.length = 0
   await events.add(u.id, 'initiative', {})
@@ -290,4 +292,20 @@ test('a reply turn that ends without sending anything runs once more, so the per
   await turn(u, undefined, quiet)
   assert.deepEqual(wa.transcript(PHONE), [])
   quiet.done()
+})
+
+test('their message that joins a wake begun by a finished task still gets its answer', opts, async () => {
+  const u = await person()
+  // The wake starts on a task result alone (so it is not a "reply" wake); their message arrives during it.
+  await events.add(u.id, 'task_done', { taskId: 'x', title: 'Find hotels', result: 'Three hotels found.' })
+  const m = new ScriptedModel([{ calls: [say('Here are three hotels.'), end] }, { calls: [say('Yes, here! Three hotels found.'), end] }]).install()
+  let arrived = false
+  await agentTurn(u.id, new Date(), (async (o: Parameters<typeof runAgent>[0]) => {
+    return runAgent({ ...o, interject: async (tool) => {
+      if (!arrived) { arrived = true; await handleInbound(text('Hey are you there?'), deps) }
+      return o.interject?.(tool)
+    } })
+  }) as typeof runAgent)
+  assert.deepEqual(wa.transcript(PHONE), ['Yes, here! Three hotels found.'])
+  m.done()
 })

@@ -249,11 +249,13 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   })
   let r = await once(context)
   // They wrote and nothing went back (not even a reaction): never leave them in silence. One more go, told so.
-  if (origin === 'reply' && state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && evs.some((e) => e.kind === 'message')) {
-    console.warn(`[turn] ${userId.slice(0, 8)} ended a reply without sending anything; running it again`)
+  // Their message may have joined a wake that began as something else (a finished task), so the wake's origin
+  // doesn't matter here; what it started or sent the first time does, so the context is built afresh.
+  if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && evs.some((e) => e.kind === 'message')) {
+    console.warn(`[turn] ${userId.slice(0, 8)} ended a wake holding their message without sending anything; running it again`)
     state.ended = false
     const first = r.usd
-    r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${context}`)
+    r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting. Check the open tasks below for anything you already started and do not start it again. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${await buildContext(user, evs, now)}`)
     r = { ...r, usd: r.usd + first }
   }
   // A reply wake that sent nothing would leave the person hanging; say so plainly.

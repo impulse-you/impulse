@@ -108,6 +108,21 @@ test('a message that arrives mid-turn holds the next call back until the model h
   assert.equal(m.results(1)[0]!.is_error, undefined, 'a held call is not an error')
 })
 
+test('a held call holds the rest of its step, so an end_turn sent with a held reply cannot end the turn unanswered', opts, async () => {
+  // Seen live: a reply and end_turn came in one step as their message arrived; the reply was held, the
+  // end_turn still ran, and they heard nothing for five minutes.
+  let ended = false
+  const end: Tool = { name: 'end_turn', description: '', input_schema: {}, run: async () => ((ended = true), 'ended') }
+  const reply = recorder('send_message')
+  const m = new ScriptedModel([{ calls: [{ name: 'send_message' }, { name: 'end_turn' }] }, { calls: [{ name: 'send_message' }, { name: 'end_turn' }] }]).install()
+  let pending: string | undefined = 'They just wrote: hey, are you there?'
+  const r = await runAgent({ ...base, tools: [reply.tool, end], shouldStop: () => ended, interject: async () => { const p = pending; pending = undefined; return p } })
+  assert.equal(r.turns, 2, 'the first step did not end the turn')
+  assert.equal(reply.calls.length, 1, 'the reply went out once, after the new message was read')
+  assert.match(resultText(m.results(1)[1]), /not made either: read the new message above first/)
+  m.done()
+})
+
 test('the same call repeated is noted on the third time and refused from the sixth', opts, async () => {
   const look = recorder('weather', 'sunny')
   const same = { calls: [{ name: 'weather', input: { city: 'Goa' } }] }
