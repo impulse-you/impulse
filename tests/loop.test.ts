@@ -5,7 +5,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { decide, runAgent, SpendCapReached, type Tool } from '../src/agent/claude.ts'
-import { REFUSE, ScriptedModel, resultText, uninstall } from './helpers/model.ts'
+import { CUT_OFF, REFUSE, ScriptedModel, resultText, uninstall } from './helpers/model.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 // The spend cap reads the database here, not the shared ledger file used in development.
@@ -257,6 +257,20 @@ test('a one-shot decision returns the structured answer, records its cost, and f
   assert.equal((m.decisions[0] as unknown as { output_config: { format: { type: string } } }).output_config.format.type, 'json_schema')
   assert.deepEqual(await q(`SELECT purpose FROM spend`), [{ purpose: 'initiative_check' }])
   await assert.rejects(decide({ purpose: 'monitor', system: 's', input: 'i', schema: {} }), /monitor: refused/)
+  m.done()
+})
+
+test('a decision whose answer runs out of room is asked for again with more, not read half-finished', opts, async () => {
+  // Seen live: a year of mail distilled into observations stopped at 2000 tokens mid-sentence; reading it
+  // failed, and so did every retry, so that person's mail was never learned from.
+  const m = new ScriptedModel([], [CUT_OFF, { observations: [{ text: 'Flight to Goa on the 12th' }]}]).install()
+  const v = await decide<{ observations: Array<{ text: string }> }>({ purpose: 'observe_backfill', system: 'Distil.', input: 'mail', schema: { type: 'object' } })
+  assert.deepEqual(v, { observations: [{ text: 'Flight to Goa on the 12th' }] })
+  assert.deepEqual(m.decisions.map((d) => (d as unknown as { max_tokens: number }).max_tokens), [2000, 8000])
+  assert.equal((await q(`SELECT purpose FROM spend`)).length, 2, 'both calls are paid for and recorded')
+  // Still too long at the larger size: a clear error, not a parse failure.
+  new ScriptedModel([], [CUT_OFF, CUT_OFF]).install()
+  await assert.rejects(decide({ purpose: 'observe', system: 's', input: 'i', schema: {} }), /observe: the answer did not fit in 8000 tokens/)
   m.done()
 })
 
