@@ -7,6 +7,7 @@ import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
+import { SWITCHES, paceLine, prefsOf } from './pace.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
@@ -459,6 +460,21 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
         await users.update(user.id, { channelChoice: ch || null })
         return ch ? `Saved. What you start goes to ${ch}${ch === 'whatsapp' ? ' while WhatsApp allows it (24 hours after their last message there), otherwise their next app' : ''}.` : 'Saved. Back to the app they use most.'
+      },
+    },
+    {
+      name: 'set_pace',
+      description: 'Set how much the person hears from you unasked, when they say so: pace "less" (work they asked for and things with a clock on them; no check-ins), "more" (the defaults plus now and then a useful idea), "urgent" (only what cannot wait) or "normal" (the defaults). turn_off and turn_on switch one kind: "nightly" (the note the night before something is on), "thursday" (the weekend check-in), "mail" (mail that needs them), "follow_ups" (a word after something you helped with), "ideas". Reminders they asked for, results of work, questions you are blocked on, things they asked you to watch and connection requests always come through. Takes effect at once.',
+      input_schema: { type: 'object', properties: { pace: { type: 'string', enum: ['more', 'normal', 'less', 'urgent'] }, turn_off: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } }, turn_on: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } } }, additionalProperties: false },
+      async run(i) {
+        const now = prefsOf(await users.byId(user.id))
+        const off = new Set(now.off ?? [])
+        for (const k of Array.isArray(i.turn_off) ? i.turn_off.map(String) : []) if (k in SWITCHES) off.add(k)
+        for (const k of Array.isArray(i.turn_on) ? i.turn_on.map(String) : []) off.delete(k)
+        const pace = (['more', 'normal', 'less', 'urgent'] as const).find((p) => p === i.pace) ?? now.pace ?? 'normal'
+        const next = { ...(pace !== 'normal' ? { pace } : {}), ...(off.size ? { off: [...off] } : {}) }
+        await users.update(user.id, { proactive: Object.keys(next).length ? next : null })
+        return `Saved. ${paceLine(next)} Confirm it to them in a line.`
       },
     },
     {

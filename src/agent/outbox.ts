@@ -2,6 +2,7 @@
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
 import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
+import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver } from '../gateway/deliver.ts'
 import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
@@ -77,6 +78,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     // (Someone with no WhatsApp message on record is judged by when they last wrote at all, as before.)
     lastUserMsgAt: kind === 'whatsapp' ? ((await messages.lastInboundAt(user.id, 'whatsapp')) ?? user.lastUserMsgAt) : user.lastUserMsgAt,
     unpromptedToday: counts.today,
+    cap: dailyCap(prefsOf(user)),
     unansweredUnprompted: counts.unanswered,
     hasLink: /https?:\/\//.test(text),
     ...(o.userScheduled ? { userScheduled: true } : {}),

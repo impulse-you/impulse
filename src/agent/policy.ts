@@ -48,6 +48,8 @@ export interface PolicyInput {
   firstInChat?: boolean
   /** Reminders and briefs the user asked for may go at night if scheduled then. */
   userScheduled?: boolean
+  /** How many unprompted messages a day this person wants at most (their pace); DAILY_UNPROMPTED_CAP if not given. */
+  cap?: number
 }
 
 export type PolicyResult = { ok: true } | { ok: false; reason: 'quiet_hours' | 'daily_cap' | 'back_off' | 'whatsapp_window' | 'link_in_first_message' }
@@ -82,7 +84,7 @@ export function mayDeliver(p: PolicyInput): PolicyResult {
   const h = localHour(p.now, p.timeZone)
   if (!p.userScheduled && (h >= 22 || h < 8)) return { ok: false, reason: 'quiet_hours' }
   if (p.origin !== 'brief') {
-    if (p.unpromptedToday >= DAILY_UNPROMPTED_CAP) return { ok: false, reason: 'daily_cap' }
+    if (p.unpromptedToday >= (p.cap ?? DAILY_UNPROMPTED_CAP)) return { ok: false, reason: 'daily_cap' }
     if (p.unansweredUnprompted >= BACK_OFF_AFTER) return { ok: false, reason: 'back_off' }
   }
   return { ok: true }

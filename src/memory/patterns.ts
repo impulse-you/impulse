@@ -8,6 +8,8 @@
 // by default, calls if it is time-critical and unanswered, and acts without
 // asking only where a house rule says so.
 import { MAIL_WORTH_RAISING } from '../agent/policy.ts'
+import { mayRaise, prefsOf } from '../agent/pace.ts'
+import { localHour } from '../agent/policy.ts'
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
@@ -71,6 +73,22 @@ interface Anticipation {
 }
 
 /** Matches the person's patterns to what is coming up, and schedules offers for the right moment. */
+/**
+ * If `at` falls late at night for the person (21:00 to 07:59 their time), the next 08:30 their time;
+ * undefined when it is already in their day.
+ */
+export function nextMorning(at: Date, timeZone: string): Date | undefined {
+  const h = localHour(at, timeZone)
+  if (h >= 8 && h < 21) return undefined
+  // Step forward a quarter of an hour at a time to 08:30 local: no arithmetic on offsets, so it is right across a clock change.
+  let t = new Date(Math.ceil(at.getTime() / 900_000) * 900_000)
+  for (let i = 0; i < 96; i++, t = new Date(t.getTime() + 900_000)) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(t)
+    if (Number(parts.find((x) => x.type === 'hour')?.value) === 8 && Number(parts.find((x) => x.type === 'minute')?.value) === 30) return t
+  }
+  return undefined
+}
+
 export async function anticipate(userId: string, now = new Date()): Promise<Anticipation[]> {
   const u = await users.byId(userId)
   if (!u) return []
@@ -79,7 +97,6 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   const flightsAhead = upcoming.slice(0, 60).some((o) => /flight|PNR|boarding|depart/i.test(o.text))
   // Something they have to get done by a date (a form, a registration, a renewal) is planned for even with no habit behind it.
   const dueAhead = upcoming.slice(0, 60).some((o) => /\b(due|deadline|last date|last day|expir\w*|closes?|submit\w*|renew\w*|regist\w*|rsvp)\b/i.test(o.text))
-  if (!patterns.length && !flightsAhead && !dueAhead) return []
   const rules = await memory.rules(userId)
   const planned = await orm().select({ payload: t.schedules.payload, at: t.schedules.nextRunAt }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
   const plannedKeys = new Set(planned.map((p) => (p.payload as { key?: string } | null)?.key).filter(Boolean))
@@ -90,12 +107,15 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     const d = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=30&timeMin=${now.toISOString()}&timeMax=${new Date(now.getTime() + 7 * DAY).toISOString()}`).catch(() => ({ items: [] }))
     calendar = ((d.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date}: ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}`).join('\n')
   }
+  // An offer needs a dated thing ahead of them. Habits alone plan nothing (and no model is asked).
+  if (!calendar && !flightsAhead && !dueAhead) return []
+  const prefs = prefsOf(u)
   const fmt = (d: Date) => d.toLocaleString('en-GB', { timeZone: u.timeZone, dateStyle: 'medium', timeStyle: 'short' })
   const out = await decide<{ offers: Anticipation[] }>({
     userId,
     purpose: 'anticipate',
     model: config.models.main,
-    system: `You are a personal assistant planning helpful offers from a person's habits. ${MAIL_WORTH_RAISING} So never plan an offer about an account notice (a password reset, a sign-in alert, a security code) or about something already reported to them in chat. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
+    system: `You are a personal assistant planning helpful offers for the dated things ahead of a person: an event on their calendar, a booking, a flight, something due by a date. Their habits tell you what to offer for such a thing (the usual cab, the usual time to leave, the usual table), never that an offer is due: a habit with no dated thing coming up plans nothing. Never plan an offer to order or buy something because they often do ("snack run tonight?", "the usual groceries?"). ${MAIL_WORTH_RAISING} So never plan an offer about an account notice (a password reset, a sign-in alert, a security code) or about something already reported to them in chat. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
     input: [
       `Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`,
       `\nTheir patterns:\n${patterns.map((p) => `- ${p.subject}: ${p.text}`).join('\n')}`,
@@ -114,8 +134,16 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   const made: Anticipation[] = []
   for (const o of out.offers) {
     if (plannedKeys.has(o.key)) continue
-    const at = new Date(o.at)
+    let at = new Date(o.at)
     if (Number.isNaN(at.getTime()) || at.getTime() < now.getTime() - 60_000) continue
+    const deadline = o.deadline ? new Date(o.deadline) : undefined
+    const hasDeadline = !!deadline && !Number.isNaN(deadline.getTime())
+    // What they chose to hear: at "only urgent", only what has a deadline; the nightly note can be turned off.
+    if (!mayRaise(hasDeadline ? 'time_sensitive' : 'night_before', prefs)) continue
+    // Not late at night: an offer that falls between 21:00 and 08:00 their time waits for the morning, unless
+    // its deadline would pass before then (that one is urgent, and goes when planned).
+    const morning = nextMorning(at, u.timeZone)
+    if (morning && !(hasDeadline && deadline!.getTime() <= morning.getTime())) at = morning
     const instructions = o.mode === 'do'
       ? `This is yours to get done without waiting to be asked: ${o.offer}.${o.deadline ? ` It has to be done by ${o.deadline}.` : ''} First check that you have everything it needs, that it costs nothing, and that no house rule says to ask first. If so, do it (start_task) and tell them once it is done what you did. If something is missing or there is a real choice, ask now instead.`
       : `Offer this in one or two short messages, with the specifics: ${o.offer}. Ask; don't act until they say yes.${o.deadline ? ` It is time-critical: if they haven't answered by ${o.deadline}, call them (call_person) if you can, otherwise send one short reminder.` : ''}`
