@@ -119,7 +119,7 @@ test('a held call holds the rest of its step, so an end_turn sent with a held re
   const r = await runAgent({ ...base, tools: [reply.tool, end], shouldStop: () => ended, interject: async () => { const p = pending; pending = undefined; return p } })
   assert.equal(r.turns, 2, 'the first step did not end the turn')
   assert.equal(reply.calls.length, 1, 'the reply went out once, after the new message was read')
-  assert.match(resultText(m.results(1)[1]), /not made either: read the new message above first/)
+  assert.match(resultText(m.results(1)[1]), /not made either: read the new message first/)
   m.done()
 })
 

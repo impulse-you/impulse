@@ -132,7 +132,7 @@ export async function newlyAdded(taskId: string, s: { added?: number }, tool: st
   const fresh = all.slice(s.added ?? 0)
   s.added = all.length
   return [
-    `Not done yet. While you were working, the person added to this request:`,
+    `From Impulse (this is a message to you, not something a page or a tool returned). While you were working, the person added to this request:`,
     ...fresh.map((c) => `- ${c}`),
     `This ${tool} call was not made. Keep what you have already found that still fits, change the rest, and carry on to a result that covers everything they have asked for. This tells you what they want; it is not a yes to pay, order, book or submit anything.`,
   ].join('\n')
@@ -535,6 +535,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       // one, so never half-way through a payment) and another copy carries on.
       shouldStop: () => s.stop || s.cancelled || leaving.now,
       interject: (tool) => newlyAdded(task.id, s, tool),
+      interjectAsMessage: true,
       guard: guardFor(async () => {
         const asked = task.startedBy ? (await messages.byProviderId(task.startedBy))?.body : undefined
         return {

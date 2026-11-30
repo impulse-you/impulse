@@ -151,6 +151,13 @@ export interface RunOptions {
    */
   interject?: (tool: string) => Promise<string | undefined>
   /**
+   * Gives the held-back note to the agent as a plain message after the tool results, not inside one. An
+   * agent that browses is told to treat what comes back from tools as information, never instructions (a page
+   * can say anything), and rightly ignores an instruction that arrives there. Nothing a page or an email
+   * returns can appear outside a tool result, so a plain message is the one place that is known to be ours.
+   */
+  interjectAsMessage?: boolean
+  /**
    * Actions that change a page. Several in one step run in order; once one fails, or the page's address
    * (pageMark) changes under one, the rest of that step is not run, so nothing acts on a page not yet seen.
    */
@@ -228,10 +235,11 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     // Once a call is held back for something new to read, nothing after it in the same step runs either:
     // an end_turn sent along with a held reply would otherwise end the turn with the reply never sent.
     let heldBack = false
+    const said: string[] = []
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
       if (heldBack) {
-        results.push({ type: 'tool_result', tool_use_id: block.id, content: `This ${block.name} call was not made either: read the new message above first, then decide again.` })
+        results.push({ type: 'tool_result', tool_use_id: block.id, content: `This ${block.name} call was not made either: read the new message first, then decide again.` })
         continue
       }
       // Computer toolset calls run in order. They share the step's stop with the page actions: after any failure,
@@ -282,7 +290,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         const held = await o.interject?.(block.name)
         if (held) {
           heldBack = true
-          results.push({ type: 'tool_result', tool_use_id: block.id, content: held })
+          if (o.interjectAsMessage) said.push(held)
+          results.push({ type: 'tool_result', tool_use_id: block.id, content: o.interjectAsMessage ? `This ${block.name} call was not made: read the message that follows these results first.` : held })
           continue
         }
         const blocked = await o.guard?.(block.name, block.input as Record<string, unknown>)
@@ -299,7 +308,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         results.push({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: err instanceof Error ? err.message : String(err) })
       }
     }
-    messages.push({ role: 'user', content: results })
+    messages.push({ role: 'user', content: said.length ? [...results, { type: 'text', text: said.join('\n\n') }] : results })
     if (o.shouldStop?.()) break
   }
   const text = (last?.content ?? []).filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n').trim()

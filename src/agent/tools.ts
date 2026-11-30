@@ -81,7 +81,17 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     const r = await send({ kind: 'reaction', emoji: '👍', target: last.providerId }).catch(() => undefined)
     return r?.sent ? ' 👍 is on their message.' : none
   }
-  const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
+  const reacted = new Set<string>()
+  const send = async (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}): Promise<Awaited<ReturnType<typeof sendToUser>>> => {
+    // A chat shows one reaction per message: a second one in the same turn (the agent's own react after a
+    // tool already put 👍 there, or the other way round) would only replace the first.
+    if (m.kind === 'reaction') {
+      if (reacted.has(m.target)) return { sent: true }
+      reacted.add(m.target)
+    }
+    return sendOne(m, extra)
+  }
+  const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
