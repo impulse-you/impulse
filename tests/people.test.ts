@@ -3,7 +3,9 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb } from '../src/db/pool.ts'
 import { events, identities, users, type User } from '../src/db/repo.ts'
-import { TRUSTED_ACCESS, accept, canTalk, claimPendingRequests, contacts, messageAgent, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from '../src/people/people.ts'
+import { TRUSTED_ACCESS, accept, canTalk, claimPendingRequests, contacts, introFor, messageAgent, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from '../src/people/people.ts'
+import { allMainTools } from '../src/agent/turn.ts'
+import '../src/routes.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { memory } from '../src/db/repo.ts'
@@ -151,3 +153,48 @@ test('one person can send only so many connection requests a day', opts, async (
   }
 })
 
+test('on connecting, each assistant introduces itself to the other once, without waking anyone', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  const r = await requestConnection(a, b.phone)
+  await events.take(b.id)
+  await accept(b, r.connectionId!)
+  // Between the two assistants only: no message to either person, and no wake beyond the acceptance itself.
+  assert.deepEqual(await kinds(a), ['connection_accepted'])
+  assert.deepEqual(await kinds(b), [])
+  assert.deepEqual(wa.sent, [])
+  const fromA = await sharedWith(a, b.id)
+  assert.equal(fromA.count, 1)
+  assert.equal(fromA.latest[0]!.body, introFor(a))
+  assert.match(introFor(a), /^Hello from Asha's Impulse\. I can help find times and share Asha's preferences[^]*Asha decides every plan, every booking and anything that costs money\.$/)
+  assert.equal((await sharedWith(b, a.id)).latest[0]!.body, introFor(b))
+  // Connecting again does not introduce them twice.
+  await accept(b, r.connectionId!)
+  assert.equal((await sharedWith(a, b.id)).count, 1)
+})
+
+test('"what can her Impulse access about me?": what it may have, what was really shared, and that they are in control', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  await accept(b, (await requestConnection(a, b.phone)).connectionId!)
+  const tools = await allMainTools(a, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' })
+  const tool = (name: string) => tools.find((t) => t.name === name)!
+  let out = String(await tool('contact_access').run({ person: 'Vikram' }))
+  assert.ok(out.includes(`What Vikram Rao's Impulse may have from them: ${TRUSTED_ACCESS.text}`))
+  assert.match(out, /Actually shared with Vikram Rao's Impulse so far \(1 message, newest first\):\n- [^\n]*Hello from Asha's Impulse/)
+  assert.match(out, /They are in full control[^]*what they say always wins over this default/)
+  assert.match(out, /what can be shared as a numbered list, what it can't see or do as bullets, then say honestly what has actually been shared/)
+  // Narrowing applies at once: the next message between the assistants carries the new access.
+  await tool('set_access').run({ person: 'Vikram', access: 'Preferences for food and activities only. Not my schedule: do not say when I am free or busy.' })
+  await events.take(a.id)
+  await messageAgent(b, a, 'Is Asha free on Saturday?')
+  const [msg] = await events.take(a.id)
+  assert.match((msg!.payload as { grant: string }).grant, /^Preferences for food and activities only\. Not my schedule/)
+  await messageAgent(a, b, 'Asha keeps her schedule private; ask her directly.')
+  out = String(await tool('contact_access').run({ person: 'Vikram' }))
+  assert.match(out, /so far \(2 messages, newest first\):\n- [^\n]*Asha keeps her schedule private/)
+  // Or the connection can go altogether.
+  assert.match(String(await tool('remove_contact').run({ person: 'Vikram' })), /^Removed: Vikram Rao's Impulse can no longer reach this person's/)
+  assert.equal(await canTalk(a, b), false)
+  await assert.rejects(messageAgent(b, a, 'hello?'), /not connected/)
+})

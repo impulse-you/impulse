@@ -99,6 +99,15 @@ export const TRUSTED_ACCESS = {
   categories: ['free_busy', 'timing_preferences', 'areas', 'food', 'activities', 'logistics'],
 }
 
+/** What one assistant tells the other when their people connect (Instinct's does the same). */
+export const introFor = (u: User) => `Hello from ${firstName(u)}'s Impulse. I can help find times and share ${firstName(u)}'s preferences for plans the two of them are making. ${firstName(u)} decides every plan, every booking and anything that costs money.`
+
+/** What my assistant has told this contact's assistant so far, newest first: the honest answer to "what have you shared?". */
+export async function sharedWith(me: User, otherId: string, limit = 8): Promise<{ count: number; latest: Array<{ at: Date; body: string; file: boolean }> }> {
+  const rows = await orm().select({ at: t.agentMessages.createdAt, body: t.agentMessages.body, fileKey: t.agentMessages.fileKey }).from(t.agentMessages).where(and(eq(t.agentMessages.fromUserId, me.id), eq(t.agentMessages.toUserId, otherId))).orderBy(desc(t.agentMessages.createdAt))
+  return { count: rows.length, latest: rows.slice(0, limit).map((r) => ({ at: r.at, body: r.body, file: !!r.fileKey })) }
+}
+
 /** `me` accepts a request made to them: both directions become active, each with the trusted access above unless one was already set. */
 export async function accept(me: User, connectionId: string) {
   const [req] = await orm().select().from(t.connections).where(and(eq(t.connections.id, connectionId), eq(t.connections.toUserId, me.id)))
@@ -110,6 +119,13 @@ export async function accept(me: User, connectionId: string) {
   // Both ways, and only where nothing was set before: an access someone chose (or took away) is never overwritten.
   await orm().update(t.connections).set({ grantText: TRUSTED_ACCESS.text, grant: { categories: TRUSTED_ACCESS.categories }, updatedAt: new Date() })
     .where(and(isNull(t.connections.grantText), eq(t.connections.status, 'active'), or(and(eq(t.connections.fromUserId, me.id), eq(t.connections.toUserId, req.fromUserId)), and(eq(t.connections.fromUserId, req.fromUserId), eq(t.connections.toUserId, me.id)))))
+  // Each assistant introduces itself to the other, once, and quietly: it is between the two assistants (it
+  // wakes nobody and nothing is sent to either person), and it is on record as the first thing shared.
+  const other = await users.byId(req.fromUserId)
+  if (other) for (const [from, to] of [[me, other], [other, me]] as const) {
+    const [said] = await orm().select({ id: t.agentMessages.id }).from(t.agentMessages).where(and(eq(t.agentMessages.fromUserId, from.id), eq(t.agentMessages.toUserId, to.id))).limit(1)
+    if (!said) await orm().insert(t.agentMessages).values({ fromUserId: from.id, toUserId: to.id, body: introFor(from) })
+  }
   await events.add(req.fromUserId, 'connection_accepted', { byName: me.name ?? me.phone, byUserId: me.id })
 }
 
