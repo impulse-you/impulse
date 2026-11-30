@@ -10,6 +10,7 @@ import { saveTokens } from '../src/connect/oauth.ts'
 import { googleTools } from '../src/connect/google.ts'
 import { MAIN_SYSTEM, TASK_SYSTEM } from '../src/agent/prompts.ts'
 import { INITIATIVE_RULE } from '../src/worker.ts'
+import { WAITING_RULE } from '../src/agent/followthrough.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
@@ -52,7 +53,12 @@ test('official forms: the official site, details from what is known and checked,
   for (const must of [/official site/, /look-alike/, /paid middleman/, /Passport Seva email/, /only what is still missing/, /see what it says and say yes/, /gmail_attachment, then send_image/]) assert.match(MAIN_SYSTEM, must)
   for (const must of [/Official forms/, /never guess a detail/, /ask_person with a short summary/, /screenshot of the confirmation with its reference number/]) assert.match(TASK_SYSTEM, must)
   assert.match(INITIATIVE_RULE, /Hope immigration went smoothly/)
-  assert.match(MAIN_SYSTEM, /per night first, with the total for the stay beside it/)
+  assert.match(MAIN_SYSTEM, /per night first, with the total for the stay beside it, taxes included when the site shows them/)
+  // From comparing one person's hotel search on Instinct and on Impulse.
+  for (const must of [/send one short read-back as you start/, /how many people and rooms/, /Never a bare "on it"/, /Three or more options to compare always go on a page/, /ask which matters more/, /don't widen the search/]) assert.match(MAIN_SYSTEM, must)
+  assert.match(TASK_SYSTEM, /Write the first one within your first few steps/)
+  // The read-back asks "is that right?" with the work already going: that is not something to chase them for.
+  assert.match(WAITING_RULE, /reads their request back for them to correct while the work has already started/)
   assert.match(TASK_SYSTEM, /each price per night with the total for the stay beside it/)
   assert.match(MAIN_SYSTEM, /If it isn't there, ask them for it plainly\. Never guess or invent a detail/)
 })

@@ -440,7 +440,8 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
 /**
  * Keeps the person posted on a long task without flooding the chat: one short line once it has run 90
  * seconds with nothing said, at most one more a few minutes later, only when there is new progress to tell,
- * and never within a minute of anything else Impulse sent them. Tasks Impulse began by itself say nothing.
+ * never within a minute of anything else Impulse sent them, and never within 150 seconds of a progress line
+ * from another of their tasks. Tasks Impulse began by itself say nothing.
  */
 export interface Posted { startedAt: number; count: number; lastAt: number; lastNote: string }
 export async function postProgress(task: Task, user: User, p: Posted, now = Date.now(), phrase: typeof decide = decide): Promise<boolean> {
@@ -452,6 +453,9 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
   if (!note || note === p.lastNote) return false
   const last = (await messages.recent(user.id, 1))[0]
   if (last && last.direction === 'out' && now - last.createdAt.getTime() < 60_000) return false
+  // Several of their tasks may be running at once: the spacing holds across all of them, not per task.
+  const lastLine = await messages.lastNoticeAt(user.id, 'progress')
+  if (lastLine && now - lastLine.getTime() < 150_000) return false
   p.count++
   p.lastAt = now
   p.lastNote = note
@@ -464,7 +468,7 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
     schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'], additionalProperties: false },
   })
   if (!out.line.trim()) return false
-  await sendToUser(user, { kind: 'text', text: out.line.trim() }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+  await sendToUser(user, { kind: 'text', text: out.line.trim() }, { origin: 'task', taskId: task.id, notice: 'progress', ...(task.channel ? { channel: task.channel } : {}) })
   return true
 }
 

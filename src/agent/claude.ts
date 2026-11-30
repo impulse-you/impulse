@@ -225,8 +225,15 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
     let computerFailed = false
     let pageChanged = ''
+    // Once a call is held back for something new to read, nothing after it in the same step runs either:
+    // an end_turn sent along with a held reply would otherwise end the turn with the reply never sent.
+    let heldBack = false
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
+      if (heldBack) {
+        results.push({ type: 'tool_result', tool_use_id: block.id, content: `This ${block.name} call was not made either: read the new message above first, then decide again.` })
+        continue
+      }
       // Computer toolset calls run in order. They share the step's stop with the page actions: after any failure,
       // or once the page's address changed, the rest of the step is not run.
       if ((block as { toolset_name?: string }).toolset_name === 'computer') {
@@ -274,6 +281,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         if (repeats >= 6) throw new Error(`Not run: you have called ${block.name} with the same input ${repeats} times in a row. Do something different, or finish and say what is blocking you.`)
         const held = await o.interject?.(block.name)
         if (held) {
+          heldBack = true
           results.push({ type: 'tool_result', tool_use_id: block.id, content: held })
           continue
         }

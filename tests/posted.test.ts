@@ -46,14 +46,32 @@ test('a voice note gets 🎧 and a photo 👀 at once; a plain message gets no r
   await handleInbound({ ...base, id: 'wamid.t1', kind: 'text', text: 'What is the weather?' } as never, deps)
   await settle()
   assert.deepEqual(reactions(), [{ kind: 'reaction', emoji: '🎧', target: 'wamid.v1' }])
+  // The reaction is noted on the message once it has landed, so nothing later replaces it or doubts it.
+  const rows = await q<{ provider_id: string; ack: string | null }>(`SELECT provider_id, meta->>'ack' AS ack FROM messages WHERE direction = 'in' ORDER BY created_at`)
+  assert.deepEqual(rows.map((r) => [r.provider_id, r.ack]), [['wamid.v1', '🎧'], ['wamid.t1', null]])
 })
 
 test('starting a task puts 👍 on the message that asked for it', opts, async () => {
   const u = await person()
   await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.ask', replyTo: null, kind: 'text', body: 'Order Maggi on Zepto', meta: {}, taskId: null })
   const start = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
-  await start.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })
+  assert.match(String(await start.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })), /started\. 👍 is on their message\.$/)
   assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👍', 'wamid.ask']])
+})
+
+test('where no 👍 can go, the agent is told to say it is on it; a voice note keeps its 🎧', opts, async () => {
+  const u = await person()
+  // Asked on a call: there is no chat message to react to.
+  const onCall = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'call' }).find((t) => t.name === 'start_task')!
+  assert.match(String(await onCall.run({ title: 'Find hotels', instructions: 'Find hotels in Udaipur.', fast: true })), /No reaction could be put on their message, so tell them in one line/)
+  // A voice note already has its 🎧: a chat shows one reaction per message, so no 👍 replaces it.
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.vn', replyTo: null, kind: 'voice_note', body: '[voice note] find me a hotel', meta: { ack: '🎧' }, taskId: null })
+  const byVoice = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
+  assert.match(String(await byVoice.run({ title: 'Find hotels', instructions: 'Find hotels in Udaipur.', fast: true })), /already carries your reaction/)
+  // Work that first needs an answer from them gets a question, not a 👍.
+  await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.pz', replyTo: null, kind: 'text', body: 'order me a pizza', meta: {}, taskId: null })
+  await byVoice.run({ title: 'Order a pizza', instructions: 'Order a margherita.', needs_from_person: 'delivery address' })
+  assert.deepEqual(reactions(), [])
 })
 
 test('a long task posts at most two short progress lines, only with news, never on top of another message', opts, async () => {
@@ -76,6 +94,11 @@ test('a long task posts at most two short progress lines, only with news, never 
   assert.equal(await postProgress(t, u, p, at(100), phrase), false, 'within a minute of another message')
   assert.equal(await postProgress(t, u, p, at(140), phrase), true)
   assert.deepEqual(wa.transcript(PHONE).at(-1), 'Logged in to Zepto, adding your items now.')
+  // Another of their tasks with news of its own waits its turn: the spacing is per person, not per task.
+  const other = await tasks.create(u.id, 'Find a cab', 'wamid.ask', 'whatsapp', 'Find a cab.', false)
+  await tasks.note(other.id, 'Opened the cab site')
+  await q(`UPDATE messages SET created_at = $1 WHERE meta->>'notice' = 'progress'`, [new Date(at(140))])
+  assert.equal(await postProgress(other, u, { startedAt: T0, count: 0, lastAt: -1e9, lastNote: '' }, at(230), phrase), false, 'within 150 seconds of a line from their other task')
   assert.equal(await postProgress(t, u, p, at(200), phrase), false, 'not again within 150 seconds')
   assert.equal(await postProgress(t, u, p, at(300), phrase), false, 'nothing new since the last line')
   await tasks.note(t.id, 'Added Maggi; adding the coconut')

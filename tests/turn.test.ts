@@ -283,6 +283,8 @@ test('a reply turn that ends without sending anything runs once more, so the per
   assert.deepEqual(wa.transcript(PHONE), ['Yes, here! The shortlist is ready.'])
   assert.match(m.shown(1), /ended without sending them anything/)
   m.done()
+  // The retry is told what is already open, so it does not start the same work twice.
+  assert.match(m.shown(1), /do not start it again/)
   // Work it began by itself may rightly say nothing: no second go.
   wa.sent.length = 0
   await events.add(u.id, 'initiative', {})
@@ -290,4 +292,38 @@ test('a reply turn that ends without sending anything runs once more, so the per
   await turn(u, undefined, quiet)
   assert.deepEqual(wa.transcript(PHONE), [])
   quiet.done()
+})
+
+test('their message that joins a wake begun by a finished task still gets its answer', opts, async () => {
+  const u = await person()
+  // The wake starts on a task result alone (so it is not a "reply" wake); their message arrives during it.
+  await events.add(u.id, 'task_done', { taskId: 'x', title: 'Find hotels', result: 'Three hotels found.' })
+  const m = new ScriptedModel([{ calls: [say('Here are three hotels.'), end] }, { calls: [say('Yes, here! Three hotels found.'), end] }]).install()
+  let arrived = false
+  await agentTurn(u.id, new Date(), (async (o: Parameters<typeof runAgent>[0]) => {
+    return runAgent({ ...o, interject: async (tool) => {
+      if (!arrived) { arrived = true; await handleInbound(text('Hey are you there?'), deps) }
+      return o.interject?.(tool)
+    } })
+  }) as typeof runAgent)
+  assert.deepEqual(wa.transcript(PHONE), ['Yes, here! Three hotels found.'])
+  m.done()
+})
+
+test('the second go is told what the first already did, so nothing is done twice', opts, async () => {
+  const u = await person()
+  const m = new ScriptedModel([{ calls: [{ name: 'set_language', input: { language: 'Hindi' } }, end] }, { calls: [say('Done, Hindi from now on.'), end] }])
+  await turn(u, 'Hindi mein baat karo', m)
+  assert.match(m.shown(1), /already did the following, and it took effect\. Do none of it again[^]*- set_language \{\\?"language\\?":\\?"Hindi\\?"\}/)
+  assert.deepEqual(wa.transcript(PHONE), ['Done, Hindi from now on.'])
+  m.done()
+})
+
+test('a voice note that already has its 🎧 and was acted on needs no second go', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'message', { channel: 'whatsapp', providerId: 'wamid.vn', kind: 'voice_note', text: '[voice note] make it two nights', ack: '🎧' })
+  const m = new ScriptedModel([{ calls: [{ name: 'start_task', input: { title: 'Two nights', instructions: 'Search again for two nights.', fast: true } }, end] }]).install()
+  await agentTurn(u.id)
+  assert.deepEqual(wa.transcript(PHONE), [])
+  m.done()
 })

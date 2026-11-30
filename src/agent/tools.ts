@@ -67,11 +67,19 @@ async function fileName(userId: string, id: string): Promise<{ name?: string }> 
 }
 
 export function mainTools(user: User, state: TurnState): Tool[] {
-  /** 👍 on their latest message when work starts or resumes for it (only in reply to them). */
-  const thumbsUp = async (target?: string) => {
-    if (state.origin !== 'reply' || !state.channel) return
-    const id = target ?? (await messages.lastInboundProviderId(user.id, state.channel))
-    if (id) await send({ kind: 'reaction', emoji: '👍', target: id }).catch(() => {})
+  /**
+   * 👍 on their latest message when work starts or resumes for it. Says whether they have a sign it was seen:
+   * a request made on a call, by email or SMS has no message to react to, and a voice note or file already
+   * carries its 🎧 or 👀 (a chat shows one reaction per message, so a 👍 would replace it).
+   */
+  const thumbsUp = async (target?: string): Promise<string> => {
+    const none = ' No reaction could be put on their message, so tell them in one line that you are on it.'
+    if (state.origin !== 'reply' || !state.channel) return state.origin === 'reply' ? none : ''
+    const last = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'in' && m.channel === state.channel && (!target || m.providerId === target)).at(-1)
+    if (!last?.providerId) return none
+    if ((last.meta as { ack?: string } | null)?.ack) return ' Their message already carries your reaction.'
+    const r = await send({ kind: 'reaction', emoji: '👍', target: last.providerId }).catch(() => undefined)
+    return r?.sent ? ' 👍 is on their message.' : none
   }
   const send = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
@@ -219,14 +227,13 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const onItsOwn = !i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin)
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
-        // 👍 on the message that asked for it: they see at once that it is under way, without another message.
-        await thumbsUp(str(i.reply_to))
         if (i.needs_from_person) {
           await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })
           return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`
         }
         await jobs.add('task_run', user.id, { taskId: t.id })
-        return `Task ${t.id} started.`
+        // 👍 on the message that asked for it, where one can go: they see at once that it is under way.
+        return `Task ${t.id} started.${await thumbsUp(str(i.reply_to))}`
       },
     },
     {
@@ -239,8 +246,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (t.status !== 'waiting_on_user') return `Task is ${t.status}, not waiting.`
         await tasks.update(t.id, { status: 'running', waitingFor: null })
         await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
-        await thumbsUp()
-        return 'Resumed.'
+        return `Resumed.${await thumbsUp()}`
       },
     },
     {
