@@ -141,6 +141,8 @@ export const users = pgTable("users", {
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
+	/** When they first opened Impulse from their home screen (or accepted the install dialog): the offer to add it is not shown again. */
+	homeScreenAt: timestamp("home_screen_at", { precision: 3, mode: 'date' }),
 	/** When the evening pass (the night-before note, the Thursday weekend check-in) last looked at them. */
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */

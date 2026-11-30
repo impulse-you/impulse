@@ -236,7 +236,7 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
 })
 
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, homeScreen: !!u.homeScreenAt, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
 }
 
 route('GET', '/api/me', async (_req, res, ctx) => {
@@ -247,6 +247,17 @@ route('GET', '/api/me', async (_req, res, ctx) => {
 route('POST', '/api/me/profile', async (_req, res, ctx) => {
   const u = requireUser(ctx)
   await saveProfile(u, body(ctx) as { name: string; email: string; birthDate: string; gender: string })
+  json(res, 200, { ok: true })
+})
+
+/**
+ * Impulse is on this person's home screen: the app was opened from there, or they accepted the install dialog.
+ * Remembered so the offer to add it goes away for them everywhere (an iPhone's browser cannot tell that the
+ * page was added, and the installed app does not share anything with it).
+ */
+route('POST', '/api/me/home-screen', async (_req, res, ctx) => {
+  const u = requireUser(ctx)
+  if (!u.homeScreenAt) await users.update(u.id, { homeScreenAt: new Date() })
   json(res, 200, { ok: true })
 })
 

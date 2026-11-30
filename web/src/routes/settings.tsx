@@ -109,6 +109,7 @@ export function Settings() {
       {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
       <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
       {user.chatted ? null : <SayHi />}
+      <AddToHomeScreen added={user.homeScreen} />
 
       <Section title="Contact">
         <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
@@ -141,8 +142,6 @@ export function Settings() {
           </Button>
         </Row>
       </Section>
-
-      <AddToHomeScreen />
 
       <Section title="Account">
         <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>

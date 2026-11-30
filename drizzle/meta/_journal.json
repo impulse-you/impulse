@@ -141,6 +141,13 @@
       "when": 1796067644244,
       "tag": "0019_proactive_pace",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796069329550,
+      "tag": "0020_home_screen",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "home_screen_at" timestamp (3);
