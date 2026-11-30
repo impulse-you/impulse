@@ -1,0 +1,58 @@
+// Impulse on the home screen: what a phone needs to offer it as an app, and who is shown how to add it.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { PNG } from 'pngjs'
+import { insideAnotherApp, platform } from '../web/src/lib/install.ts'
+
+const pub = new URL('../web/public/', import.meta.url)
+const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
+
+test('the manifest makes it an app: standalone, its own icons for every shape, and shortcuts', () => {
+  const m = JSON.parse(read('manifest.webmanifest').toString())
+  assert.deepEqual([m.name, m.short_name, m.display, m.start_url, m.scope, m.id], ['Impulse', 'Impulse', 'standalone', '/', '/', '/'])
+  assert.deepEqual([m.background_color, m.theme_color], ['#fbfbfa', '#fbfbfa'], 'the splash screen and the status bar match the page')
+  const icons = m.icons as Array<{ src: string; sizes: string; purpose: string; type: string }>
+  assert.deepEqual(icons.map((i) => `${i.sizes} ${i.purpose}`).sort(), ['192x192 any', '192x192 maskable', '512x512 any', '512x512 maskable'])
+  for (const i of icons) {
+    const png = PNG.sync.read(read(i.src))
+    assert.equal(`${png.width}x${png.height}`, i.sizes, i.src)
+    if (i.purpose === 'maskable') {
+      // Android cuts these to a circle or a rounded square: the corners must be background, not transparent,
+      // and the mark must sit inside the middle of the image.
+      const at = (x: number, y: number) => [...png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 4)]
+      assert.deepEqual(at(0, 0), [255, 255, 255, 255], `${i.src} is filled to the corner`)
+      assert.deepEqual(at(png.width - 1, png.height - 1), [255, 255, 255, 255])
+      const dark: Array<[number, number]> = []
+      for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) if (png.data[(y * png.width + x) * 4]! < 128) dark.push([x, y])
+      const r = Math.max(...dark.map(([x, y]) => Math.hypot(x - png.width / 2, y - png.height / 2)))
+      assert.ok(r <= png.width * 0.4, `${i.src}: the mark stays inside the safe circle (reaches ${Math.round((r / png.width) * 100)}% of the width from the centre)`)
+    }
+  }
+  assert.deepEqual((m.shortcuts as Array<{ name: string; url: string }>).map((s) => [s.name, s.url]), [['Vault', '/vault'], ['Connections', '/connections'], ['Settings', '/settings']])
+})
+
+test('the page tells an iPhone it is an app, with an opaque icon', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  for (const must of [/<link rel="manifest" href="\/manifest\.webmanifest"/, /name="apple-mobile-web-app-capable" content="yes"/, /name="mobile-web-app-capable" content="yes"/, /name="apple-mobile-web-app-title" content="Impulse"/, /name="apple-mobile-web-app-status-bar-style" content="default"/, /rel="apple-touch-icon" href="\/brand\/apple-touch-icon\.png"/, /viewport-fit=cover/]) assert.match(html, must)
+  const touch = PNG.sync.read(read('brand/apple-touch-icon.png'))
+  assert.equal(`${touch.width}x${touch.height}`, '180x180')
+  assert.equal(touch.data[3], 255, 'an iPhone shows a transparent corner as black')
+})
+
+test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and never inside another app', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
+  const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36'
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'
+  assert.equal(platform(iphone, 5), 'ios')
+  assert.equal(platform(mac, 5), 'ios', 'an iPad calls itself a Mac; its touch screen gives it away')
+  assert.equal(platform(mac, 0), 'other')
+  assert.equal(platform(android, 5), 'android')
+  assert.equal(platform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0.0.0', 0), 'other')
+  // Links tapped in a chat open inside that app, where the home screen cannot be reached.
+  assert.equal(insideAnotherApp(`${iphone} WhatsApp/2.25.1`), true)
+  assert.equal(insideAnotherApp(`${iphone} Instagram 300.0`), true)
+  assert.equal(insideAnotherApp('Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/142.0.0.0 Mobile Safari/537.36'), true)
+  assert.equal(insideAnotherApp(iphone), false)
+  assert.equal(insideAnotherApp(android), false)
+})

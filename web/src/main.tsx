@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
 import { startFromPage } from './lib/boot'
+import { watchInstall } from './lib/install'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
 import { Toaster } from './components/ui/toast'
@@ -22,6 +23,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+// The browser's offer to install the app comes once, early: listen for it before anything else is shown.
+watchInstall()
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 
