@@ -6,7 +6,7 @@ import type { Tool } from '../agent/claude.ts'
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
 import { users, type User } from '../db/repo.ts'
-import { accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
+import { TRUSTED_ACCESS, accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
 import { normalisePhone } from '../web/auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -71,6 +71,8 @@ function peopleTools(me: User): Tool[] {
         return [
           `What ${c.name}'s Impulse may have from them: ${c.myGrant ?? 'nothing yet'}`,
           `What they may have from ${c.name}: ${c.theirGrant ?? 'nothing yet'}`,
+          // Asked "what are the defaults?", the answer is the six things below and nothing else, whatever they have changed since.
+          c.myGrant === TRUSTED_ACCESS.text ? `That is the default every trusted contact starts with; they have not changed it. Nothing beyond it is shared unless they say so.` : `They have changed it from the default every trusted contact starts with, which is: ${TRUSTED_ACCESS.text} Nothing beyond what is set now is shared unless they say so.`,
           shared.count ? `Actually shared with ${c.name}'s Impulse so far (${shared.count} message${shared.count === 1 ? '' : 's'}, newest first):\n${shared.latest.map((m) => `- ${day(m.at)}: ${m.file ? '[a file] ' : ''}${m.body.replace(/\s+/g, ' ').slice(0, 240)}`).join('\n')}` : `Nothing has been shared with ${c.name}'s Impulse so far.`,
           `They are in full control: they can keep anything private ("don't share my schedule with ${c.name}"), share more, or remove the connection altogether, and what they say always wins over this default. Apply a change at once with set_access (or remove_contact) and confirm it back.`,
           `How to answer: first the short version (what it can have, that it is only while the two are coordinating, and what it can never see or do), then offer to narrow or widen it. If they ask for everything, give the whole list: what can be shared as a numbered list, what it can't see or do as bullets, then say honestly what has actually been shared so far.`,
