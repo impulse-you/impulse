@@ -6,7 +6,7 @@ import type { Tool } from '../agent/claude.ts'
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
 import { users, type User } from '../db/repo.ts'
-import { accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from './people.ts'
+import { accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
 import { normalisePhone } from '../web/auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -61,13 +61,40 @@ function peopleTools(me: User): Tool[] {
       },
     },
     {
+      name: 'contact_access',
+      description: 'Everything about what one contact\'s agent can have from this person: what it may be told and what it may not, what has actually been shared with it so far, and what the person may have in return. Use it whenever they ask what a contact (or the contact\'s Impulse) can see, access or know about them, or whether they control it.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' } }, required: ['person'], additionalProperties: false },
+      async run(i) {
+        const { c } = await contactUser(me, String(i.person))
+        const shared = await sharedWith(me, c.userId)
+        const day = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: me.timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d)
+        return [
+          `What ${c.name}'s Impulse may have from them: ${c.myGrant ?? 'nothing yet'}`,
+          `What they may have from ${c.name}: ${c.theirGrant ?? 'nothing yet'}`,
+          shared.count ? `Actually shared with ${c.name}'s Impulse so far (${shared.count} message${shared.count === 1 ? '' : 's'}, newest first):\n${shared.latest.map((m) => `- ${day(m.at)}: ${m.file ? '[a file] ' : ''}${m.body.replace(/\s+/g, ' ').slice(0, 240)}`).join('\n')}` : `Nothing has been shared with ${c.name}'s Impulse so far.`,
+          `They are in full control: they can keep anything private ("don't share my schedule with ${c.name}"), share more, or remove the connection altogether, and what they say always wins over this default. Apply a change at once with set_access (or remove_contact) and confirm it back.`,
+          `How to answer: first the short version (what it can have, that it is only while the two are coordinating, and what it can never see or do), then offer to narrow or widen it. If they ask for everything, give the whole list: what can be shared as a numbered list, what it can't see or do as bullets, then say honestly what has actually been shared so far.`,
+        ].join('\n\n')
+      },
+    },
+    {
       name: 'set_access',
-      description: 'Change, in plain language, what a contact\'s agent may see and do for this person (e.g. "work calendar only", "everything about the Goa trip, not payment details, passwords or passport", "nothing for now"). Trusted contacts start with the basics for coordinating (free or busy, and preferences for timing, places, food and activities; see list_contacts for the exact wording); use this only when the person asks for more, less or something different. Then confirm it back to them with its scope and exclusions.',
+      description: 'Change, in plain language, what a contact\'s agent may have from this person: narrow it ("don\'t share my schedule with her"), widen it ("everything about the Goa trip, not payment details, passwords or passport"), or "nothing for now". It takes effect at once. Write the whole access as it should now stand, starting from what contact_access shows, not only the change. Then confirm it back to the person with what is shared and what is kept private. What the person says always wins over the default.',
       input_schema: { type: 'object', properties: { person: { type: 'string' }, access: { type: 'string' }, categories: { type: 'array', items: { type: 'string' }, description: 'e.g. calendar, travel, shopping_lists, location, files' } }, required: ['person', 'access'], additionalProperties: false },
       async run(i) {
         const { c } = await contactUser(me, String(i.person))
         await setGrant(me, c.userId, String(i.access), Array.isArray(i.categories) ? i.categories.map(String) : [])
         return `Saved. Confirm back: what ${c.name}'s Impulse may now do, and what stays private.`
+      },
+    },
+    {
+      name: 'remove_contact',
+      description: 'Remove the connection with a contact altogether, when the person asks: the two agents can no longer message each other and nothing more is shared. With block, the contact\'s agent also cannot ask to connect again. The contact is not told.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, block: { type: 'boolean' } }, required: ['person'], additionalProperties: false },
+      async run(i) {
+        const { c } = await contactUser(me, String(i.person))
+        await setStatus(me, c.userId, i.block === true ? 'blocked' : 'revoked')
+        return `${i.block === true ? 'Blocked' : 'Removed'}: ${c.name}'s Impulse can no longer reach this person's, and nothing more is shared. Confirm it to them in a line.`
       },
     },
     {
