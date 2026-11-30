@@ -8,7 +8,7 @@ const dead = process.argv[2]!
 const apiKey = process.env.E2B_API_KEY!
 const warnings: string[] = []
 // The person's usual session name is the dead one; a fresh address gets another name.
-const m = new E2BMachines({ apiKey, warn: (w) => void warnings.push(w), egress: async (_id, fresh, country) => proxyFor(dead, country ?? 'IN', undefined, fresh) })
+const m = new E2BMachines({ apiKey, warn: (w) => void warnings.push(w), egress: async (_id, fresh, country, anyNetwork) => proxyFor(dead, country ?? 'IN', undefined, fresh, anyNetwork) })
 const t0 = Date.now()
 const lease = await m.browser(`dead${Date.now()}`)
 let ok = false

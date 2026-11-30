@@ -18,7 +18,7 @@ const registry = new MemorySandboxRegistry()
 const profiles = new MemoryProfileStore()
 const warnings: string[] = []
 // A "process": what a deploy replaces. All of them share what the database and file store hold.
-const process_ = () => new E2BMachines({ apiKey, registry, profiles, profileEveryMs: 0, warn: (m, e) => void warnings.push(`${m}: ${e instanceof Error ? e.message : e}`), egress: async (id, fresh, country) => proxyFor(id, country ?? home, undefined, fresh) })
+const process_ = () => new E2BMachines({ apiKey, registry, profiles, profileEveryMs: 0, warn: (m, e) => void warnings.push(`${m}: ${e instanceof Error ? e.message : e}`), egress: async (id, fresh, country, anyNetwork) => proxyFor(id, country ?? home, undefined, fresh, anyNetwork) })
 const results: Array<[string, boolean, string]> = []
 const note = (name: string, ok: boolean, detail = '') => { results.push([name, ok, detail]); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`) }
 

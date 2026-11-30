@@ -25,15 +25,45 @@ export function homeCountry(u: { country?: string | null; phone?: string | null 
   return byPhone ? (['GG', 'JE', 'IM'].includes(byPhone) ? 'GB' : byPhone) : 'US'
 }
 
-export function proxyFor(userId: string, country: string | null | undefined, base = config.egressProxy, fresh = ''): EgressProxy | undefined {
+/**
+ * The home networks a country's addresses are drawn from, by network number (ASN), where that is set. A
+ * country's whole pool includes small and state-run networks that some sites turn away whatever the browser
+ * does (MakeMyTrip refused both browsers tried on BSNL, 2026-11-30), so in India addresses come from its two
+ * largest home networks, Jio (55836) and Airtel (24560), which were served. Other countries use their whole
+ * pool. IMPULSE_EGRESS_NETWORKS overrides it ("IN:55836,24560;GB:2856"); empty turns it off.
+ */
+export function homeNetworks(): Record<string, number[]> {
+  const out: Record<string, number[]> = {}
+  for (const part of (process.env.IMPULSE_EGRESS_NETWORKS ?? 'IN:55836,24560').split(';')) {
+    const [cc, list] = part.split(':')
+    const nets = (list ?? '').split(',').map((n) => Number(n.trim())).filter((n) => Number.isInteger(n) && n > 0)
+    if (cc && /^[A-Za-z]{2}$/.test(cc.trim()) && nets.length) out[cc.trim().toUpperCase()] = nets
+  }
+  return out
+}
+
+/** The country a network belongs to, for the networks named in homeNetworks. */
+export function countryOfNetwork(asn: number): string | undefined {
+  return Object.entries(homeNetworks()).find(([, nets]) => nets.includes(asn))?.[0]
+}
+
+/**
+ * `anyNetwork`: draw from the country's whole pool even where home networks are set. Used when addresses on
+ * those networks keep failing, so a problem with one network never leaves a person with no address at all.
+ */
+export function proxyFor(userId: string, country: string | null | undefined, base = config.egressProxy, fresh = '', anyNetwork = false): EgressProxy | undefined {
   if (!base) return undefined
   const u = new URL(base)
   const session = userId.replace(/[^A-Za-z0-9]/g, '').slice(0, 24) + fresh.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)
   const minutes = Math.min(1440, Math.max(1, Number(process.env.IMPULSE_EGRESS_MINUTES ?? 30)))
   const cc = (country ?? 'us').toLowerCase().replace(/^uk$/, 'gb')
+  const nets = anyNetwork ? [] : (homeNetworks()[cc.toUpperCase()] ?? [])
+  // The same session name always lands on the same network; a fresh one may land on the other.
+  const net = nets.length ? nets[[...session].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % nets.length] : undefined
+  // The provider takes a network or a country, not both (asked for both, it ignores the network).
   return {
     address: `${u.hostname}:${u.port || '7000'}`,
-    username: `${decodeURIComponent(u.username)}-country-${cc}-session-${session}-sessionduration-${minutes}`,
+    username: `${decodeURIComponent(u.username)}-${net ? `asn-${net}` : `country-${cc}`}-session-${session}-sessionduration-${minutes}`,
     password: decodeURIComponent(u.password),
   }
 }

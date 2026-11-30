@@ -13,7 +13,7 @@ export function e2b(): E2BMachines {
     apiKey: need('E2B_API_KEY'),
     registry: new PgSandboxRegistry(),
     profiles: config.r2.accessKeyId ? new R2ProfileStore() : undefined,
-    egress: async (userId, fresh, country) => proxyFor(userId, country ?? homeCountry(await users.byId(userId)), undefined, fresh),
+    egress: async (userId, fresh, country, anyNetwork) => proxyFor(userId, country ?? homeCountry(await users.byId(userId)), undefined, fresh, anyNetwork),
   })
   return machines
 }

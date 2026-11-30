@@ -16,6 +16,7 @@
 // that cannot resume with memory is cold-booted from its disk, which still
 // holds the profile, and Chrome is started again.
 import { randomUUID } from 'node:crypto'
+import { countryOfNetwork } from './egress.ts'
 import { REPLICA } from '../replica.ts'
 import { createHash } from 'node:crypto'
 import { Sandbox } from 'e2b'
@@ -90,8 +91,13 @@ export function parseExit(stdout: string): Exit {
   return { alive, ...(country ? { country } : {}), ...(timeZone ? { timeZone } : {}), ...(ip ? { ip } : {}) }
 }
 
-/** The country a proxy username asks for ("…-country-in-…"), as two capital letters. */
-export const countryOfProxy = (username: string | undefined): string | undefined => username?.match(/-country-([a-z]{2})-/i)?.[1]?.toUpperCase()
+/** The country a proxy username asks for ("…-country-in-…", or a home network of that country: "…-asn-55836-…"), as two capital letters. */
+export const countryOfProxy = (username: string | undefined): string | undefined => {
+  const cc = username?.match(/-country-([a-z]{2})-/i)?.[1]?.toUpperCase()
+  if (cc) return cc
+  const asn = username?.match(/-asn-(\d+)-/)?.[1]
+  return asn ? countryOfNetwork(Number(asn)) : undefined
+}
 
 /**
  * A country as the two-letter code the proxy takes, or undefined if it is not one. "UK" is accepted for GB.
@@ -288,7 +294,8 @@ export interface E2BMachinesOptions {
    * The proxy a user's sandboxes leave through: from `country` (a two-letter code) when given, else from the
    * user's own country. `fresh` asks for a different address than before.
    */
-  egress?: (userId: string, fresh?: string, country?: string) => Promise<EgressProxy | undefined>
+  /** `anyNetwork`: from the country's whole pool, not only its home networks (see egress.ts). */
+  egress?: (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => Promise<EgressProxy | undefined>
   /** Live cookie access over DevTools (replaced in tests). */
   cookies?: CookieJar
   /** Failures that must not fail the task but must be seen (a profile export). */
@@ -358,7 +365,7 @@ export class E2BMachines {
   private readonly profiles: ProfileStore
   private readonly resolve: typeof resolveCdp
   private readonly cookies: CookieJar
-  private readonly egress: ((userId: string, fresh?: string, country?: string) => Promise<EgressProxy | undefined>) | undefined
+  private readonly egress: ((userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => Promise<EgressProxy | undefined>) | undefined
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
   private readonly warn: (message: string, err: unknown) => void
@@ -634,7 +641,9 @@ export class E2BMachines {
       const wrongPlace = !!country && !!exit.country && exit.country !== country.toUpperCase()
       if (exit.alive && !wrongPlace) return exit
       this.warn(`the address of ${userId} is ${exit.alive ? `in ${exit.country}, not ${country}` : 'dead'}; taking a fresh one`, new Error(`attempt ${attempt + 1}`))
-      const proxy = await this.egress(userId, `${this.now().toString(36)}${attempt}`, country)
+      // The first replacement stays on the home networks; if that is dead too, the next come from the whole
+      // pool, so trouble on one network cannot leave them with no address.
+      const proxy = await this.egress(userId, `${this.now().toString(36)}${attempt}`, country, attempt >= 1)
       if (!proxy) return exit
       await this.api.setProxy(sbx.sandboxId, proxy)
       this.moves.set(sbx.sandboxId, (this.moves.get(sbx.sandboxId) ?? 0) + 1)
