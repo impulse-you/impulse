@@ -40,8 +40,21 @@ const COOKIE_FILE = `${PROFILE_DIR}/impulse-cookies.json`
  * too, and both then leave from the sandbox's own data-centre address in the US. A site then sees the same
  * browser hop between an Indian home connection and a US data centre, which fraud checks treat as an attack
  * (Zepto's login failed with "Something went wrong").
+ *
+ * Name lookups are part of that traffic. The sandbox's own resolver sits in a US data centre, so a site
+ * with servers in many countries was looked up as if from the US, and the browser then reached its US
+ * servers from an Indian home address. MakeMyTrip answers that with a blank page saying "200-OK" (3 of 3
+ * loads; the same browser sent to the servers India is given was served 3 of 3, checked by hand
+ * 2026-11-30). With DNS over HTTPS the lookups go out through the proxy like everything else, so each site
+ * is looked up from the country the browser is in, and follows it when the browser moves. Two providers,
+ * and no falling back to the sandbox's resolver, which would quietly bring the US answers back.
  */
-export const CHROME_POLICY = JSON.stringify({ QuicAllowed: false, WebRtcIPHandlingPolicy: 'disable_non_proxied_udp' })
+export const CHROME_POLICY = JSON.stringify({
+  QuicAllowed: false,
+  WebRtcIPHandlingPolicy: 'disable_non_proxied_udp',
+  DnsOverHttpsMode: 'secure',
+  DnsOverHttpsTemplates: 'https://dns.google/dns-query{?dns} https://cloudflare-dns.com/dns-query{?dns}',
+})
 const POLICY_FILE = '/etc/opt/chrome/policies/managed/impulse.json'
 /**
  * Asks three unrelated sites, at once, whether the sandbox can reach the internet, and two of them where it
