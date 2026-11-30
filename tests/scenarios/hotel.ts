@@ -38,7 +38,7 @@ const at = () => `${String(Math.floor((Date.now() - t0) / 60000)).padStart(2, '0
 
 setKek(new LocalKek())
 setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
-const machines = new E2BMachines({ apiKey, registry: new MemorySandboxRegistry(), profiles: new MemoryProfileStore(), profileEveryMs: 0, warn: (m) => console.log(`  [${at()}] (browser: ${m.slice(0, 100)})`), egress: async (id, fresh, country) => proxyFor(id, country ?? 'IN', undefined, fresh) })
+const machines = new E2BMachines({ apiKey, registry: new MemorySandboxRegistry(), profiles: new MemoryProfileStore(), profileEveryMs: 0, warn: (m) => console.log(`  [${at()}] (browser: ${m.slice(0, 100)})`), egress: async (id, fresh, country, anyNetwork) => proxyFor(id, country ?? 'IN', undefined, fresh, anyNetwork) })
 setBrowserFactory(async (userId, keepCountry) => {
   // As in production (acquireBrowser): a second piece of work while the browser is in use gets a copy of it.
   const lease = await machines.browser(userId, { keepCountry: !!keepCountry }).catch(async (err) => {

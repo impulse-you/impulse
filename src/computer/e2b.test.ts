@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CHROME_POLICY, E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
-import { homeCountry, proxyFor } from './egress.ts'
+import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.ts'
+
+// These tests describe addresses drawn from a country's whole pool; home networks have their own test below.
+process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
 function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
@@ -123,7 +126,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     sleep: async () => {},
     warn: (m) => void warnings.push(m),
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async (cdp, c) => void log.push(`cookies ${c.length} -> ${cdp.wsEndpoint.split('/').pop()}`) },
-    ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh) } : {}),
+    ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh, anyNetwork) } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -488,3 +491,42 @@ test('a person\'s home country is the one on their account, else their phone num
   assert.match(proxyFor('u1', 'UK', 'socks5h://user:pw@gate.example:7000')!.username!, /-country-gb-/)
 })
 
+test('Indian addresses come from Jio and Airtel; other countries, and the fallback, use the whole pool', async () => {
+  const { countryOfProxy } = await import('./e2b.ts')
+  const base = 'socks5h://user:pw@gate.example:7000'
+  delete process.env.IMPULSE_EGRESS_NETWORKS
+  try {
+    assert.deepEqual(homeNetworks(), { IN: [55836, 24560] })
+    const name = (id: string, fresh = '', any = false) => proxyFor(id, 'IN', base, fresh, any)!.username!
+    // A network is asked for in place of the country (the provider ignores it when given both).
+    assert.match(name('user-1'), /^user-asn-(55836|24560)-session-user1-sessionduration-30$/)
+    assert.equal(name('user-1'), name('user-1'), 'the same person stays on the same network')
+    const seen = new Set(Array.from({ length: 40 }, (_, i) => name('user-1', `f${i}`).match(/-asn-(\d+)-/)![1]!))
+    assert.deepEqual([...seen].sort(), ['24560', '55836'], 'fresh addresses use both networks')
+    // The country is still known from the name, which is how a browser's whereabouts are read back.
+    assert.equal(countryOfProxy(name('user-1')), 'IN')
+    assert.equal(countryOfNetwork(55836), 'IN')
+    assert.equal(countryOfProxy('user-asn-64999-session-x-sessionduration-30'), undefined)
+    // When those networks keep failing, the whole pool; and other countries as before.
+    assert.equal(name('user-1', 'abc', true), 'user-country-in-session-user1abc-sessionduration-30')
+    assert.equal(proxyFor('user-1', 'US', base)!.username, 'user-country-us-session-user1-sessionduration-30')
+    process.env.IMPULSE_EGRESS_NETWORKS = 'IN:55836;GB:2856, 5089;XX:abc'
+    assert.deepEqual(homeNetworks(), { IN: [55836], GB: [2856, 5089] })
+    assert.match(proxyFor('u', 'UK', base)!.username!, /^user-asn-(2856|5089)-/)
+  } finally {
+    process.env.IMPULSE_EGRESS_NETWORKS = ''
+  }
+})
+
+test('a dead address is replaced from the home networks first, then from the whole pool', async () => {
+  delete process.env.IMPULSE_EGRESS_NETWORKS
+  try {
+    const none = fakeE2B({ proxy: true, exit: () => ({ alive: false }) })
+    const lease = await none.machines.browser('u1')
+    const moves = none.log.filter((l) => l.startsWith(`proxy ${lease.sandboxId} `)).map((l) => l.split(' ')[2]!.replace(/-session-.*/, ''))
+    assert.deepEqual(moves.map((m) => m.replace(/asn-\d+/, 'asn')), ['user-asn', 'user-country-in', 'user-country-in'], 'trouble on one network cannot leave them with no address')
+    await lease.release()
+  } finally {
+    process.env.IMPULSE_EGRESS_NETWORKS = ''
+  }
+})
