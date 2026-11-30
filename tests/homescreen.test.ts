@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { browser, insideAnotherApp, offerInMenu, openAppLink, platform, shouldOffer, shouldOfferOpen } from '../web/src/lib/install.ts'
-import { AFTER_INSTALL, stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
+import { browser, insideAnotherApp, openAppLink, platform, shouldOffer, shouldOfferOpen } from '../web/src/lib/install.ts'
+import { stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -58,13 +58,12 @@ test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and
   assert.equal(insideAnotherApp(android), false)
 })
 
-test('the guided demo follows the person\'s own browser', () => {
+test('the guided demo is for iPhones, and follows the person\'s own browser there', () => {
   const base = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)'
   assert.equal(browser(`${base} Version/26.1 Mobile/15E148 Safari/604.1`, 5), 'safari26')
   assert.equal(browser(`${base} Version/18.5 Mobile/15E148 Safari/604.1`, 5), 'safari')
   assert.equal(browser(`${base} CriOS/142.0.7444.59 Mobile/15E148 Safari/604.1`, 5), 'chrome-ios')
   assert.equal(browser(`${base} FxiOS/144.0 Mobile/15E148 Safari/605.1.15`, 5), 'other-ios')
-  assert.equal(browser('Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0', 5), 'android')
   // Safari on iOS 26 hides Share behind a "more" button; older Safari has it in the bottom bar.
   assert.deepEqual(stepsFor('safari26').map((s) => s.scene), ['safari26', 'safari26-menu', 'sheet', 'confirm26', 'home'])
   // The button is three lines inside the address bar itself (the owner's iPhone, December 2026), not three dots beside it.
@@ -74,9 +73,8 @@ test('the guided demo follows the person\'s own browser', () => {
   assert.deepEqual(stepsFor('safari').map((s) => s.scene), ['safari', 'sheet', 'confirm', 'home'])
   assert.match(stepsFor('safari')[0]!.text, /Share, in the middle of the bar at the bottom/)
   assert.match(stepsFor('chrome-ios')[0]!.text, /Share, at the end of the address bar/)
-  assert.deepEqual(stepsFor('android').map((s) => s.scene), ['android-bar', 'android-menu', 'android-confirm', 'home'])
   // Every flow ends on the home screen, and the thing to tap is named in the words of each step.
-  for (const b of ['safari26', 'safari', 'chrome-ios', 'other-ios', 'android'] as const) {
+  for (const b of ['safari26', 'safari', 'chrome-ios', 'other-ios'] as const) {
     const steps = stepsFor(b)
     assert.equal(steps.at(-1)!.scene, 'home', b)
     for (const s of steps) if (s.strong) assert.ok(s.text.includes(s.strong), `${b}: "${s.strong}" is in "${s.text}"`)
@@ -84,37 +82,29 @@ test('the guided demo follows the person\'s own browser', () => {
   }
 })
 
-test('after Android installs it, the person is shown how to bring the icon to the home screen', () => {
-  // Where a new app's icon lands is the phone's choice: on many it is only the list of all apps.
-  assert.deepEqual(AFTER_INSTALL.map((s) => s.scene), ['drawer', 'drag', 'home'])
-  assert.match(AFTER_INSTALL[0]!.text, /Impulse is installed\. Open your list of apps and find it/)
-  assert.match(AFTER_INSTALL[1]!.text, /Press and hold Impulse, then drag it onto your Home screen/)
-  for (const s of AFTER_INSTALL) if (s.strong) assert.ok(s.text.includes(s.strong))
-})
-
-test('the option comes back when the app is removed: what the device says beats what was remembered', () => {
+test('the option follows the phone: Android by what its browser offers, an iPhone by recent use from the home screen', () => {
   const android = { done: false, canPrompt: false, platform: 'android' as const }
   const iphone = { done: false, canPrompt: false, platform: 'ios' as const }
-  // Seen live: installed on Android, uninstalled, and the option never returned, because the account
-  // remembered it as added. The browser offering to install it again is proof that it is gone.
-  assert.equal(shouldOffer({ ...android, canPrompt: true }, true), true)
-  // Chrome on Android can also say outright whether it is installed here.
-  assert.equal(shouldOffer({ ...android, installedHere: false }, true), true)
-  assert.equal(shouldOffer({ ...android, installedHere: true }, false), false, 'installed, though opened in the browser')
-  // An iPhone cannot tell either way: only there does what the account remembers decide.
-  assert.equal(shouldOffer(iphone, true), false)
+  // Android installs in one tap, so "Add" is there exactly when the browser offers to install it: not once
+  // it is installed, and again when it has been removed. Nobody on Android is given steps to follow by hand.
+  assert.equal(shouldOffer({ ...android, canPrompt: true }), true)
+  assert.equal(shouldOffer(android), false, 'no offer from the browser: nothing to tap')
+  assert.equal(shouldOffer({ ...android, installedHere: false }), false, 'not installed, but this browser cannot install it')
+  assert.equal(shouldOffer({ ...android, installedHere: true }), false, 'installed, though opened in the browser')
+  assert.equal(shouldOffer({ ...android, installedHere: true, canPrompt: true }), false)
+  // An iPhone cannot say whether the icon is there. The account knows when Impulse was last opened from the home
+  // screen; for a few days after, Safari does not offer it again. Seen live: remembered for good, the option
+  // never came back after the icon was deleted, so it lapses (the server decides; see page.test.ts).
+  assert.equal(shouldOffer(iphone), true)
   assert.equal(shouldOffer(iphone, false), true)
-  assert.equal(shouldOffer(iphone, undefined), true)
+  assert.equal(shouldOffer(iphone, true), false)
+  assert.equal(shouldOffer({ ...android, canPrompt: true }, true), true, 'Android goes by its browser, not by the account')
   // Running as the app: never. A computer: only when its browser can install it.
-  assert.equal(shouldOffer({ ...android, done: true, canPrompt: true }, false), false)
-  assert.equal(shouldOffer({ done: false, canPrompt: false, platform: 'other' }, false), false)
-  assert.equal(shouldOffer({ done: false, canPrompt: true, platform: 'other' }, true), true)
-  // The account menu keeps a way back on any phone (someone who removed it from an iPhone, or has a second phone).
-  assert.equal(offerInMenu(iphone), true)
-  assert.equal(offerInMenu({ ...iphone, done: true }), false)
-  assert.equal(offerInMenu({ ...android, installedHere: true }), false)
-  assert.equal(offerInMenu({ done: false, canPrompt: false, platform: 'other' }), false)
-  // Chrome on Android can only answer because the manifest names itself.
+  assert.equal(shouldOffer({ ...iphone, done: true }), false)
+  assert.equal(shouldOffer({ ...android, done: true, canPrompt: true }), false)
+  assert.equal(shouldOffer({ done: false, canPrompt: false, platform: 'other' }), false)
+  assert.equal(shouldOffer({ done: false, canPrompt: true, platform: 'other' }), true)
+  // Chrome on Android can only say whether it is installed because the manifest names itself.
   const m = JSON.parse(read('manifest.webmanifest').toString())
   assert.deepEqual(m.related_applications, [{ platform: 'webapp', url: 'https://app.impulse.you/manifest.webmanifest' }])
   assert.equal(m.prefer_related_applications, false)
@@ -139,7 +129,7 @@ test('in the browser on a phone that has the app, "Open" takes the place of "Add
   const android = { done: false, canPrompt: false, platform: 'android' as const }
   // Chrome on Android says the app is installed: offer to open it, and do not offer to add it.
   assert.equal(shouldOfferOpen({ ...android, installedHere: true }), true)
-  assert.equal(shouldOffer({ ...android, installedHere: true }, true), false)
+  assert.equal(shouldOffer({ ...android, installedHere: true }), false)
   // Not installed, or not known: nothing to open.
   assert.equal(shouldOfferOpen({ ...android, installedHere: false }), false)
   assert.equal(shouldOfferOpen(android), false)

@@ -1,8 +1,9 @@
-// The steps of adding Impulse to the home screen, for each browser: what to tap, in words, and which drawing
+// The steps of adding Impulse to the home screen on an iPhone or iPad, for each browser there (Android
+// installs it in one tap and needs none): what to tap, in words, and which drawing
 // goes with it (components/install-guide.tsx draws them).
 import type { Browser } from './install.ts'
 
-export type Scene = 'safari' | 'safari26' | 'safari26-menu' | 'chrome' | 'other' | 'sheet' | 'confirm' | 'confirm26' | 'home' | 'android-bar' | 'android-menu' | 'android-confirm' | 'drawer' | 'drag'
+export type Scene = 'safari' | 'safari26' | 'safari26-menu' | 'chrome' | 'other' | 'sheet' | 'confirm' | 'confirm26' | 'home'
 export interface GuideStep {
   scene: Scene
   /** The step in words. */
@@ -33,26 +34,8 @@ export function stepsFor(b: Browser): GuideStep[] {
       return [{ scene: 'chrome', text: 'Tap Share, at the end of the address bar.', strong: 'Share' }, SHEET, ADD, DONE]
     case 'other-ios':
       return [{ scene: 'other', text: "Open your browser's menu and tap Share.", strong: 'Share' }, SHEET, ADD, DONE]
-    case 'android':
-      return [
-        { scene: 'android-bar', text: 'Tap the menu (three dots) at the top of your browser.', strong: 'menu' },
-        { scene: 'android-menu', text: 'Tap Add to Home screen. It may say Install app.', strong: 'Add to Home screen' },
-        { scene: 'android-confirm', text: 'Tap Install, or Add.', strong: 'Install' },
-        DONE,
-      ]
   }
 }
-
-/**
- * After Android has installed it. The phone decides where a new app's icon goes: on many it lands only in the
- * list of all apps, not on the home screen, and a page has no say in that. So the person is shown the one
- * thing left to do.
- */
-export const AFTER_INSTALL: GuideStep[] = [
-  { scene: 'drawer', text: 'Impulse is installed. Open your list of apps and find it.', strong: 'list of apps' },
-  { scene: 'drag', text: 'Press and hold Impulse, then drag it onto your Home screen.', strong: 'Press and hold' },
-  { scene: 'home', text: 'Impulse is on your Home screen. Open it from there.' },
-]
 
 /** Which way a finger's drag turns the demo: 1 for the next step, -1 for the one before, 0 for neither (too short, or mostly up and down). */
 export function swipeTurn(dx: number, dy: number): -1 | 0 | 1 {

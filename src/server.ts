@@ -237,7 +237,7 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
 })
 
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, homeScreen: !!u.homeScreenAt, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, homeScreen: openedFromHomeScreen(u), invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
 }
 
 /**
@@ -262,13 +262,17 @@ route('POST', '/api/me/profile', async (_req, res, ctx) => {
 })
 
 /**
- * Impulse is on this person's home screen: the app was opened from there, or they accepted the install dialog.
- * Remembered so the offer to add it goes away for them everywhere (an iPhone's browser cannot tell that the
- * page was added, and the installed app does not share anything with it).
+ * How long an iPhone's browser goes on taking Impulse as being on the home screen after it was last opened from
+ * there. Safari cannot tell a page whether its icon is still there; this lapse is how the offer to add it comes
+ * back after the icon is deleted.
  */
+export const HOME_SCREEN_KEEP_MS = 3 * 24 * 3600_000
+export const openedFromHomeScreen = (u: Pick<User, 'homeScreenAt'>, now = Date.now()) => !!u.homeScreenAt && now - u.homeScreenAt.getTime() < HOME_SCREEN_KEEP_MS
+
+/** Impulse was just opened from this person's home screen (sent on every such opening; written at most hourly). */
 route('POST', '/api/me/home-screen', async (_req, res, ctx) => {
   const u = requireUser(ctx)
-  if (!u.homeScreenAt) await users.update(u.id, { homeScreenAt: new Date() })
+  if (!u.homeScreenAt || Date.now() - u.homeScreenAt.getTime() > 3600_000) await users.update(u.id, { homeScreenAt: new Date() })
   json(res, 200, { ok: true })
 })
 

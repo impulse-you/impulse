@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createServer, type Server } from 'node:http'
-import { handle } from '../src/server.ts'
+import { HOME_SCREEN_KEEP_MS, handle, openedFromHomeScreen } from '../src/server.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
 import { sessionUser } from '../src/web/auth.ts'
@@ -222,18 +222,24 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
   }
 })
 
-test('once Impulse is on their home screen, that is remembered, so the offer to add it is not shown again', opts, async () => {
+test('opened from the home screen lately: an iPhone stops offering to add it, and offers it again once that lapses', opts, async () => {
   const { u, cookie } = await person()
   const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { homeScreen?: boolean } }).user.homeScreen
-  assert.equal(await me(), false)
   const post = () => fetch(base + '/api/me/home-screen', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.equal(await me(), false)
   assert.equal((await post()).status, 200)
   assert.equal(await me(), true)
-  const first = (await users.byId(u.id))!.homeScreenAt
-  assert.ok(first)
-  // Opening the app again does not move the date.
+  // Opened again within the hour: nothing written.
+  const first = (await users.byId(u.id))!.homeScreenAt!
   await post()
   assert.deepEqual((await users.byId(u.id))!.homeScreenAt, first)
+  // Not opened from the home screen for longer than the lapse (the icon was deleted, as on the owner's iPhone):
+  // the offer comes back. Opening it from the home screen again renews it.
+  await users.update(u.id, { homeScreenAt: new Date(Date.now() - HOME_SCREEN_KEEP_MS - 60_000) })
+  assert.equal(await me(), false)
+  assert.equal(openedFromHomeScreen({ homeScreenAt: new Date(Date.now() - HOME_SCREEN_KEEP_MS + 60_000) }), true)
+  await post()
+  assert.equal(await me(), true)
   // Not signed in: nothing to remember.
   assert.equal((await fetch(base + '/api/me/home-screen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
 })
