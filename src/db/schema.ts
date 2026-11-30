@@ -141,8 +141,6 @@ export const users = pgTable("users", {
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
-	/** Unused: the home-screen option was removed (2026-12-01). The column stays so a copy still running the old code during a deploy does not fail; drop it in a later migration. */
-	homeScreenAt: timestamp("home_screen_at", { precision: 3, mode: 'date' }),
 	/** When the evening pass (the night-before note, the Thursday weekend check-in) last looked at them. */
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
