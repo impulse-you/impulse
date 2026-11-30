@@ -53,3 +53,9 @@ export const AFTER_INSTALL: GuideStep[] = [
   { scene: 'drag', text: 'Press and hold Impulse, then drag it onto your Home screen.', strong: 'Press and hold' },
   { scene: 'home', text: 'Impulse is on your Home screen. Open it from there.' },
 ]
+
+/** Which way a finger's drag turns the demo: 1 for the next step, -1 for the one before, 0 for neither (too short, or mostly up and down). */
+export function swipeTurn(dx: number, dy: number): -1 | 0 | 1 {
+  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0
+  return dx < 0 ? 1 : -1
+}

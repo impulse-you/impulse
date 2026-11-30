@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
+import { BarChart3, KeyRound, LogOut, Settings, Smartphone, Ticket, Users } from 'lucide-react'
+import { offerInMenu, requestInstall, useInstall } from '@/lib/install'
+import { InstallDialogs } from '@/components/install'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
 import { visitor } from '@/lib/boot'
@@ -126,6 +128,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const u = me.data?.user
+  const install = useInstall()
   // Not signed in is one thing; the server not answering (a tunnel, a train) is another, and must not throw
   // a signed-in person back to the sign-in page.
   const [header, setHeader] = useState<HTMLElement | null>(null)
@@ -190,6 +193,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   <BarChart3 className="size-4" aria-hidden /> Dashboard
                 </MenuItem>
               ) : null}
+              {offerInMenu(install) ? (
+                <MenuItem onSelect={requestInstall}>
+                  <Smartphone className="size-4" aria-hidden /> Add to Home Screen
+                </MenuItem>
+              ) : null}
               <MenuItem
                 onSelect={() =>
                   void attempt(async () => {
@@ -206,6 +214,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </MenuRoot>
         </div>
       </header>
+      <InstallDialogs added={u?.homeScreen} />
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.
