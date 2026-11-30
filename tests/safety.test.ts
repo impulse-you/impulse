@@ -45,7 +45,9 @@ test('the vault refuses to fill a login into a look-alike page (R15)', { skip: h
 test('a page that fails at the network level is tried once more after the address is checked', { skip: exe ? false : 'no local Chromium' }, async () => {
   const { NETWORK_ERROR } = await import('../src/agent/browser.ts')
   for (const e of ['net::ERR_TIMED_OUT at https://x', 'net::ERR_CONNECTION_CLOSED', 'net::ERR_TUNNEL_CONNECTION_FAILED', 'net::ERR_PROXY_CONNECTION_FAILED']) assert.match(e, NETWORK_ERROR)
-  for (const e of ['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_ABORTED', 'Timeout 45000ms exceeded', 'net::ERR_CERT_DATE_INVALID']) assert.doesNotMatch(e, NETWORK_ERROR)
+  // Names are looked up through the address as well, so a lookup that fails counts as the address failing.
+  for (const e of ['net::ERR_NAME_NOT_RESOLVED', 'net::ERR_DNS_TIMED_OUT']) assert.match(e, NETWORK_ERROR)
+  for (const e of ['net::ERR_ABORTED', 'Timeout 45000ms exceeded', 'net::ERR_CERT_DATE_INVALID']) assert.doesNotMatch(e, NETWORK_ERROR)
   const bound = (t: object, k: string | symbol) => { const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v }
   // A page stand-in whose first load dies as a dead proxy does, and whose second works.
   let loads = 0
@@ -65,9 +67,9 @@ test('a page that fails at the network level is tried once more after the addres
   assert.match(String(await tools3.browser_open!.run({ url: 'https://shop.example/' })), /Shop/)
   assert.deepEqual([tries, fresh], [3, 1])
   // A site's own failure is not retried, and the address is left alone.
-  const down = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { throw new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://nope.example/') } : bound(t, k)) })
+  const down = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { throw new Error('page.goto: net::ERR_CERT_DATE_INVALID at https://nope.example/') } : bound(t, k)) })
   const tools2 = Object.fromEntries(browserTools({ ...session, page: async () => down }, { userId: 'u' }).map((t) => [t.name, t]))
-  await assert.rejects(tools2.browser_open!.run({ url: 'https://nope.example/' }), /ERR_NAME_NOT_RESOLVED/)
+  await assert.rejects(tools2.browser_open!.run({ url: 'https://nope.example/' }), /ERR_CERT_DATE_INVALID/)
   assert.equal(checks, 1)
 })
 

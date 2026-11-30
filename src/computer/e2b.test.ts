@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
+import { CHROME_POLICY, E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
 import { homeCountry, proxyFor } from './egress.ts'
 
@@ -29,7 +29,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     commands: {
       run: async (cmd, o) => {
         log.push(`run ${id}${o?.background ? ' bg' : ''} ${cmd.split(' ')[0]}`)
-        if (cmd.startsWith('cat /etc/opt/chrome/policies')) return { stdout: policy.has(id) ? '{"QuicAllowed":false,"WebRtcIPHandlingPolicy":"disable_non_proxied_udp"}' : '', stderr: '', exitCode: 0 }
+        if (cmd.startsWith('cat /etc/opt/chrome/policies')) return { stdout: policy.has(id) ? CHROME_POLICY : '', stderr: '', exitCode: 0 }
         if (cmd.includes('pkill -TERM')) {
           restarts.set(id, (restarts.get(id) ?? 0) + 1)
           if (cmd.includes('impulse.json')) policy.add(id)
@@ -311,8 +311,13 @@ test('an address is held for half an hour, not a day, and a browser can move to 
 })
 
 test('a browser that goes through a proxy is made to send nothing around it, before it is leased', async () => {
-  const { CHROME_POLICY } = await import('./e2b.ts')
-  assert.deepEqual(JSON.parse(CHROME_POLICY), { QuicAllowed: false, WebRtcIPHandlingPolicy: 'disable_non_proxied_udp' })
+  const policy = JSON.parse(CHROME_POLICY)
+  assert.deepEqual([policy.QuicAllowed, policy.WebRtcIPHandlingPolicy], [false, 'disable_non_proxied_udp'])
+  // Names are looked up through the proxy too (from the country the browser is in), never by the sandbox's
+  // own resolver in the US: MakeMyTrip refuses a browser that reaches its US servers from an Indian address.
+  assert.equal(policy.DnsOverHttpsMode, 'secure', 'no falling back to the sandbox resolver')
+  assert.deepEqual(policy.DnsOverHttpsTemplates.split(' '), ['https://dns.google/dns-query{?dns}', 'https://cloudflare-dns.com/dns-query{?dns}'])
+  assert.deepEqual(Object.keys(policy).sort(), ['DnsOverHttpsMode', 'DnsOverHttpsTemplates', 'QuicAllowed', 'WebRtcIPHandlingPolicy'])
   const withProxy = fakeE2B({ proxy: true })
   const lease = await withProxy.machines.browser('u1')
   const runs = withProxy.log.filter((l) => l.startsWith(`run ${lease.sandboxId}`))

@@ -118,7 +118,8 @@ export type VaultFill = (itemId: string, field: string, pageUrl: string) => Prom
 
 /** The browser tools a task agent gets. `fill` resolves a vault field server-side. */
 /** Chrome errors that mean the connection failed before the site could answer. */
-export const NETWORK_ERROR = /net::ERR_(TIMED_OUT|CONNECTION_\w+|TUNNEL_CONNECTION_FAILED|PROXY_\w+|SOCKS_\w+|EMPTY_RESPONSE|NETWORK_CHANGED|SSL_PROTOCOL_ERROR|ADDRESS_UNREACHABLE)/
+// Names are looked up through the address too (see CHROME_POLICY), so a lookup that fails is the address failing.
+export const NETWORK_ERROR = /net::ERR_(TIMED_OUT|CONNECTION_\w+|TUNNEL_CONNECTION_FAILED|PROXY_\w+|SOCKS_\w+|EMPTY_RESPONSE|NETWORK_CHANGED|SSL_PROTOCOL_ERROR|ADDRESS_UNREACHABLE|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|DNS_\w+)/
 
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
   let moves = 0
