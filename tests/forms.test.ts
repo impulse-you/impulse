@@ -52,4 +52,5 @@ test('official forms: the official site, details from what is known and checked,
   for (const must of [/official site/, /look-alike/, /paid middleman/, /Passport Seva email/, /only what is still missing/, /see what it says and say yes/, /gmail_attachment, then send_image/]) assert.match(MAIN_SYSTEM, must)
   for (const must of [/Official forms/, /never guess a detail/, /ask_person with a short summary/, /screenshot of the confirmation with its reference number/]) assert.match(TASK_SYSTEM, must)
   assert.match(INITIATIVE_RULE, /Hope immigration went smoothly/)
+  assert.match(MAIN_SYSTEM, /If it isn't there, ask them for it plainly\. Never guess or invent a detail/)
 })
