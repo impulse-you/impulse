@@ -1,0 +1,7 @@
+-- The access trusted contacts start with now matches what Instinct gives (see TRUSTED_ACCESS in
+-- src/people/people.ts). Connections still on the first default, set by 0016 or on accepting since, move to
+-- it; an access a person chose themselves is left alone.
+UPDATE "connections"
+SET "grant_text" = 'Only while the two of them are coordinating something, and as answers, never the records themselves. May share: whether they are free or busy (not what is on the calendar, nor why); their timing preferences (times of day they prefer, how much notice they like, how long things should run); the areas they like to meet in and how far they will travel; dietary needs and food preferences for shared plans; activities they enjoy; and help with finding times and handling invitations. May not see: event titles or details, their location, messages, mail, documents or files, budgets, payments, bank or card details, logins, or anything about their work or business. May not agree to a plan, book or pay for anything: each of those needs their own yes.',
+    "grant" = '{"categories":["free_busy","timing_preferences","areas","food","activities","logistics"]}'::jsonb
+WHERE "grant_text" = 'Calendar free and busy times, trip plans and bookings, and shopping lists, so the two assistants can coordinate. Not payment details, passwords, identity documents, health matters, or what their messages and mail say.';

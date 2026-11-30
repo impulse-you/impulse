@@ -120,6 +120,13 @@
       "when": 1796048492057,
       "tag": "0016_trusted_default_access",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796051694530,
+      "tag": "0017_trusted_access_like_instinct",
+      "breakpoints": true
     }
   ]
 }
