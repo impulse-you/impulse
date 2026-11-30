@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
-import { InstallDialogs } from '@/components/install'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
 import { visitor } from '@/lib/boot'
@@ -207,7 +206,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </MenuRoot>
         </div>
       </header>
-      <InstallDialogs />
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.

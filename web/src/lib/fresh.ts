@@ -1,6 +1,6 @@
 // Keeping an open page on the latest build.
 //
-// A page left open in a tab, and above all Impulse opened from the home screen, is not loaded again for days:
+// A page left open in a tab is not loaded again for days:
 // the phone brings it back from memory as it was. It then runs an old build after a new one has gone out (an
 // iPhone showed a section where it had been a day earlier). So when the page comes back into view it asks
 // the server which build is current, and loads the new one if it is behind.
