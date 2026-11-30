@@ -4,6 +4,8 @@
 // otherwise (the prompt holds that; drafts are always fine).
 import type { Tool } from '../agent/claude.ts'
 import { accessToken, accountsOf, currentAccount } from './oauth.ts'
+import { randomUUID } from 'node:crypto'
+import { putObject } from '../storage/r2.ts'
 
 type Json = Record<string, any>
 
@@ -71,6 +73,13 @@ export async function searchMail(userId: string, query: string, max = 10) {
   })
 }
 
+/** The files attached to an email: name, type, size and Gmail's id for each. */
+function attachmentsOf(part: Json, out: Array<{ name: string; mime: string; size: number; id: string }> = []) {
+  if (part?.filename && part.body?.attachmentId) out.push({ name: String(part.filename), mime: String(part.mimeType ?? 'application/octet-stream'), size: Number(part.body.size ?? 0), id: String(part.body.attachmentId) })
+  for (const p of part?.parts ?? []) attachmentsOf(p, out)
+  return out
+}
+
 export async function readMail(userId: string, id: string) {
   const m = await gapi(userId, `${GMAIL}/messages/${id}?format=full`)
   return { id, threadId: m.threadId, from: header(m, 'From'), to: header(m, 'To'), subject: header(m, 'Subject'), date: header(m, 'Date'), messageId: header(m, 'Message-ID'), text: bodyText(m.payload).slice(0, 12_000) }
@@ -134,6 +143,25 @@ function googleToolsFor(userId: string): Tool[] {
       input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
       async run(i) {
         return wrapMail(await readMail(userId, String(i.id)))
+      },
+    },
+    {
+      name: 'gmail_attachment',
+      description: 'The files attached to one email (a confirmation PDF, a ticket, an invoice). Without a file name it lists them; with one it saves that file for the person and returns its file id, which send_image sends to them in chat.',
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'The email id' }, file: { type: 'string', description: 'The attachment name to save (from the list)' } }, required: ['id'], additionalProperties: false },
+      async run(i) {
+        const m = await gapi(userId, `${GMAIL}/messages/${encodeURIComponent(String(i.id))}?format=full`)
+        const files = attachmentsOf(m.payload)
+        if (!files.length) return 'That email has no attachments.'
+        if (!i.file) return files.map((f) => `${f.name} (${f.mime}, ${Math.max(1, Math.round(f.size / 1024))} KB)`).join('\n')
+        const want = String(i.file).toLowerCase()
+        const f = files.find((x) => x.name.toLowerCase() === want) ?? files.find((x) => x.name.toLowerCase().includes(want))
+        if (!f) return `No attachment called ${i.file}. Attached: ${files.map((x) => x.name).join(', ')}`
+        if (f.size > 20 * 1024 * 1024) return `${f.name} is too large to send in chat (${Math.round(f.size / 1048576)} MB).`
+        const a = await gapi(userId, `${GMAIL}/messages/${encodeURIComponent(String(i.id))}/attachments/${encodeURIComponent(f.id)}`)
+        const key = `files/${userId}/${randomUUID()}`
+        await putObject(key, new Uint8Array(Buffer.from(String(a.data), 'base64url')), f.mime, { name: f.name })
+        return `Saved ${f.name}: file id r2:${key}. Send it with send_image (file_ids).`
       },
     },
     {

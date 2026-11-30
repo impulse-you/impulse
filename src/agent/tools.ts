@@ -163,7 +163,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           if (!OWN_PREFIXES.some((p) => key.startsWith(`${p}/${user.id}/`))) throw new Error(`${id} is not one of their files.`)
           const o = await getObject(key)
           if (!o) throw new Error(`${id} is no longer stored.`)
-          files.push({ url: mediaUrl(key), mime: o.contentType || 'application/octet-stream', ...(await fileName(user.id, id)) })
+          const named = await fileName(user.id, id)
+          files.push({ url: mediaUrl(key), mime: o.contentType || 'application/octet-stream', ...(named.name ? named : o.meta?.name ? { name: o.meta.name } : {}) })
         }
         if (str(i.url)) files.push({ url: str(i.url)!, mime: /\.pdf($|\?)/i.test(str(i.url)!) ? 'application/pdf' : 'image/png' })
         if (!files.length) throw new Error('Give file_ids, screenshot_id or url.')

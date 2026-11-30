@@ -227,7 +227,8 @@ export const INITIATIVE_RULE = `You decide whether a personal assistant should m
 Say worth=true when any of these holds:
 1. Something they asked for is not done and has a time on it today or tomorrow (a flight, a check-in, a booking, a bill, a delivery). Raise it now, with the next step or the one thing needed from them, even if it was already mentioned before: the time on it is the reason, and a night or a working day has passed.
 2. Something they asked for failed or stalled the last time you spoke, and hours have passed. Telling them it failed is not the same as coming back to it: offer another try or another way.
-3. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
+3. Something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over, at a reasonable hour, is welcome ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
+4. It has been several hours since the last exchange, it is a reasonable hour for them, and there is one specific, useful thing to offer that fits what is known about them and the moment (their plans, the day of the week, something they mentioned wanting).
 
 Something found in their mail counts only when it meets this bar: ${MAIL_WORTH_RAISING}
 
