@@ -159,7 +159,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <header ref={setHeader} className="sticky top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+      {/* Fixed to the screen, like the bottom bar: a sticky bar moves with the page when a browser pulls or
+          bounces it at the top (the installed app does not), so in the browser it slid down with the content. */}
+      <header ref={setHeader} className="fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
           <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg">
             <Logo />
@@ -207,6 +209,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </MenuRoot>
         </div>
       </header>
+      {/* Holds the top bar's place, so the page starts below it. The same box as the bar: notch, height, border. */}
+      <div aria-hidden className="border-b border-transparent pt-[env(safe-area-inset-top)]"><div className="h-14 sm:h-16" /></div>
       <InstallDialogs installed={u ? !!u.appInstalled : undefined} />
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
