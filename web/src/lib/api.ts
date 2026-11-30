@@ -36,6 +36,8 @@ export interface Me {
     homeChannel: string | null
     /** Has written to Impulse at least once. */
     chatted?: boolean
+    /** Has installed Impulse on a phone at least once: the home-screen option moves to the bottom of Settings. */
+    appInstalled?: boolean
     invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean

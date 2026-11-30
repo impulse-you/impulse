@@ -221,3 +221,18 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
     for (const [k, v] of [['WHATSAPP_DISPLAY_NUMBER', env.w], ['TELEGRAM_BOT_USERNAME', env.t], ['LINQ_NUMBER', env.l]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v
   }
 })
+
+test('the first install is recorded once on the account, which only moves the home-screen option', opts, async () => {
+  const { u, cookie } = await person()
+  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { appInstalled?: boolean } }).user.appInstalled
+  const post = () => fetch(base + '/api/me/app-installed', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.equal(await me(), false)
+  assert.equal((await post()).status, 200)
+  assert.equal(await me(), true)
+  // Installed again on another phone: the first date stays.
+  const first = (await users.byId(u.id))!.appInstalledAt
+  assert.ok(first)
+  await post()
+  assert.deepEqual((await users.byId(u.id))!.appInstalledAt, first)
+  assert.equal((await fetch(base + '/api/me/app-installed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+})
