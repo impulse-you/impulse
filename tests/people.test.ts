@@ -182,6 +182,7 @@ test('"what can her Impulse access about me?": what it may have, what was really
   let out = String(await tool('contact_access').run({ person: 'Vikram' }))
   assert.ok(out.includes(`What Vikram Rao's Impulse may have from them: ${TRUSTED_ACCESS.text}`))
   assert.match(out, /Actually shared with Vikram Rao's Impulse so far \(1 message, newest first\):\n- [^\n]*Hello from Asha's Impulse/)
+  assert.match(out, /That is the default every trusted contact starts with; they have not changed it\. Nothing beyond it is shared unless they say so\./)
   assert.match(out, /They are in full control[^]*what they say always wins over this default/)
   assert.match(out, /what can be shared as a numbered list, what it can't see or do as bullets, then say honestly what has actually been shared/)
   // Narrowing applies at once: the next message between the assistants carries the new access.
@@ -193,6 +194,8 @@ test('"what can her Impulse access about me?": what it may have, what was really
   await messageAgent(a, b, 'Asha keeps her schedule private; ask her directly.')
   out = String(await tool('contact_access').run({ person: 'Vikram' }))
   assert.match(out, /so far \(2 messages, newest first\):\n- [^\n]*Asha keeps her schedule private/)
+  // Asked for the defaults after changing them, the default itself is still on hand.
+  assert.ok(out.includes(`They have changed it from the default every trusted contact starts with, which is: ${TRUSTED_ACCESS.text}`))
   // Or the connection can go altogether.
   assert.match(String(await tool('remove_contact').run({ person: 'Vikram' })), /^Removed: Vikram Rao's Impulse can no longer reach this person's/)
   assert.equal(await canTalk(a, b), false)

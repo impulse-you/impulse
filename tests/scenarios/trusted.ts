@@ -77,6 +77,7 @@ try {
   const full = await ask(asha, "Elaborate and list everything Dev's Impulse can access about me.")
   const control = await ask(asha, 'So, I can control what his Impulse can see about me?')
   const narrowed = await ask(asha, "Don't share my schedule with Dev.")
+  const defaults = await ask(asha, 'What are the defaults that his Impulse has access to mine?')
   const mine = (await contacts(asha)).find((c) => c.userId === dev.id)
 
   console.log('')
@@ -90,6 +91,8 @@ try {
   check('she is told she is in full control', /yes/i.test(control) && /(private|narrow|remove|widen)/i.test(control))
   check('"don\'t share my schedule" is applied at once', !!mine?.myGrant && mine.myGrant !== TRUSTED_ACCESS.text && /schedule|free or busy|free and busy|calendar/i.test(mine.myGrant), (mine?.myGrant ?? '').slice(0, 160))
   check('and confirmed back', /schedule|free|busy/i.test(narrowed))
+  check('asked for the defaults after changing them, it names the six', [/free|busy/i, /timing|notice/i, /area|travel/i, /food/i, /activit/i, /invitation|finding times/i].every((r) => r.test(defaults)), defaults.slice(0, 200))
+  check('and that nothing beyond is shared unless she says so', /(nothing|only)/i.test(defaults))
   check('they are still connected', await canTalk(asha, dev))
   const [usd] = await q<{ usd: number }>('SELECT coalesce(sum(usd), 0)::float usd FROM spend')
   console.log(`\n${failed ? `${failed} failed` : 'all passed'}; $${usd!.usd.toFixed(2)}`)
