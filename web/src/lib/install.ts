@@ -12,8 +12,32 @@ interface InstallPrompt extends Event {
 
 let offered: InstallPrompt | undefined
 let installed = false
-/** The phone has finished putting the app in place (it takes a few seconds after the dialog is accepted), so it can be opened. */
-let ready = false
+/**
+ * After the install dialog is accepted, whether the app can be opened yet. Accepting it only starts the
+ * install: the phone takes anything from a few seconds to a minute to put the app in place, and until then a
+ * link meant for the app finds only browsers (seen: "Open Impulse" brought up a list of browsers to choose
+ * from). So nothing is offered to open until the browser itself says the app is there. 'unknown' when it
+ * cannot say, or has not said after a long wait: then the person is pointed to their list of apps instead.
+ */
+let installing: 'no' | 'waiting' | 'unknown' = 'no'
+let watch: ReturnType<typeof setInterval> | undefined
+function watchForIt(everyMs = 1500, forMs = 90_000) {
+  const can = typeof (navigator as Navigator & { getInstalledRelatedApps?: unknown }).getInstalledRelatedApps === 'function'
+  installing = can ? 'waiting' : 'unknown'
+  changed()
+  if (!can) return
+  const until = Date.now() + forMs
+  clearInterval(watch)
+  watch = setInterval(() => {
+    void lookForInstall().then(() => {
+      if (installedHere === true || Date.now() > until) {
+        clearInterval(watch)
+        if (installedHere !== true) installing = 'unknown'
+        changed()
+      }
+    })
+  }, everyMs)
+}
 /** Whether Impulse is installed on this device, where the browser can say (Chrome on Android); undefined where it cannot (an iPhone). */
 let installedHere: boolean | undefined
 
@@ -43,9 +67,10 @@ export function watchInstall() {
   })
   window.addEventListener('appinstalled', () => {
     installed = true
-    ready = true
     offered = undefined
     changed()
+    // The phone's word that it is done: look at once, without waiting for the next turn of the watch.
+    void lookForInstall()
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
   // Installed or removed while the page was in the background: look again when it comes back.
@@ -90,8 +115,10 @@ export interface InstallState {
   inApp: boolean
   /** Installed on this device, when the browser can tell (see lookForInstall). */
   installedHere?: boolean
-  /** Just installed, and in place: it can be opened now. */
+  /** Just installed, and the browser confirms it is in place: it can be opened now. */
   ready: boolean
+  /** Just installed, but the browser cannot confirm it (or has not, after a long wait): open it from the list of apps. */
+  unsure: boolean
 }
 
 /**
@@ -126,9 +153,9 @@ export const onInstallRequest = (f: () => void) => (asks.add(f), () => void asks
 
 let snapshot: InstallState | undefined
 function state(): InstallState {
-  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready, ...(installedHere === undefined ? {} : { installedHere }) }
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ready: installing !== 'no' && installedHere === true, unsure: installing === 'unknown' && installedHere !== true, ...(installedHere === undefined ? {} : { installedHere }) }
   // The same object while nothing changed, as useSyncExternalStore requires.
-  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready) snapshot = next
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere || snapshot.ready !== next.ready || snapshot.unsure !== next.unsure) snapshot = next
   return snapshot
 }
 
@@ -146,9 +173,7 @@ export async function askToInstall(): Promise<boolean> {
   offered = undefined
   if (outcome === 'accepted') {
     installed = true
-    // The phone says when it is in place ('appinstalled'). If that word never comes, do not leave the person
-    // looking at a button that will not wake: after a while it is taken as done.
-    setTimeout(() => { if (!ready) { ready = true; changed() } }, 15_000)
+    watchForIt()
   }
   changed()
   return outcome === 'accepted'
