@@ -73,5 +73,12 @@
         }
       ]
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://app.impulse.you/manifest.webmanifest"
+    }
+  ],
+  "prefer_related_applications": false
 }

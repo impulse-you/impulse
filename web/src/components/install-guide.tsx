@@ -4,9 +4,10 @@
 //
 // The phone is a drawing of our own (plain shapes in Impulse's ink and paper), not a picture of anyone's
 // screens. It is decoration for someone who can see it: the same steps are read out as a list.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 export { AFTER_INSTALL, stepsFor } from '@/lib/install-steps'
+import { swipeTurn } from '@/lib/install-steps'
 import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Ellipsis, EllipsisVertical, Link2, Menu, Plus, RotateCw, Settings, Share, Smartphone, SquarePlus, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -246,10 +247,25 @@ export function InstallGuide({ steps }: { steps: GuideStep[] }) {
     return () => clearInterval(t)
   }, [playing, steps.length])
   const go = (n: number) => { setPlaying(false); setI(Math.max(0, Math.min(steps.length - 1, n))) }
+  // A swipe across the demo turns the step, as it would in any carousel on a phone: left for the next one,
+  // right for the one before. A mostly vertical drag is left alone, so the popup still scrolls.
+  const from = useRef<{ x: number; y: number } | undefined>(undefined)
+  const swipe = {
+    onTouchStart: (e: React.TouchEvent) => { const t = e.touches[0]; from.current = t ? { x: t.clientX, y: t.clientY } : undefined },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const t = e.changedTouches[0]
+      const a = from.current
+      from.current = undefined
+      if (!t || !a) return
+      const turn = swipeTurn(t.clientX - a.x, t.clientY - a.y)
+      if (turn) go(i + turn)
+    },
+  }
   const step = steps[i]!
   const [before, after] = step.strong && step.text.includes(step.strong) ? step.text.split(step.strong, 2) : [step.text, '']
   return (
-    <div>
+    <div onKeyDown={(e) => { if (e.key === 'ArrowRight') go(i + 1); else if (e.key === 'ArrowLeft') go(i - 1) }}>
+      <div className="touch-pan-y" {...swipe}>
       <div className="mx-auto h-[19rem] w-[11.5rem] rounded-[1.75rem] border-[3px] border-ink/15 bg-white p-1 shadow-sm" aria-hidden>
         <div key={i} className="relative h-full overflow-hidden rounded-[1.4rem] bg-white animate-[fade-in_200ms_ease-out]">
           <SceneView scene={step.scene} />
@@ -259,6 +275,7 @@ export function InstallGuide({ steps }: { steps: GuideStep[] }) {
         <span className="block text-xs text-ink-faint">Step {i + 1} of {steps.length}</span>
         {step.strong && after !== undefined && step.text.includes(step.strong) ? <>{before}<strong className="font-semibold">{step.strong}</strong>{after}</> : step.text}
       </p>
+      </div>
       <div className="mt-2 flex items-center justify-between gap-2">
         <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => go(i - 1)}>Back</Button>
         <div className="flex items-center" role="group" aria-label="Steps">

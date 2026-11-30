@@ -12,6 +12,23 @@ interface InstallPrompt extends Event {
 
 let offered: InstallPrompt | undefined
 let installed = false
+/** Whether Impulse is installed on this device, where the browser can say (Chrome on Android); undefined where it cannot (an iPhone). */
+let installedHere: boolean | undefined
+
+/** Asks the browser whether the app is on this device. Chrome on Android answers; others have no such question. */
+async function lookForInstall() {
+  const ask = (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<Array<{ platform: string }>> }).getInstalledRelatedApps
+  if (!ask) return
+  try {
+    const found = (await ask.call(navigator)).some((a) => a.platform === 'webapp')
+    if (found !== installedHere) {
+      installedHere = found
+      changed()
+    }
+  } catch {
+    // No answer: left as unknown.
+  }
+}
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((l) => l())
 
@@ -28,6 +45,9 @@ export function watchInstall() {
     changed()
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
+  // Installed or removed while the page was in the background: look again when it comes back.
+  void lookForInstall()
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void lookForInstall() })
 }
 
 /** Already opened from the home screen. */
@@ -65,13 +85,39 @@ export interface InstallState {
   /** The browser's own install dialog is on hand (Android, and Chrome on a computer). */
   canPrompt: boolean
   inApp: boolean
+  /** Installed on this device, when the browser can tell (see lookForInstall). */
+  installedHere?: boolean
 }
+
+/**
+ * Whether to offer "Add to Home Screen" here. What this device says comes first: a browser that offers to
+ * install the app, or says it is not installed, is believed over anything remembered (someone who removed
+ * the app is offered it again). Only where the device cannot tell, as on an iPhone, does what the account
+ * remembers decide.
+ */
+export function shouldOffer(s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>, remembered: boolean | undefined): boolean {
+  if (s.done) return false
+  if (s.canPrompt) return true
+  if (s.installedHere === true) return false
+  // A computer has the option only when its browser can install the app.
+  if (s.platform === 'other') return false
+  if (s.installedHere === false) return true
+  return !remembered
+}
+
+/** Whether "Add to Home Screen" belongs in the account menu: on any phone not running it as an app, so there is always a way back to it. */
+export const offerInMenu = (s: Pick<InstallState, 'done' | 'canPrompt' | 'installedHere' | 'platform'>): boolean => !s.done && s.installedHere !== true && (s.canPrompt || s.platform !== 'other')
+
+const asks = new Set<() => void>()
+/** Someone tapped "Add to Home Screen" (in Settings or in the menu): the one place that shows the dialogs answers. */
+export const requestInstall = () => asks.forEach((a) => a())
+export const onInstallRequest = (f: () => void) => (asks.add(f), () => void asks.delete(f))
 
 let snapshot: InstallState | undefined
 function state(): InstallState {
-  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp() }
+  const next: InstallState = { done: installed || runningAsApp(), platform: platform(), canPrompt: !!offered, inApp: insideAnotherApp(), ...(installedHere === undefined ? {} : { installedHere }) }
   // The same object while nothing changed, as useSyncExternalStore requires.
-  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp) snapshot = next
+  if (!snapshot || snapshot.done !== next.done || snapshot.canPrompt !== next.canPrompt || snapshot.platform !== next.platform || snapshot.inApp !== next.inApp || snapshot.installedHere !== next.installedHere) snapshot = next
   return snapshot
 }
 

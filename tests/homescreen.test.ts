@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { browser, insideAnotherApp, platform } from '../web/src/lib/install.ts'
-import { AFTER_INSTALL, stepsFor } from '../web/src/lib/install-steps.ts'
+import { browser, insideAnotherApp, offerInMenu, platform, shouldOffer } from '../web/src/lib/install.ts'
+import { AFTER_INSTALL, stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -90,4 +90,40 @@ test('after Android installs it, the person is shown how to bring the icon to th
   assert.match(AFTER_INSTALL[0]!.text, /Impulse is installed\. Open your list of apps and find it/)
   assert.match(AFTER_INSTALL[1]!.text, /Press and hold Impulse, then drag it onto your Home screen/)
   for (const s of AFTER_INSTALL) if (s.strong) assert.ok(s.text.includes(s.strong))
+})
+
+test('the option comes back when the app is removed: what the device says beats what was remembered', () => {
+  const android = { done: false, canPrompt: false, platform: 'android' as const }
+  const iphone = { done: false, canPrompt: false, platform: 'ios' as const }
+  // Seen live: installed on Android, uninstalled, and the option never returned, because the account
+  // remembered it as added. The browser offering to install it again is proof that it is gone.
+  assert.equal(shouldOffer({ ...android, canPrompt: true }, true), true)
+  // Chrome on Android can also say outright whether it is installed here.
+  assert.equal(shouldOffer({ ...android, installedHere: false }, true), true)
+  assert.equal(shouldOffer({ ...android, installedHere: true }, false), false, 'installed, though opened in the browser')
+  // An iPhone cannot tell either way: only there does what the account remembers decide.
+  assert.equal(shouldOffer(iphone, true), false)
+  assert.equal(shouldOffer(iphone, false), true)
+  assert.equal(shouldOffer(iphone, undefined), true)
+  // Running as the app: never. A computer: only when its browser can install it.
+  assert.equal(shouldOffer({ ...android, done: true, canPrompt: true }, false), false)
+  assert.equal(shouldOffer({ done: false, canPrompt: false, platform: 'other' }, false), false)
+  assert.equal(shouldOffer({ done: false, canPrompt: true, platform: 'other' }, true), true)
+  // The account menu keeps a way back on any phone (someone who removed it from an iPhone, or has a second phone).
+  assert.equal(offerInMenu(iphone), true)
+  assert.equal(offerInMenu({ ...iphone, done: true }), false)
+  assert.equal(offerInMenu({ ...android, installedHere: true }), false)
+  assert.equal(offerInMenu({ done: false, canPrompt: false, platform: 'other' }), false)
+  // Chrome on Android can only answer because the manifest names itself.
+  const m = JSON.parse(read('manifest.webmanifest').toString())
+  assert.deepEqual(m.related_applications, [{ platform: 'webapp', url: 'https://app.impulse.you/manifest.webmanifest' }])
+  assert.equal(m.prefer_related_applications, false)
+})
+
+test('a swipe across the demo turns the step; a scroll does not', () => {
+  assert.equal(swipeTurn(-80, 6), 1, 'left: the next step')
+  assert.equal(swipeTurn(90, -10), -1, 'right: the one before')
+  assert.equal(swipeTurn(-30, 0), 0, 'too short to mean it')
+  assert.equal(swipeTurn(-60, 70), 0, 'mostly up and down: the popup scrolls')
+  assert.equal(swipeTurn(0, 0), 0)
 })
