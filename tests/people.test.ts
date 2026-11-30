@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb } from '../src/db/pool.ts'
 import { events, identities, users, type User } from '../src/db/repo.ts'
-import { accept, canTalk, claimPendingRequests, contacts, messageAgent, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from '../src/people/people.ts'
+import { TRUSTED_ACCESS, accept, canTalk, claimPendingRequests, contacts, messageAgent, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus } from '../src/people/people.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { memory } from '../src/db/repo.ts'
@@ -47,7 +47,36 @@ test('a request reaches the other person\'s agent, says whether they know the nu
   assert.deepEqual(await kinds(a), ['connection_accepted'])
   const [cb] = await contacts(b)
   assert.equal(cb!.status, 'active')
-  assert.equal(cb!.myGrant, null, 'accepting grants nothing')
+  // Trusted contacts can coordinate from the start, without either being asked what the other may see.
+  assert.equal(cb!.myGrant, TRUSTED_ACCESS.text)
+  assert.equal(cb!.theirGrant, TRUSTED_ACCESS.text, 'both ways')
+  assert.match(TRUSTED_ACCESS.text, /^Calendar free and busy times, trip plans and bookings, and shopping lists/)
+  assert.match(TRUSTED_ACCESS.text, /Not payment details, passwords, identity documents, health matters/)
+  // A message between their assistants carries it.
+  await events.take(a.id)
+  await messageAgent(a, b, 'Is Vikram free Saturday 7pm?')
+  const [msg] = await events.take(b.id)
+  assert.equal((msg!.payload as { grant: string }).grant, TRUSTED_ACCESS.text)
+})
+
+test('an access someone chose, or took away, is not replaced when they connect again', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  const r = await requestConnection(a, b.phone)
+  await accept(b, r.connectionId!)
+  await setGrant(b, a.id, 'Nothing for now')
+  await accept(b, r.connectionId!)
+  const [cb] = await contacts(b)
+  assert.equal(cb!.myGrant, 'Nothing for now')
+  assert.equal(cb!.theirGrant, TRUSTED_ACCESS.text)
+})
+
+test('the person is told what a new trusted contact can see, and is not asked', opts, async () => {
+  const { describeEvent } = await import('../src/agent/context.ts')
+  const said = describeEvent({ id: 'e1', kind: 'connection_accepted', payload: { byName: 'Vikram', byUserId: 'x' }, createdAt: new Date() } as never, 'Asia/Kolkata')
+  assert.match(said, /each assistant can now see the other's free and busy times, trip plans and shopping lists/)
+  assert.match(said, /do not ask what Vikram may see, and do not set waiting_on/)
+  assert.doesNotMatch(said, /ask what Vikram may see \(set_access\)/)
 })
 
 test('agent messages carry the grant the recipient gave the sender (R10.5, R10.9)', opts, async () => {

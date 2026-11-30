@@ -86,7 +86,19 @@ export async function requestConnection(from: User, phone: string, name?: string
   return { status: 'sent', connectionId: c!.id }
 }
 
-/** `me` accepts a request made to them: both directions become active, with no access granted yet. */
+/**
+ * What two people who have made each other trusted contacts let each other's assistant see, from the moment
+ * they connect and without being asked (the owner's decision, 2026-11-30: one of them asked for the link and
+ * the other accepted it, so asking again what may be seen is one question too many). Enough for the two
+ * assistants to coordinate; nothing that could cost money or identify them. Either can change it in chat
+ * ("he should only see my work calendar", "nothing for now"), and every use is still reported to its owner.
+ */
+export const TRUSTED_ACCESS = {
+  text: 'Calendar free and busy times, trip plans and bookings, and shopping lists, so the two assistants can coordinate. Not payment details, passwords, identity documents, health matters, or what their messages and mail say.',
+  categories: ['calendar', 'travel', 'shopping_lists'],
+}
+
+/** `me` accepts a request made to them: both directions become active, each with the trusted access above unless one was already set. */
 export async function accept(me: User, connectionId: string) {
   const [req] = await orm().select().from(t.connections).where(and(eq(t.connections.id, connectionId), eq(t.connections.toUserId, me.id)))
   if (!req || (req.status !== 'requested' && req.status !== 'active')) throw new Error('No such request.')
@@ -94,6 +106,9 @@ export async function accept(me: User, connectionId: string) {
   const back = await row(me.id, req.fromUserId)
   if (back) await orm().update(t.connections).set({ status: 'active', updatedAt: new Date() }).where(eq(t.connections.id, back.id))
   else await orm().insert(t.connections).values({ fromUserId: me.id, toUserId: req.fromUserId, toPhone: (await users.byId(req.fromUserId))?.phone ?? null, status: 'active' })
+  // Both ways, and only where nothing was set before: an access someone chose (or took away) is never overwritten.
+  await orm().update(t.connections).set({ grantText: TRUSTED_ACCESS.text, grant: { categories: TRUSTED_ACCESS.categories }, updatedAt: new Date() })
+    .where(and(isNull(t.connections.grantText), eq(t.connections.status, 'active'), or(and(eq(t.connections.fromUserId, me.id), eq(t.connections.toUserId, req.fromUserId)), and(eq(t.connections.fromUserId, req.fromUserId), eq(t.connections.toUserId, me.id)))))
   await events.add(req.fromUserId, 'connection_accepted', { byName: me.name ?? me.phone, byUserId: me.id })
 }
 
