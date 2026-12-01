@@ -3,10 +3,13 @@
 import type { Browser } from './install.ts'
 
 /**
- * The recording: the owner's own iPhone (Safari, December 2026), trimmed, with everything personal blurred
- * (contact details, the people in the share sheet, the other apps on the Home Screen).
+ * The recording: the owner's own iPhone (Safari, December 2026), with everything personal blurred (contact
+ * details, the people in the share sheet, the other apps on the Home Screen). It is slowed down, and before
+ * each tap it stops, dims, and pulses a ring round the thing to tap, then shows the press
+ * (scripts/install-video.py makes it and prints these times).
+ * `steps` is when each of the five steps starts in it, in seconds: menu, Share, the list, Add, open.
  */
-export const DEMO = { video: '/install/iphone.mp4', poster: '/install/iphone.jpg', width: 590, height: 1278 } as const
+export const DEMO = { video: '/install/iphone.mp4', poster: '/install/iphone.jpg', width: 590, height: 1278, seconds: 27.6, steps: [0, 4.8, 7.8, 17.27, 21.13] } as const
 
 export interface GuideStep {
   /** The step in words. */
@@ -38,6 +41,20 @@ export function stepsFor(b: Browser): GuideStep[] {
     case 'other-ios':
       return [{ text: "Open your browser's menu and tap Share.", strong: 'Share' }, SHEET, ADD, DONE]
   }
+}
+
+/**
+ * Which line of the person's own list goes with each step of the recording. Safari on a newer iPhone has the
+ * recording's five steps; the others reach Share in one tap, so the recording's first two are their first.
+ */
+export function listStepFor(b: Browser, videoStep: number): number {
+  return b === 'safari26' ? videoStep : Math.max(0, videoStep - 1)
+}
+/** The step of the recording that is playing at `seconds`. */
+export function videoStepAt(seconds: number): number {
+  let k = 0
+  for (let i = 0; i < DEMO.steps.length; i++) if (seconds + 0.05 >= DEMO.steps[i]!) k = i
+  return k
 }
 
 /** Said under the recording when the person's browser is not the one it was made in. */

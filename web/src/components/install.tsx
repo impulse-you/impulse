@@ -11,7 +11,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { askToInstall, browser, noDialogNote, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
-import { InstallGuide, demoNote, stepsFor } from '@/components/install-guide'
+import { InstallGuide } from '@/components/install-guide'
 
 /** The option itself. Settings decides where it sits. */
 export function AddToHomeScreen() {
@@ -51,7 +51,7 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   return (
     <Dialog open={how} onOpenChange={setHow}>
       <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
-        <InstallGuide steps={stepsFor(browser())} note={demoNote(browser())} />
+        <InstallGuide browser={browser()} />
       </DialogContent>
     </Dialog>
   )

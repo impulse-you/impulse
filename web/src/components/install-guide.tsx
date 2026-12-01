@@ -1,25 +1,40 @@
-// How to add Impulse to the home screen on an iPhone: a real screen recording of it being done, with the
-// steps in words beneath it. An iPhone has no install dialog a page can open, so showing exactly where to
-// tap is the most a page can do. The words follow the person's own browser; the recording is of Safari.
+// How to add Impulse to the home screen on an iPhone: a real screen recording of it being done, slowed down,
+// with each tap ringed before it happens, and the steps in words beneath it. An iPhone has no install dialog a
+// page can open, so showing exactly where to tap is the most a page can do. The words follow the person's own
+// browser; the recording is of Safari. The step being shown is marked in the list, and a tap on a step goes to it.
 import { useRef, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import type { Browser } from '@/lib/install'
 
 export { demoNote, stepsFor } from '@/lib/install-steps'
-import { DEMO, type GuideStep } from '@/lib/install-steps'
+import { DEMO, demoNote, listStepFor, stepsFor, videoStepAt } from '@/lib/install-steps'
 
 const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function InstallGuide({ steps, note }: { steps: GuideStep[]; note?: string }) {
+export function InstallGuide({ browser }: { browser: Browser }) {
+  const steps = stepsFor(browser)
+  const note = demoNote(browser)
   const video = useRef<HTMLVideoElement>(null)
   // It plays by itself, round and round, except for someone who asked for less motion.
   const [auto] = useState(() => !lessMotion())
   const [playing, setPlaying] = useState(auto)
+  const [at, setAt] = useState(0)
   const toggle = () => {
     const v = video.current
     if (!v) return
     if (v.paused) void v.play().catch(() => {})
     else v.pause()
   }
+  /** Goes to where a step of the list starts in the recording, and plays from there. */
+  const goTo = (listStep: number) => {
+    const v = video.current
+    if (!v) return
+    const k = DEMO.steps.findIndex((_, i) => listStepFor(browser, i) === listStep)
+    v.currentTime = DEMO.steps[Math.max(0, k)] ?? 0
+    void v.play().catch(() => {})
+  }
+  const current = listStepFor(browser, at)
   return (
     <div>
       {/* Muted and inline, so an iPhone plays it in place without asking. No player bar of the browser's own:
@@ -40,6 +55,7 @@ export function InstallGuide({ steps, note }: { steps: GuideStep[]; note?: strin
         onClick={toggle}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => setAt(videoStepAt(e.currentTarget.currentTime))}
       />
       <div className="mt-2 flex justify-center">
         <button type="button" className="flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-soft hover:bg-mist" onClick={toggle}>
@@ -47,13 +63,16 @@ export function InstallGuide({ steps, note }: { steps: GuideStep[]; note?: strin
         </button>
       </div>
       {note ? <p className="mt-1 text-center text-xs leading-relaxed text-ink-faint">{note}</p> : null}
-      <ol className="mt-3 space-y-2.5 text-[15px] leading-snug">
+      <ol className="mt-3 space-y-1 text-[15px] leading-snug">
         {steps.map((s, k) => {
           const [before, after] = s.strong && s.text.includes(s.strong) ? s.text.split(s.strong, 2) : [s.text, undefined]
+          const on = k === current
           return (
-            <li key={k} className="flex gap-3">
-              <span className="mt-px grid size-5 shrink-0 place-items-center rounded-full bg-mist text-xs font-medium text-ink-soft" aria-hidden>{k + 1}</span>
-              <span>{after === undefined ? s.text : <>{before}<strong className="font-semibold">{s.strong}</strong>{after}</>}</span>
+            <li key={k}>
+              <button type="button" aria-current={on ? 'step' : undefined} className={cn('flex w-full gap-3 rounded-xl px-2 py-1.5 text-left transition-colors', on ? 'bg-mist text-ink' : 'text-ink-soft')} onClick={() => goTo(k)}>
+                <span className={cn('mt-px grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium', on ? 'bg-ink text-paper' : 'bg-mist text-ink-soft')} aria-hidden>{k + 1}</span>
+                <span>{after === undefined ? s.text : <>{before}<strong className="font-semibold">{s.strong}</strong>{after}</>}</span>
+              </button>
             </li>
           )
         })}
