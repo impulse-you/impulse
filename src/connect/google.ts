@@ -9,17 +9,43 @@ import { putObject } from '../storage/r2.ts'
 
 type Json = Record<string, any>
 
+/** Google saying "slow down" (too many requests, or a per-minute limit used up), as opposed to a real refusal. */
+export const slowDown = (status: number, message: string) => status === 429 || (status === 403 && /quota|rate ?limit|too many/i.test(message))
+/** How long to wait before each further try, in seconds. A per-minute limit clears within the minute. */
+const WAITS = [2, 5, 10, 20, 30]
+export const pacing = { wait: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
+export class GoogleError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(`Google ${status}: ${message}`); this.status = status }
+}
+/**
+ * Runs a Google request, waiting and trying again when Google says to slow down. Reading a year of mail once
+ * failed on Gmail's per-minute limit, and the whole job started over five times, each time into the same limit.
+ */
+export async function patiently<T>(request: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await request()
+    } catch (e) {
+      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message) || i >= WAITS.length) throw e
+      await pacing.wait(WAITS[i]! * 1000 * (0.8 + Math.random() * 0.4))
+    }
+  }
+}
+
 export async function gapi(userId: string, url: string, init: RequestInit & { json?: unknown } = {}): Promise<Json> {
-  const token = await accessToken(userId, 'google')
-  const r = await fetch(url, {
-    ...init,
-    headers: { authorization: `Bearer ${token}`, ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}) },
-    ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+  return patiently(async () => {
+    const token = await accessToken(userId, 'google')
+    const r = await fetch(url, {
+      ...init,
+      headers: { authorization: `Bearer ${token}`, ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}) },
+      ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+    })
+    const text = await r.text()
+    const d = text ? (JSON.parse(text) as Json) : {}
+    if (!r.ok) throw new GoogleError(r.status, d.error?.message ?? text.slice(0, 200))
+    return d
   })
-  const text = await r.text()
-  const d = text ? (JSON.parse(text) as Json) : {}
-  if (!r.ok) throw new Error(`Google ${r.status}: ${d.error?.message ?? text.slice(0, 200)}`)
-  return d
 }
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -53,6 +79,9 @@ export async function inFlight<T, R>(items: T[], limit: number, fn: (item: T) =>
 // hundreds of messages all at once (the first read through a new inbox) was refused with 429 and 403 quota
 // errors, and the person's own requests to Impulse stalled behind it. Five at a time stays well inside.
 const GMAIL_AT_ONCE = 5
+// A long read (the one-time read of the past year: 400 messages) goes two at a time. Five at a time got through
+// Gmail's allowance for a minute in a few seconds, and nothing the person asked for could be read meanwhile.
+const GMAIL_AT_ONCE_LONG = 2
 
 /** The id of a draft to this address with exactly this subject, if there is one (the newest). */
 export async function findDraft(userId: string, to: string, subject: string): Promise<string | undefined> {
@@ -67,7 +96,7 @@ export async function findDraft(userId: string, to: string, subject: string): Pr
 
 export async function searchMail(userId: string, query: string, max = 10) {
   const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${max}`)
-  return inFlight((list.messages ?? []) as Json[], GMAIL_AT_ONCE, async (m) => {
+  return inFlight((list.messages ?? []) as Json[], max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
     const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
     return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: full.snippet as string }
   })
