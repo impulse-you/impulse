@@ -19,7 +19,7 @@ export type PageRow = typeof table.$inferSelect
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 
 /** How to write a page, said once to every agent that makes one. */
-export const PAGE_GUIDE = 'html is the body only, written to be read on a phone: no <h1>, styles or scripts (the title, the look, who it is for and the date are added). Open with <p class="lede">: one or two sentences on what this is and what you assumed. Then <h2> sections. For anything day by day or step by step, one block per day or step: <section><p class="eyebrow">Day 1</p><h3>Monday</h3><dl><dt>Breakfast</dt><dd>…</dd></dl></section>. Lists for tips and habits. <div class="note"><b>Before you start</b> …</div> for what the page is not and what you did not know. A <table> only to compare things side by side or when they ask for one, with at most 4 short columns. summary is one sentence about the page, shown on the card the link gets in chat.'
+export const PAGE_GUIDE = 'html is the body only, written to be read on a phone: no <h1> and no styling of the page as a whole (the title, the look, who it is for and the date are added). A <script>, with the few styles it needs, only when the page has to do something: a calculator, a splitter, a checklist that ticks. Open with <p class="lede">: one or two sentences on what this is and what you assumed. Then <h2> sections. For anything day by day or step by step, one block per day or step: <section><p class="eyebrow">Day 1</p><h3>Monday</h3><dl><dt>Breakfast</dt><dd>…</dd></dl></section>. Lists for tips and habits. <div class="note"><b>Before you start</b> …</div> for what the page is not and what you did not know. A <table> only to compare things side by side or when they ask for one, with at most 4 short columns. summary is one sentence about the page, shown on the card the link gets in chat.'
 
 // ---- What was stored ------------------------------------------------------------
 
@@ -47,7 +47,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans)
 main{padding-top:30px;padding-bottom:56px}
 h1{font:500 32px/1.15 var(--serif);letter-spacing:-.01em;margin:0 0 12px}
 h2{font:500 23px/1.25 var(--serif);margin:40px 0 14px}
-h3{font:500 20px/1.3 var(--serif);margin:0 0 12px}
+h3{font:500 20px/1.3 var(--serif);margin:28px 0 10px}section h3,.card h3{margin-top:0}
 p{margin:0 0 14px}a{color:var(--ink);text-underline-offset:3px}
 .lede{color:var(--soft);font-size:17px;margin-bottom:22px}
 .eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 2px}
