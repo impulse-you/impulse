@@ -29,9 +29,21 @@ export function Section({ title, description, action, children }: { title: strin
  * One line of a card: what it is, a detail under it, and its control on the right. The detail wraps onto as
  * many lines as it needs (it used to be cut off with "…" on a phone, mid-sentence). A value that should stay
  * on one line, like a link, asks for `clip`. With `stack`, the control drops below the text on a narrow
- * screen, for controls too wide to sit beside it (a form being edited).
+ * screen, for controls too wide to sit beside it (a form being edited). With `wide`, for a long detail beside
+ * a wide button, the detail on a phone runs under the title and the button at the full width of the row: beside
+ * the button it was squeezed into a column a few words wide and ran to five lines.
  */
-export function Row({ title, detail, children, clip, stack, icon }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; clip?: boolean; stack?: boolean; icon?: React.ReactNode }) {
+export function Row({ title, detail, children, clip, stack, wide, icon }: { title: React.ReactNode; detail?: React.ReactNode; children?: React.ReactNode; clip?: boolean; stack?: boolean; wide?: boolean; icon?: React.ReactNode }) {
+  if (wide) {
+    return (
+      <div className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3">
+        {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-mist text-ink sm:row-span-2 [&_svg]:size-[18px]" aria-hidden>{icon}</div> : <div className="sm:row-span-2" />}
+        <div className="min-w-0 text-[15px] font-medium sm:self-end">{title}</div>
+        {children ? <div className="col-start-3 row-start-1 flex shrink-0 items-center gap-2 sm:row-span-2">{children}</div> : null}
+        {detail ? <div className={cn('col-span-2 col-start-2 mt-1 text-sm leading-relaxed text-ink-soft sm:col-span-1 sm:mt-0 sm:self-start', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
+      </div>
+    )
+  }
   return (
     <div className={cn('flex min-h-14 justify-between gap-x-4 gap-y-3 px-4 py-3', stack ? 'flex-col sm:flex-row sm:items-center' : 'items-center')}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
