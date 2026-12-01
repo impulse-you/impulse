@@ -17,6 +17,7 @@ import { usage } from '../agent/usage.ts'
 import { identities } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
+import { pages } from '../pages/pages.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -62,6 +63,23 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
   const state = row.used >= row.capacity ? (row.kind === 'user' ? 'used_up' : 'referral_limit') : (await room()) <= 0 ? 'at_capacity' : 'open'
   // signup: whether someone can get in without this invite (sign-up is open and there is room).
   json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })
+})
+
+// Who may open a page Impulse made for them (R13.8): only its owner sees or changes this.
+route('GET', '/api/pages/:id', async (_req, res, ctx) => {
+  const page = await pages.byId(ctx.params.id!)
+  if (!page || page.userId !== me(ctx).id) return json(res, 404, { error: 'This page isn’t here.' })
+  json(res, 200, { title: page.title, public: page.isPublic, link: appLink(`/p/${page.id}`) })
+})
+
+route('POST', '/api/pages/:id', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const page = await pages.byId(ctx.params.id!)
+  if (!page || page.userId !== u.id) return json(res, 404, { error: 'This page isn’t here.' })
+  const b = JSON.parse(ctx.raw || '{}') as { public?: unknown }
+  if (typeof b.public !== 'boolean') return json(res, 400, { error: 'Say who can open it.' })
+  await pages.update(u.id, page.id, { isPublic: b.public })
+  json(res, 200, { public: b.public })
 })
 
 /** The accounts a person can connect, and which they have. */

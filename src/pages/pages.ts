@@ -44,6 +44,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans)
 .top,main,body>footer{max-width:720px;margin:0 auto;padding-left:22px;padding-right:22px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:18px;padding-bottom:16px;border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
 .top img{height:20px;display:block;border-radius:0}
+.top span{display:flex;align-items:center;gap:12px}.top .share{color:var(--ink);font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:#fff}
 main{padding-top:30px;padding-bottom:56px}
 h1{font:500 32px/1.15 var(--serif);letter-spacing:-.01em;margin:0 0 12px}
 h2{font:500 23px/1.25 var(--serif);margin:40px 0 14px}
@@ -61,8 +62,8 @@ ul,ol{margin:0 0 14px;padding-left:22px}li{margin:6px 0}
 .note>b:first-child,.note>strong:first-child{display:block;color:var(--ink);margin-bottom:4px}
 .scroll{overflow-x:auto;margin:14px -22px;padding:0 22px}
 table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.45}
-table:has(tr>:nth-child(5)){min-width:640px}
-@media(max-width:600px){table.stack,table.stack tbody{display:block;min-width:0}table.stack thead,table.stack tr.head{display:none}table.stack tr{display:block;padding:16px 0;border-bottom:1px solid var(--line)}
+@media(min-width:601px){table:has(tr>:nth-child(5)){min-width:640px}}
+@media(max-width:600px){table.stack,table.stack tbody{display:block}table.stack thead,table.stack tr.head{display:none}table.stack tr{display:block;padding:16px 0;border-bottom:1px solid var(--line)}
 table.stack td{display:block;border:0;padding:0 0 10px;color:var(--soft)}table.stack td:last-child{padding-bottom:0}
 table.stack td:first-child{font:500 20px/1.3 var(--serif);color:var(--ink)}
 table.stack td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-weight:600;font-size:14px;color:var(--ink)}}
@@ -76,7 +77,7 @@ body>footer{padding-top:18px;padding-bottom:40px;border-top:1px solid var(--line
 body>footer a{color:inherit}
 @media(min-width:720px){h1{font-size:40px}main{padding-top:44px}}
 @media print{@page{margin:16mm}body{background:#fff;font-size:11pt}.top,main,body>footer{max-width:none;padding-left:0;padding-right:0}
-.top{padding-top:0}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
+.top{padding-top:0}.top .share{display:none}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
 .scroll{overflow:visible;margin:14px 0;padding:0}table{min-width:0!important}section,.card{background:none}}
 `
 
@@ -97,9 +98,10 @@ function day(d: Date, timeZone = 'UTC', long = true): string {
   }
 }
 
-/** The first words of the page, for a card that was given no summary. */
+/** The page's first paragraph, for a card that was given no summary. A page with no paragraph gets no line: a run of table cells says nothing. */
 function firstWords(body: string): string {
-  const text = body.replace(/<(script|style|h1)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()
+  const p = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(body.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' '))?.[1] ?? ''
+  const text = p.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()
   return text.length > 160 ? `${text.slice(0, 157).replace(/\s+\S*$/, '')}…` : text
 }
 
@@ -126,7 +128,7 @@ function withPicture(body: string, figure: string): string {
  * made, the picture, and the tags a chat app reads for the link's card. `picture` replaces the picture's link
  * (a PDF is made from a file, with the picture inside it).
  */
-export function render(page: PageRow, stored: string, o: { timeZone?: string; picture?: string } = {}): string {
+export function render(page: PageRow, stored: string, o: { timeZone?: string; picture?: string; owner?: boolean } = {}): string {
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
   if (whole) return /<\/head>/i.test(raw) ? raw.replace(/<\/head>/i, `${cardTags(page, '')}</head>`) : raw
@@ -142,7 +144,7 @@ export function render(page: PageRow, stored: string, o: { timeZone?: string; pi
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(page.title)}</title><meta name="robots" content="noindex">${cardTags(page, raw)}
 <style>${CSS(appLink('/fonts'))}</style></head><body>
-<header class="top"><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}</span></header>
+<header class="top"><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : ''}</span></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer><script>${STACK}</script></body></html>`
 }

@@ -23,7 +23,9 @@ export async function meData(u: User) {
 /** The pages of the signed-in workspace. */
 export const WORKSPACE = /^\/(settings|vault|connections|admin)\/?$/
 /** Every address the app itself answers (the rest are not found). */
-const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, WORKSPACE]
+/** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
+export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
@@ -43,6 +45,7 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
   if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
+  if (PAGE_SHARE.test(path)) return user ? undefined : `/signin?next=${encodeURIComponent(path)}`
   if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
   return undefined
 }
