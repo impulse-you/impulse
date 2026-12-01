@@ -79,7 +79,12 @@ export async function observeJob(job: Job) {
   if (!job.userId) return
   await observe(job.userId, provider, !!announce, account)
   // On a new connection, read back through the past year of that account too, then learn habits from it.
-  if (announce && provider === 'google') await jobs.add('observe_backfill', job.userId, { provider, ...(account ? { account } : {}) })
+  // One at a time for each account: connecting three times in a day queued three, and reading the same year of
+  // mail three times over ran into Gmail's limits, so none of them finished.
+  if (announce && provider === 'google') {
+    const waiting = (await jobs.pending(job.userId, 'observe_backfill')).filter((j) => j.attempts < 5 && ((j.payload as { account?: string }).account ?? '') === (account ?? ''))
+    if (!waiting.length) await jobs.add('observe_backfill', job.userId, { provider, ...(account ? { account } : {}) })
+  }
 }
 
 /**
@@ -102,7 +107,9 @@ async function backfillOne(userId: string) {
     ...mail.map((m) => `mail ${m.date} | ${m.from} | ${m.subject} | ${m.snippet}`),
     ...((cal.items ?? []) as Array<Record<string, any>>).map((e) => `calendar ${e.start?.dateTime ?? e.start?.date} | ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}`),
   ]
-  let added = 0
+  // Everything is read and distilled first and written at the end. A run that fails part-way (Gmail's limits, a
+  // cut-off answer) then leaves nothing behind, so the retry starts clean instead of writing the same facts twice.
+  const found: string[] = []
   for (let i = 0; i < lines.length; i += 80) {
     const out = await decide<{ observations: Array<{ text: string }> }>({
       userId,
@@ -112,15 +119,13 @@ async function backfillOne(userId: string) {
       input: lines.slice(i, i + 80).join('\n'),
       schema: { type: 'object', properties: { observations: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } } }, required: ['observations'], additionalProperties: false },
     })
-    for (const o of out.observations) {
-      await memory.add(userId, 'observation', o.text, 'history')
-      added++
-    }
+    for (const o of out.observations) found.push(o.text)
   }
+  for (const text of found) await memory.add(userId, 'observation', text, 'history')
   const { learnPatterns, anticipate } = await import('../memory/patterns.ts')
   await learnPatterns(userId)
   await anticipate(userId)
-  return added
+  return found.length
 }
 
 /** Queues observation runs for accounts not read in the last 6 hours (called by the worker). */
