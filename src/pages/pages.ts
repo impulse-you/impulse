@@ -42,8 +42,9 @@ const CSS = (fonts: string) => `
 :root{--ink:#16171a;--soft:#55575d;--faint:#8b8d93;--paper:#fbfbfa;--mist:#f2f2f0;--line:#e6e6e4;--sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--serif:Newsreader,ui-serif,Georgia,serif}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans);overflow-wrap:break-word}
-.top,main,body>footer{max-width:720px;margin:0 auto;padding-left:22px;padding-right:22px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:18px;padding-bottom:16px;border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
+.top>div,main,body>footer{max-width:720px;margin:0 auto;padding-left:22px;padding-right:22px}
+.top{position:sticky;top:0;z-index:5;background:rgba(251,251,250,.9);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
+.top>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:13px}
 .top img{height:20px;display:block;border-radius:0}
 .top span{display:flex;align-items:center;gap:12px}.top .share{color:var(--ink);font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:#fff}
 main{padding-top:30px;padding-bottom:56px}
@@ -77,8 +78,17 @@ hr{border:0;border-top:1px solid var(--line);margin:28px 0}
 body>footer{padding-top:18px;padding-bottom:40px;border-top:1px solid var(--line);color:var(--faint);font-size:13px}
 body>footer a{color:inherit}
 @media(min-width:720px){h1{font-size:40px}main{padding-top:44px}}
-@media print{@page{margin:16mm}body{background:#fff;font-size:11pt}.top,main,body>footer{max-width:none;padding-left:0;padding-right:0}
-.top{padding-top:0}.top .share{display:none}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes show{from{opacity:0}to{opacity:1}}
+@keyframes draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media screen and (prefers-reduced-motion:no-preference){
+.top>div>*{animation:show .5s ease both}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--ink);transform-origin:left;animation:draw .9s cubic-bezier(.2,.7,.2,1) both,show .6s ease 1.1s reverse both}
+main>*{animation:rise .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:.34s}
+main>:nth-child(1){animation-delay:.1s}main>:nth-child(2){animation-delay:.18s}main>:nth-child(3){animation-delay:.26s}
+figure img{animation:show .9s ease .3s both}}
+@media print{@page{margin:16mm}body{background:#fff;font-size:11pt}.top>div,main,body>footer{max-width:none;padding-left:0;padding-right:0}
+.top{position:static;background:none}.top>div{padding-top:0}.top .share{display:none}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
 .scroll{overflow:visible;margin:14px 0;padding:0}table{min-width:0!important}section,.card{background:none}}
 `
 
@@ -145,7 +155,7 @@ export function render(page: PageRow, stored: string, o: { timeZone?: string; pi
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, raw)}
 <style>${CSS(appLink('/fonts'))}</style></head><body>
-<header class="top"><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></header>
+<header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer><script>${STACK}</script></body></html>`
 }
