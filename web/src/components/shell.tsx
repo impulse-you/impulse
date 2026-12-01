@@ -220,9 +220,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
-      {/* One gap, 48px, on every screen: from the top bar to the first thing on the page, and from the last thing
-          to the bottom bar (phones, whose bar is 60px plus the home-indicator inset) or the end of the page. */}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(3rem+3.75rem+env(safe-area-inset-bottom))] pt-12 outline-none sm:pb-12">
+      {/* The room under the last thing on a page matches the room seen above the first. Above, the padding is
+          24px (32px on a laptop) and the first line of text starts about 6px (4px) inside its own box, so the
+          eye sees 30px (36px); below, the last thing is a card whose edge is its box, so it gets that 30px
+          (36px) outright. Phones add the bottom bar: 60px plus the home-indicator inset. */}
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(1.875rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-9 sm:pt-8">
         {u ? (
           children
         ) : me.isError ? (
