@@ -21,6 +21,8 @@ import type { Inbound } from './gateway/types.ts'
 import { events, identities, messages, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, render } from './pages/pages.ts'
+import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
+import { appLink } from './agent/outbox.ts'
 import { getObject } from './storage/r2.ts'
 import { verifyMedia } from './storage/media.ts'
 import { chatLink, numbers } from './gateway/numbers.ts'
@@ -316,8 +318,38 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   const stored = await pages.html(page)
   const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner: ctx.user?.id === page.userId })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
-  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'" })
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': PAGE_POLICY })
 })
+
+/** What a generated page may do: run its own script, in a box with no origin of its own, loading only over https. */
+const PAGE_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'"
+
+/**
+ * A request to the files or the invite host. Nobody is signed in here (the session cookie is the app host's
+ * alone), so a public page is shown as anyone sees it, with a way to sign in on the app's host, where its
+ * owner gets the Share button; a private page is handed to the app's host, which knows who is asking.
+ */
+async function otherHost(host: 'files' | 'invite', method: string, url: URL, res: ServerResponse): Promise<void> {
+  const gone = () => send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
+  if (method !== 'GET' && method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain')
+  if (url.pathname === '/') return void res.writeHead(302, { location: config.siteUrl }).end()
+  if (host === 'invite') {
+    const token = /^\/j\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+    if (!token) return gone()
+    const { invitePage } = await import('./web/cards.ts')
+    return send(res, 200, await invitePage(decodeURIComponent(token), `${inviteBase()}/j/${token}`), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+  }
+  for (const id of pageIdsIn(url.pathname)) {
+    const page = await pages.byId(decodeURIComponent(id))
+    if (!page) continue
+    if (!page.isPublic) return void res.writeHead(302, { location: appLink(`/p/${page.id}`), 'cache-control': 'no-store' }).end()
+    const stored = await pages.html(page)
+    if (stored === undefined) return gone()
+    const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, signIn: appLink(`/signin?next=${encodeURIComponent(`/p/${page.id}`)}`) })
+    return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': PAGE_POLICY })
+  }
+  return gone()
+}
 
 route('GET', '/m/*', async (_req, res, ctx) => {
   const key = decodeURIComponent(ctx.params.rest!)
@@ -520,7 +552,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
 /** A request slower than this is written to the log, so a slow page can be traced to its cause. */
 const SLOW_MS = Number(process.env.IMPULSE_SLOW_MS) || 1000
 /** An address without the secret part of a link in it, for the log. */
-const plainPath = (pathname: string) => pathname.replace(/^\/(s|c|p|invite|m)\/[^/]+/, '/$1/…').slice(0, 80)
+const plainPath = (pathname: string) => pathname.replace(/^\/(s|c|p|j|invite|m)\/[^/]+/, '/$1/…').slice(0, 80)
 
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
@@ -544,6 +576,9 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   try {
     const method = req.method ?? 'GET'
+    // The files and invite hosts answer their own kind of link and nothing else (see web/hosts.ts).
+    const host = hostOf(req)
+    if (host !== 'app' && url.pathname !== '/health') return await otherHost(host, method, url, res)
     if (url.pathname.startsWith('/api/webhooks/')) {
       // A network that keeps sending forged provider messages is refused before its body is read.
       const from = clientAddress(req.headers, req.socket.remoteAddress)
