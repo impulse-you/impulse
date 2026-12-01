@@ -232,6 +232,10 @@ There is no shared family account. Each person has their own agent; agents link.
 | R13.1 | Generated interactive pages: itineraries, comparisons, guides, dashboards, splitters | live | live: `npm run scenarios builder` and `flights` (pages made and linked) |
 | R13.2 | Private or public by asking in chat; public pages need no account | built | `tests/server.test.ts` (private needs owner; public opens for anyone) |
 | R13.3 | Edited in place on the same link | built | `tests/account.test.ts` (same link, version 2) |
+| R13.4 | A page is written for a phone and opens in Impulse's own look, put on when it is opened so older pages get it too: its title, who it is for, the day it was made, day-by-day blocks, and a table of five or more columns shown row by row on a narrow screen | built | `tests/pages.test.ts`; checked in screenshots at 390 px and 1280 px |
+| R13.5 | A page's link shows a card in a chat app: its title, one line about it and a picture (one made for the page, else Impulse's own); the page can carry that picture at the top | built | `tests/pages.test.ts` (tags read as WhatsApp's link reader; picture opens without sign-in); live: `npm run scenarios plan` |
+| R13.6 | A page as a PDF file, sent in chat as a named document, on any channel | built | `tests/pages.test.ts`; live: `npm run scenarios plan` (a real PDF printed and sent) |
+| R13.7 | Anything long or structured (a plan over days, a schedule, a guide) goes on a page with one short message, never as a wall of text in chat; a plan about health, food, money or the law says what it is not | built | live: `npm run scenarios plan` |
 
 ## R14. Workspace and settings (Phases 1, 2 and 5)
 

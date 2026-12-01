@@ -538,7 +538,38 @@ async function finish(name: string, u: User, checks: Array<[string, boolean]>): 
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead }
+/** Scenario 14 (a plan): a week's plan goes on a page, not into the chat, and "as a PDF" brings the file itself. */
+async function plan(): Promise<Result> {
+  const u = await person()
+  await converse(u, 'Can you suggest me diet plan of week vegetarian', async () => false, 3)
+  const first = wa.sent.filter((m) => m.message.kind === 'text').map((m) => (m.message.kind === 'text' ? m.message.text : ''))
+  const pagesMod = await import('../../src/pages/pages.ts')
+  const [p] = await pagesMod.pages.list(u.id)
+  const stored = p ? ((await pagesMod.pages.html(p)) ?? '') : ''
+  const before = wa.sent.length
+  await converse(u, 'Can you post it in table manner and also pdf file?', async () => false, 3)
+  const second = wa.sent.slice(before)
+  const files = second.flatMap((m) => (m.message.kind === 'text' ? (m.message.attachments ?? []) : []))
+  const said = second.map((m) => (m.message.kind === 'text' ? m.message.text : '')).join('\n')
+  const after = (await pagesMod.pages.list(u.id))[0]
+  const table = after ? ((await pagesMod.pages.html(after)) ?? '') : ''
+  console.log(`  page: ${p?.title} | summary: ${p?.summary} | picture: ${p?.imageKey} | public: ${p?.isPublic}`)
+  console.log(`  files: ${files.map((f) => `${f.name ?? '(no name)'} ${f.mime}`).join('; ') || 'none'}`)
+  const checks: Array<[string, boolean]> = [
+    ['the plan went on a page, linked in chat', !!p && first.some((t) => t.includes(`/p/${p!.id}`))],
+    ['no wall of text in chat (every message under 500 characters)', first.every((t) => t.length < 500)],
+    ['the page covers the seven days', /monday/i.test(stored) && /sunday/i.test(stored)],
+    ['the link has a line for its card', !!p?.summary],
+    ['the page has a picture', !!p?.imageKey],
+    ['the page says what it is not', /not (medical|professional|a substitute)/i.test(stored)],
+    ['asked for a table, the page has one', /<table/i.test(table)],
+    ['a PDF arrived as a file, with a name', files.some((f) => f.mime === 'application/pdf' && /\.pdf$/.test(f.name ?? ''))],
+    ['it did not blame the channel or hand the job back', !/(can.?t|couldn.?t|unable to) (attach|send)|save as pdf|print/i.test(said)],
+  ]
+  return finish('plan', u, checks)
+}
+
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan }
 
 // ---- Runner ---------------------------------------------------------------
 
