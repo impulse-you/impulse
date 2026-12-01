@@ -200,6 +200,10 @@ export const messages = {
   async ack(userId: string, providerId: string, emoji: string): Promise<void> {
     await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ ack: emoji })}::jsonb` }).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in')))
   },
+  /** Records that a message was looked at on arrival and what was decided ('' for no reaction), so nothing later second-guesses it. */
+  async glanced(userId: string, providerId: string, emoji: string): Promise<void> {
+    await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ glance: emoji })}::jsonb` }).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in')))
+  },
   /** Whether one of the person's messages already carries a reaction from Impulse. */
   async acked(userId: string, providerId: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in'), sql`${t.messages.meta}->>'ack' IS NOT NULL`)).limit(1))
@@ -324,8 +328,8 @@ export const tasks = {
     (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).orderBy(asc(t.tasks.createdAt))) as Task[],
   recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(eq(t.tasks.userId, userId)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
   update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
-  /** Appends a line to the task's working notes. */
-  note: (id: string, line: string) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
+  /** Appends a line to the task's working notes. `own`: the task wrote it about its own progress (not something the person added, which is passed `false`). */
+  note: (id: string, line: string, own = true) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date(), ...(own ? { progressAt: new Date() } : {}) }).where(eq(t.tasks.id, id)),
   /** Cancels an open task of this person. */
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),

@@ -8,7 +8,7 @@ import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.
 process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -127,6 +127,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     warn: (m) => void warnings.push(m),
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async (cdp, c) => void log.push(`cookies ${c.length} -> ${cdp.wsEndpoint.split('/').pop()}`) },
     ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh, anyNetwork) } : {}),
+    ...(opts.offline ? { offline: opts.offline } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -451,12 +452,35 @@ test('an address in the wrong country is replaced; a check that cannot tell chan
   assert.ok(broken.warnings.some((w) => /could not check the address/.test(w)))
 })
 
-test('when no address works, three are tried and the browser is still handed over', async () => {
-  const none = fakeE2B({ proxy: true, exit: () => ({ alive: false }) })
+test('when no address works, the browser is handed over marked offline and the owner is told; it comes back by itself', async () => {
+  let up = false
+  const told: string[] = []
+  const none = fakeE2B({ proxy: true, exit: () => ({ alive: up }), offline: (u: string) => told.push(u) })
   const lease = await none.machines.browser('u1')
-  assert.equal(none.log.filter((l) => l.startsWith('proxy ')).length, 3)
-  assert.ok(none.warnings.some((w) => /no working address found/.test(w)))
+  assert.equal(none.log.filter((l) => l.startsWith('proxy ')).length, 3, 'three fresh addresses, from the home networks and then the whole pool')
+  assert.ok(none.warnings.some((w) => /no working address found for u1; the sandbox is offline/.test(w)))
+  assert.equal(lease.offline!(), true, 'whoever uses it can see nothing will load')
+  assert.deepEqual(told, ['u1'])
+  // The proxy is back: the next check clears it.
+  up = true
+  await lease.checkAddress()
+  assert.equal(lease.offline!(), false)
   await lease.release()
+
+  // The third fresh address is the one that works: not offline, nobody is told.
+  let n = 0
+  const late = fakeE2B({ proxy: true, exit: () => ({ alive: ++n > 3 }), offline: (u: string) => told.push(`late ${u}`) })
+  const l2 = await late.machines.browser('u1')
+  assert.equal(l2.offline!(), false)
+  assert.deepEqual(told, ['u1'])
+  await l2.release()
+
+  // An address in the wrong country is not an offline browser.
+  const abroad = fakeE2B({ proxy: true, exit: () => ({ alive: true, country: 'US' }), offline: (u: string) => told.push(`abroad ${u}`) })
+  const l3 = await abroad.machines.browser('u1')
+  assert.equal(l3.offline!(), false)
+  assert.deepEqual(told, ['u1'])
+  await l3.release()
 })
 
 test('the computer\'s address is checked now and then, not on every command', async () => {

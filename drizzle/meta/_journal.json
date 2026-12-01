@@ -169,6 +169,13 @@
       "when": 1796131870252,
       "tag": "0023_page_card",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796135376479,
+      "tag": "0024_task_progress_at",
+      "breakpoints": true
     }
   ]
 }

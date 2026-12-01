@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { identities, messages, tasks, users } from '../src/db/repo.ts'
-import { GLANCE_RULE, handleInbound } from '../src/gateway/inbound.ts'
+import { GLANCE_RULE, handleInbound, readGlance } from '../src/gateway/inbound.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
@@ -56,7 +56,7 @@ test('a text gets its reaction at first glance, noted on the message once it has
   await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'out', providerId: 'o0', replyTo: null, kind: 'text', body: 'Shall I book the 8pm table?', meta: {}, taskId: null })
   const base = { channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date() }
   const looked: Array<[string, string | undefined]> = []
-  const glance = async (_u: unknown, said: string, before: string | undefined) => (looked.push([said, before]), /weather/.test(said) ? '' : '👍')
+  const glance = async (_u: unknown, said: string, before: string | undefined) => (looked.push([said, before]), /weather/.test(said) ? { reaction: '', plain: '' } : { reaction: '👍', plain: '👍' })
   await handleInbound({ ...base, id: 'wamid.g1', kind: 'text', text: 'Yes, book it' } as never, { ...deps, glance })
   await handleInbound({ ...base, id: 'wamid.g2', kind: 'text', text: 'What is the weather?' } as never, { ...deps, glance })
   // A voice note keeps its 🎧 and is not looked at twice.
@@ -69,7 +69,7 @@ test('a text gets its reaction at first glance, noted on the message once it has
   // The 👍 for starting work does not replace it.
   const start = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
   wa.sent.length = 0
-  await handleInbound({ ...base, id: 'wamid.g4', kind: 'text', text: 'Can you sign in to my MakeMyTrip account?' } as never, { ...deps, glance: async () => '🔑' })
+  await handleInbound({ ...base, id: 'wamid.g4', kind: 'text', text: 'Can you sign in to my MakeMyTrip account?' } as never, { ...deps, glance: async () => ({ reaction: '🔑', plain: '🔑' }) })
   await settle()
   assert.match(String(await start.run({ title: 'Sign in to MakeMyTrip', instructions: 'Sign in.', fast: true })), /already carries your reaction/)
   assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['🔑', 'wamid.g4']])
@@ -81,12 +81,53 @@ test('a text gets its reaction at first glance, noted on the message once it has
   // Someone on the waitlist is not Impulse's to react to yet.
   await users.update(u.id, { status: 'waitlist' })
   wa.sent.length = 0
-  await handleInbound({ ...base, id: 'wamid.g5', kind: 'text', text: 'Hello' } as never, { ...deps, glance: async () => '👋' })
+  await handleInbound({ ...base, id: 'wamid.g5', kind: 'text', text: 'Hello' } as never, { ...deps, glance: async () => ({ reaction: '👋', plain: '👋' }) })
   await settle()
   assert.deepEqual(reactions(), [])
-  // A new job gets 👀, a reminder ⏰, a change to work under way ✅, as Instinct reacts (the owner's chat, 1 Dec 2026).
-  for (const must of [/👀 They ask for a new piece of work/, /⏰ They ask for a reminder/, /✅ They add to or change work/]) assert.match(GLANCE_RULE, must)
-  for (const must of [/A plain question that will simply be answered in a moment/, /Anything sad, worried, angry or critical/, /Anything you are unsure about/]) assert.match(GLANCE_RULE, must)
+  // A new job gets the emoji of the thing asked for (🛒 for a cart), a change the emoji of what it changed to,
+  // a reminder ⏰, as Instinct reacts (the owner's chats with it, 1 Dec 2026).
+  for (const must of [/new piece of work that takes doing[^\n]*the one emoji that pictures the thing itself/, /🛒 for a cart or groceries/, /👀 when nothing pictures it/, /⏰ They ask for a reminder/, /✅ when nothing pictures it/]) assert.match(GLANCE_RULE, must)
+  for (const must of [/A plain question that will simply be answered in a moment/, /Anything sad, worried, angry, impatient or critical, a complaint/, /Anything you are unsure about/]) assert.match(GLANCE_RULE, must)
+})
+
+test('a glance is kept to one emoji with a plain one behind it; a chat app that refuses the first gets the second', opts, async () => {
+  assert.deepEqual(readGlance({ reaction: '🛒', plain: '👀' }), { reaction: '🛒', plain: '👀' })
+  assert.deepEqual(readGlance({ reaction: '👨‍👩‍👧', plain: '' }), { reaction: '👨‍👩‍👧', plain: '👀' }, 'a joined emoji is one emoji')
+  assert.deepEqual(readGlance({ reaction: '', plain: '👀' }), { reaction: '', plain: '' }, 'none means none')
+  assert.deepEqual(readGlance({ reaction: 'on it!', plain: '✅' }), { reaction: '✅', plain: '✅' }, 'words are not a reaction')
+  assert.deepEqual(readGlance({ reaction: '🛒🥥', plain: 'nope' }), { reaction: '', plain: '' }, 'two emoji and no plain one: nothing')
+  await person()
+  const base = { channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date() }
+  // A channel that takes only its own few reactions, as Telegram does.
+  const picky = { ...wa, kind: wa.kind, send: async (thread: string, m: Parameters<typeof wa.send>[1]) => { if (m.kind === 'reaction' && m.emoji === '🛒') throw new Error('REACTION_INVALID'); return wa.send(thread, m) } }
+  await handleInbound({ ...base, id: 'wamid.p1', kind: 'text', text: 'Add milk to my cart' } as never, { ...deps, channel: () => picky as never, glance: async () => ({ reaction: '🛒', plain: '👀' }) })
+  await handleInbound({ ...base, id: 'wamid.p2', kind: 'text', text: 'Add bread too' } as never, { ...deps, glance: async () => ({ reaction: '🛒', plain: '👀' }) })
+  await settle()
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]).sort(), [['👀', 'wamid.p1'], ['🛒', 'wamid.p2']].sort())
+  const rows = await q<{ provider_id: string; ack: string | null; glance: string | null }>(`SELECT provider_id, meta->>'ack' AS ack, meta->>'glance' AS glance FROM messages WHERE direction = 'in' ORDER BY created_at`)
+  assert.deepEqual(rows.map((r) => [r.provider_id, r.ack, r.glance]), [['wamid.p1', '👀', '🛒'], ['wamid.p2', '🛒', '🛒']])
+})
+
+test('a message looked at on arrival and found to need words gets no reaction from a tool later', opts, async () => {
+  const u = await person()
+  const base = { channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date() }
+  const t = await tasks.create(u.id, 'Add milk to the cart', null, 'whatsapp', 'Add milk.', false)
+  await tasks.note(t.id, 'Starting: opening the shop.')
+  await handleInbound({ ...base, id: 'wamid.s1', kind: 'text', text: 'You are way too slow' } as never, { ...deps, glance: async () => ({ reaction: '', plain: '' }) })
+  await settle()
+  const update = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((x) => x.name === 'update_task')!
+  const said = String(await update.run({ task_id: t.id, change: 'Hurry: they are waiting.' }))
+  assert.match(said, /called for no reaction: say what they need to know in words/)
+  assert.deepEqual(reactions(), [], 'no ✅ on a complaint')
+  // It is told where the task itself says it is, and how old that is, so it reports no more than that.
+  assert.match(said, /What the task itself last reported: its own latest note, written 0 min ago: Starting: opening the shop\. \(nothing is known of it after that note\)/)
+  // The same thing again is not sent again: it would only hold the task's next step back.
+  const again = String(await update.run({ task_id: t.id, change: 'hurry — they are waiting' }))
+  assert.match(again, /^Already passed on, word for word: nothing was sent again\./)
+  assert.equal(((await tasks.byId(t.id))!.notes ?? '').split('\n').filter((l) => l.startsWith('[the person added]')).length, 1)
+  // What the person added does not count as the task's own progress.
+  await q(`UPDATE tasks SET progress_at = now() - interval '9 minutes' WHERE id = $1`, [t.id])
+  assert.match(String(await update.run({ task_id: t.id, change: 'Use the blue pack.' })), /It already had 1 earlier addition from them; pass on only what is new, once\. What the task itself last reported: its own latest note, written 9 min ago/)
 })
 
 test('starting a task puts 👀 on the message that asked for it', opts, async () => {

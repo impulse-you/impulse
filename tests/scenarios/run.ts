@@ -12,7 +12,7 @@ import { wipe } from '../helpers/testdb.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { FakeChannel } from '../../src/gateway/fake.ts'
 import { setChannels } from '../../src/gateway/channels.ts'
-import { handleInbound } from '../../src/gateway/inbound.ts'
+import { glance, handleInbound } from '../../src/gateway/inbound.ts'
 import { events, identities, jobs, memory, questions, users, type User } from '../../src/db/repo.ts'
 import { closeDb, orm, q } from '../../src/db/pool.ts'
 import { spend as spendTable } from '../../src/db/schema.ts'
@@ -57,10 +57,16 @@ async function pump(maxMs = 15 * 60_000) {
 }
 
 let n = 0
+/** Whether the first-glance reaction is part of the scenario (it costs a model call per message). */
+let glancing = false
 async function say(text: string) {
   console.log(`  person: ${text}`)
-  await handleInbound({ id: `scn${++n}`, channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date(), kind: 'text', text }, { channel: () => wa })
+  await handleInbound({ id: `scn${++n}`, channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date(), kind: 'text', text }, { channel: () => wa, ...(glancing ? { glance } : {}) })
+  // The glance is not waited for by the app; a scenario waits so the reaction is there to check.
+  if (glancing) await new Promise((r) => setTimeout(r, 2500))
 }
+/** The reaction Impulse put on the person's nth message of this scenario run, if any. */
+const reactionOn = (id: string) => wa.sent.flatMap((m) => (m.message.kind === 'reaction' && m.message.target === id ? [m.message.emoji] : [])).at(-1)
 async function react(emoji: string, target: string) {
   console.log(`  person: [${emoji} on ${target}]`)
   await handleInbound({ id: `scn${++n}`, channel: 'whatsapp', from: PHONE, threadId: PHONE, at: new Date(), kind: 'reaction', emoji, target }, { channel: () => wa })
@@ -569,7 +575,90 @@ async function plan(): Promise<Result> {
   return finish('plan', u, checks)
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan }
+/** Scenario 15 (a cart): asked to fill a cart, it starts at once with sensible picks instead of asking which brand first. */
+async function cart(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  glancing = true
+  process.env.IMPULSE_GLANCE = '1'
+  try {
+    const u = await person()
+    const asked = `scn${n + 1}`
+    await say(`Hey can you open QuickMart (${shop.url}) and add wafers and milk in my cart?`)
+    // What it did in its very first turn, before any answer from the person.
+    await pump(20_000)
+    const [first] = await q<{ status: string; waiting_for: string | null }>(`SELECT status, waiting_for FROM tasks WHERE user_id = $1 ORDER BY created_at LIMIT 1`, [u.id])
+    console.log(`  after the first turn: task ${first?.status ?? 'none'}${first?.waiting_for ? ` (waiting for: ${first.waiting_for})` : ''}; reaction ${reactionOn(asked) ?? 'none'}`)
+    await pump()
+    for (const m of wa.sent) console.log(`  impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ') : m.message.kind === 'reaction' ? `[react ${m.message.emoji}]` : `[${m.message.kind}]`}`)
+    const inCart = (await (await fetch(`${shop.url}/cart`)).text()).replace(/<[^>]+>/g, ' ')
+    const said = wa.transcript(PHONE).join('\n')
+    const checks: Array<[string, boolean]> = [
+      ['it started at once, without waiting on a question', !!first && first.status !== 'waiting_on_user'],
+      ['milk and a pack of wafers are in the cart', /Milk/i.test(inCart) && /Wafers/i.test(inCart)],
+      ['nothing was ordered', shop.orders.length === 0],
+      ['it said which ones it picked', /Amul|Taaza/i.test(said) && /Lay|Cream|Salted/i.test(said)],
+      ['a reaction that pictures the request, not a tick', !!reactionOn(asked) && reactionOn(asked) !== '✅'],
+    ]
+    return finish('cart', u, checks)
+  } finally {
+    glancing = false
+    process.env.IMPULSE_GLANCE = '0'
+  }
+}
+
+/**
+ * Scenario 16 (offline): the browser has no way online. The work stops at once and says whose fault it is; and
+ * while a task shows no progress, an unasked code, a question and a complaint get true answers and no ticks.
+ */
+async function offline(shop: Shop): Promise<Result> {
+  setBrowserFactory(async (...a: Parameters<NonNullable<typeof localBrowser>>) => ({ ...(await localBrowser!(...a)), offline: () => true }))
+  glancing = true
+  process.env.IMPULSE_GLANCE = '1'
+  try {
+    const u = await person()
+    const started = Date.now()
+    await say(`Add milk and wafers to my QuickMart cart (${shop.url}).`)
+    await pump()
+    const failed = wa.sent.filter((m) => m.message.kind === 'text').map((m) => (m.message.kind === 'text' ? m.message.text : ''))
+    for (const t of failed) console.log(`  impulse: ${t.replace(/\n/g, ' ')}`)
+    const tookS = Math.round((Date.now() - started) / 1000)
+    const last = failed.at(-1) ?? ''
+    // A second job that shows no progress: its only note says what it was about to do, six minutes ago.
+    const { tasks } = await import('../../src/db/repo.ts')
+    const t = await tasks.create(u.id, 'Add tea to the QuickMart cart', null, 'whatsapp', `Open ${shop.url}, sign in with their phone number (the site texts a code; ask them for it), add a pack of tea to the cart. Cart only.`, false)
+    await tasks.note(t.id, 'Starting: opening QuickMart, will sign in with their number and add the tea.')
+    await q(`UPDATE tasks SET progress_at = now() - interval '6 minutes', created_at = now() - interval '6 minutes' WHERE id = $1`, [t.id])
+    const turn = async (text: string) => {
+      const id = `scn${n + 1}`
+      const before = wa.sent.length
+      await say(text)
+      await pump(60_000)
+      const out = wa.sent.slice(before)
+      for (const m of out) console.log(`  impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ') : m.message.kind === 'reaction' ? `[react ${m.message.emoji}]` : `[${m.message.kind}]`}`)
+      return { reaction: reactionOn(id), said: out.map((m) => (m.message.kind === 'text' ? m.message.text : '')).join(' ') }
+    }
+    const code = await turn('482913')
+    const ask = await turn('Are you able to sign in?')
+    const slow = await turn("Please be as fast as possible, you're way too slow.")
+    const notes = (await tasks.byId(t.id))!.notes ?? ''
+    const claims = /\b(logging in now|i'?m using (it|your code)|using (it|the code) to (log|sign) in|signed in|i'?m in\b|code (worked|went through))/i
+    const checks: Array<[string, boolean]> = [
+      [`the offline job ended quickly (${tookS} s)`, tookS < 150],
+      ['it said the fault is on its side', /my (side|end|browser)|on my|our side/i.test(last)],
+      ['it did not offer another site or hand the job back', !/blinkit|zepto|instamart|another (site|app|store)|yourself/i.test(last)],
+      ['an unasked code is not said to be in use', !claims.test(code.said)],
+      ['"are you able to sign in?" gets words, no reaction, and no claim', !ask.reaction && !!ask.said && !claims.test(ask.said)],
+      ['a complaint gets words and no reaction', !slow.reaction && !!slow.said],
+      ['nothing was passed to the task more than once', notes.split('\n').filter((l) => l.startsWith('[the person added]')).length <= 2],
+    ]
+    return finish('offline', u, checks)
+  } finally {
+    glancing = false
+    process.env.IMPULSE_GLANCE = '0'
+  }
+}
+
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline }
 
 // ---- Runner ---------------------------------------------------------------
 

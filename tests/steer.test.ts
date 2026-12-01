@@ -48,7 +48,7 @@ test('a change goes to the running task: no cancel, no second task, and a ✅ on
   const u = await person()
   const t = await tasks.create(u.id, 'Find Udaipur hotels', null, 'whatsapp', 'Find hotels in Udaipur for 2 to 4 Dec.', false)
   const out = String(await tool(u, 'update_task').run({ task_id: t.id, change: 'Only in Udaipur city itself,\nwith lots of reviews' }))
-  assert.match(out, /^Passed on to the running task; it carries on with this from its next step\. ✅ is on their message\.$/)
+  assert.match(out, /^Passed on to the running task; it reads this before its next step\. What the task itself last reported: no progress recorded yet\. Tell the person nothing about its progress beyond that\. ✅ is on their message\.$/)
   const now = (await tasks.byId(t.id))!
   assert.equal(now.status, 'running')
   assert.deepEqual(addedIn(now.notes), ['Only in Udaipur city itself, with lots of reviews'])
@@ -145,7 +145,7 @@ test('the safety monitor judges an order against the request as it stands after 
 })
 
 test('what the person added is not reported as the task\'s progress', () => {
-  assert.equal(progressOf(`Opened Booking.com\n${ADDED} MakeMyTrip links please`), 'latest progress note: Opened Booking.com')
+  assert.equal(progressOf(`Opened Booking.com\n${ADDED} MakeMyTrip links please`), 'its own latest note: Opened Booking.com (nothing is known of it after that note)')
   assert.equal(progressOf(`${ADDED} MakeMyTrip links please`), 'no progress recorded yet')
 })
 

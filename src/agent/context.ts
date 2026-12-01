@@ -83,11 +83,16 @@ const ago = (then: Date, now: Date) => {
   return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`
 }
 
-/** What a task last recorded about its own progress, for whoever answers the person. */
-export function progressOf(notes: string | null | undefined): string {
+/**
+ * What a task last recorded about its own progress, for whoever answers the person, and how long ago. The age
+ * matters as much as the words: "Starting: will log in" written eight minutes ago, with nothing since, was
+ * read as "logging in now" and told to the person as fact.
+ */
+export function progressOf(notes: string | null | undefined, at?: Date | null, now = new Date()): string {
   // What the person added is part of the request, not progress.
   const last = (notes ?? '').trim().split('\n').filter((l) => l && !l.startsWith(ADDED)).slice(-2).join(' / ')
-  return last ? `latest progress note: ${last.length > 500 ? `…${last.slice(-500)}` : last}` : 'no progress recorded yet'
+  if (!last) return 'no progress recorded yet'
+  return `its own latest note${at ? `, written ${ago(at, now)} ago` : ''}: ${last.length > 500 ? `…${last.slice(-500)}` : last} (nothing is known of it after that note)`
 }
 
 export async function buildContext(user: User, evs: AgentEvent[], now = new Date()): Promise<string> {
@@ -139,7 +144,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // What was said on recent phone calls: it is the same conversation, carried on by voice.
   const phoned = reset ? [] : await recentCalls(user.id, 3, 14, now)
   if (phoned.length) lines.push(`\n## Recent phone calls with them (you are "Impulse"; what was said there counts as said to you, so don't ask for it again)\n${phoned.reverse().map((c) => callText(c, localTime(c.at, tz), 2500)).join('\n\n')}`)
-  if (open.length) lines.push(`\n## Open tasks (the progress shown is all you know of each; never describe progress beyond it)\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}; started ${ago(t.createdAt, now)} ago; ${progressOf(t.notes)}`).join('\n')}`)
+  if (open.length) lines.push(`\n## Open tasks (the progress shown is all you know of each; never describe progress beyond it)\n${open.map((t) => `- ${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for: ${t.waitingFor})` : ''}${t.startedBy ? ` [from message ${t.startedBy}]` : ''}; started ${ago(t.createdAt, now)} ago; ${progressOf(t.notes, t.progressAt, now)}`).join('\n')}`)
   // What it is waiting on them for. When they write about something else, one light line about it at the end
   // of the answer is what a person would do (Instinct, asked for a reminder: "And whenever you want those wafers,
   // just send the delivery address"), once, not every time.

@@ -33,46 +33,64 @@ export interface InboundDeps {
   /** Hands an arriving call to the voice bridge. */
   call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
   /** The reaction to put on a text the moment it arrives, or '' for none (see `glance`). */
-  glance?: (user: User, said: string, before: string | undefined) => Promise<string>
+  glance?: (user: User, said: string, before: string | undefined) => Promise<Glance>
 }
 
+/** The reactions every chat app can show. */
 const GLANCES = ['', '👀', '⏰', '✅', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
 export const GLANCE_RULE = `You are the first glance a personal assistant gives a message from the person they work for, the moment it lands and before any reply is written. Choose the one reaction a thoughtful human assistant would tap on it at once, or none.
 
 React when the message hands them something to act on or settles something:
-- 👀 They ask for a new piece of work that takes doing: order, book, find, look into, check, log in somewhere and do something there.
+- They ask for a new piece of work that takes doing (order, book, find, plan, look into, check, log in somewhere and do something there): the one emoji that pictures the thing itself. 🛒 for a cart or groceries, 🥗 for a meal or diet plan, ✈️ a flight, 🏨 a hotel, 🍽️ a table, 🎟️ tickets, 🚕 a ride, 💊 medicine, 📄 a document, 📦 a parcel, 🎁 a gift. 👀 when nothing pictures it.
+- They add to or change work that is already under way (another item, a different site, "clear the cart and add only these"): the emoji of what they changed it to, 🥥 for "tender coconut, not the packaged one". ✅ when nothing pictures it.
 - ⏰ They ask for a reminder, or for something to happen at a set time.
-- ✅ They add to or change work that is already under way (another item, a different site, "clear the cart and add only these").
 - 👍 They send what they were asked for (a code, an address, a detail, a choice), or give a yes, an approval, a go-ahead.
 - 👋 A hello that opens a conversation.
-- 🔑 It is only about a login or a password itself (they saved one, changed one, ask you to forget one). A job that happens to need signing in is 👀.
+- 🔑 It is only about a login or a password itself (they saved one, changed one, ask you to forget one). A job that happens to need signing in is new work.
 - 🙏 or ❤️ Thanks or praise.
 - 🎉 Good news of theirs. 😂 A joke.
 
 No reaction (an empty string) when a reaction would add nothing or could grate:
-- A plain question that will simply be answered in a moment ("what's the weather?", "are you there?", "how long will it take?").
+- A plain question that will simply be answered in a moment ("what's the weather?", "are you there?", "how long will it take?", "were you able to sign in?").
 - A bare acknowledgement that ends an exchange ("ok", "fine", "hmm").
-- Anything sad, worried, angry or critical, a complaint, a correction of a mistake, bad news, health or money trouble: words are needed there, never an emoji.
+- Anything sad, worried, angry, impatient or critical, a complaint ("you're too slow", "I still haven't got it"), a correction of a mistake, bad news, health or money trouble: words are needed there, never an emoji.
 - Anything you are unsure about.
 
-You are given what the assistant last said (it may be empty) and then their message. Reply with the reaction only.`
+Give two answers. reaction: your choice, exactly one emoji or an empty string. plain: the nearest one from the fixed list, for a chat app that cannot show the first (👀 for new work, ✅ for a change).
+
+You are given what the assistant last said (it may be empty) and then their message.`
+
+/** One emoji: a pictograph or a flag, with whatever joins and modifies it. */
+const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*$/u
+
+/** What to put on a message and what to fall back to where a chat app refuses it. Both are '' for no reaction. */
+export type Glance = { reaction: string; plain: string }
 
 /**
  * The instant reaction on a text: a quick look by the fast model, in about a second, so the person sees their
  * message was taken in long before the full reply or the work is ready (the main agent's own 👍 came 4 to 25
- * seconds later in a live run). Most questions get none: the reply itself is the answer.
+ * seconds later in a live run). Most questions get none: the reply itself is the answer. For new work it
+ * pictures the thing asked for (🛒, 🥗), as Instinct does on the same messages.
  */
-export async function glance(user: User, said: string, before: string | undefined): Promise<string> {
-  if (process.env.IMPULSE_GLANCE === '0') return ''
+export async function glance(user: User, said: string, before: string | undefined): Promise<Glance> {
+  if (process.env.IMPULSE_GLANCE === '0') return { reaction: '', plain: '' }
   const { decide } = await import('../agent/claude.ts')
-  const out = await decide<{ reaction: string }>({
+  const out = await decide<{ reaction: string; plain: string }>({
     userId: user.id,
     purpose: 'glance',
     system: GLANCE_RULE,
     input: `The assistant last said: ${before ? before.slice(-400) : '(nothing yet)'}\n\nTheir message: ${said.slice(0, 600)}`,
-    schema: { type: 'object', properties: { reaction: { type: 'string', enum: [...GLANCES] } }, required: ['reaction'], additionalProperties: false },
+    schema: { type: 'object', properties: { reaction: { type: 'string' }, plain: { type: 'string', enum: [...GLANCES] } }, required: ['reaction', 'plain'], additionalProperties: false },
   })
-  return (GLANCES as readonly string[]).includes(out.reaction) ? out.reaction : ''
+  return readGlance(out)
+}
+
+/** Keeps a glance to what can be sent: one emoji, with a plain one behind it. Anything else is no reaction. */
+export function readGlance(out: { reaction?: unknown; plain?: unknown }): Glance {
+  const plain = (GLANCES as readonly string[]).includes(String(out.plain ?? '')) ? String(out.plain ?? '') : ''
+  const reaction = String(out.reaction ?? '').trim()
+  if (!reaction) return { reaction: '', plain: '' }
+  return ONE_EMOJI.test(reaction) && reaction.length <= 16 ? { reaction, plain: plain || '👀' } : { reaction: plain, plain }
 }
 
 const live: InboundDeps = {
@@ -231,10 +249,14 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     const to = deps.channel(e.channel)
     const { id: providerId, threadId, text: said } = e
     const before = (await messages.recent(user.id, 4)).filter((m) => m.direction === 'out' && m.kind === 'text').at(-1)?.body ?? undefined
-    if (to) void deps.glance(user, said, before).then(async (emoji) => {
-      if (!emoji) return
-      await to.send(threadId, { kind: 'reaction', emoji, target: providerId })
-      await messages.ack(user!.id, providerId, emoji)
+    if (to) void deps.glance(user, said, before).then(async (g) => {
+      // The decision is kept even when it is "none", so nothing later puts a reaction on a message that was
+      // looked at and found to call for words.
+      await messages.glanced(user!.id, providerId, g.reaction)
+      if (!g.reaction) return
+      // A chat app may refuse an emoji outside its own set (Telegram does): the plain one goes instead.
+      const put = async (emoji: string) => { await to.send(threadId, { kind: 'reaction', emoji, target: providerId }); await messages.ack(user!.id, providerId, emoji) }
+      await put(g.reaction).catch((err) => { if (!g.plain || g.plain === g.reaction) throw err; return put(g.plain) })
     }).catch((err) => console.warn('[inbound] glance', String(err).slice(0, 160)))
   }
   await users.touch(user.id, 'user')

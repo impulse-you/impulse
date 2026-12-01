@@ -298,6 +298,8 @@ export interface E2BMachinesOptions {
   egress?: (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => Promise<EgressProxy | undefined>
   /** Live cookie access over DevTools (replaced in tests). */
   cookies?: CookieJar
+  /** Told when a person's sandbox cannot get online through any address (the proxy itself is failing). */
+  offline?: (userId: string) => void
   /** Failures that must not fail the task but must be seen (a profile export). */
   warn?: (message: string, err: unknown) => void
 }
@@ -317,6 +319,8 @@ export interface BrowserLease {
   freshAddress(country?: string): Promise<Move>
   /** Checks that the address still works, replacing it if it is dead. True when it was replaced. */
   checkAddress(): Promise<boolean>
+  /** True when the last check found no way online at all: nothing will load, on any site. */
+  offline?(): boolean
   /** Looks up Chrome's DevTools address again, after Chrome restarted by itself (a crash). */
   refresh(): Promise<void>
   /** Ends the lease: exports and pauses the primary, or destroys a fork. Safe to call twice. */
@@ -373,6 +377,9 @@ export class E2BMachines {
   private readonly forks = new Map<string, number>()
   /** How many times each sandbox's address was replaced by a check. */
   private readonly moves = new Map<string, number>()
+  /** Sandboxes whose last address check found no way online at all. */
+  private readonly dead = new Set<string>()
+  private readonly onOffline?: (userId: string) => void
   /** When each computer sandbox's address was last checked. */
   private readonly checkedAt = new Map<string, number>()
   /** One ensure in flight per user and kind within this process. */
@@ -389,6 +396,7 @@ export class E2BMachines {
     this.resolve = opts.resolveCdp ?? resolveCdp
     this.cookies = opts.cookies ?? devtoolsCookies
     this.egress = opts.egress
+    this.onOffline = opts.offline
     this.now = opts.now ?? Date.now
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.warn = opts.warn ?? ((m, e) => console.warn(`[impulse:e2b] ${m}:`, e instanceof Error ? e.message : e))
@@ -639,6 +647,7 @@ export class E2BMachines {
         return exit
       }
       const wrongPlace = !!country && !!exit.country && exit.country !== country.toUpperCase()
+      if (exit.alive) this.dead.delete(sbx.sandboxId)
       if (exit.alive && !wrongPlace) return exit
       this.warn(`the address of ${userId} is ${exit.alive ? `in ${exit.country}, not ${country}` : 'dead'}; taking a fresh one`, new Error(`attempt ${attempt + 1}`))
       // The first replacement stays on the home networks; if that is dead too, the next come from the whole
@@ -648,8 +657,28 @@ export class E2BMachines {
       await this.api.setProxy(sbx.sandboxId, proxy)
       this.moves.set(sbx.sandboxId, (this.moves.get(sbx.sandboxId) ?? 0) + 1)
     }
-    this.warn(`no working address found for ${userId} after three tries; going on with the last`, new Error('proxy'))
+    // The third replacement has not been tried yet: look once more before calling it.
+    const last = (await sbx.commands.run(EXIT_CHECK, { timeoutMs: 20_000 }).catch(() => undefined)) as RunResult | undefined
+    if (last) exit = parseExit(last.stdout)
+    if (exit?.alive) {
+      this.dead.delete(sbx.sandboxId)
+      return exit
+    }
+    // Four addresses in a row, from the home networks and from the whole pool, reached nothing: that is the
+    // proxy failing, not an unlucky address. Going on regardless cost one person twelve minutes of a browser
+    // that could not open any page, and replies that said it was working. Say it is offline, so the work
+    // stops at once and says why, and tell the people who run Impulse.
+    this.warn(`no working address found for ${userId}; the sandbox is offline`, new Error('proxy'))
+    if (exit && !exit.alive) {
+      this.dead.add(sbx.sandboxId)
+      this.onOffline?.(userId)
+    }
     return exit
+  }
+
+  /** Whether a sandbox's last address check found no way online at all. */
+  offline(sandboxId: string): boolean {
+    return this.dead.has(sandboxId)
   }
 
   /** Makes sure the browser's Chrome sends nothing around the proxy (see CHROME_POLICY). */
@@ -721,6 +750,7 @@ export class E2BMachines {
       primary,
       cdp,
       freshAddress: (country?: string) => this.freshAddress(userId, sbx, lease, country),
+      offline: () => this.dead.has(sbx.sandboxId),
       checkAddress: async () => {
         const before = this.moves.get(sbx.sandboxId) ?? 0
         await this.workingAddress(userId, sbx, lease.country)

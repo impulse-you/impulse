@@ -5,6 +5,7 @@ import { E2BMachines } from './e2b.ts'
 import { PgSandboxRegistry, users } from '../db/repo.ts'
 import { R2ProfileStore } from '../storage/r2.ts'
 import { homeCountry, proxyFor } from './egress.ts'
+import { alertOwner } from '../safety/alerts.ts'
 
 let machines: E2BMachines | undefined
 
@@ -13,6 +14,9 @@ export function e2b(): E2BMachines {
     apiKey: need('E2B_API_KEY'),
     registry: new PgSandboxRegistry(),
     profiles: config.r2.accessKeyId ? new R2ProfileStore() : undefined,
+    // Website work fails for everyone while this lasts, and only the people who run Impulse can fix it (the
+    // proxy account: its balance, its plan, its password).
+    offline: () => void alertOwner('browser-offline', 'The cloud browser cannot get online: four addresses in a row reached nothing, so the proxy itself is failing (check its balance, plan and login). Every task that needs a website fails until it is back.'),
     egress: async (userId, fresh, country, anyNetwork) => proxyFor(userId, country ?? homeCountry(await users.byId(userId)), undefined, fresh, anyNetwork),
   })
   return machines
