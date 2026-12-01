@@ -1,5 +1,5 @@
 // Keeping the person posted without flooding the chat (the owner's ask, after Instinct): a reaction at once on
-// a voice note or a file, 👍 when work starts, and at most two short progress lines on a long task.
+// a voice note or a file, 👀 when work starts, and at most two short progress lines on a long task.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -84,24 +84,26 @@ test('a text gets its reaction at first glance, noted on the message once it has
   await handleInbound({ ...base, id: 'wamid.g5', kind: 'text', text: 'Hello' } as never, { ...deps, glance: async () => '👋' })
   await settle()
   assert.deepEqual(reactions(), [])
+  // A new job gets 👀, a reminder ⏰, a change to work under way ✅, as Instinct reacts (the owner's chat, 1 Dec 2026).
+  for (const must of [/👀 They ask for a new piece of work/, /⏰ They ask for a reminder/, /✅ They add to or change work/]) assert.match(GLANCE_RULE, must)
   for (const must of [/A plain question that will simply be answered in a moment/, /Anything sad, worried, angry or critical/, /Anything you are unsure about/]) assert.match(GLANCE_RULE, must)
 })
 
-test('starting a task puts 👍 on the message that asked for it', opts, async () => {
+test('starting a task puts 👀 on the message that asked for it', opts, async () => {
   const u = await person()
   await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.ask', replyTo: null, kind: 'text', body: 'Order Maggi on Zepto', meta: {}, taskId: null })
   const start = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'start_task')!
-  assert.match(String(await start.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })), /started\. 👍 is on their message\.$/)
-  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👍', 'wamid.ask']])
+  assert.match(String(await start.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })), /started\. 👀 is on their message\.$/)
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👀', 'wamid.ask']])
 })
 
-test('one reaction per message in a turn: the tool\'s 👍 and the agent\'s own react do not both go out', opts, async () => {
+test('one reaction per message in a turn: the tool\'s 👀 and the agent\'s own react do not both go out', opts, async () => {
   const u = await person()
   await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.ask', replyTo: null, kind: 'text', body: 'Order Maggi on Zepto', meta: {}, taskId: null })
   const tools = mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' })
   await tools.find((t) => t.name === 'start_task')!.run({ title: 'Order Maggi on Zepto', instructions: 'Add Maggi to the Zepto cart.', fast: true })
   await tools.find((t) => t.name === 'react')!.run({ message_id: 'wamid.ask', emoji: '👍' })
-  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👍', 'wamid.ask']])
+  assert.deepEqual(reactions().map((r) => [r.emoji, r.target]), [['👀', 'wamid.ask']])
   // A reaction that did not land does not count: the next one is still sent.
   const real = wa.send.bind(wa)
   let fail = true

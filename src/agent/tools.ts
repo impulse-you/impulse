@@ -69,18 +69,20 @@ async function fileName(userId: string, id: string): Promise<{ name?: string }> 
 
 export function mainTools(user: User, state: TurnState): Tool[] {
   /**
-   * 👍 on their latest message when work starts or resumes for it. Says whether they have a sign it was seen:
+   * A reaction on their latest message when work starts, changes or resumes for it: 👀 for a new job, ✅ for a
+   * change to one under way, 👍 for an answer that lets it carry on (what Instinct puts on the same messages,
+   * the owner's chat with it, read 1 Dec 2026). Says whether they have a sign it was seen:
    * a request made on a call, by email or SMS has no message to react to, and a voice note or file already
    * carries its 🎧 or 👀 (a chat shows one reaction per message, so a 👍 would replace it).
    */
-  const thumbsUp = async (target?: string): Promise<string> => {
+  const thumbsUp = async (target?: string, emoji: '👍' | '👀' | '✅' = '👍'): Promise<string> => {
     const none = ' No reaction could be put on their message, so tell them in one line that you are on it.'
     if (state.origin !== 'reply' || !state.channel) return state.origin === 'reply' ? none : ''
     const last = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'in' && m.channel === state.channel && (!target || m.providerId === target)).at(-1)
     if (!last?.providerId) return none
     if ((last.meta as { ack?: string } | null)?.ack) return ' Their message already carries your reaction.'
-    const r = await send({ kind: 'reaction', emoji: '👍', target: last.providerId }).catch(() => undefined)
-    return r?.sent ? ' 👍 is on their message.' : none
+    const r = await send({ kind: 'reaction', emoji, target: last.providerId }).catch(() => undefined)
+    return r?.sent ? ` ${emoji} is on their message.` : none
   }
   const reacted = new Set<string>()
   const send = async (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}): Promise<Awaited<ReturnType<typeof sendToUser>>> => {
@@ -248,8 +250,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`
         }
         await jobs.add('task_run', user.id, { taskId: t.id })
-        // 👍 on the message that asked for it, where one can go: they see at once that it is under way.
-        return `Task ${t.id} started.${await thumbsUp(str(i.reply_to))}`
+        // 👀 on the message that asked for it, where one can go: they see at once that it is under way.
+        return `Task ${t.id} started.${await thumbsUp(str(i.reply_to), '👀')}`
       },
     },
     {
@@ -281,7 +283,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         // It may have finished in the moment this was written: then the change reached nobody.
         const now = await tasks.byId(t.id)
         if (now && now.status !== 'running') return over(now)
-        return `Passed on to the running task; it carries on with this from its next step.${await thumbsUp()}`
+        return `Passed on to the running task; it carries on with this from its next step.${await thumbsUp(undefined, '✅')}`
       },
     },
     {
