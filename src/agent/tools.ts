@@ -16,7 +16,8 @@ import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
 import { orm } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
-import { pages } from '../pages/pages.ts'
+import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
@@ -56,6 +57,9 @@ export const MEMORY_TIDY_AT = 60
 
 /** Where a person's own files live in storage (each under <prefix>/<their id>/). */
 const OWN_PREFIXES = ['inbound', 'shots', 'images', 'files', 'voice']
+
+/** What a page calls the person it was made for. */
+export const firstName = (u: User): string | undefined => u.name?.trim().split(/\s+/)[0] || undefined
 
 /** The original name of a file they sent, when it came with one. */
 async function fileName(userId: string, id: string): Promise<{ name?: string }> {
@@ -379,20 +383,31 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'make_page',
-      description: 'Make a web page (itinerary, comparison, guide, dashboard, list) and get its link. html is the page body (headings, tables, cards, images); styling is added. Private pages need the person signed in; public ones open for anyone.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
+      description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts.`,
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
-        const p = await pages.create(user.id, String(i.title), String(i.html), !!i.public)
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
         return `Page ${p.id}: ${p.url}`
       },
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, or public/private.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, public: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}) })
+        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}) })
         return `Updated: ${r.url}`
+      },
+    },
+    {
+      name: 'page_pdf',
+      description: 'Make a PDF file of a page you made, for when they want a PDF, a file, or something to print or forward. Returns a file id: send it with send_image, which delivers it as a document.',
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'The page id.' } }, required: ['id'], additionalProperties: false },
+      async run(i) {
+        const page = await pages.byId(String(i.id))
+        if (!page || page.userId !== user.id) throw new Error(`no page ${i.id}`)
+        const f = await pagePdf(user, page)
+        return `File id: ${f.id} (${f.name}). Send it with send_image.`
       },
     },
     {

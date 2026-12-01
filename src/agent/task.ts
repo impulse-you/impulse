@@ -25,7 +25,7 @@ import { sendToUser, route, threadOf } from './outbox.ts'
 import { createLink } from './links.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
-import { pages } from '../pages/pages.ts'
+import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
@@ -403,10 +403,11 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'make_page',
-      description: 'Make a web page for the person (options compared, an itinerary, a guide) from what you found, with full details, prices and links. Returns its link; mention it in finish.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
+      description: `Make a web page for the person (options compared, an itinerary, a guide) from what you found, with full details, prices and links. Returns its link; mention it in finish. ${PAGE_GUIDE} public: true when nothing on it is personal, so the link opens with one tap.`,
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
-        const p = await pages.create(user.id, String(i.title), String(i.html), !!i.public)
+        const who = user.name?.trim().split(/\s+/)[0]
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(i.summary ? { summary: String(i.summary) } : {}), ...(who ? { madeFor: who } : {}) })
         return `Page ${p.id}: ${p.url}`
       },
     },

@@ -20,7 +20,7 @@ import { handleInbound, keepAttachments } from './gateway/inbound.ts'
 import type { Inbound } from './gateway/types.ts'
 import { events, identities, messages, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { pages } from './pages/pages.ts'
+import { pages, render } from './pages/pages.ts'
 import { getObject } from './storage/r2.ts'
 import { verifyMedia } from './storage/media.ts'
 import { chatLink, numbers } from './gateway/numbers.ts'
@@ -313,7 +313,8 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
     res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
     return void res.end()
   }
-  const html = await pages.html(page)
+  const stored = await pages.html(page)
+  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'" })
 })
@@ -355,7 +356,9 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   // icons) is kept for a day and then checked against its tag, which costs a few bytes when it has not changed.
   const hashed = safe.startsWith('/assets/')
   const etag = `"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"`
-  const headers = { 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800', etag }
+  // Fonts are read by generated pages, which run with no origin of their own: a browser only lets such a page
+  // use a font the server says anyone may read.
+  const headers = { 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800', etag, ...(safe.startsWith('/fonts/') ? { 'access-control-allow-origin': '*' } : {}) }
   if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
   const data = await readFile(file).catch(() => undefined)
   if (!data) return send(res, 404, 'Not found', 'text/plain')

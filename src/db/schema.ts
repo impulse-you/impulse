@@ -283,6 +283,12 @@ export const pages = pgTable("pages", {
 	title: text().notNull(),
 	isPublic: boolean("is_public").default(false).notNull(),
 	r2Key: text("r2_key").notNull(),
+	// One sentence about the page, shown on the card a chat app draws for its link.
+	summary: text(),
+	// The picture at the top of the page (a small JPEG in storage), also shown on that card.
+	imageKey: text("image_key"),
+	// Who it was made for, as the page shows it: a first name, or a group's name.
+	madeFor: text("made_for"),
 	version: integer().default(1).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
