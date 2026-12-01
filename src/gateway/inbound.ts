@@ -36,13 +36,16 @@ export interface InboundDeps {
   glance?: (user: User, said: string, before: string | undefined) => Promise<string>
 }
 
-const GLANCES = ['', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
+const GLANCES = ['', '👀', '⏰', '✅', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
 export const GLANCE_RULE = `You are the first glance a personal assistant gives a message from the person they work for, the moment it lands and before any reply is written. Choose the one reaction a thoughtful human assistant would tap on it at once, or none.
 
 React when the message hands them something to act on or settles something:
-- 👍 They ask for something to be done, add to or change something already asked for, or send what they were asked for (a code, an address, a detail, a choice). Also a yes, an approval, a go-ahead.
+- 👀 They ask for a new piece of work that takes doing: order, book, find, look into, check, log in somewhere and do something there.
+- ⏰ They ask for a reminder, or for something to happen at a set time.
+- ✅ They add to or change work that is already under way (another item, a different site, "clear the cart and add only these").
+- 👍 They send what they were asked for (a code, an address, a detail, a choice), or give a yes, an approval, a go-ahead.
 - 👋 A hello that opens a conversation.
-- 🔑 It is about signing in to an account, a login or a password.
+- 🔑 It is only about a login or a password itself (they saved one, changed one, ask you to forget one). A job that happens to need signing in is 👀.
 - 🙏 or ❤️ Thanks or praise.
 - 🎉 Good news of theirs. 😂 A joke.
 

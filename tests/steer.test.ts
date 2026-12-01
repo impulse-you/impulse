@@ -44,18 +44,18 @@ async function person() {
 }
 const tool = (u: Parameters<typeof mainTools>[0], name: string) => mainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === name)!
 
-test('a change goes to the running task: no cancel, no second task, and a 👍 on their message', opts, async () => {
+test('a change goes to the running task: no cancel, no second task, and a ✅ on their message', opts, async () => {
   const u = await person()
   const t = await tasks.create(u.id, 'Find Udaipur hotels', null, 'whatsapp', 'Find hotels in Udaipur for 2 to 4 Dec.', false)
   const out = String(await tool(u, 'update_task').run({ task_id: t.id, change: 'Only in Udaipur city itself,\nwith lots of reviews' }))
-  assert.match(out, /^Passed on to the running task; it carries on with this from its next step\. 👍 is on their message\.$/)
+  assert.match(out, /^Passed on to the running task; it carries on with this from its next step\. ✅ is on their message\.$/)
   const now = (await tasks.byId(t.id))!
   assert.equal(now.status, 'running')
   assert.deepEqual(addedIn(now.notes), ['Only in Udaipur city itself, with lots of reviews'])
   assert.match(now.instructions ?? '', /2 to 4 Dec\.\nAdded later by the person: Only in Udaipur city itself, with lots of reviews$/, 'kept with the task, so a resumed run and the assistant both see it')
   assert.equal((await tasks.open(u.id)).length, 1)
   assert.equal((await jobs.pending(u.id, 'task_run')).length, 0, 'nothing new was queued')
-  assert.deepEqual(wa.sent.map((s) => s.message), [{ kind: 'reaction', emoji: '👍', target: 'wamid.more' }])
+  assert.deepEqual(wa.sent.map((s) => s.message), [{ kind: 'reaction', emoji: '✅', target: 'wamid.more' }])
 })
 
 test('a change for a task that has finished comes back with what it found, to start the next from', opts, async () => {
