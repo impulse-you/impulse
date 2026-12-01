@@ -439,7 +439,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
         }
         await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waitingFor: null })
-        await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: session.screenshots })
+        await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: worthSending(result, session.screenshots) })
         s.stop = true
         return 'Done.'
       },
@@ -469,6 +469,17 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
     task.notes ? `\nYour notes so far:\n${task.notes}` : '',
     resume ? `\nResumed. ${resume}` : '',
   ].filter(Boolean).join('\n')
+}
+
+/**
+ * The pictures of a finished task that go on to the person: the ones its result names. A task looks at the
+ * screen many times on the way (a sign-in box, a search page), and those are not for sending: a person was
+ * once sent the code-entry screen, with their number on it, as a picture of their cart. When the result names
+ * none, the last look is offered, which is the state it finished in.
+ */
+export function worthSending(result: string, taken: string[]): string[] {
+  const named = taken.filter((id) => result.includes(id))
+  return named.length ? named : taken.slice(-1)
 }
 
 /**
@@ -533,7 +544,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       system: TASK_SYSTEM,
       tools: await taskTools(user, task, session, s),
       computer: (() => {
-        const act = computerFor(session)
+        const act = computerFor(session, user.id)
         return async (name: string, input: Record<string, unknown>) => {
           const out = await act(name, input)
           if (name === 'screenshot' || name === 'zoom') s.unverified = false

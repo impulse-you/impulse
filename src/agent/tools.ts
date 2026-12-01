@@ -172,6 +172,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           screenshot_id: { type: 'string', description: 'One task screenshot id (same as a single file_ids entry).' },
           url: { type: 'string', description: 'A public URL of an image or PDF.' },
           caption: { type: 'string' },
+          ask_yes_no: { type: 'boolean', description: 'Set when the caption asks for a yes/no decision (a 👍 reaction then counts as yes), so the question need not be sent again as a message.' },
+          task_id: { type: 'string', description: 'The task the question is about, if any.' },
           reply_to: { type: 'string' },
           separate: { type: 'boolean', description: 'Send each file as its own message. By default, 2 to 4 task screenshots go as one picture, stacked, with the caption.' },
         },
@@ -209,7 +211,13 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (!files.length) throw new Error('Give file_ids, screenshot_id or url.')
         const sent: string[] = []
         for (const [n, f] of files.entries()) {
-          sent.push(sentText(await send({ kind: 'text', text: n === 0 ? (str(i.caption) ?? '') : '', attachments: [f], ...(n === 0 && i.reply_to ? { replyTo: String(i.reply_to) } : {}) })))
+          const r = await send({ kind: 'text', text: n === 0 ? (str(i.caption) ?? '') : '', attachments: [f], ...(n === 0 && i.reply_to ? { replyTo: String(i.reply_to) } : {}) }, { taskId: str(i.task_id) ?? null })
+          // The caption is the question: a 👍 on the picture answers it, as it would on a text.
+          if (n === 0 && r.sent && i.ask_yes_no && r.messageId && str(i.caption)) {
+            const id = await route(user, r.channel)
+            await questions.add({ userId: user.id, taskId: str(i.task_id) ?? null, messageId: r.messageId, threadKey: id ? threadOf(id) : '', text: str(i.caption)! })
+          }
+          sent.push(sentText(r))
         }
         return files.length === 1 ? sent[0]! : `Sent ${files.length} files. ${sent.join(' ')}`
       },

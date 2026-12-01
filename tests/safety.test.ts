@@ -96,3 +96,31 @@ test('a typed secret never reaches the model, even when the page echoes it (R5.3
   assert.ok(!read.includes('S3cr3t-Value!') && !found.includes('S3cr3t-Value!'))
   assert.match(found, /\[hidden\]/)
 })
+
+test('only the pictures a task names go on to the person; with none named, its last look', async () => {
+  const { worthSending } = await import('../src/agent/task.ts')
+  const taken = ['shots/u/code-screen.png', 'shots/u/search.png', 'shots/u/cart.png']
+  assert.deepEqual(worthSending('Cart is ready. Screenshot: shots/u/cart.png', taken), ['shots/u/cart.png'], 'not the code screen or the search page along the way')
+  assert.deepEqual(worthSending('Booked. Seat map shots/u/search.png and confirmation shots/u/cart.png', taken), ['shots/u/search.png', 'shots/u/cart.png'])
+  assert.deepEqual(worthSending('Cart is ready.', taken), ['shots/u/cart.png'], 'none named: the state it finished in')
+  assert.deepEqual(worthSending('Nothing to show.', []), [])
+})
+
+test('a look at the whole screen is kept with an id the task can name; a zoomed look is not', { skip: exe && (await import('../src/config.ts')).config.r2.accessKeyId ? false : 'needs local Chromium and R2' }, async () => {
+  const { computerFor } = await import('../src/agent/screen.ts')
+  const { getObject, deleteObject } = await import('../src/storage/r2.ts')
+  await page.setContent('<h1>Your cart</h1><p>Milk × 1</p>')
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  const look = computerFor(session, 'u-test')
+  const whole = (await look('screenshot', {})) as Array<{ type: string; text?: string }>
+  const id = /^Screenshot id: (shots\/u-test\/[\w-]+\.png)$/.exec(whole.find((c) => c.type === 'text')?.text ?? '')?.[1]
+  assert.ok(id, 'it comes back with an id')
+  assert.deepEqual(session.screenshots, [id])
+  assert.equal((await getObject(id!))?.contentType, 'image/png')
+  await deleteObject(id!)
+  const zoomed = (await look('zoom', { region: [0, 0, 100, 60] })) as Array<{ type: string }>
+  assert.deepEqual(zoomed.map((c) => c.type), ['image'])
+  assert.equal(session.screenshots.length, 1)
+  // Without a person to file it under (a caller that only looks), nothing is stored.
+  assert.deepEqual(((await computerFor(session)('screenshot', {})) as Array<{ type: string }>).map((c) => c.type), ['image'])
+})
