@@ -27,6 +27,8 @@ export interface BrowserSession {
   where?(): { country?: string; home?: string }
   /** After a page failed to load: checks the browser's address and replaces it if dead. True when replaced. */
   checkAddress?(): Promise<boolean>
+  /** True when the browser has no way online at all (see OFFLINE). */
+  offline?(): boolean
 }
 
 /** A browser session; the lease (a sandbox) is taken on first use and released on close. */
@@ -64,6 +66,9 @@ export function openSession(getLease: () => Promise<BrowserLease>): BrowserSessi
     },
     async checkAddress() {
       return lease ? lease.checkAddress().catch(() => false) : false
+    },
+    offline() {
+      return lease?.offline?.() ?? false
     },
     where() {
       return { ...(lease?.country ? { country: lease.country } : {}), ...(lease?.home ? { home: lease.home } : {}) }
@@ -121,6 +126,13 @@ export type VaultFill = (itemId: string, field: string, pageUrl: string) => Prom
 // Names are looked up through the address too (see CHROME_POLICY), so a lookup that fails is the address failing.
 export const NETWORK_ERROR = /net::ERR_(TIMED_OUT|CONNECTION_\w+|TUNNEL_CONNECTION_FAILED|PROXY_\w+|SOCKS_\w+|EMPTY_RESPONSE|NETWORK_CHANGED|SSL_PROTOCOL_ERROR|ADDRESS_UNREACHABLE|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|DNS_\w+)/
 
+/**
+ * What a task is told when its browser has no way online. It names whose fault it is and what not to do: a
+ * task once spent twelve minutes reloading and changing addresses, and its report offered two other shopping
+ * sites that would have failed the same way.
+ */
+export const OFFLINE = 'OFFLINE: Impulse\'s browser cannot get online at all right now. The fault is on Impulse\'s side, not the site\'s, and every site will fail the same way. Do not reload, do not ask for a new address and do not try another site. Finish now with success false and say exactly this: your browser is offline on your side, nothing was opened or changed, the people who run Impulse have been told, and they can ask again in a little while. Do not suggest another site or app.'
+
 export function browserTools(session: BrowserSession, opts: { userId: string; fill?: VaultFill; onScreenshot?: (key: string) => void }): Tool[] {
   let moves = 0
   const settle = async (page: Page) => {
@@ -135,6 +147,7 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
       async run(i) {
         session.secretFields = []
         let page = await session.page()
+        if (session.offline?.()) throw new Error(OFFLINE)
         const go = () => page.goto(String(i.url), { waitUntil: 'domcontentloaded', timeout: 45_000 })
         try {
           await go()
@@ -143,6 +156,7 @@ export function browserTools(session: BrowserSession, opts: { userId: string; fi
           // one is replaced) and try once more.
           if (!NETWORK_ERROR.test(String(err))) throw err
           await session.checkAddress?.()
+          if (session.offline?.()) throw new Error(OFFLINE)
           try {
             await go()
           } catch (again) {

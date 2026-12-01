@@ -71,6 +71,18 @@ test('a page that fails at the network level is tried once more after the addres
   const tools2 = Object.fromEntries(browserTools({ ...session, page: async () => down }, { userId: 'u' }).map((t) => [t.name, t]))
   await assert.rejects(tools2.browser_open!.run({ url: 'https://nope.example/' }), /ERR_CERT_DATE_INVALID/)
   assert.equal(checks, 1)
+  // A browser with no way online at all: the task is told so at once, whose fault it is and to stop, before
+  // any page is tried.
+  let opened = 0
+  const never = new Proxy(page, { get: (t, k) => (k === 'goto' ? async () => { opened++; throw new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://shop.example/') } : bound(t, k)) })
+  const off = Object.fromEntries(browserTools({ ...session, page: async () => never, offline: () => true }, { userId: 'u' }).map((t) => [t.name, t]))
+  await assert.rejects(off.browser_open!.run({ url: 'https://shop.example/' }), /^Error: OFFLINE: Impulse's browser cannot get online at all right now\. The fault is on Impulse's side.*Do not suggest another site or app\.$/)
+  assert.equal(opened, 0)
+  // It went offline while the task was working: the first failed load finds out, and nothing is retried.
+  let dead = false
+  const dying = Object.fromEntries(browserTools({ ...session, page: async () => never, offline: () => dead, checkAddress: async () => ((dead = true), false), freshAddress: async () => { throw new Error('a new address must not be asked for') } }, { userId: 'u' }).map((t) => [t.name, t]))
+  await assert.rejects(dying.browser_open!.run({ url: 'https://shop.example/' }), /OFFLINE/)
+  assert.equal(opened, 1)
 })
 
 test('a typed secret never reaches the model, even when the page echoes it (R5.3)', { skip: exe ? false : 'no local Chromium' }, async () => {
