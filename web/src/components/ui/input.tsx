@@ -11,6 +11,18 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 ))
 Input.displayName = 'Input'
 
+/**
+ * A date field, with the phone's own date picker. The box is drawn by a wrapper, and the input inside has no
+ * padding or border of its own: an iPhone sizes a padded date input wider than the space it is given (WebKit
+ * bug 301648), which made a form scroll sideways. The wrapper also cuts off anything that still sticks out.
+ */
+export const DateInput = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>>(({ className, ...props }, ref) => (
+  <span className={cn('flex h-11 w-full min-w-0 items-center overflow-hidden rounded-xl border border-field bg-white px-3.5 focus-within:border-ink focus-within:ring-[3px] focus-within:ring-ink/15 has-disabled:opacity-60', className)}>
+    <input ref={ref} type="date" className="h-full w-full min-w-0 max-w-full border-0 bg-transparent p-0 text-left text-[15px]" {...props} />
+  </span>
+))
+DateInput.displayName = 'DateInput'
+
 /** A native select (good on phones) styled to match: custom chevron, consistent padding. */
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
   <span className={cn('relative inline-flex', className)}>

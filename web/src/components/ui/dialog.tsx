@@ -12,6 +12,7 @@ export const DialogClose = D.Close
  * A popup. It is named by its title, traps the keyboard while open, closes on Escape, and gives focus back to
  * what opened it (all from Radix). It never grows past the screen: a long form scrolls inside it, also when
  * the on-screen keyboard takes half the height.
+ * It scrolls up and down only, never sideways, whatever is put in it.
  */
 export function DialogContent({ className, title, description, children }: { className?: string; title: string; description?: string; children: React.ReactNode }) {
   return (
@@ -19,7 +20,7 @@ export function DialogContent({ className, title, description, children }: { cla
       <D.Overlay className="fixed inset-0 z-40 bg-ink/40 animate-[fade-in_150ms_ease-out]" />
       <D.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-paper p-6 shadow-xl animate-[pop-in_180ms_ease-out]',
+          'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl border border-line bg-paper p-6 shadow-xl animate-[pop-in_180ms_ease-out]',
           className,
         )}
       >

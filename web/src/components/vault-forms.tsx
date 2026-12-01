@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Lock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Field, Input } from '@/components/ui/input'
+import { DateInput, Field, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { reason } from '@/components/ui/toast'
 
@@ -73,7 +73,7 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
         <>
           <Field label="Label"><Input {...bind('label')} placeholder="Home" required /></Field>
           <Field label="Full name"><Input autoComplete="name" {...bind('name')} /></Field>
-          <Field label="Date of birth"><Input type="date" autoComplete="bday" {...bind('date_of_birth')} /></Field>
+          <Field label="Date of birth"><DateInput autoComplete="bday" {...bind('date_of_birth')} /></Field>
           <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
           <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" aria-label="Address, second line (optional)" />
           <div className="grid grid-cols-2 gap-3">
