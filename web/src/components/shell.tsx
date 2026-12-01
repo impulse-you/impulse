@@ -21,7 +21,7 @@ export function Logo({ className }: { className?: string }) {
 /** The centred card used by sign-in, profile, the channel step and the secure links. */
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-[max(12vh,env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
       <header className="mb-10">
         <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-lg">
           <Logo className="h-10" />
@@ -40,7 +40,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 /** The same card while its content is on the way. */
 export function AuthSkeleton() {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-[max(12vh,env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
       <header className="mb-10">
         <Logo className="h-10" />
       </header>
@@ -220,11 +220,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
-      {/* The room under the last thing on a page matches the room seen above the first. Above, the padding is
-          24px (32px on a laptop) and the first line of text starts about 6px (4px) inside its own box, so the
-          eye sees 30px (36px); below, the last thing is a card whose edge is its box, so it gets that 30px
-          (36px) outright. Phones add the bottom bar: 60px plus the home-indicator inset. */}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(1.875rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-9 sm:pt-8">
+      {/* Under the last thing on a page there is the same 40px as between two sections (space-y-10 on each page),
+          on every screen. Phones add the bottom bar: 60px plus the home-indicator inset. */}
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8">
         {u ? (
           children
         ) : me.isError ? (
