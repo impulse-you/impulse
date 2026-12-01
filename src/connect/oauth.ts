@@ -102,6 +102,32 @@ export async function connectedAccounts(userId: string): Promise<Map<string, str
   return out
 }
 
+/** The parts of a Google account Impulse can use, in the order they are shown. */
+export type Service = 'mail' | 'calendar' | 'tasks' | 'drive' | 'docs' | 'sheets' | 'slides' | 'contacts'
+const GOOGLE_SERVICES: Array<[Service, RegExp]> = [
+  ['mail', /(^|\/)(gmail\.|mail\.google\.com)/],
+  ['calendar', /\/auth\/calendar/],
+  ['tasks', /\/auth\/tasks/],
+  ['drive', /\/auth\/drive/],
+  ['docs', /\/auth\/documents/],
+  ['sheets', /\/auth\/spreadsheets/],
+  ['slides', /\/auth\/presentations/],
+  ['contacts', /\/auth\/contacts/],
+]
+/**
+ * Which parts of an account the person actually allowed, from the permissions Google reported when they
+ * connected it (they can untick any of them on Google's screen). Other providers have one part only.
+ */
+export function servicesOf(provider: string, scopes: string[]): Service[] {
+  return provider === 'google' ? GOOGLE_SERVICES.filter(([, re]) => scopes.some((s) => re.test(s))).map(([name]) => name) : []
+}
+/** For each provider, what each connected account lets Impulse use. */
+export async function connectedAccess(userId: string): Promise<Map<string, Record<string, Service[]>>> {
+  const out = new Map<string, Record<string, Service[]>>()
+  for (const r of await orm().select({ p: connectors.provider, a: connectors.account, s: connectors.scopes }).from(connectors).where(eq(connectors.userId, userId))) out.set(r.p, { ...(out.get(r.p) ?? {}), [r.a]: servicesOf(r.p, r.s ?? []) })
+  return out
+}
+
 /** The link the agent sends in chat to connect an account (works once, 24 hours). */
 export async function connectLink(userId: string, provider: string, channel?: string | null): Promise<string> {
   const l = await createLink(userId, 'connect', { provider }, { channel: channel ?? null })

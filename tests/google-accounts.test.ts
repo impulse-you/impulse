@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
-import { accessToken, accountsOf, saveTokens } from '../src/connect/oauth.ts'
+import { accessToken, accountsOf, saveTokens, servicesOf } from '../src/connect/oauth.ts'
 import { googleTools } from '../src/connect/google.ts'
 import { connectorList } from '../src/web/api.ts'
 
@@ -33,6 +33,19 @@ test('a second Google account is added beside the first, not in its place, and e
   await assert.rejects(accessToken(u.id, 'google', 'other@x.com'), /not one of their connected google accounts/)
   const list = (await connectorList(u.id)).connectors.find((c) => c.id === 'google')!
   assert.deepEqual([list.connected, list.accounts], [true, ['me@gmail.com', 'me@work.example']])
+
+  // Settings shows, for each account, the parts of it the person allowed: Google reports what was ticked.
+  const G = 'https://www.googleapis.com/auth/'
+  await saveTokens(u.id, 'google', { access_token: 'tok-personal-3', scope: `openid ${G}userinfo.email ${G}gmail.modify ${G}calendar.events ${G}tasks ${G}drive ${G}documents ${G}spreadsheets ${G}presentations ${G}contacts.readonly` }, 'me@gmail.com')
+  await saveTokens(u.id, 'google', { access_token: 'tok-work-2', scope: `openid ${G}userinfo.email ${G}calendar.readonly` }, 'me@work.example')
+  const access = (await connectorList(u.id)).connectors.find((c) => c.id === 'google')!.access
+  assert.deepEqual(access['me@gmail.com'], ['mail', 'calendar', 'tasks', 'drive', 'docs', 'sheets', 'slides', 'contacts'])
+  assert.deepEqual(access['me@work.example'], ['calendar'], 'only what that account allowed')
+  assert.deepEqual(servicesOf('google', ['openid', 'email']), [], 'signing in alone lets it use nothing')
+  assert.deepEqual(servicesOf('github', ['repo']), [], 'other providers have one part only')
+  // Putting the first account back as it was, for the checks below.
+  await saveTokens(u.id, 'google', { access_token: 'tok-personal-2' }, 'me@gmail.com')
+  await saveTokens(u.id, 'google', { access_token: 'tok-work' }, 'me@work.example')
 
   const seen: string[] = []
   globalThis.fetch = (async (url: string, init: RequestInit) => {

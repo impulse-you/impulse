@@ -3,7 +3,7 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, ChevronDown, ExternalLink, Plus, KeyRound, Mail, MessageCircle, Phone, Smartphone, User, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, Plus, KeyRound, Mail, MessageCircle, Phone, Presentation, Smartphone, SquareCheck, Table, User, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Row, Section, Tag } from '@/components/ui/card'
@@ -12,7 +12,7 @@ import { BrandIcon, hasBrand } from '@/components/brand'
 import { formatPhone } from '@/lib/phone'
 import { Input } from '@/components/ui/input'
 import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { ErrorText, LoadError, Progress, Switch } from '@/components/ui/misc'
+import { ErrorText, LoadError, MenuContent, MenuItem, MenuRoot, MenuTrigger, Progress, Switch } from '@/components/ui/misc'
 import { attempt, reason } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
@@ -24,9 +24,35 @@ interface Connector {
   name: string
   description: string
   accounts?: string[]
+  /** For each account, the parts of it the person allowed Impulse to use (Google: mail, calendar and so on). */
+  access?: Record<string, string[]>
   beta: boolean
   available: boolean
   connected: boolean
+}
+
+/** The parts of a connected account Impulse can use, as small icons, each with its name for a screen reader or a hover. */
+const SERVICES: Record<string, { name: string; icon: typeof Mail }> = {
+  mail: { name: 'Gmail', icon: Mail },
+  calendar: { name: 'Calendar', icon: Calendar },
+  tasks: { name: 'Tasks', icon: SquareCheck },
+  drive: { name: 'Drive', icon: HardDrive },
+  docs: { name: 'Docs', icon: FileText },
+  sheets: { name: 'Sheets', icon: Table },
+  slides: { name: 'Slides', icon: Presentation },
+  contacts: { name: 'Contacts', icon: Contact },
+}
+function Access({ services }: { services: string[] }) {
+  const shown = services.filter((s) => SERVICES[s])
+  if (!shown.length) return null
+  return (
+    <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1.5 text-good" aria-label="Impulse can use">
+      {shown.map((s) => {
+        const { name, icon: Icon } = SERVICES[s]!
+        return <li key={s} title={name}><Icon className="size-4" aria-hidden /><span className="sr-only">{name}</span></li>
+      })}
+    </ul>
+  )
 }
 
 function fmt(n?: string | null) {
@@ -211,7 +237,7 @@ export function Settings() {
       </Section>
 
       <div id="connectors" className="scroll-mt-24">
-      <Section title="Connectors" description="You can disconnect any time.">
+      <Section title="Connectors" description="You can remove an account at any time.">
         {connectors.data ? (
           <>
             {/* What works today first, with its logo; what is on the way is folded away below, with no logo. */}
@@ -220,7 +246,7 @@ export function Settings() {
                 <Row
                   icon={hasBrand(c.id) ? <BrandIcon id={c.id} /> : <ExternalLink />}
                   title={<>{c.name}{c.beta ? <Tag>Beta</Tag> : null}</>}
-                  detail={c.connected ? <span className="font-medium text-good">Connected</span> : c.description}
+                  detail={c.description}
                 >
                   {c.connected ? (
                     // Another account (work and personal), or the same one again to refresh its access.
@@ -243,8 +269,19 @@ export function Settings() {
                   <ul className="pb-2 pl-16 pr-4" aria-label={`Connected ${c.name} accounts`}>
                     {(c.accounts?.length ? c.accounts : ['']).map((a, n) => (
                       <li key={a || n} className="flex min-h-11 items-center justify-between gap-3 border-t border-line/70 first:border-t-0">
-                        <span className="min-w-0 break-words py-2 text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : 'Your account'}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
-                        <Button size="sm" variant="ghost" aria-label={`Disconnect ${a || c.name}`} onClick={() => setDisconnecting({ ...c, accounts: a ? [a] : [] })}>Disconnect</Button>
+                        <div className="min-w-0 py-2">
+                          <span className="break-words text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
+                          <Access services={c.access?.[a] ?? []} />
+                        </div>
+                        {/* Removing an account is rare and final for that account: it sits behind a menu, not beside the name. */}
+                        <MenuRoot>
+                          <MenuTrigger className="grid size-10 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-mist data-[state=open]:bg-mist" aria-label={`More for ${a || c.name}`}>
+                            <Ellipsis className="size-4" aria-hidden />
+                          </MenuTrigger>
+                          <MenuContent>
+                            <MenuItem className="text-bad" onSelect={() => setDisconnecting({ ...c, accounts: a ? [a] : [] })}>Remove</MenuItem>
+                          </MenuContent>
+                        </MenuRoot>
                       </li>
                     ))}
                   </ul>
@@ -355,12 +392,12 @@ export function Settings() {
       <Confirm
         open={!!disconnecting}
         onOpenChange={(o) => !o && setDisconnecting(undefined)}
-        title={`Disconnect ${disconnecting?.accounts?.[0] ?? disconnecting?.name ?? ''}?`}
+        title={`Remove ${disconnecting?.accounts?.[0] ?? disconnecting?.name ?? ''}?`}
         description="Impulse stops using this account straight away. You can connect it again at any time."
-        action="Disconnect"
+        action="Remove"
         onConfirm={async () => {
           const account = disconnecting?.accounts?.[0]
-          if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, account ? { account } : {}), `${account ?? disconnecting.name} disconnected`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
+          if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, account ? { account } : {}), `${account ?? disconnecting.name} removed`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
         }}
       />
       <Confirm

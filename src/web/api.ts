@@ -6,7 +6,7 @@ import { AuthError } from './auth.ts'
 import { and, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, users } from '../db/schema.ts'
-import { connectedAccounts } from '../connect/oauth.ts'
+import { connectedAccess, connectedAccounts } from '../connect/oauth.ts'
 import { deleteAccount, deleteImportedData, updateAccount } from './account.ts'
 import { appLink } from '../agent/outbox.ts'
 import { newMailbox } from './tokens.ts'
@@ -66,8 +66,9 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
 
 /** The accounts a person can connect, and which they have. */
 export async function connectorList(userId: string) {
-  const have = await connectedAccounts(userId)
-  return { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id), accounts: (have.get(c.id) ?? []).filter(Boolean) })) }
+  const [have, access] = await Promise.all([connectedAccounts(userId), connectedAccess(userId)])
+  // `access` says, for each account, which parts of it the person allowed (Gmail, Calendar and so on).
+  return { connectors: catalog().map((c) => ({ ...c, connected: have.has(c.id), accounts: (have.get(c.id) ?? []).filter(Boolean), access: access.get(c.id) ?? {} })) }
 }
 
 route('GET', '/api/connectors', async (_req, res, ctx) => {
