@@ -21,7 +21,7 @@ export function Logo({ className }: { className?: string }) {
 /** The centred card used by sign-in, profile, the channel step and the secure links. */
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-10 pt-[max(12vh,env(safe-area-inset-top))]">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))] sm:pb-10">
       <header className="mb-10">
         <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-lg">
           <Logo className="h-10" />
@@ -40,7 +40,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 /** The same card while its content is on the way. */
 export function AuthSkeleton() {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-10 pt-[max(12vh,env(safe-area-inset-top))]">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))] sm:pb-10">
       <header className="mb-10">
         <Logo className="h-10" />
       </header>
@@ -217,7 +217,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-28 pt-6 outline-none sm:pb-24 sm:pt-8">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-24 sm:pt-8">
         {u ? (
           children
         ) : me.isError ? (
