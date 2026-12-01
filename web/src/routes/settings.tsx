@@ -109,6 +109,8 @@ export function Settings() {
       {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
       <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
       {user.chatted ? null : <SayHi />}
+      {/* First thing until Impulse has been installed on a phone once; then last, still there for another phone. */}
+      {user.appInstalled ? null : <AddToHomeScreen />}
 
       <Section title="Contact">
         <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
@@ -348,7 +350,7 @@ export function Settings() {
           </Dialog>
         </Row>
       </Section>
-      <AddToHomeScreen />
+      {user.appInstalled ? <AddToHomeScreen /> : null}
 
       <Confirm
         open={!!disconnecting}
