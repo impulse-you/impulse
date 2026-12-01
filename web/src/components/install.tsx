@@ -17,7 +17,7 @@ export function AddToHomeScreen() {
   if (!shouldOffer(s)) return null
   return (
     <Section title="App">
-      <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app, from its own icon.">
+      <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app: full screen, one tap away.">
         <Button size="sm" variant="outline" onClick={requestInstall}>Install</Button>
       </Row>
     </Section>
