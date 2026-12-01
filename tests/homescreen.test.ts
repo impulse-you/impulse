@@ -103,9 +103,12 @@ test('the iPhone guide is a real recording, with the steps in words for the pers
   assert.deepEqual([0, 4.7, 4.8, 10, 17.3, 21.2, DEMO.seconds].map(videoStepAt), [0, 0, 1, 2, 3, 4, 4])
   assert.ok(DEMO.steps.every((t, i) => i === 0 || t > DEMO.steps[i - 1]!) && DEMO.steps.at(-1)! < DEMO.seconds)
   // The video and its first frame ship with the workspace, small enough to load on a phone's connection.
-  for (const f of [DEMO.video, DEMO.poster]) assert.ok(existsSync(new URL(f.replace(/^\//, ''), pub)), f)
+  const asset = (f: string) => new URL(`../web/src/assets/install/${f}`, import.meta.url)
+  for (const f of ['iphone.mp4', 'iphone.jpg']) assert.ok(existsSync(asset(f)), f)
+  // Imported by the page, not served from a fixed address: a fixed address kept showing a cached old cut.
+  assert.ok(!existsSync(new URL('install/iphone.mp4', pub)))
   // An MP4 an iPhone can start before it has all of it: the index (moov) comes before the pictures (mdat).
-  const mp4 = read(DEMO.video)
+  const mp4 = readFileSync(asset('iphone.mp4'))
   assert.ok(mp4.length < 1_200_000, 'the video is under 1.2 MB')
   assert.ok(mp4.indexOf('moov') > 0 && mp4.indexOf('moov') < mp4.indexOf('mdat'), 'made for streaming')
 })

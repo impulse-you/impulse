@@ -8,8 +8,10 @@ import type { Browser } from './install.ts'
  * each tap it stops, dims, and pulses a ring round the thing to tap, then shows the press
  * (scripts/install-video.py makes it and prints these times).
  * `steps` is when each of the five steps starts in it, in seconds: menu, Share, the list, Add, open.
+ * The files are web/src/assets/install/iphone.mp4 and .jpg; the page imports them (components/install-guide.tsx),
+ * so their address carries their fingerprint and a new cut is never hidden behind a cached old one.
  */
-export const DEMO = { video: '/install/iphone.mp4', poster: '/install/iphone.jpg', width: 590, height: 1278, seconds: 27.6, steps: [0, 4.8, 7.8, 17.27, 21.13] } as const
+export const DEMO = { width: 590, height: 1278, seconds: 27.6, steps: [0, 4.8, 7.8, 17.27, 21.13] } as const
 
 export interface GuideStep {
   /** The step in words. */

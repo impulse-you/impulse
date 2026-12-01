@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the install demo (web/public/install/iphone.mp4) from the owner's iPhone screen recording.
+"""Makes the install demo (web/src/assets/install/iphone.mp4) from the owner's iPhone screen recording.
 
 1. Blurs what is personal in the recording (his contact details in Settings, the people in the share sheet, the
    other apps on his Home Screen, the shrinking picture of the page as Safari closes) and writes every frame out.
@@ -10,8 +10,8 @@ The recording itself is not in the repository, because it shows all of that unbl
 belong to that one recording (1180x2556, 1 Dec 2026); a new recording needs its own, and the result looked at
 frame by frame before it is published. Needs ffmpeg and Pillow.
 
-    python3 scripts/install-video.py <recording.mp4> web/public/install/iphone.mp4
-    ffmpeg -y -i web/public/install/iphone.mp4 -frames:v 1 -q:v 5 -map_metadata -1 web/public/install/iphone.jpg
+    python3 scripts/install-video.py <recording.mp4> web/src/assets/install/iphone.mp4
+    ffmpeg -y -i web/src/assets/install/iphone.mp4 -frames:v 1 -q:v 5 -map_metadata -1 web/src/assets/install/iphone.jpg
 
 It prints when each step starts; those times go in DEMO.steps in web/src/lib/install-steps.ts.
 """
