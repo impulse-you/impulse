@@ -40,8 +40,13 @@ async function current(): Promise<string | null> {
   return r.ok ? ((await r.json()) as { build: string | null }).build : null
 }
 
-/** Starts watching: each time the page comes back into view, and when it is shown again from the phone's memory. */
+/**
+ * Starts watching: each time the page comes back into view, when it is shown again from the phone's memory, and
+ * when its window is clicked back into. The last is for a laptop, where a browser window beside another window
+ * never leaves view, so it would otherwise stay on the build it was opened with.
+ */
 export function keepFresh() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshIfBehind() })
+  window.addEventListener('focus', () => void refreshIfBehind())
   window.addEventListener('pageshow', (e) => { if (e.persisted) void refreshIfBehind() })
 }
