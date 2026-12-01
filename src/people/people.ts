@@ -6,6 +6,7 @@
 // those grants; the code enforces who may talk at all, tells owners about
 // every use of a grant, and reports requests outside one.
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm"
+import { trustedLink } from '../web/hosts.ts'
 import { randomBytes } from 'node:crypto'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -211,7 +212,7 @@ export async function reportProbe(owner: User, contactName: string, what: string
 
 export async function connectLink(userId: string): Promise<string> {
   const [live] = await orm().select().from(t.connectLinks).where(and(eq(t.connectLinks.userId, userId), isNull(t.connectLinks.revokedAt))).limit(1)
-  if (live) return appLink(`/c/${live.token}`)
+  if (live) return trustedLink(live.token)
   return newConnectLink(userId)
 }
 
@@ -220,7 +221,7 @@ export async function newConnectLink(userId: string): Promise<string> {
   await orm().update(t.connectLinks).set({ revokedAt: new Date() }).where(and(eq(t.connectLinks.userId, userId), isNull(t.connectLinks.revokedAt)))
   const token = randomBytes(9).toString('base64url')
   await orm().insert(t.connectLinks).values({ token, userId })
-  return appLink(`/c/${token}`)
+  return trustedLink(token)
 }
 
 export async function linkOwner(token: string): Promise<User | undefined> {

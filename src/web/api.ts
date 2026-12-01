@@ -18,6 +18,7 @@ import { identities } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
+import { pageLink } from './hosts.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -69,7 +70,7 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
 route('GET', '/api/pages/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
   if (!page || page.userId !== me(ctx).id) return json(res, 404, { error: 'This page isn’t here.' })
-  json(res, 200, { title: page.title, public: page.isPublic, link: appLink(`/p/${page.id}`) })
+  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page) })
 })
 
 route('POST', '/api/pages/:id', async (_req, res, ctx) => {

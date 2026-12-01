@@ -13,6 +13,7 @@ import { pages as table } from '../db/schema.ts'
 import { deleteObject, getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
+import { pageLink } from '../web/hosts.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -112,7 +113,7 @@ function cardTags(page: PageRow, body: string): string {
   const size = page.imageKey ? '' : '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
   return `<meta property="og:type" content="article"><meta property="og:site_name" content="Impulse"><meta property="og:title" content="${esc(page.title)}">`
     + (about ? `<meta name="description" content="${esc(about)}"><meta property="og:description" content="${esc(about)}">` : '')
-    + `<meta property="og:url" content="${appLink(`/p/${page.id}`)}"><meta property="og:image" content="${picture}">${size}<meta name="twitter:card" content="summary_large_image">`
+    + `<meta property="og:url" content="${pageLink(page)}"><meta property="og:image" content="${picture}">${size}<meta name="twitter:card" content="summary_large_image">`
 }
 
 /** Where the picture goes: before the first section, or after the opening lines when there are no sections. */
@@ -128,7 +129,7 @@ function withPicture(body: string, figure: string): string {
  * made, the picture, and the tags a chat app reads for the link's card. `picture` replaces the picture's link
  * (a PDF is made from a file, with the picture inside it).
  */
-export function render(page: PageRow, stored: string, o: { timeZone?: string; picture?: string; owner?: boolean } = {}): string {
+export function render(page: PageRow, stored: string, o: { timeZone?: string; picture?: string; owner?: boolean; signIn?: string } = {}): string {
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
   if (whole) return /<\/head>/i.test(raw) ? raw.replace(/<\/head>/i, `${cardTags(page, '')}</head>`) : raw
@@ -142,9 +143,9 @@ export function render(page: PageRow, stored: string, o: { timeZone?: string; pi
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(page.title)}</title><meta name="robots" content="noindex">${cardTags(page, raw)}
+<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, raw)}
 <style>${CSS(appLink('/fonts'))}</style></head><body>
-<header class="top"><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : ''}</span></header>
+<header class="top"><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer><script>${STACK}</script></body></html>`
 }
@@ -228,7 +229,7 @@ export const pages = {
     const imageKey = o.image ? await keepPicture(userId, id, o.image) : null
     await putObject(r2Key, html, 'text/html; charset=utf-8')
     await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null })
-    return { id, url: appLink(`/p/${id}`) }
+    return { id, url: pageLink({ id, title }) }
   },
   async update(userId: string, id: string, f: { title?: string; html?: string } & PageOptions): Promise<{ url: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
@@ -247,7 +248,7 @@ export const pages = {
       })
       .where(and(eq(table.id, id), eq(table.userId, userId)))
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
-    return { url: appLink(`/p/${id}`) }
+    return { url: pageLink({ id, title: f.title ?? page.title }) }
   },
   byId: async (id: string): Promise<PageRow | undefined> => (await orm().select().from(table).where(eq(table.id, id)))[0],
   list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
