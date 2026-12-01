@@ -76,6 +76,15 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 
 /*
+ * A phone screen never scrolls sideways. Nothing is meant to be wider than the screen there; if something
+ * ever is, it is cut off instead of letting the whole page slide left and right under the finger. Wide
+ * tables scroll inside their own box.
+ */
+@media (max-width: 639px) {
+  html, body { overflow-x: clip; }
+}
+
+/*
  * While the on-screen keyboard is up, the bottom menu bar would ride up on top of it (phones move fixed
  * bars with the keyboard), covering the field being typed in. It steps aside while a text field has focus.
  */

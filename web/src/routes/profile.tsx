@@ -5,7 +5,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select } from '@/components/ui/input'
+import { DateInput, Field, Input, Select } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell, signedOut, useMe } from '@/components/shell'
 import { reason } from '@/components/ui/toast'
@@ -56,7 +56,7 @@ export function Profile() {
           <Input type="email" autoComplete="email" value={f.email} onChange={set('email')} required />
         </Field>
         <Field label="Date of birth" hint="You must be 18 or over to use Impulse.">
-          <Input type="date" autoComplete="bday" value={f.birthDate} onChange={set('birthDate')} required max={new Date().toISOString().slice(0, 10)} />
+          <DateInput autoComplete="bday" value={f.birthDate} onChange={set('birthDate')} required max={new Date().toISOString().slice(0, 10)} />
         </Field>
         <Field label="Gender">
           <Select className="w-full" value={f.gender} onChange={set('gender')} required>
