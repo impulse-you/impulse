@@ -1,0 +1,35 @@
+// The card a chat app draws for one of the app's own links (R14.14). An invite
+// link and a trusted-people link are made to be pasted into a chat: without
+// these tags the card said only "Impulse" and described the workspace, which
+// tells the person receiving it nothing about what the link is.
+import { eq } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { invites, users } from '../db/schema.ts'
+import { linkOwner } from '../people/people.ts'
+import { appLink } from '../agent/outbox.ts'
+
+type Card = { title: string; text: string; image: string }
+const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
+const first = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || undefined
+
+/** The card for an address, when it is a link meant to be shared. A link that is unknown or used up still gets a card: the page says what is wrong. */
+export async function linkCard(pathname: string): Promise<Card | undefined> {
+  const invite = /^\/invite\/([^/]+)\/?$/.exec(pathname)
+  if (invite) {
+    const [row] = await orm().select({ name: users.name }).from(invites).leftJoin(users, eq(users.id, invites.ownerId)).where(eq(invites.code, invite[1]!))
+    const from = first(row?.name)
+    return { title: from ? `${from} invited you to Impulse` : 'You’re invited to Impulse', text: 'An assistant you text. It gets things done. Sign up with your phone number to get started.', image: '/brand/invite-card.png' }
+  }
+  const trusted = /^\/c\/([^/]+)\/?$/.exec(pathname)
+  if (trusted) {
+    const who = first((await linkOwner(trusted[1]!))?.name)
+    return { title: who ? `Join ${who}’s trusted people on Impulse` : 'Join my trusted people on Impulse', text: 'So your Impulse and theirs can sort things out between them: find times, share plans, pass messages. Open the link to send a request.', image: '/brand/trusted-card.png' }
+  }
+  return undefined
+}
+
+/** Puts a card's tags into the app's page, in place of the workspace's own description. */
+export function withCard(html: string, card: Card, pathname: string): string {
+  const tags = `<meta name="description" content="${esc(card.text)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Impulse"><meta property="og:title" content="${esc(card.title)}"><meta property="og:description" content="${esc(card.text)}"><meta property="og:url" content="${appLink(pathname)}"><meta property="og:image" content="${appLink(card.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`
+  return html.replace(/<meta name="description"[^>]*>\s*/i, '').replace('</head>', `${tags}</head>`)
+}

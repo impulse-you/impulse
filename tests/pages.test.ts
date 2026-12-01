@@ -81,6 +81,16 @@ test('a link to a page gets a card in a chat app: title, one line, picture', () 
   assert.match(render(row({ imageKey: 'pages/abc-photo-1.jpg' }), '<h1>T</h1><p>one</p><table></table>'), /<p>one<\/p><figure>/, 'no sections: after the opening lines')
 })
 
+test('only the owner is shown the way to share a page', () => {
+  assert.match(render(row(), '<p>x</p>', { owner: true }), /<a class="share" href="\/p\/abc\/share">Share<\/a>/)
+  assert.doesNotMatch(render(row(), '<p>x</p>'), /class="share"/)
+})
+
+test('a page with no paragraph gets no line on its card, not a run of table cells', () => {
+  assert.equal(tag(render(row(), '<h1>Plan</h1><table><tr><th>Day</th><th>Meal</th></tr><tr><td>Mon</td><td>Poha</td></tr></table>'), 'og:description'), undefined)
+  assert.equal(tag(render(row(), '<h1>Plan</h1><table><tr><td>Mon</td></tr></table><p><b>Every day:</b> warm water on waking.</p>'), 'og:description'), 'Every day: warm water on waking.')
+})
+
 test('a whole document the agent wrote keeps its own look and still gets a card', () => {
   const html = render(row(), '<!doctype html><html><head><title>x</title></head><body><canvas></canvas></body></html>')
   assert.equal(tag(html, 'og:title'), 'A week of meals')

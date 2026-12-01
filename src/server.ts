@@ -314,7 +314,7 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
     return void res.end()
   }
   const stored = await pages.html(page)
-  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone })
+  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner: ctx.user?.id === page.userId })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'" })
 })
@@ -395,6 +395,7 @@ const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/invite\/[^/]+\/?$/, 'src/routes/invite.tsx'],
   [/^\/s\/[^/]+\/?$/, 'src/routes/secure.tsx'],
   [/^\/c\/[^/]+\/?$/, 'src/routes/connect-link.tsx'],
+  [/^\/p\/[^/]+\/share\/?$/, 'src/routes/page-share.tsx'],
 ]
 interface Built { file: string; imports?: string[]; isEntry?: boolean }
 
@@ -438,9 +439,13 @@ async function pageTemplate(pathname: string): Promise<string | undefined> {
  * should be (signed in or not), and what a signed-in page shows. See web/boot.ts.
  */
 async function servePage(res: ServerResponse, url: URL, token: string | undefined) {
-  const html = await pageTemplate(url.pathname)
+  let html = await pageTemplate(url.pathname)
   if (!html) return send(res, 503, 'The workspace has not been built yet (npm run web:build).', 'text/plain')
   const { bootFor, embed, isPage, pageRedirect } = await import('./web/boot.ts')
+  // A link made to be pasted into a chat says what it is on the card the chat app draws for it.
+  const { linkCard, withCard } = await import('./web/cards.ts')
+  const card = await linkCard(url.pathname).catch(() => undefined)
+  if (card) html = withCard(html, card, url.pathname)
   const type = 'text/html; charset=utf-8'
   // An address the app does not have: its own "not found" page, said as such to browsers and crawlers.
   if (!isPage(url.pathname)) return send(res, 404, html, type, { 'cache-control': 'no-cache' })

@@ -48,6 +48,7 @@ const ConnectLink = lazyRouteComponent(() => import('./routes/connect-link'), 'C
 const ConnectWhatsApp = lazyRouteComponent(() => import('./routes/connect-whatsapp'), 'ConnectWhatsApp')
 const Shortcut = lazyRouteComponent(() => import('./routes/shortcut'), 'Shortcut')
 const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
+const PageShare = lazyRouteComponent(() => import('./routes/page-share'), 'PageShare')
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
@@ -59,6 +60,7 @@ const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$to
 const connectWa = createRoute({ getParentRoute: () => root, path: '/connect/whatsapp', component: ConnectWhatsApp })
 const shortcut = createRoute({ getParentRoute: () => root, path: '/shortcut', component: Shortcut })
 const invite = createRoute({ getParentRoute: () => root, path: '/invite/$code', component: Invite })
+const pageShare = createRoute({ getParentRoute: () => root, path: '/p/$id/share', component: PageShare })
 const workspace = createRoute({
   getParentRoute: () => root,
   id: 'workspace',
@@ -74,7 +76,7 @@ const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', com
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, index, workspace.addChildren([settings, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, pageShare, index, workspace.addChildren([settings, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (

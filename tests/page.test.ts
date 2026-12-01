@@ -166,6 +166,46 @@ test('an address the app does not have is answered as not found; a missing file 
   for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
 })
 
+test('a link made to be pasted into a chat gets a card that says what it is', opts, async () => {
+  const { u } = await person({ name: 'Asha Rao' })
+  const { connectLink } = await import('../src/people/people.ts')
+  const { inviteFor } = await import('../src/web/api.ts')
+  const tag = (html: string, name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1]
+  const read = async (link: string) => (await get(new URL(link).pathname)).text()
+  const trusted = await read(await connectLink(u.id))
+  assert.equal(tag(trusted, 'og:title'), 'Join Asha’s trusted people on Impulse')
+  assert.match(tag(trusted, 'og:description')!, /send a request/)
+  assert.match(tag(trusted, 'og:image')!, /\/brand\/trusted-card\.png$/)
+  const invite = await read((await inviteFor(u.id)).link)
+  assert.equal(tag(invite, 'og:title'), 'Asha invited you to Impulse')
+  assert.match(tag(invite, 'og:image')!, /\/brand\/invite-card\.png$/)
+  assert.equal(invite.match(/name="description"/g)!.length, 1, 'one description: the card’s')
+  // A link nobody made still gets a card, without a name; the page says what is wrong with it.
+  assert.equal(tag(await (await get('/c/nope')).text(), 'og:title'), 'Join my trusted people on Impulse')
+  assert.equal(tag(await (await get('/invite/nope')).text(), 'og:title'), 'You’re invited to Impulse')
+  // The workspace's own pages get none.
+  assert.equal(tag(await (await get('/signin')).text(), 'og:title'), undefined)
+})
+
+test('who can open a page is its owner’s choice, made from the page', opts, async () => {
+  const { u, cookie } = await person()
+  const other = await person({ phone: '+12025550712' })
+  await q(`INSERT INTO pages (id, user_id, title, is_public, r2_key) VALUES ('pg9', $1, 'Trip', false, 'pages/pg9.html')`, [u.id])
+  // The screen needs its owner signed in.
+  const out = await get('/p/pg9/share')
+  assert.deepEqual([out.status, out.headers.get('location')], [302, '/signin?next=%2Fp%2Fpg9%2Fshare'])
+  assert.equal((await get('/p/pg9/share', cookie)).status, 200)
+  const ask = (c: string | undefined, body?: object) => fetch(`${base}/api/pages/pg9`, { method: body ? 'POST' : 'GET', headers: { ...(c ? { cookie: c } : {}), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  assert.deepEqual(await (await ask(cookie)).json(), { title: 'Trip', public: false, link: 'https://app.impulse.you/p/pg9' })
+  assert.equal((await ask(undefined)).status, 401)
+  assert.equal((await ask(other.cookie)).status, 404, 'someone else is not told the page exists')
+  assert.equal((await ask(other.cookie, { public: true })).status, 404)
+  assert.equal((await ask(cookie, { public: 'yes' })).status, 400)
+  assert.deepEqual(await (await ask(cookie, { public: true })).json(), { public: true })
+  assert.equal((await q<{ is_public: boolean }>(`SELECT is_public FROM pages WHERE id = 'pg9'`))[0]!.is_public, true)
+  assert.deepEqual(await (await ask(cookie, { public: false })).json(), { public: false })
+})
+
 test('a video is served in the pieces a phone asks for, which an iPhone needs before it will play one', async () => {
   const ask = (range?: string) => fetch(base + '/install/iphone.mp4', { headers: range ? { range } : {} })
   const whole = await ask()
