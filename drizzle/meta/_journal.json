@@ -162,6 +162,13 @@
       "when": 1796077149845,
       "tag": "0022_app_installed",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796131870252,
+      "tag": "0023_page_card",
+      "breakpoints": true
     }
   ]
 }

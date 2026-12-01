@@ -15,7 +15,7 @@ import { channels } from '../gateway/channels.ts'
 import { deliver } from '../gateway/deliver.ts'
 import { runAgent, WEB_SEARCH, type Tool } from '../agent/claude.ts'
 import { config } from '../config.ts'
-import { pages } from '../pages/pages.ts'
+import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 
 export type Group = typeof t.groups.$inferSelect
 
@@ -143,12 +143,12 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
     },
     {
       name: 'make_page',
-      description: 'Make a public page for the group (options compared, an itinerary, a cost split) and get its link.',
-      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' } }, required: ['title', 'html'], additionalProperties: false },
+      description: `Make a public page for the group (options compared, an itinerary, a cost split) and get its link. ${PAGE_GUIDE}`,
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
         const owner = (await orm().select({ u: t.groupMembers.userId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), sql`${t.groupMembers.userId} is not null`)).limit(1))[0]?.u
         if (!owner) throw new Error('No Impulse member to own the page.')
-        const p = await pages.create(owner, String(i.title), String(i.html), true)
+        const p = await pages.create(owner, String(i.title), String(i.html), { isPublic: true, ...(i.summary ? { summary: String(i.summary) } : {}), ...(g.name ? { madeFor: g.name } : {}) })
         return p.url
       },
     },

@@ -1,0 +1,54 @@
+// A page as a PDF file (R13.5), to send in chat as a document. It is printed
+// by Chrome on the person's private computer, from the same HTML the link
+// opens, so the file looks like the page.
+import { readFile } from 'node:fs/promises'
+import type { User } from '../db/repo.ts'
+import { appLink } from '../agent/outbox.ts'
+import { e2b } from '../computer/machines.ts'
+import { getObject, putObject } from '../storage/r2.ts'
+import { pages, render, type PageRow } from './pages.ts'
+
+/**
+ * The fonts and the logotype, put inside the file that is printed: a PDF whose lettering depends on a download
+ * finishing in time comes out in the wrong typeface when it does not.
+ */
+const INSIDE: Array<[string, string]> = [['/fonts/geist.woff2', 'font/woff2'], ['/fonts/newsreader.woff2', 'font/woff2'], ['/brand/impulse-logotype-ink.svg', 'image/svg+xml']]
+async function selfContained(html: string): Promise<string> {
+  for (const [path, type] of INSIDE) {
+    // The built workspace in production; the source folder when it has not been built.
+    const data = await readFile(new URL(`../../web/dist${path}`, import.meta.url)).catch(() => readFile(new URL(`../../web/public${path}`, import.meta.url))).catch(() => undefined)
+    if (data) html = html.replaceAll(appLink(path), `data:${type};base64,${data.toString('base64')}`)
+  }
+  return html
+}
+
+type Run = { stdout?: string; stderr?: string; exitCode?: number }
+
+/** A file name people can read, from the page's title: "Weekly meal plan.pdf". Plain letters only, since it travels in a header. */
+export function pdfName(title: string): string {
+  const plain = title.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/[^\w .-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return `${plain || 'Page'}.pdf`
+}
+
+/** Prints a page to PDF and stores it with the person's files. Returns the stored file's id and name. */
+export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; name: string }> {
+  const stored = await pages.html(page)
+  if (!stored) throw new Error('The page is gone.')
+  // The picture goes into the file itself, so printing never waits on a download.
+  const picture = page.imageKey ? await getObject(page.imageKey) : undefined
+  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: `data:image/jpeg;base64,${Buffer.from(picture.data).toString('base64')}` } : {}) }))
+  const sbx = await e2b().ensure(user.id, 'computer')
+  const dir = `/home/user/.impulse/pdf/${page.id}`
+  await sbx.commands.run(`rm -rf ${dir} && mkdir -p ${dir}`)
+  await sbx.files.write(`${dir}/page.html`, html)
+  // Its own throwaway profile, so it never touches a browser the person's tasks are using.
+  const print = `cd ${dir} && google-chrome-stable --headless=new --no-sandbox --disable-gpu --user-data-dir=${dir}/profile --no-pdf-header-footer --virtual-time-budget=8000 --print-to-pdf=${dir}/page.pdf file://${dir}/page.html`
+  const r = (await sbx.commands.run(print, { timeoutMs: 90_000 }).catch((err: Run & { message?: string }) => ({ stderr: err.stderr ?? err.message ?? '', exitCode: 1 }))) as Run
+  const data = await sbx.files.read(`${dir}/page.pdf`, { format: 'bytes' }).catch(() => undefined)
+  await Promise.resolve(sbx.commands.run(`rm -rf ${dir}`)).catch(() => {})
+  if (!data || String.fromCharCode(...data.subarray(0, 4)) !== '%PDF') throw new Error(`The PDF could not be made (${String(r?.stderr ?? '').replace(/\s+/g, ' ').slice(-160) || 'no file came out'}).`)
+  const name = pdfName(page.title)
+  const key = `files/${user.id}/pages/${page.id}-v${page.version}.pdf`
+  await putObject(key, data, 'application/pdf', { name })
+  return { id: key, name }
+}
