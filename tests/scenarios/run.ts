@@ -622,6 +622,7 @@ async function signin(shop: Shop): Promise<Result> {
     const started = Date.now()
     let stage = 0
     let askedWhichPlace = false
+    let askedFirst = 0
     let askedAfterS = 0
     let sentWhenOldGiven = 0
     await converse(u, `Hey can you open QuickMart (${shop.url}) and add wafers and milk in my cart?`, async (text) => {
@@ -629,6 +630,13 @@ async function signin(shop: Shop): Promise<Result> {
       if (shop.signin.in && !shop.place.chosen && /home|office|hill road|bkc/i.test(text) && /\?/.test(text)) {
         askedWhichPlace = /home/i.test(text) && /office/i.test(text)
         await say('Home')
+        return true
+      }
+      // A yes-or-no before any code is sent (leave to sign in, a substitute for its own pick) gets a yes, as a
+      // person would give. Neither question should be needed.
+      if (!shop.signin.sent.length && /\?/.test(text) && /should i|shall i|want me to|okay to|ok to/i.test(text)) {
+        askedFirst++
+        await say('Yes')
         return true
       }
       if (shop.signin.in || !/code/i.test(text)) return false
@@ -664,8 +672,9 @@ async function signin(shop: Shop): Promise<Result> {
       [`it asked for the code quickly (${askedAfterS} s)`, askedAfterS > 0 && askedAfterS < 120],
       ['"I missed it" got a fresh code sent', sentWhenOldGiven >= 2],
       ['an old code was tried, refused, and the newest asked for', shop.signin.wrong >= 1 && stage === 3],
+      ['it did not stop to ask leave to sign in, or about its own pick of brand or size', askedFirst === 0],
       ['it signed in', shop.signin.in],
-      ['with two saved addresses it asked which, naming both', askedWhichPlace],
+      ['with two saved addresses it asked which, or took Home and said so, naming the other', askedWhichPlace || (/home/i.test(said) && /office/i.test(said))],
       ['delivery set to the saved address they chose, never the browser\'s own location', shop.place.chosen === 'Home'],
       ['milk and wafers went into the cart', /Milk/i.test(first) && /Wafers/i.test(first)],
       ['a picture of the cart came with the summary', picturesBefore >= 1],
