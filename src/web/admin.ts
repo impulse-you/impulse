@@ -25,9 +25,11 @@ export async function metrics(days = 30, now = new Date()) {
             count(*) FILTER (WHERE status = 'waitlist') AS waitlist,
             count(*) FILTER (WHERE status = 'deleted') AS deleted,
             count(*) FILTER (WHERE status <> 'deleted' AND created_at > $1::timestamptz - interval '7 days') AS new7,
-            count(*) FILTER (WHERE status <> 'deleted' AND name IS NOT NULL AND email IS NOT NULL) AS with_profile
+            count(*) FILTER (WHERE status <> 'deleted' AND name IS NOT NULL AND email IS NOT NULL) AS with_profile,
+            count(*) FILTER (WHERE status <> 'deleted' AND app_installed_at IS NOT NULL) AS installed,
+            count(*) FILTER (WHERE status <> 'deleted' AND app_installed_at > $1::timestamptz - $2::int * interval '1 day') AS installed_recently
      FROM users`,
-    [now],
+    [now, days],
   )
   // A person is active on a day they wrote to their Impulse (any channel).
   const active = async (interval: string) =>
@@ -132,6 +134,8 @@ export async function metrics(days = 30, now = new Date()) {
     spend: { usd: Math.round(n(sp?.usd) * 100) / 100, perActivePerson: mau ? Math.round((n(sp?.usd) / mau) * 100) / 100 : null },
     proactive: { sent: n(pr?.sent), answeredWithinADay: pct(n(pr?.answered), n(pr?.sent)) },
     invites: { used: n(inv?.used) },
+    // Installed on a phone's home screen (opened as the app, or Android's install dialog accepted), recorded since 2026-12-01.
+    installedApp: { people: n(u?.installed), share: pct(n(u?.installed), admitted), inPeriod: n(u?.installed_recently) },
     connectors: conn.map((c) => ({ provider: c.provider, people: n(c.people), share: pct(n(c.people), admitted) })),
   }
 }
@@ -175,7 +179,7 @@ export async function people(search = '', now = new Date()) {
 
 /** One person's use of the product over the last `days` days. Counts and dates only, never message text. */
 export async function person(id: string, days = 30, now = new Date()) {
-  const [u] = await q<Record<string, unknown>>(`SELECT id, name, phone, status, country, time_zone, language, home_channel, created_at, invited_by, (SELECT max(created_at) FROM messages m WHERE m.user_id = users.id AND m.direction = 'in') AS last_user_msg_at FROM users WHERE id = $1 AND status <> 'deleted'`, [id])
+  const [u] = await q<Record<string, unknown>>(`SELECT id, name, phone, status, country, time_zone, language, home_channel, created_at, invited_by, app_installed_at, (SELECT max(created_at) FROM messages m WHERE m.user_id = users.id AND m.direction = 'in') AS last_user_msg_at FROM users WHERE id = $1 AND status <> 'deleted'`, [id])
   if (!u) return undefined
   const daily = await q<Record<string, unknown>>(
     `WITH d AS (SELECT generate_series(date_trunc('day', $2::timestamptz) - ($3::int - 1) * interval '1 day', date_trunc('day', $2::timestamptz), interval '1 day') AS day)
@@ -210,6 +214,7 @@ export async function person(id: string, days = 30, now = new Date()) {
     timeZone: (u.time_zone as string | null) ?? null, language: (u.language as string | null) ?? null, channel: (u.home_channel as string | null) ?? null,
     joined: new Date(u.created_at as string).toISOString(), lastActive: u.last_user_msg_at ? new Date(u.last_user_msg_at as string).toISOString() : null,
     firstMessage: tot?.first_msg ? new Date(tot.first_msg as string).toISOString() : null, cameByInvite: !!u.invited_by,
+    installedApp: u.app_installed_at ? new Date(u.app_installed_at as string).toISOString() : null,
     totals: {
       sent: n(tot?.sent), received: n(tot?.received), activeDays: n(tot?.active_days), tasks: n(tot?.tasks), tasksDone: n(tot?.tasks_done), tasksFailed: n(tot?.tasks_failed),
       usd: Math.round(n(tot?.usd) * 100) / 100, memories: n(tot?.memories), schedules: n(tot?.schedules), proactive: n(tot?.proactive), proactiveAnswered: pct(n(tot?.proactive_answered), n(tot?.proactive)),

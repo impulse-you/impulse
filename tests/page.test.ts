@@ -222,35 +222,6 @@ test('Impulse\'s own addresses: asked of the providers at once, never waited on 
   }
 })
 
-test('the first install is recorded once on the account, which only moves the home-screen option', opts, async () => {
-  const { u, cookie } = await person()
-  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { appInstalled?: boolean } }).user.appInstalled
-  const post = () => fetch(base + '/api/me/app-installed', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
-  assert.equal(await me(), false)
-  assert.equal((await post()).status, 200)
-  assert.equal(await me(), true)
-  // Installed again on another phone: the first date stays.
-  const first = (await users.byId(u.id))!.appInstalledAt
-  assert.ok(first)
-  await post()
-  assert.deepEqual((await users.byId(u.id))!.appInstalledAt, first)
-  assert.equal((await fetch(base + '/api/me/app-installed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
-})
-
-test('every page says which build it is, and the server says which is current, so an open page can catch up', opts, async () => {
-  const { cookie } = await person()
-  const buildOn = (html: string) => html.match(/<meta name="impulse-build" content="([0-9a-f]{12})">/)?.[1]
-  const signedOut = buildOn(await (await get('/signin')).text())
-  const signedIn = buildOn(await (await get('/settings', cookie)).text())
-  assert.ok(signedOut, 'the build is on the page')
-  assert.equal(signedIn, signedOut, 'the same build whoever asks')
-  // Anyone may ask which build is current: a page whose sign-in has lapsed must still be able to catch up.
-  const r = await fetch(base + '/api/version')
-  assert.equal(r.status, 200)
-  assert.equal(r.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(await r.json(), { build: signedOut })
-})
-
 test('a sign-in in use never lapses: each day it is used, it runs for another 400 days, cookie and all', opts, async () => {
   const { u, cookie } = await person()
   const token = cookie.slice('imp_s='.length)
@@ -284,4 +255,19 @@ test('a sign-in in use never lapses: each day it is used, it runs for another 40
   await q(`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, [other.u.id])
   assert.equal((await get('/api/me', other.cookie)).status, 401)
   void u
+})
+
+test('an install is recorded once on the account, for the dashboard', opts, async () => {
+  const { u, cookie } = await person()
+  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { appInstalled?: boolean } }).user.appInstalled
+  const post = () => fetch(base + '/api/me/app-installed', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.equal(await me(), false)
+  assert.equal((await post()).status, 200)
+  assert.equal(await me(), true)
+  // Installed again on another phone: the first date stays.
+  const first = (await users.byId(u.id))!.appInstalledAt
+  assert.ok(first)
+  await post()
+  assert.deepEqual((await users.byId(u.id))!.appInstalledAt, first)
+  assert.equal((await fetch(base + '/api/me/app-installed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
 })

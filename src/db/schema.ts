@@ -137,7 +137,7 @@ export const users = pgTable("users", {
 	autopayLimit: integer("autopay_limit").default(0).notNull(),
 	invitedBy: text("invited_by"),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	/** The first time Impulse was installed on one of their phones (opened as the app, or Android's install dialog accepted). It only moves the home-screen option to the bottom of Settings; nothing is hidden by it, so it never needs clearing. */
+	/** The first time Impulse was installed on one of their phones (opened as the app, or Android's install dialog accepted). For the admin dashboard only: it changes nothing the person sees. */
 	appInstalledAt: timestamp("app_installed_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),

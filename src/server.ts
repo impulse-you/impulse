@@ -261,7 +261,7 @@ route('GET', '/api/me', async (_req, res, ctx) => {
   json(res, 200, await meData(requireUser(ctx)))
 })
 
-/** Impulse was installed on one of their phones: recorded once, so Settings moves the home-screen option to the bottom. */
+/** Impulse was installed on one of their phones: recorded once, for the admin dashboard. */
 route('POST', '/api/me/app-installed', async (_req, res, ctx) => {
   const u = requireUser(ctx)
   if (!u.appInstalledAt) await users.update(u.id, { appInstalledAt: new Date() })
