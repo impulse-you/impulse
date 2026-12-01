@@ -81,6 +81,17 @@ test('a link to a page gets a card in a chat app: title, one line, picture', () 
   assert.match(render(row({ imageKey: 'pages/abc-photo-1.jpg' }), '<h1>T</h1><p>one</p><table></table>'), /<p>one<\/p><figure>/, 'no sections: after the opening lines')
 })
 
+test('a page opens with a short animation on a screen, and never in print or for someone who asked for less motion', () => {
+  const html = render(row(), '<p class="lede">Seven days.</p>')
+  // Every animated rule sits inside this one block, so nothing is hidden where animations do not run.
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
+  const inside = /@media screen and \(prefers-reduced-motion:no-preference\)\{([\s\S]*?)\}\}/.exec(css)![1]!
+  assert.match(inside, /main>\*\{animation:rise/)
+  assert.doesNotMatch(css.replace(inside, ''), /animation:/, 'no animation outside it')
+  assert.match(css, /@media print\{[\s\S]*\.top\{position:static/, 'the header that stays in view on a screen is an ordinary line on paper')
+  assert.match(html, /<header class="top"><div><a href="https:\/\/impulse\.you">/)
+})
+
 test('only the owner is shown the way to share a page', () => {
   assert.match(render(row(), '<p>x</p>', { owner: true }), /<a class="share" href="\/p\/abc\/share">Share<\/a>/)
   assert.doesNotMatch(render(row(), '<p>x</p>'), /class="share"/)

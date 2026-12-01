@@ -7,8 +7,9 @@ import { orm } from '../db/pool.ts'
 import { invites, users } from '../db/schema.ts'
 import { linkOwner } from '../people/people.ts'
 import { appLink } from '../agent/outbox.ts'
+import { trustedLink } from './hosts.ts'
 
-type Card = { title: string; text: string; image: string }
+type Card = { title: string; text: string; image: string; /** The link the card is for, when it is not the address being asked. */ url?: string }
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 const first = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || undefined
 
@@ -23,7 +24,7 @@ export async function linkCard(pathname: string): Promise<Card | undefined> {
   const trusted = /^\/c\/([^/]+)\/?$/.exec(pathname)
   if (trusted) {
     const who = first((await linkOwner(trusted[1]!))?.name)
-    return { title: who ? `Join ${who}’s trusted people on Impulse` : 'Join my trusted people on Impulse', text: 'So your Impulse and theirs can sort things out between them: find times, share plans, pass messages. Open the link to send a request.', image: '/brand/trusted-card.png' }
+    return { title: who ? `Join ${who}’s trusted people on Impulse` : 'Join my trusted people on Impulse', text: 'So your Impulse and theirs can sort things out between them: find times, share plans, pass messages. Open the link to send a request.', image: '/brand/trusted-card.png', url: trustedLink(trusted[1]!) }
   }
   return undefined
 }
@@ -35,7 +36,7 @@ export function cardTags(card: Card, url: string): string {
 
 /** Puts a card's tags into the app's page, in place of the workspace's own description. */
 export function withCard(html: string, card: Card, pathname: string): string {
-  return html.replace(/<meta name="description"[^>]*>\s*/i, '').replace('</head>', `${cardTags(card, appLink(pathname))}</head>`)
+  return html.replace(/<meta name="description"[^>]*>\s*/i, '').replace('</head>', `${cardTags(card, card.url ?? appLink(pathname))}</head>`)
 }
 
 /**
