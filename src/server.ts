@@ -341,7 +341,7 @@ route('GET', '/health', async (req, res) => {
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
-  '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv',
+  '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv',
 }
 /** Where the built workspace is. Tests point this at a stand-in. */
 const dist = () => process.env.IMPULSE_WEB_DIST ?? join(import.meta.dirname, '..', 'web', 'dist')
@@ -359,7 +359,24 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
   const data = await readFile(file).catch(() => undefined)
   if (!data) return send(res, 404, 'Not found', 'text/plain')
-  send(res, 200, data, MIME[extname(file)] ?? 'application/octet-stream', headers)
+  const type = MIME[extname(file)] ?? 'application/octet-stream'
+  // A part of the file, when that is what was asked for. An iPhone plays a video only from a server that
+  // answers such requests: it asks for the first two bytes, then for the pieces it needs.
+  const part = byteRange(req.headers.range, data.length)
+  if (part === 'none') return void res.writeHead(416, { 'content-range': `bytes */${data.length}` }).end()
+  if (part) return send(res, 206, data.subarray(part.start, part.end + 1), type, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${part.start}-${part.end}/${data.length}`, 'content-length': String(part.end - part.start + 1) })
+  send(res, 200, data, type, { ...headers, 'accept-ranges': 'bytes', 'content-length': String(data.length) })
+}
+
+/** The bytes a `Range` header asks for, out of `size`: undefined for no (or an unreadable) header, 'none' when it asks past the end. */
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | 'none' | undefined {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? '')
+  if (!m || (!m[1] && !m[2])) return undefined
+  // "-500" is the last 500 bytes; "500-" is from byte 500 to the end.
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+  if (!m[1] && Number(m[2]) === 0) return 'none'
+  return start >= size || start > end ? 'none' : { start, end }
 }
 
 /** Which file of the app's code each page needs (see `lazyRouteComponent` in web/src/main.tsx). */

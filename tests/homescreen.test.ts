@@ -1,10 +1,10 @@
 // Impulse on the home screen: what a phone needs to offer it as an app, and who is shown how to add it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { browser, insideAnotherApp, noDialogNote, platform, shouldOffer } from '../web/src/lib/install.ts'
-import { stepsFor, swipeTurn } from '../web/src/lib/install-steps.ts'
+import { DEMO, demoNote, stepsFor } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -68,28 +68,38 @@ test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and
   assert.equal(insideAnotherApp(android), false)
 })
 
-test('the guided demo is for iPhones, and follows the person\'s own browser there', () => {
+test('the iPhone guide is a real recording, with the steps in words for the person\'s own browser', () => {
   const base = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)'
   assert.equal(browser(`${base} Version/26.1 Mobile/15E148 Safari/604.1`, 5), 'safari26')
   assert.equal(browser(`${base} Version/18.5 Mobile/15E148 Safari/604.1`, 5), 'safari')
   assert.equal(browser(`${base} CriOS/142.0.7444.59 Mobile/15E148 Safari/604.1`, 5), 'chrome-ios')
   assert.equal(browser(`${base} FxiOS/144.0 Mobile/15E148 Safari/605.1.15`, 5), 'other-ios')
-  // Safari on iOS 26 hides Share behind a "more" button; older Safari has it in the bottom bar.
-  assert.deepEqual(stepsFor('safari26').map((s) => s.scene), ['safari26', 'safari26-menu', 'sheet', 'confirm26', 'home'])
+  // Safari on iOS 26 hides Share behind a menu button, and the list behind View More; older Safari has Share in the bottom bar.
+  assert.equal(stepsFor('safari26').length, 5)
+  assert.match(stepsFor('safari26')[2]!.text, /View More, then scroll down and tap Add to Home Screen/)
   // The button is three lines inside the address bar itself (the owner's iPhone, December 2026), not three dots beside it.
   assert.match(stepsFor('safari26')[0]!.text, /menu button \(three lines\) in the address bar/)
   assert.doesNotMatch(stepsFor('safari26').map((s) => s.text).join(' '), /three dots/)
   assert.match(stepsFor('safari26')[3]!.text, /Leave "Open as Web App" on/)
-  assert.deepEqual(stepsFor('safari').map((s) => s.scene), ['safari', 'sheet', 'confirm', 'home'])
+  assert.equal(stepsFor('safari').length, 4)
   assert.match(stepsFor('safari')[0]!.text, /Share, in the middle of the bar at the bottom/)
   assert.match(stepsFor('chrome-ios')[0]!.text, /Share, at the end of the address bar/)
   // Every flow ends on the home screen, and the thing to tap is named in the words of each step.
   for (const b of ['safari26', 'safari', 'chrome-ios', 'other-ios'] as const) {
     const steps = stepsFor(b)
-    assert.equal(steps.at(-1)!.scene, 'home', b)
+    assert.match(steps.at(-1)!.text, /on your Home Screen/, b)
     for (const s of steps) if (s.strong) assert.ok(s.text.includes(s.strong), `${b}: "${s.strong}" is in "${s.text}"`)
     assert.ok(steps.some((s) => /Add to Home [Ss]creen/.test(s.text)), b)
   }
+  // The recording is of Safari on a newer iPhone: anyone else is told so, and has the steps for their own browser.
+  assert.equal(demoNote('safari26'), undefined)
+  for (const b of ['safari', 'chrome-ios', 'other-ios'] as const) assert.match(demoNote(b)!, /follow the steps below/, b)
+  // The video and its first frame ship with the workspace, small enough to load on a phone's connection.
+  for (const f of [DEMO.video, DEMO.poster]) assert.ok(existsSync(new URL(f.replace(/^\//, ''), pub)), f)
+  // An MP4 an iPhone can start before it has all of it: the index (moov) comes before the pictures (mdat).
+  const mp4 = read(DEMO.video)
+  assert.ok(mp4.length < 800_000, 'the video is under 800 KB')
+  assert.ok(mp4.indexOf('moov') > 0 && mp4.indexOf('moov') < mp4.indexOf('mdat'), 'made for streaming')
 })
 
 test('the option is on real phones, in the browser, and never inside the app or on a computer', () => {
@@ -112,12 +122,4 @@ test('Install on Android with no install dialog to show says why', () => {
   assert.match(noDialogNote(`${chrome} WhatsApp/2.25.1`), /inside another app/)
   // Not a tap that silently does nothing: the toast always names what to do.
   assert.ok(insideAnotherApp(`${chrome} WhatsApp/2.25.1`))
-})
-
-test('a swipe across the demo turns the step; a scroll does not', () => {
-  assert.equal(swipeTurn(-80, 6), 1, 'left: the next step')
-  assert.equal(swipeTurn(90, -10), -1, 'right: the one before')
-  assert.equal(swipeTurn(-30, 0), 0, 'too short to mean it')
-  assert.equal(swipeTurn(-60, 70), 0, 'mostly up and down: the popup scrolls')
-  assert.equal(swipeTurn(0, 0), 0)
 })

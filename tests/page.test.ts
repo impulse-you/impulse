@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createServer, type Server } from 'node:http'
-import { handle } from '../src/server.ts'
+import { byteRange, handle } from '../src/server.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
 import { SESSION_TTL_S, sessionUser } from '../src/web/auth.ts'
@@ -25,6 +25,8 @@ before(async () => {
   mkdirSync(join(dist, 'assets'))
   writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="en"><head><title>Impulse</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>')
   for (const f of ['index-abc123.js', 'settings-s1.js', 'card-c1.js', 'signin-g1.js', 'geist-latin-wght-normal-Xy12.woff2', 'newsreader-latin-wght-normal-Zz9_.woff2', 'geist-cyrillic-wght-normal-Qq11.woff2']) writeFileSync(join(dist, 'assets', f), 'x')
+  mkdirSync(join(dist, 'install'))
+  writeFileSync(join(dist, 'install', 'iphone.mp4'), Buffer.from(Array.from({ length: 100 }, (_, i) => i)))
   mkdirSync(join(dist, 'brand'))
   writeFileSync(join(dist, 'brand', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   // What the build says about which file each page's code is in.
@@ -162,6 +164,32 @@ test('an address the app does not have is answered as not found; a missing file 
   assert.equal(real.status, 200)
   assert.equal(real.headers.get('cache-control'), 'public, max-age=31536000, immutable')
   for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
+})
+
+test('a video is served in the pieces a phone asks for, which an iPhone needs before it will play one', async () => {
+  const ask = (range?: string) => fetch(base + '/install/iphone.mp4', { headers: range ? { range } : {} })
+  const whole = await ask()
+  assert.equal(whole.status, 200)
+  assert.equal(whole.headers.get('content-type'), 'video/mp4')
+  assert.equal(whole.headers.get('accept-ranges'), 'bytes')
+  assert.equal(whole.headers.get('content-length'), '100')
+  // Safari's first question: the first two bytes.
+  const first = await ask('bytes=0-1')
+  assert.equal(first.status, 206)
+  assert.equal(first.headers.get('content-range'), 'bytes 0-1/100')
+  assert.deepEqual([...new Uint8Array(await first.arrayBuffer())], [0, 1])
+  const tail = await ask('bytes=90-')
+  assert.equal(tail.headers.get('content-range'), 'bytes 90-99/100')
+  assert.equal((await tail.arrayBuffer()).byteLength, 10)
+  const last = await ask('bytes=-5')
+  assert.deepEqual([...new Uint8Array(await last.arrayBuffer())], [95, 96, 97, 98, 99])
+  // Asked for more than there is: what there is. Asked for something past the end: told so.
+  assert.equal((await ask('bytes=50-500')).headers.get('content-range'), 'bytes 50-99/100')
+  const past = await ask('bytes=100-')
+  assert.equal(past.status, 416)
+  assert.equal(past.headers.get('content-range'), 'bytes */100')
+  assert.equal(byteRange(undefined, 100), undefined)
+  assert.equal(byteRange('lines=1-2', 100), undefined, 'not bytes: the whole file')
 })
 
 test('every answer says how long the server took', opts, async () => {

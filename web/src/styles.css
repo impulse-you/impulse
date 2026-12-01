@@ -127,14 +127,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   nav, header { -webkit-touch-callout: none; user-select: none; }
 }
 
-/* The guided demo for adding Impulse to the home screen: the thing to tap pulses, sheets rise, the icon lands. */
-@keyframes tap-ring {
-  0% { opacity: 0.9; transform: scale(0.92); }
-  70%, 100% { opacity: 0; transform: scale(1.35); }
-}
+/* Menus and toasts rise into place. */
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
-}
-@keyframes icon-in {
-  from { opacity: 0; transform: scale(0.4); }
 }
