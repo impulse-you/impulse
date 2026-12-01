@@ -9,6 +9,8 @@ import type { Browser } from '@/lib/install'
 
 export { demoNote, stepsFor } from '@/lib/install-steps'
 import { DEMO, demoNote, listStepFor, stepsFor, videoStepAt } from '@/lib/install-steps'
+import demoVideo from '@/assets/install/iphone.mp4'
+import demoPoster from '@/assets/install/iphone.jpg'
 
 const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -42,8 +44,8 @@ export function InstallGuide({ browser }: { browser: Browser }) {
       <video
         ref={video}
         className="mx-auto block h-auto max-h-[52dvh] w-auto max-w-full cursor-pointer rounded-3xl border border-line bg-white"
-        src={DEMO.video}
-        poster={DEMO.poster}
+        src={demoVideo}
+        poster={demoPoster}
         width={DEMO.width}
         height={DEMO.height}
         autoPlay={auto}
