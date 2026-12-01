@@ -3,15 +3,16 @@
 // pauses agent-to-agent messages for the whole account.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
-import { Confirm } from '@/components/ui/dialog'
+import { Confirm, Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { LoadError, Switch } from '@/components/ui/misc'
 import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
 import { useTitle } from '@/lib/page'
+import { formatPhone } from '@/lib/phone'
 
 interface Contact {
   userId: string
@@ -32,7 +33,7 @@ export function Connections() {
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<Groups>('/groups') })
   const [copied, setCopied] = useState(false)
   const [pending, setPending] = useState<string>()
-  const [ask, setAsk] = useState<{ c: Contact; action: 'remove' | 'block' }>()
+  const [picked, setPicked] = useState<Contact>()
   const [newLink, setNewLink] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey: ['connections'] })
   const act = async (c: Contact, action: string, done: string) => {
@@ -101,7 +102,7 @@ export function Connections() {
       <Section title="Requests">
         {by('pending_mine').length ? (
           by('pending_mine').map((c) => (
-            <Row key={c.connectionId} title={c.name} detail={c.phone} stack>
+            <Row key={c.connectionId} title={c.name} detail={formatPhone(c.phone)} stack>
               <Button size="sm" aria-label={`Accept ${c.name}`} aria-busy={busy(c, 'accept')} onClick={() => void act(c, 'accept', `${c.name} is now connected`)}>Accept</Button>
               <Button size="sm" variant="outline" aria-label={`Decline ${c.name}`} aria-busy={busy(c, 'decline')} onClick={() => void act(c, 'decline', 'Request declined')}>Decline</Button>
             </Row>
@@ -114,11 +115,17 @@ export function Connections() {
 
       <Section title="Trusted people">
         {by('active').length ? (
+          // One short line each, as Instinct shows them: what each may see is the same default for everyone, and
+          // Impulse explains it when asked. Tapping a person offers to remove or block them.
           by('active').map((c) => (
-            <Row key={c.userId} title={c.name} detail={`Can see: ${c.myGrant ?? 'nothing yet'}`} stack>
-              <Button size="sm" variant="outline" aria-label={`Remove ${c.name}`} onClick={() => setAsk({ c, action: 'remove' })}>Remove</Button>
-              <Button size="sm" variant="ghost" aria-label={`Block ${c.name}`} onClick={() => setAsk({ c, action: 'block' })}>Block</Button>
-            </Row>
+            <button key={c.userId} type="button" onClick={() => setPicked(c)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-mist/60" aria-label={`${c.name}, ${formatPhone(c.phone)}`}>
+              <Initials name={c.name} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium">{c.name}</span>
+                <span className="block truncate text-sm text-ink-soft">{formatPhone(c.phone)}</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden />
+            </button>
           ))
         ) : (
           <Empty>No one yet. Share your link, or ask Impulse to connect with someone.</Empty>
@@ -154,22 +161,21 @@ export function Connections() {
 
       <Section title="Blocked">
         {by('blocked').length ? by('blocked').map((c) => (
-          <Row key={c.userId} title={c.name} detail={c.phone}>
+          <Row key={c.userId} title={c.name} detail={formatPhone(c.phone)}>
             <Button size="sm" variant="outline" aria-label={`Unblock ${c.name}`} aria-busy={busy(c, 'unblock')} onClick={() => void act(c, 'unblock', `${c.name} unblocked`)}>Unblock</Button>
           </Row>
         )) : <Empty>No one.</Empty>}
       </Section>
 
-      <Confirm
-        open={!!ask}
-        onOpenChange={(o) => !o && setAsk(undefined)}
-        title={ask?.action === 'block' ? `Block ${ask.c.name}?` : `Remove ${ask?.c.name ?? ''}?`}
-        description={ask?.action === 'block' ? 'Their Impulse will not be able to reach yours, and they cannot send you a new request. You can unblock them later.' : 'Your Impulse and theirs stop coordinating, and what you shared with them is no longer available to their Impulse. You can connect again later.'}
-        action={ask?.action === 'block' ? 'Block' : 'Remove'}
-        onConfirm={async () => {
-          if (ask) await act(ask.c, ask.action, ask.action === 'block' ? `${ask.c.name} blocked` : `${ask.c.name} removed`)
-        }}
-      />
+      <Dialog open={!!picked} onOpenChange={(o) => !o && setPicked(undefined)}>
+        <DialogContent title={picked?.name ?? ''} description={picked ? formatPhone(picked.phone) : undefined}>
+          <div className="mt-2 grid gap-3">
+            <Button variant="outline" aria-busy={picked ? busy(picked, 'remove') : undefined} onClick={async () => { if (picked) { await act(picked, 'remove', `${picked.name} removed`); setPicked(undefined) } }}>Remove from trusted people</Button>
+            <Button className="bg-bad/10 text-bad hover:bg-bad/15" aria-busy={picked ? busy(picked, 'block') : undefined} onClick={async () => { if (picked) { await act(picked, 'block', `${picked.name} blocked`); setPicked(undefined) } }}>Block</Button>
+            <DialogClose asChild><Button variant="link" className="underline">Cancel</Button></DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Confirm
         open={newLink}
         onOpenChange={setNewLink}
@@ -182,4 +188,10 @@ export function Connections() {
       />
     </div>
   )
+}
+
+/** A person's initials in a soft square, where a photo would be. */
+function Initials({ name }: { name: string }) {
+  const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
+  return <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mist text-sm text-ink-soft" aria-hidden>{letters}</span>
 }
