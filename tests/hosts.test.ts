@@ -121,6 +121,9 @@ test('the invite host shows the card for a trusted-people link and sends the per
   // A link nobody made still lands on the app, which says what is wrong with it.
   assert.equal(tag((await ask('invite.impulse.you', '/j/nope')).body, 'og:title'), 'Join my trusted people on Impulse')
   for (const p of ['/settings', '/api/config', '/c/' + token, '/invite/abc']) assert.equal((await ask('invite.impulse.you', p)).status, 404, p)
-  // The same link still works where it used to live.
-  assert.equal((await ask('app.impulse.you', `/c/${token}`)).status, 200)
+  // The same link still works where it used to live, and its card there names the invite host's link, so a
+  // chat app that follows a redirect to it shows the address the person was sent.
+  const onApp = await ask('app.impulse.you', `/c/${token}`)
+  assert.equal(onApp.status, 200)
+  assert.equal(tag(onApp.body, 'og:url'), link)
 })
