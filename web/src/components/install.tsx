@@ -1,5 +1,5 @@
-// "Add to Home Screen": the option in Settings (first until Impulse is installed once, last after), and what
-// tapping Install does.
+// "Add to Home Screen": the option in Settings (first until Impulse has been opened as the app once, last
+// after), and what tapping Install does.
 // Android installs the app in one tap, through the browser's own dialog, and a toast says it is done. An iPhone
 // or iPad has no such dialog, so it is shown a real recording of doing it by hand (install-guide.tsx).
 import { useEffect, useState } from 'react'
@@ -31,23 +31,21 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   const s = useInstall()
   const [how, setHow] = useState(false)
   const qc = useQueryClient()
-  // Installed on a phone: recorded once on the account. Settings then moves the option from the top to the
-  // bottom, and the admin dashboard counts it. It only moves the option, never hides it, so a record that has
-  // gone out of date (the app since removed) does no harm and never needs clearing.
-  const record = () => void api('/me/app-installed', {}).then(() => qc.invalidateQueries({ queryKey: ['me'] })).catch(() => {})
+  // Installed on a phone: recorded once on the account, the first time Impulse is opened as the app. That is the
+  // one sign both phones give; agreeing to Android's install dialog does not count until the app is opened.
+  // Settings then moves the option from the top to the bottom, and the admin dashboard counts it. It only moves
+  // the option, never hides it, so a record that has gone out of date (the app since removed) does no harm and
+  // never needs clearing.
   useEffect(() => {
-    if (s.done && installed === false) record()
+    if (s.done && installed === false) void api('/me/app-installed', {}).then(() => qc.invalidateQueries({ queryKey: ['me'] })).catch(() => {})
   }, [s.done, installed])
   useEffect(() => onInstallRequest(async () => {
     // An iPhone: the guided demo.
     if (s.platform === 'ios') return setHow(true)
     // Android: the browser's own dialog, then a toast. Without one, say why.
     if (!s.canPrompt) return toast(noDialogNote())
-    if (await askToInstall()) {
-      toast('Impulse is installed. Open it from your apps.')
-      if (!installed) record()
-    }
-  }), [s.canPrompt, s.platform, installed])
+    if (await askToInstall()) toast('Impulse is installed. Open it from your apps.')
+  }), [s.canPrompt, s.platform])
   return (
     <Dialog open={how} onOpenChange={setHow}>
       <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>

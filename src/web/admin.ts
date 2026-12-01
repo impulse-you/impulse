@@ -134,7 +134,7 @@ export async function metrics(days = 30, now = new Date()) {
     spend: { usd: Math.round(n(sp?.usd) * 100) / 100, perActivePerson: mau ? Math.round((n(sp?.usd) / mau) * 100) / 100 : null },
     proactive: { sent: n(pr?.sent), answeredWithinADay: pct(n(pr?.answered), n(pr?.sent)) },
     invites: { used: n(inv?.used) },
-    // Installed on a phone's home screen (opened as the app, or Android's install dialog accepted), recorded since 2026-12-01.
+    // Installed on a phone's home screen (opened as the app for the first time), recorded since 2026-12-01.
     installedApp: { people: n(u?.installed), share: pct(n(u?.installed), admitted), inPeriod: n(u?.installed_recently) },
     connectors: conn.map((c) => ({ provider: c.provider, people: n(c.people), share: pct(n(c.people), admitted) })),
   }
