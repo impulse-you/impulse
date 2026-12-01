@@ -3,7 +3,7 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, Plus, KeyRound, Mail, MessageCircle, Phone, Presentation, Smartphone, SquareCheck, Table, User, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, Smartphone, SquareCheck, Table, User, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Row, Section, Tag } from '@/components/ui/card'
@@ -244,6 +244,7 @@ export function Settings() {
             {connectors.data.connectors.filter((c) => c.connected || c.available).map((c) => (
               <div key={c.id}>
                 <Row
+                  wide
                   icon={hasBrand(c.id) ? <BrandIcon id={c.id} /> : <ExternalLink />}
                   title={<>{c.name}{c.beta ? <Tag>Beta</Tag> : null}</>}
                   detail={c.description}
@@ -252,7 +253,7 @@ export function Settings() {
                     // Another account (work and personal), or the same one again to refresh its access.
                     c.id === 'google' ? (
                       <Button size="sm" variant="outline" asChild>
-                        <a href={`/api/connect/${c.id}`} aria-label={`Add another ${c.name} account`}><Plus aria-hidden /> Add account</a>
+                        <a href={`/api/connect/${c.id}`} aria-label={`Add another ${c.name} account`}>Add account</a>
                       </Button>
                     ) : (
                       <Button size="sm" variant="outline" asChild>
@@ -261,7 +262,7 @@ export function Settings() {
                     )
                   ) : (
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect <ExternalLink aria-hidden /></a>
+                      <a href={`/api/connect/${c.id}`} aria-label={`Connect ${c.name}`}>Connect</a>
                     </Button>
                   )}
                 </Row>
