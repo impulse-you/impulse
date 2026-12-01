@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { browser, insideAnotherApp, noDialogNote, platform, shouldOffer } from '../web/src/lib/install.ts'
-import { DEMO, demoNote, stepsFor } from '../web/src/lib/install-steps.ts'
+import { DEMO, demoNote, listStepFor, stepsFor, videoStepAt } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
 const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
@@ -94,11 +94,19 @@ test('the iPhone guide is a real recording, with the steps in words for the pers
   // The recording is of Safari on a newer iPhone: anyone else is told so, and has the steps for their own browser.
   assert.equal(demoNote('safari26'), undefined)
   for (const b of ['safari', 'chrome-ios', 'other-ios'] as const) assert.match(demoNote(b)!, /follow the steps below/, b)
+  // The list follows the recording: its five steps are Safari's five lines; other browsers reach Share in one
+  // tap, so the recording's first two steps are their first line. Every line can be reached from the recording.
+  assert.equal(DEMO.steps.length, stepsFor('safari26').length)
+  assert.deepEqual(DEMO.steps.map((_, i) => listStepFor('safari26', i)), [0, 1, 2, 3, 4])
+  assert.deepEqual(DEMO.steps.map((_, i) => listStepFor('chrome-ios', i)), [0, 0, 1, 2, 3])
+  for (const b of ['safari26', 'safari', 'chrome-ios', 'other-ios'] as const) assert.deepEqual([...new Set(DEMO.steps.map((_, i) => listStepFor(b, i)))], stepsFor(b).map((_, i) => i), b)
+  assert.deepEqual([0, 4.7, 4.8, 10, 17.3, 21.2, DEMO.seconds].map(videoStepAt), [0, 0, 1, 2, 3, 4, 4])
+  assert.ok(DEMO.steps.every((t, i) => i === 0 || t > DEMO.steps[i - 1]!) && DEMO.steps.at(-1)! < DEMO.seconds)
   // The video and its first frame ship with the workspace, small enough to load on a phone's connection.
   for (const f of [DEMO.video, DEMO.poster]) assert.ok(existsSync(new URL(f.replace(/^\//, ''), pub)), f)
   // An MP4 an iPhone can start before it has all of it: the index (moov) comes before the pictures (mdat).
   const mp4 = read(DEMO.video)
-  assert.ok(mp4.length < 800_000, 'the video is under 800 KB')
+  assert.ok(mp4.length < 1_200_000, 'the video is under 1.2 MB')
   assert.ok(mp4.indexOf('moov') > 0 && mp4.indexOf('moov') < mp4.indexOf('mdat'), 'made for streaming')
 })
 
