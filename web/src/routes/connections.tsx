@@ -47,7 +47,7 @@ export function Connections() {
   const heading = (
     <div>
       <h1 className="font-serif text-3xl max-sm:sr-only">Connections</h1>
-      <p className="mt-1 leading-relaxed text-ink-soft">People whose Impulse can coordinate with yours. Each sees only what you allow.</p>
+      <p className="leading-relaxed text-ink-soft sm:mt-1">People whose Impulse can coordinate with yours. Each sees only what you allow.</p>
     </div>
   )
   if (!d) {

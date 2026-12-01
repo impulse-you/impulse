@@ -39,7 +39,7 @@ export function Vault() {
       <div>
         {/* On a phone the tab bar already names the page; the reassurance stays in view. */}
         <h1 className="font-serif text-3xl max-sm:sr-only">Vault</h1>
-        <p className="mt-1 leading-relaxed text-ink-soft">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
+        <p className="leading-relaxed text-ink-soft sm:mt-1">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
       </div>
       {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
       {SECTIONS.map((s) => {

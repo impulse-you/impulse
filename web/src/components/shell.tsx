@@ -21,7 +21,7 @@ export function Logo({ className }: { className?: string }) {
 /** The centred card used by sign-in, profile, the channel step and the secure links. */
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))] sm:pb-10">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[max(12vh,env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
       <header className="mb-10">
         <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-lg">
           <Logo className="h-10" />
@@ -40,7 +40,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 /** The same card while its content is on the way. */
 export function AuthSkeleton() {
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))] sm:pb-10">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[max(12vh,env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
       <header className="mb-10">
         <Logo className="h-10" />
       </header>
@@ -67,11 +67,14 @@ const NAV = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
 
-/** Phones: the sections as a tab bar along the bottom, within thumb reach. */
+/**
+ * Phones: the sections as a tab bar along the bottom, within thumb reach. Its height is fixed (60px, plus the
+ * phone's home-indicator inset), because the page leaves exactly that much room for it: see the main area.
+ */
 function TabBar() {
-  const tab = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-2 text-[11px] text-ink-soft'
+  const tab = 'flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden" aria-label="Sections">
+    <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden" aria-label="Sections">
       {NAV.map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
@@ -217,7 +220,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-24 sm:pt-8">
+      {/* One gap, 48px, on every screen: from the top bar to the first thing on the page, and from the last thing
+          to the bottom bar (phones, whose bar is 60px plus the home-indicator inset) or the end of the page. */}
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(3rem+3.75rem+env(safe-area-inset-bottom))] pt-12 outline-none sm:pb-12">
         {u ? (
           children
         ) : me.isError ? (
