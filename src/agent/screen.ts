@@ -6,7 +6,9 @@
 // The same rules hold as for structured clicks: a click or Enter that would
 // pay is refused without an approval, and vault fields stay masked in
 // screenshots.
+import { randomUUID } from 'node:crypto'
 import type { Page } from 'playwright-core'
+import { putObject } from '../storage/r2.ts'
 import type { BrowserSession } from './browser.ts'
 import { PAY_BUTTON } from './task.ts'
 
@@ -37,11 +39,22 @@ async function labelAt(page: Page, x: number, y: number, submit: boolean): Promi
 }
 
 /** Runs one computer-toolset member call against the session's page. */
-export function computerFor(session: BrowserSession) {
+export function computerFor(session: BrowserSession, userId?: string) {
   let cursor: [number, number] = [0, 0]
+  /**
+   * A look at the screen. A whole-screen look is also kept, with an id the task can name in its result, the
+   * same as browser_screenshot: a task once looked at a filled cart this way, had nothing to attach, and the
+   * person was sent the code-entry screen instead.
+   */
   const shot = async (page: Page, clip?: { x: number; y: number; width: number; height: number }): Promise<Content> => {
     const png = await page.screenshot({ mask: session.secretFields, timeout: 20_000, ...(clip ? { clip } : {}) })
-    return [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(png).toString('base64') } }]
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(png).toString('base64') } }
+    if (clip || !userId) return [image]
+    const key = `shots/${userId}/${randomUUID()}.png`
+    const kept = await putObject(key, png, 'image/png').then(() => true, () => false)
+    if (!kept) return [image]
+    session.screenshots.push(key)
+    return [image, { type: 'text', text: `Screenshot id: ${key}` }]
   }
   const withMods = async (page: Page, text: unknown, act: () => Promise<void>) => {
     const mods = text ? String(text).split('+').map((m) => MODS[m.trim().toLowerCase()]).filter(Boolean) as string[] : []
