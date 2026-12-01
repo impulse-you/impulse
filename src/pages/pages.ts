@@ -88,7 +88,7 @@ main>*{animation:rise .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:.34s}
 main>:nth-child(1){animation-delay:.1s}main>:nth-child(2){animation-delay:.18s}main>:nth-child(3){animation-delay:.26s}
 figure img{animation:show .9s ease .3s both}}
 @media print{@page{margin:16mm}body{background:#fff;font-size:11pt}.top>div,main,body>footer{max-width:none;padding-left:0;padding-right:0}
-.top{position:static;background:none}.top>div{padding-top:0}.top .share{display:none}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
+.top{position:static;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}.top>div{padding-top:0}.top .share{display:none}main{padding-top:20px;padding-bottom:20px}section,.card,.note,figure,tr,li{break-inside:avoid}h1,h2,h3,.eyebrow{break-after:avoid}
 .scroll{overflow:visible;margin:14px 0;padding:0}table{min-width:0!important}section,.card{background:none}}
 `
 

@@ -652,7 +652,8 @@ export async function start(port = config.port) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
   server.on('upgrade', (req, sock, head) => {
     const handler = sockets.get(new URL(req.url ?? '/', 'http://x').pathname)
-    if (!handler || (edgeOnly() && !fromEdge(req.headers))) return void sock.destroy()
+    // A live endpoint belongs to the app's host alone: the files and invite hosts answer their own links only.
+    if (!handler || hostOf(req) !== 'app' || (edgeOnly() && !fromEdge(req.headers))) return void sock.destroy()
     wss.handleUpgrade(req, sock, head, (ws) => handler(ws as unknown as Socket, req))
   })
   await new Promise<void>((r) => server.listen(port, r))
