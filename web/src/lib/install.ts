@@ -35,10 +35,17 @@ export function watchInstall() {
 export const runningAsApp = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
 
 export type Platform = 'ios' | 'android' | 'other'
-export function platform(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): Platform {
+/**
+ * Which phone this really is. A computer imitating a phone (Chrome's device view in DevTools) changes the user
+ * agent and adds touch, but not navigator.platform, which still names the computer ("Linux x86_64", "Win32",
+ * "MacIntel"); the owner saw the option there (2026-12-01). So the platform must agree: an ARM chip for
+ * Android, an iPhone or iPad for iOS. A Mac imitating an iPad says "MacIntel" like a real iPad, but its Chrome
+ * also has navigator.userAgentData, which no browser on an iPhone or iPad has (they are all Safari underneath).
+ */
+export function platform(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints, chip = navigator.platform, desktopChrome = 'userAgentData' in navigator): Platform {
   // An iPad says it is a Mac; it is told apart by its touch screen.
-  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) return 'ios'
-  if (/Android/i.test(ua)) return 'android'
+  if ((/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) && /^(iPhone|iPad|iPod|MacIntel)$/.test(chip) && !desktopChrome) return 'ios'
+  if (/Android/i.test(ua) && !/x86|i[3-6]86|Win|Mac/i.test(chip)) return 'android'
   return 'other'
 }
 

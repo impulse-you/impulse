@@ -45,11 +45,21 @@ test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and
   const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
   const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36'
   const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'
-  assert.equal(platform(iphone, 5), 'ios')
-  assert.equal(platform(mac, 5), 'ios', 'an iPad calls itself a Mac; its touch screen gives it away')
-  assert.equal(platform(mac, 0), 'other')
-  assert.equal(platform(android, 5), 'android')
-  assert.equal(platform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0.0.0', 0), 'other')
+  assert.equal(platform(iphone, 5, 'iPhone', false), 'ios')
+  assert.equal(platform(mac, 5, 'MacIntel', false), 'ios', 'an iPad calls itself a Mac; its touch screen gives it away')
+  assert.equal(platform(mac, 0, 'MacIntel', false), 'other')
+  assert.equal(platform(android, 5, 'Linux armv81', true), 'android')
+  assert.equal(platform(android, 5, 'Linux aarch64', true), 'android')
+  assert.equal(platform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0.0.0', 0, 'Win32', true), 'other')
+  // A laptop imitating a phone in Chrome's device view (seen on the owner's laptop): the user agent and touch
+  // change, the platform does not.
+  assert.equal(platform(android, 5, 'Linux x86_64', true), 'other', 'Linux laptop as a Pixel')
+  assert.equal(platform(android, 5, 'Win32', true), 'other', 'Windows laptop as a Pixel')
+  assert.equal(platform(android, 5, 'MacIntel', true), 'other', 'Mac as a Pixel')
+  assert.equal(platform(iphone, 5, 'Linux x86_64', true), 'other', 'Linux laptop as an iPhone')
+  assert.equal(platform(iphone, 5, 'Win32', true), 'other', 'Windows laptop as an iPhone')
+  assert.equal(platform(iphone, 5, 'MacIntel', true), 'other', "Mac as an iPhone: its Chrome has userAgentData, an iPhone's browsers do not")
+  assert.equal(platform(mac, 5, 'MacIntel', true), 'other', 'Mac as an iPad')
   // Links tapped in a chat open inside that app, where the home screen cannot be reached.
   assert.equal(insideAnotherApp(`${iphone} WhatsApp/2.25.1`), true)
   assert.equal(insideAnotherApp(`${iphone} Instagram 300.0`), true)
@@ -82,7 +92,7 @@ test('the guided demo is for iPhones, and follows the person\'s own browser ther
   }
 })
 
-test('the option is on phones, in the browser, and never inside the app or on a computer', () => {
+test('the option is on real phones, in the browser, and never inside the app or on a computer', () => {
   // The owner's rule (2026-12-01): shown whenever Impulse is open in a phone's browser, installed or not, since
   // neither phone can reliably say; hidden once it is open as the app; never on a laptop or desktop.
   for (const platform of ['ios', 'android'] as const) {
