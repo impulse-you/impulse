@@ -217,7 +217,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-28 pt-6 outline-none sm:py-8">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-28 pt-6 outline-none sm:pb-24 sm:pt-8">
         {u ? (
           children
         ) : me.isError ? (
