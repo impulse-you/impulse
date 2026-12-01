@@ -211,7 +211,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </header>
       {/* Holds the top bar's place, so the page starts below it. The same box as the bar: notch, height, border. */}
       <div aria-hidden className="border-b border-transparent pt-[env(safe-area-inset-top)]"><div className="h-14 sm:h-16" /></div>
-      <InstallDialogs />
+      <InstallDialogs installed={u ? !!u.appInstalled : undefined} />
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.

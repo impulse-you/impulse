@@ -24,6 +24,7 @@ interface Metrics {
   spend: { usd: number; perActivePerson: number | null }
   proactive: { sent: number; answeredWithinADay: number | null }
   invites: { used: number }
+  installedApp: { people: number; share: number | null; inPeriod: number }
   connectors: Array<{ provider: string; people: number; share: number | null }>
 }
 
@@ -191,7 +192,7 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
 interface PersonRow { id: string; name: string | null; phone: string; status: string; country: string | null; channel: string | null; joined: string; lastActive: string | null; messages30: number; activeDays30: number; tasks: number; connectors: number; usd30: number }
 interface PersonDetail {
   id: string; name: string | null; phone: string; status: string; country: string | null; timeZone: string | null; language: string | null; channel: string | null
-  joined: string; lastActive: string | null; firstMessage: string | null; cameByInvite: boolean; days: number
+  joined: string; lastActive: string | null; firstMessage: string | null; cameByInvite: boolean; installedApp: string | null; days: number
   totals: { sent: number; received: number; activeDays: number; tasks: number; tasksDone: number; tasksFailed: number; usd: number; memories: number; schedules: number; proactive: number; proactiveAnswered: number | null }
   daily: Array<{ day: string; sent: number; received: number; usd: number }>
   channels: Array<{ channel: string; messages: number }>
@@ -211,7 +212,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-serif text-xl">{d.name ?? 'No name yet'}</h3>
-          <p className="mt-0.5 text-sm text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}</p>
+          <p className="mt-0.5 text-sm text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}{d.installedApp ? ` · installed the app ${when(d.installedApp)}` : ''}</p>
         </div>
         <button onClick={onClose} className="min-h-9 rounded-full border border-field px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
       </div>
@@ -294,6 +295,7 @@ export function Admin() {
         <Tile label="Messages it started" value={d.proactive.sent} note={`${show(d.proactive.answeredWithinADay)} answered within a day`} />
         <Tile label={`Model spend, ${d.days} days`} value={`$${d.spend.usd}`} note={d.spend.perActivePerson === null ? 'No active people yet' : `$${d.spend.perActivePerson} per person active this month`} />
         <Tile label="Invites used" value={d.invites.used} />
+        <Tile label="Installed the app" value={d.installedApp.people} note={`${show(d.installedApp.share)} of people given access · ${d.installedApp.inPeriod} in the last ${d.days} days · counted since 1 Dec 2026`} />
       </div>
 
       <Capacity rows={d.capacity} />

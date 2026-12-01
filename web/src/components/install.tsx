@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
+import { api } from '@/lib/api'
 import { askToInstall, browser, noDialogNote, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
 import { InstallGuide, stepsFor } from '@/components/install-guide'
 
@@ -24,16 +25,24 @@ export function AddToHomeScreen() {
 }
 
 /** The demo dialog, mounted once for the whole workspace. */
-export function InstallDialogs() {
+export function InstallDialogs({ installed }: { installed?: boolean }) {
   const s = useInstall()
   const [how, setHow] = useState(false)
+  // Installed on a phone: recorded once on the account, for the admin dashboard. It changes nothing on screen.
+  const record = () => void api('/me/app-installed', {}).catch(() => {})
+  useEffect(() => {
+    if (s.done && installed === false) record()
+  }, [s.done, installed])
   useEffect(() => onInstallRequest(async () => {
     // An iPhone: the guided demo.
     if (s.platform === 'ios') return setHow(true)
     // Android: the browser's own dialog, then a toast. Without one, say why.
     if (!s.canPrompt) return toast(noDialogNote())
-    if (await askToInstall()) toast('Impulse is installed. Open it from your apps.')
-  }), [s.canPrompt, s.platform])
+    if (await askToInstall()) {
+      toast('Impulse is installed. Open it from your apps.')
+      if (!installed) record()
+    }
+  }), [s.canPrompt, s.platform, installed])
   return (
     <Dialog open={how} onOpenChange={setHow}>
       <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>

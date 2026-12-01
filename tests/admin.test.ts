@@ -68,6 +68,13 @@ test('active means wrote a message; adoption, churn, the funnel and retention fo
   assert.equal(one.daily.length, 30)
   assert.equal(await person('nobody', 30, now), undefined)
   assert.ok(!JSON.stringify(one).includes('+12025550201'), 'the detail carries no full phone number')
+  // Installed the app: counted once per person, as a share of those given access, and how many in the period.
+  assert.deepEqual(m.installedApp, { people: 0, share: 0, inPeriod: 0 })
+  await q(`UPDATE users SET app_installed_at = $2 WHERE id = $1`, [a, new Date(now.getTime() - 40 * 86400_000)])
+  await q(`UPDATE users SET app_installed_at = $2 WHERE id = $1`, [c, new Date(now.getTime() - 2 * 86400_000)])
+  assert.deepEqual((await metrics(30, now)).installedApp, { people: 2, share: 50, inPeriod: 1 })
+  assert.equal((await person(c, 30, now))!.installedApp, new Date(now.getTime() - 2 * 86400_000).toISOString())
+  assert.equal((await person(b, 30, now))!.installedApp, null)
   const recent = m.cohorts.find((x) => x.size === 3)!
   assert.equal(recent.weeks[0], 33.3, 'of the three who joined that week, one wrote in it')
 })

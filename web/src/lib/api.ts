@@ -36,6 +36,8 @@ export interface Me {
     homeChannel: string | null
     /** Has written to Impulse at least once. */
     chatted?: boolean
+    /** Has installed Impulse on a phone (recorded once, for the admin dashboard). */
+    appInstalled?: boolean
     invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean

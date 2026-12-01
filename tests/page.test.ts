@@ -256,3 +256,18 @@ test('a sign-in in use never lapses: each day it is used, it runs for another 40
   assert.equal((await get('/api/me', other.cookie)).status, 401)
   void u
 })
+
+test('an install is recorded once on the account, for the dashboard', opts, async () => {
+  const { u, cookie } = await person()
+  const me = async () => ((await (await get('/api/me', cookie)).json()) as { user: { appInstalled?: boolean } }).user.appInstalled
+  const post = () => fetch(base + '/api/me/app-installed', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.equal(await me(), false)
+  assert.equal((await post()).status, 200)
+  assert.equal(await me(), true)
+  // Installed again on another phone: the first date stays.
+  const first = (await users.byId(u.id))!.appInstalledAt
+  assert.ok(first)
+  await post()
+  assert.deepEqual((await users.byId(u.id))!.appInstalledAt, first)
+  assert.equal((await fetch(base + '/api/me/app-installed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+})

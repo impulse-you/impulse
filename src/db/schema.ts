@@ -137,7 +137,7 @@ export const users = pgTable("users", {
 	autopayLimit: integer("autopay_limit").default(0).notNull(),
 	invitedBy: text("invited_by"),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	/** Unused: the home-screen option is now always at the bottom (2026-12-01). Kept so a copy still running the old code during a deploy does not fail; dropped in the next migration. */
+	/** The first time Impulse was installed on one of their phones (opened as the app, or Android's install dialog accepted). For the admin dashboard only: it changes nothing the person sees. */
 	appInstalledAt: timestamp("app_installed_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),

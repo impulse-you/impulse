@@ -243,7 +243,7 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
 })
 
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
 }
 
 /**
@@ -259,6 +259,13 @@ route('GET', '/api/version', async (_req, res) => {
 route('GET', '/api/me', async (_req, res, ctx) => {
   const { meData } = await import('./web/boot.ts')
   json(res, 200, await meData(requireUser(ctx)))
+})
+
+/** Impulse was installed on one of their phones: recorded once, for the admin dashboard. */
+route('POST', '/api/me/app-installed', async (_req, res, ctx) => {
+  const u = requireUser(ctx)
+  if (!u.appInstalledAt) await users.update(u.id, { appInstalledAt: new Date() })
+  json(res, 200, { ok: true })
 })
 
 route('POST', '/api/me/profile', async (_req, res, ctx) => {
