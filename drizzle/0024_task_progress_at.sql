@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "progress_at" timestamp (3);

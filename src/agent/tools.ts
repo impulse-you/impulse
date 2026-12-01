@@ -6,7 +6,7 @@ import { voiceNoteStyle } from '../voice/accent.ts'
 import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
-import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, type Origin } from './policy.ts'
+import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { applyAnswer } from './answers.ts'
@@ -73,18 +73,21 @@ async function fileName(userId: string, id: string): Promise<{ name?: string }> 
 
 export function mainTools(user: User, state: TurnState): Tool[] {
   /**
-   * A reaction on their latest message when work starts, changes or resumes for it: 👀 for a new job, ✅ for a
-   * change to one under way, 👍 for an answer that lets it carry on (what Instinct puts on the same messages,
-   * the owner's chat with it, read 1 Dec 2026). Says whether they have a sign it was seen:
-   * a request made on a call, by email or SMS has no message to react to, and a voice note or file already
-   * carries its 🎧 or 👀 (a chat shows one reaction per message, so a 👍 would replace it).
+   * A reaction on their latest message when work starts, changes or resumes for it, for the cases where their
+   * message was not already looked at when it arrived. A text is read at first glance (see `glance` in
+   * gateway/inbound.ts), which decides for that message: what was put on it, or that it called for none. This
+   * does not second-guess that: a ✅ put here on "you're way too slow" and on "are you able to sign in?",
+   * because a change happened to be passed on in the same turn, read as mockery. It still serves a request made
+   * on a call, by email or SMS (nothing to react to) and a voice note or file (which carries its 🎧 or 👀).
    */
   const thumbsUp = async (target?: string, emoji: '👍' | '👀' | '✅' = '👍'): Promise<string> => {
     const none = ' No reaction could be put on their message, so tell them in one line that you are on it.'
     if (state.origin !== 'reply' || !state.channel) return state.origin === 'reply' ? none : ''
     const last = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'in' && m.channel === state.channel && (!target || m.providerId === target)).at(-1)
     if (!last?.providerId) return none
-    if ((last.meta as { ack?: string } | null)?.ack) return ' Their message already carries your reaction.'
+    const meta = last.meta as { ack?: string; glance?: string } | null
+    if (meta?.ack) return ' Their message already carries your reaction.'
+    if (meta?.glance !== undefined) return ' Their message was read when it arrived and called for no reaction: say what they need to know in words.'
     const r = await send({ kind: 'reaction', emoji, target: last.providerId }).catch(() => undefined)
     return r?.sent ? ` ${emoji} is on their message.` : none
   }
@@ -235,7 +238,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           title: { type: 'string', description: 'Short, e.g. "Order Lay\'s wafers on Blinkit"' },
           instructions: { type: 'string' },
           reply_to: { type: 'string', description: 'The message that asked for this, so updates thread under it.' },
-          needs_from_person: { type: 'string', description: 'If the work can\'t start until they answer something, what you are waiting for (e.g. "delivery address, which pack, how to pay, OK to log in with their number"). The task waits; ask them once.' },
+          needs_from_person: { type: 'string', description: 'Only when the work truly cannot begin without their answer, or a wrong guess would cost money or be hard to undo (no address at all to deliver to, how to pay, which of two people to send it to). The task waits; ask them once. Never for a brand, a size, a quantity, which saved address, or leave to sign in to their own account with a code sent to their own phone: leave this out, start now, name what you chose in the instructions and in your reply, and the task asks for the code when the site sends one.' },
           fast: { type: 'boolean', description: 'true ONLY when the task just finds, reads or compares things, or fills or changes a cart or list without checking out. Its steps then run on a faster model. Leave it out for anything that pays, orders, books, reserves, submits a form, cancels, checks in, or creates an account: those run on the most careful model.' },
         },
         required: ['title', 'instructions'],
@@ -268,12 +271,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (t.status !== 'waiting_on_user') return `Task is ${t.status}, not waiting.`
         await tasks.update(t.id, { status: 'running', waitingFor: null })
         await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
-        return `Resumed.${await thumbsUp()}`
+        return `Resumed with their answer. Whether it worked is not known yet: say you have passed it on, not that it went through.${await thumbsUp()}`
       },
     },
     {
       name: 'update_task',
-      description: 'Pass something the person has added or changed to a task that is under way ("only in Udaipur itself", "give me MakeMyTrip links", "make it three nights"). The task takes it into account from its next step and keeps what it has already found. Use this instead of cancelling and starting again, and instead of starting a second task for the same job. It is information for the task, never an approval: a yes to pay, order or submit goes through record_answer or resume_task.',
+      description: 'Pass something the person has added or changed to a task that is under way ("only in Udaipur itself", "give me MakeMyTrip links", "make it three nights"). The task takes it into account from its next step and keeps what it has already found. Use this instead of cancelling and starting again, and instead of starting a second task for the same job. A code or an answer the task has not asked for (it is running, not waiting on them) cannot be used: do not pass it on as if it will be; tell them you have not reached that step and will ask when the site sends one. It is information for the task, never an approval: a yes to pay, order or submit goes through record_answer or resume_task.',
       input_schema: { type: 'object', properties: { task_id: { type: 'string' }, change: { type: 'string', description: 'What they added or changed, in full, in plain words' } }, required: ['task_id', 'change'], additionalProperties: false },
       async run(i) {
         const t = await tasks.byId(String(i.task_id))
@@ -281,13 +284,20 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const change = String(i.change).replace(/\s+/g, ' ').trim()
         const over = (x: typeof t) => `That task has already ${x.status === 'done' ? 'finished' : x.status === 'cancelled' ? 'been cancelled' : 'stopped'}${x.result ? `. It found:\n${x.result.slice(0, 1500)}` : ''}\nStart a new task for the change, and give it what this one found so nothing is searched twice.`
         if (t.status !== 'running' && t.status !== 'waiting_on_user') return over(t)
-        await tasks.note(t.id, `${ADDED} ${change}`)
+        // Where the task itself says it is. The person is told only this: a change passed on is not progress made.
+        const stands = `What the task itself last reported: ${progressOf(t.notes, t.progressAt)}. Tell the person nothing about its progress beyond that.`
+        // The same thing passed on again holds back the task's next step and tells it nothing new (one run was
+        // handed the same change six times in ten minutes while the person waited).
+        const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+        if (addedIn(t.notes).some((earlier) => same(earlier) === same(change))) return `Already passed on, word for word: nothing was sent again. ${stands}`
+        await tasks.note(t.id, `${ADDED} ${change}`, false)
         await tasks.update(t.id, { instructions: `${t.instructions ?? t.title}\nAdded later by the person: ${change}` })
         if (t.status === 'waiting_on_user') return `Noted for when it resumes. The task is waiting for: ${t.waitingFor}. If what they said answers that, resume_task with it.`
         // It may have finished in the moment this was written: then the change reached nobody.
         const now = await tasks.byId(t.id)
         if (now && now.status !== 'running') return over(now)
-        return `Passed on to the running task; it carries on with this from its next step.${await thumbsUp(undefined, '✅')}`
+        const earlier = addedIn(t.notes)
+        return `Passed on to the running task; it reads this before its next step.${earlier.length ? ` It already had ${earlier.length} earlier addition${earlier.length === 1 ? '' : 's'} from them; pass on only what is new, once.` : ''} ${stands}${await thumbsUp(undefined, '✅')}`
       },
     },
     {
@@ -305,7 +315,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const all = await tasks.recent(user.id, 15)
-        return all.length ? all.map((t) => `${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for ${t.waitingFor})` : ''}${t.result ? `: ${t.result.slice(0, 200)}` : ['running', 'waiting_on_user'].includes(t.status) ? `; ${progressOf(t.notes)}` : ''}`).join('\n') : 'No tasks.'
+        return all.length ? all.map((t) => `${t.id}: "${t.title}" — ${t.status}${t.waitingFor ? ` (waiting for ${t.waitingFor})` : ''}${t.result ? `: ${t.result.slice(0, 200)}` : ['running', 'waiting_on_user'].includes(t.status) ? `; ${progressOf(t.notes, t.progressAt)}` : ''}`).join('\n') : 'No tasks.'
       },
     },
     {

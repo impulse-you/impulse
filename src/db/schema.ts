@@ -100,6 +100,8 @@ export const tasks = pgTable("tasks", {
 	result: text(),
 	waitingFor: text("waiting_for"),
 	nudgedAt: timestamp("nudged_at", { precision: 3, mode: 'date' }),
+	// When the task itself last wrote a progress note (what the person added does not count).
+	progressAt: timestamp("progress_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
 	instructions: text(),
