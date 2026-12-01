@@ -19,7 +19,7 @@ import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from 
 import { handleInbound, keepAttachments } from './gateway/inbound.ts'
 import type { Inbound } from './gateway/types.ts'
 import { events, identities, messages, users, type User } from './db/repo.ts'
-import { AuthError, normalisePhone, saveProfile, sendCode, sessionUser, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
+import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages } from './pages/pages.ts'
 import { getObject } from './storage/r2.ts'
 import { verifyMedia } from './storage/media.ts'
@@ -57,6 +57,12 @@ function send(res: ServerResponse, status: number, body: string | Uint8Array, ty
 const COOKIE = 'imp_s'
 function cookies(req: IncomingMessage): Record<string, string> {
   return Object.fromEntries((req.headers.cookie ?? '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2).map(([k, v]) => [k!, decodeURIComponent(v!)]))
+}
+/** Who is signed in. A sign-in just renewed by use gets its cookie renewed too, on whatever this response is. */
+async function signedIn(res: ServerResponse, token: string | undefined) {
+  const s = await session(token)
+  if (s?.renewed && token) res.setHeader('set-cookie', sessionCookie(token, SESSION_TTL_S))
+  return s?.user
 }
 function sessionCookie(token: string, maxAgeS: number) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`
@@ -211,7 +217,7 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
   })
   await codeEnteredBy(from, device?.id)
   if (r.isNew) await newAccountCounted(from, device?.id)
-  json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, 30 * 24 * 3600) })
+  json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, SESSION_TTL_S) })
 })
 
 route('POST', '/api/auth/signout', async (_req, res, ctx) => {
@@ -420,7 +426,7 @@ async function servePage(res: ServerResponse, url: URL, token: string | undefine
   if (!isPage(url.pathname)) return send(res, 404, html, type, { 'cache-control': 'no-cache' })
   // If the database cannot be asked, the plain page still goes out and the app asks for itself.
   let known = true
-  const user = token ? await sessionUser(token).catch(() => void (known = false)) : undefined
+  const user = token ? await signedIn(res, token).catch(() => void (known = false)) : undefined
   // When the database could not be asked, nobody is sent anywhere: the plain page goes out and the app asks.
   const to = known ? pageRedirect(url, user) : undefined
   if (to) return void res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end()
@@ -535,7 +541,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(`net:${clientAddress(req.headers, req.socket.remoteAddress)}`, 10)) {
         throw new AuthError('Too many requests. Please slow down.', 429)
       }
-      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await sessionUser(token)
+      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await signedIn(res, token)
       // Someone signed in is counted on their own; anyone else by their network address. Many people can share
       // one address (a campus, an office, a mobile carrier), and one busy person must not slow the rest of them.
       if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(ctx.user ? `user:${ctx.user.id}` : clientAddress(req.headers, req.socket.remoteAddress))) {

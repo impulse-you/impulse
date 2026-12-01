@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http'
 import { handle } from '../src/server.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
-import { sessionUser } from '../src/web/auth.ts'
+import { SESSION_TTL_S, sessionUser } from '../src/web/auth.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { forgetNumbers, numbers, patience, providers } from '../src/gateway/numbers.ts'
 import '../src/routes.ts'
@@ -249,4 +249,39 @@ test('every page says which build it is, and the server says which is current, s
   assert.equal(r.status, 200)
   assert.equal(r.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await r.json(), { build: signedOut })
+})
+
+test('a sign-in in use never lapses: each day it is used, it runs for another 400 days, cookie and all', opts, async () => {
+  const { u, cookie } = await person()
+  const token = cookie.slice('imp_s='.length)
+  const ends = async () => new Date((await q<{ e: Date }>(`SELECT expires_at AS e FROM sessions WHERE id = $1`, [hashToken(token)]))[0]!.e).getTime()
+  const days = (ms: number) => Math.round((ms - Date.now()) / 86_400_000)
+  assert.equal(days(await ends()), 1, 'this sign-in had a day left')
+  // Used: pushed back to 400 days, and the browser is told to keep the cookie as long.
+  const r = await get('/api/me', cookie)
+  assert.equal(r.status, 200)
+  assert.equal(days(await ends()), 400)
+  assert.match(r.headers.get('set-cookie') ?? '', new RegExp(`^imp_s=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_S}$`))
+  assert.equal(SESSION_TTL_S, 400 * 24 * 3600)
+  // Used again the same day: nothing written, no new cookie.
+  const before = await ends()
+  const again = await get('/api/me', cookie)
+  assert.equal(again.headers.get('set-cookie'), null)
+  assert.equal(await ends(), before)
+  // Opening a page renews it too, the same way.
+  await q(`UPDATE sessions SET expires_at = now() + interval '3 days' WHERE id = $1`, [hashToken(token)])
+  const page = await get('/settings', cookie)
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('set-cookie') ?? '', /Max-Age=34560000$/)
+  assert.equal(days(await ends()), 400)
+  // Signing out still ends it, renewal or not.
+  await q(`UPDATE sessions SET expires_at = now() + interval '3 days' WHERE id = $1`, [hashToken(token)])
+  const out = await fetch(base + '/api/auth/signout', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  assert.match(out.headers.get('set-cookie') ?? '', /^imp_s=; .*Max-Age=0$/)
+  assert.equal(await sessionUser(token), undefined)
+  // One that has already lapsed is not brought back.
+  const other = await person({ phone: '+12025550712' })
+  await q(`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, [other.u.id])
+  assert.equal((await get('/api/me', other.cookie)).status, 401)
+  void u
 })

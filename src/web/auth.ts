@@ -15,7 +15,15 @@ import { hashToken, newCode, newMailbox, newToken } from './tokens.ts'
 
 export const CODE_TTL_MS = 10 * 60_000
 export const RESEND_AFTER_MS = 30_000
-export const SESSION_TTL_MS = 30 * 24 * 3600_000
+/**
+ * How long a sign-in lasts: 400 days, the longest a browser keeps a cookie (Chrome's ceiling), and renewed by
+ * use (see sessionUser), so someone who opens Impulse at least once in that time is never signed out. The
+ * owner asked for sign-ins that do not lapse (2026-12-01); before, it was a fixed 30 days from signing in.
+ */
+export const SESSION_TTL_MS = 400 * 24 * 3600_000
+export const SESSION_TTL_S = SESSION_TTL_MS / 1000
+/** A sign-in in use is renewed at most this often, so a busy person does not write to the database on every request. */
+export const RENEW_EVERY_MS = 24 * 3600_000
 const MAX_ATTEMPTS = 5
 
 export class AuthError extends Error {
@@ -142,10 +150,22 @@ export async function useInvite(code: string): Promise<{ ownerId: string | null 
 }
 
 export async function sessionUser(token: string | undefined): Promise<User | undefined> {
+  return (await session(token))?.user
+}
+
+/**
+ * Who is signed in with this token, and whether the sign-in was just renewed (then the browser's cookie is
+ * renewed too, by the caller). Renewal pushes the end back to SESSION_TTL_MS from now, at most once a day.
+ */
+export async function session(token: string | undefined, now = new Date()): Promise<{ user: User; renewed: boolean } | undefined> {
   if (!token) return undefined
+  const id = hashToken(token)
   // One query, not two: this runs before every signed-in request.
-  const [s] = await orm().select({ user: usersTable }).from(sessions).innerJoin(usersTable, eq(usersTable.id, sessions.userId)).where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
-  return s?.user as User | undefined
+  const [s] = await orm().select({ user: usersTable, expiresAt: sessions.expiresAt }).from(sessions).innerJoin(usersTable, eq(usersTable.id, sessions.userId)).where(and(eq(sessions.id, id), gt(sessions.expiresAt, now)))
+  if (!s) return undefined
+  const renewed = s.expiresAt.getTime() < now.getTime() + SESSION_TTL_MS - RENEW_EVERY_MS
+  if (renewed) await orm().update(sessions).set({ expiresAt: new Date(now.getTime() + SESSION_TTL_MS) }).where(eq(sessions.id, id))
+  return { user: s.user as User, renewed }
 }
 
 export async function signOut(token: string) {

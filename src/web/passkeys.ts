@@ -9,7 +9,7 @@ import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { passkeyChallenges, passkeys, sessions } from '../db/schema.ts'
 import { users } from '../db/repo.ts'
-import { AuthError, SESSION_TTL_MS } from './auth.ts'
+import { AuthError, SESSION_TTL_MS, SESSION_TTL_S } from './auth.ts'
 import { hashToken, newToken } from './tokens.ts'
 
 export const PASSKEY_AFTER_MS = Number(process.env.IMPULSE_PASSKEY_AFTER_MS ?? 3 * 86400_000)
@@ -120,5 +120,5 @@ route('POST', '/api/auth/passkey/verify', async (_req, res, ctx) => {
   if (!user || user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
   const token = newToken(32)
   await orm().insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) })
-  json(res, 200, { ok: true, needsProfile: !user.name || !user.email }, { 'set-cookie': `imp_s=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 24 * 3600}` })
+  json(res, 200, { ok: true, needsProfile: !user.name || !user.email }, { 'set-cookie': `imp_s=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_S}` })
 })
