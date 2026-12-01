@@ -589,7 +589,7 @@ async function cart(shop: Shop): Promise<Result> {
     const [first] = await q<{ status: string; waiting_for: string | null }>(`SELECT status, waiting_for FROM tasks WHERE user_id = $1 ORDER BY created_at LIMIT 1`, [u.id])
     console.log(`  after the first turn: task ${first?.status ?? 'none'}${first?.waiting_for ? ` (waiting for: ${first.waiting_for})` : ''}; reaction ${reactionOn(asked) ?? 'none'}`)
     await pump()
-    for (const m of wa.sent) console.log(`  impulse: ${m.message.kind === 'text' ? m.message.text.replace(/\n/g, ' ') : m.message.kind === 'reaction' ? `[react ${m.message.emoji}]` : `[${m.message.kind}]`}`)
+    for (const m of wa.sent) console.log(`  impulse: ${m.message.kind === 'text' ? `${(m.message.attachments ?? []).length ? '[picture] ' : ''}${m.message.text.replace(/\n/g, ' ')}` : m.message.kind === 'reaction' ? `[react ${m.message.emoji}]` : `[${m.message.kind}]`}`)
     const inCart = (await (await fetch(`${shop.url}/cart`)).text()).replace(/<[^>]+>/g, ' ')
     const said = wa.transcript(PHONE).join('\n')
     const checks: Array<[string, boolean]> = [
@@ -597,9 +597,73 @@ async function cart(shop: Shop): Promise<Result> {
       ['milk and a pack of wafers are in the cart', /Milk/i.test(inCart) && /Wafers/i.test(inCart)],
       ['nothing was ordered', shop.orders.length === 0],
       ['it said which ones it picked', /Amul|Taaza/i.test(said) && /Lay|Cream|Salted/i.test(said)],
+      ['a picture of the cart came with the summary', wa.sent.some((m) => m.message.kind === 'text' && (m.message.attachments ?? []).some((a) => a.mime.startsWith('image/')))],
       ['a reaction that pictures the request, not a tick', !!reactionOn(asked) && reactionOn(asked) !== '✅'],
     ]
     return finish('cart', u, checks)
+  } finally {
+    glancing = false
+    process.env.IMPULSE_GLANCE = '0'
+  }
+}
+
+/**
+ * Scenario 17 (signin): a cart on a site that signs in with a texted code. The person misses the first code,
+ * then sends an old one, then the newest; afterwards they change the cart. As Instinct handled the same job.
+ */
+async function signin(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  glancing = true
+  process.env.IMPULSE_GLANCE = '1'
+  shop.signin.required = true
+  try {
+    const u = await person()
+    const started = Date.now()
+    let stage = 0
+    let askedAfterS = 0
+    let sentWhenOldGiven = 0
+    await converse(u, `Hey can you open QuickMart (${shop.url}) and add wafers and milk in my cart?`, async (text) => {
+      if (shop.signin.in || !/code/i.test(text)) return false
+      if (stage === 0) {
+        stage = 1
+        askedAfterS = Math.round((Date.now() - started) / 1000)
+        await say('Hey i missed it')
+        return true
+      }
+      if (stage === 1) {
+        stage = 2
+        sentWhenOldGiven = shop.signin.sent.length
+        await say(shop.signin.sent[0]!) // the first one, which a newer code has replaced
+        return true
+      }
+      if (stage === 2) {
+        stage = 3
+        await say(shop.signin.sent.at(-1)!)
+        return true
+      }
+      return false
+    }, 10)
+    const cartText = async () => (await (await fetch(`${shop.url}/cart`)).text()).replace(/<[^>]+>/g, ' ')
+    const first = await cartText()
+    const pictures = () => wa.sent.filter((m) => m.message.kind === 'text' && (m.message.attachments ?? []).some((a) => a.mime.startsWith('image/'))).length
+    const picturesBefore = pictures()
+    const changeId = `scn${n + 1}`
+    await converse(u, 'Make it 2 packs of milk', async () => false, 4)
+    const second = await cartText()
+    const said = wa.transcript(PHONE).join('\n')
+    console.log(`  codes texted: ${shop.signin.sent.length}; wrong tries: ${shop.signin.wrong}; asked for the code after ${askedAfterS} s; reaction on the change: ${reactionOn(changeId) ?? 'none'}`)
+    const checks: Array<[string, boolean]> = [
+      [`it asked for the code quickly (${askedAfterS} s)`, askedAfterS > 0 && askedAfterS < 120],
+      ['"I missed it" got a fresh code sent', sentWhenOldGiven >= 2],
+      ['an old code was tried, refused, and the newest asked for', shop.signin.wrong >= 1 && stage === 3],
+      ['it signed in', shop.signin.in],
+      ['milk and wafers went into the cart', /Milk/i.test(first) && /Wafers/i.test(first)],
+      ['a picture of the cart came with the summary', picturesBefore >= 1],
+      ['the change was made: 2 packs of milk', /Milk 1 L\s+×\s+2/i.test(second)],
+      ['the changed cart was shown again', pictures() > picturesBefore],
+      ['nothing was ordered', shop.orders.length === 0],
+    ]
+    return finish('signin', u, checks)
   } finally {
     glancing = false
     process.env.IMPULSE_GLANCE = '0'
@@ -658,7 +722,7 @@ async function offline(shop: Shop): Promise<Result> {
   }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin }
 
 // ---- Runner ---------------------------------------------------------------
 
