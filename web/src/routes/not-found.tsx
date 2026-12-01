@@ -6,7 +6,7 @@ import { useTitle } from '@/lib/page'
 export function NotFound() {
   useTitle('Page not found')
   return (
-    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-[12vh] text-center sm:pb-10">
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[max(12vh,env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))] text-center">
       <header className="mb-12">
         <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-lg">
           <Logo className="h-10" />
