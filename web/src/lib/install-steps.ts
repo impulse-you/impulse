@@ -1,20 +1,23 @@
-// The steps of adding Impulse to the home screen on an iPhone or iPad, for each browser there (Android
-// installs it in one tap and needs none): what to tap, in words, and which drawing
-// goes with it (components/install-guide.tsx draws them).
+// Adding Impulse to the home screen on an iPhone or iPad (Android installs it in one tap and needs none of this):
+// a real screen recording of it being done, and the same steps in words for the person's own browser.
 import type { Browser } from './install.ts'
 
-export type Scene = 'safari' | 'safari26' | 'safari26-menu' | 'chrome' | 'other' | 'sheet' | 'confirm' | 'confirm26' | 'home'
+/**
+ * The recording: the owner's own iPhone (Safari, December 2026), trimmed, with everything personal blurred
+ * (contact details, the people in the share sheet, the other apps on the Home Screen).
+ */
+export const DEMO = { video: '/install/iphone.mp4', poster: '/install/iphone.jpg', width: 590, height: 1278 } as const
+
 export interface GuideStep {
-  scene: Scene
   /** The step in words. */
   text: string
   /** The part of it to show strongly (the thing to tap). */
   strong?: string
 }
 
-const DONE: GuideStep = { scene: 'home', text: 'Impulse is on your Home Screen. Open it from there.' }
-const SHEET: GuideStep = { scene: 'sheet', text: 'Scroll down the list and tap Add to Home Screen.', strong: 'Add to Home Screen' }
-const ADD: GuideStep = { scene: 'confirm', text: 'Tap Add, at the top right.', strong: 'Add' }
+const DONE: GuideStep = { text: 'Impulse is on your Home Screen. Open it from there.' }
+const SHEET: GuideStep = { text: 'Scroll down the list and tap Add to Home Screen.', strong: 'Add to Home Screen' }
+const ADD: GuideStep = { text: 'Tap Add, at the top right.', strong: 'Add' }
 
 export function stepsFor(b: Browser): GuideStep[] {
   switch (b) {
@@ -22,23 +25,22 @@ export function stepsFor(b: Browser): GuideStep[] {
       return [
         // The owner's iPhone, December 2026: the button is three lines inside the address bar itself (earlier
         // releases of this Safari had three dots beside the bar instead; both open the same menu).
-        { scene: 'safari26', text: 'Tap the menu button (three lines) in the address bar.', strong: 'menu button' },
-        { scene: 'safari26-menu', text: 'Tap Share.', strong: 'Share' },
-        SHEET,
-        { scene: 'confirm26', text: 'Leave "Open as Web App" on, and tap Add.', strong: 'Add' },
+        { text: 'Tap the menu button (three lines) in the address bar.', strong: 'menu button' },
+        { text: 'Tap Share.', strong: 'Share' },
+        { text: 'Tap View More, then scroll down and tap Add to Home Screen.', strong: 'Add to Home Screen' },
+        { text: 'Leave "Open as Web App" on, and tap Add.', strong: 'Add' },
         DONE,
       ]
     case 'safari':
-      return [{ scene: 'safari', text: 'Tap Share, in the middle of the bar at the bottom.', strong: 'Share' }, SHEET, ADD, DONE]
+      return [{ text: 'Tap Share, in the middle of the bar at the bottom.', strong: 'Share' }, SHEET, ADD, DONE]
     case 'chrome-ios':
-      return [{ scene: 'chrome', text: 'Tap Share, at the end of the address bar.', strong: 'Share' }, SHEET, ADD, DONE]
+      return [{ text: 'Tap Share, at the end of the address bar.', strong: 'Share' }, SHEET, ADD, DONE]
     case 'other-ios':
-      return [{ scene: 'other', text: "Open your browser's menu and tap Share.", strong: 'Share' }, SHEET, ADD, DONE]
+      return [{ text: "Open your browser's menu and tap Share.", strong: 'Share' }, SHEET, ADD, DONE]
   }
 }
 
-/** Which way a finger's drag turns the demo: 1 for the next step, -1 for the one before, 0 for neither (too short, or mostly up and down). */
-export function swipeTurn(dx: number, dy: number): -1 | 0 | 1 {
-  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0
-  return dx < 0 ? 1 : -1
+/** Said under the recording when the person's browser is not the one it was made in. */
+export function demoNote(b: Browser): string | undefined {
+  return b === 'safari26' ? undefined : 'The video shows Safari on a newer iPhone. Yours starts a little differently: follow the steps below.'
 }

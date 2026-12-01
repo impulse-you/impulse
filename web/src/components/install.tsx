@@ -1,7 +1,7 @@
 // "Add to Home Screen": the option in Settings (first until Impulse is installed once, last after), and what
 // tapping Install does.
 // Android installs the app in one tap, through the browser's own dialog, and a toast says it is done. An iPhone
-// or iPad has no such dialog, so it is shown a guided demo of doing it by hand (install-guide.tsx).
+// or iPad has no such dialog, so it is shown a real recording of doing it by hand (install-guide.tsx).
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Smartphone } from 'lucide-react'
@@ -11,7 +11,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { askToInstall, browser, noDialogNote, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
-import { InstallGuide, stepsFor } from '@/components/install-guide'
+import { InstallGuide, demoNote, stepsFor } from '@/components/install-guide'
 
 /** The option itself. Settings decides where it sits. */
 export function AddToHomeScreen() {
@@ -51,7 +51,7 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   return (
     <Dialog open={how} onOpenChange={setHow}>
       <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
-        <InstallGuide steps={stepsFor(browser())} />
+        <InstallGuide steps={stepsFor(browser())} note={demoNote(browser())} />
       </DialogContent>
     </Dialog>
   )
