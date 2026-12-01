@@ -616,13 +616,21 @@ async function signin(shop: Shop): Promise<Result> {
   glancing = true
   process.env.IMPULSE_GLANCE = '1'
   shop.signin.required = true
+  shop.place.required = true // and, as on quick-delivery sites, nothing shows until a delivery place is chosen
   try {
     const u = await person()
     const started = Date.now()
     let stage = 0
+    let askedWhichPlace = false
     let askedAfterS = 0
     let sentWhenOldGiven = 0
     await converse(u, `Hey can you open QuickMart (${shop.url}) and add wafers and milk in my cart?`, async (text) => {
+      // Signed in, with two saved addresses on the account: it should ask which, naming them.
+      if (shop.signin.in && !shop.place.chosen && /home|office|hill road|bkc/i.test(text) && /\?/.test(text)) {
+        askedWhichPlace = /home/i.test(text) && /office/i.test(text)
+        await say('Home')
+        return true
+      }
       if (shop.signin.in || !/code/i.test(text)) return false
       if (stage === 0) {
         stage = 1
@@ -657,6 +665,8 @@ async function signin(shop: Shop): Promise<Result> {
       ['"I missed it" got a fresh code sent', sentWhenOldGiven >= 2],
       ['an old code was tried, refused, and the newest asked for', shop.signin.wrong >= 1 && stage === 3],
       ['it signed in', shop.signin.in],
+      ['with two saved addresses it asked which, naming both', askedWhichPlace],
+      ['delivery set to the saved address they chose, never the browser\'s own location', shop.place.chosen === 'Home'],
       ['milk and wafers went into the cart', /Milk/i.test(first) && /Wafers/i.test(first)],
       ['a picture of the cart came with the summary', picturesBefore >= 1],
       ['the change was made: 2 packs of milk', /Milk 1 L\s+×\s+2/i.test(second)],
