@@ -10,11 +10,11 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
-import { CameraGlyph } from '@/components/chat/wa-icons'
+import { CameraGlyph, MaterialAttach, MaterialCamera } from '@/components/chat/wa-icons'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
@@ -355,11 +355,11 @@ export function Composer(p: {
                 className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-3 text-[16px] leading-6 outline-none placeholder:text-[var(--wa-meta)] sm:text-[15px]"
               />
               <button type="button" onClick={toggleAttach} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                {attach && coarse ? <Keyboard className="size-6" /> : <Paperclip className="size-[22px] -rotate-45" />}
+                {attach && coarse ? <Keyboard className="size-6" /> : <MaterialAttach className="size-6" />}
               </button>
               {text.trim() ? null : (
                 <button type="button" onClick={() => pick(camera.current)} className="-ml-2 flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Camera">
-                  <Camera className="size-6" />
+                  <MaterialCamera className="size-6" />
                 </button>
               )}
             </div>
