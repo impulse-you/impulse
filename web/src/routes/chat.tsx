@@ -91,7 +91,24 @@ export function Conversation({ thread }: { thread: string }) {
   const born = useRef<Set<string> | undefined>(undefined)
   const tail = useRef<Set<string>>(new Set())
   const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id)
-  const [reply, setReply] = useState<ReplyTo>()
+  // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
+  const REPLY_KEY = `impulse:chat-reply:${thread}`
+  const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(`impulse:chat-reply:${thread}`) ?? 'null') ?? undefined
+    } catch {
+      return undefined
+    }
+  })
+  const setReply = (r: ReplyTo | undefined) => {
+    setReplyState(r)
+    try {
+      if (r) sessionStorage.setItem(REPLY_KEY, JSON.stringify(r))
+      else sessionStorage.removeItem(REPLY_KEY)
+    } catch {
+      /* kept for this visit only */
+    }
+  }
   const [action, setAction] = useState<MenuTarget>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
@@ -265,9 +282,18 @@ export function Conversation({ thread }: { thread: string }) {
     if (m) jump(m.id)
   }, [findAt, matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
+  // (so nothing unread is skipped), then to the newest message (Signal's rule).
   const toBottom = () => {
     const s = scroller.current
-    if (s) s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
+    if (!s) return
+    const line = firstUnread ? document.getElementById(`unread-${thread}`) : null
+    if (line) {
+      const box = s.getBoundingClientRect()
+      const at = line.getBoundingClientRect().top - box.top
+      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior: 'smooth' })
+    }
+    s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
     setNewCount(0)
   }
 
@@ -572,7 +598,8 @@ export function Conversation({ thread }: { thread: string }) {
           </section>
         ))}
         {chat.busy ? (
-          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing">
+          // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
+          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'wa-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
             <div className="relative rounded-lg rounded-tl-none bg-[var(--wa-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
               <span className="flex gap-1">
                 {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}

@@ -86,6 +86,9 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
     a.currentTime = Math.max(0, Math.min(len, fraction * len))
     setAt(a.currentTime)
   }
+  const dragged = useRef<{ x: number; moved: boolean } | undefined>(undefined)
+  /** Where a touch on the shape lands; the first few percent mean the very start (Signal's rule). */
+  const spot = (f: number) => (f < 0.04 ? 0 : f)
   const nextRate = () => {
     const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1
     setRate(r)
@@ -111,13 +114,21 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
           className="relative flex h-7 cursor-pointer touch-none items-center gap-[2px]"
           onPointerDown={(e) => {
             const box = e.currentTarget.getBoundingClientRect()
-            seek((e.clientX - box.left) / box.width)
+            dragged.current = { x: e.clientX, moved: false }
+            seek(spot((e.clientX - box.left) / box.width))
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
             const box = e.currentTarget.getBoundingClientRect()
-            seek((e.clientX - box.left) / box.width)
+            if (dragged.current && Math.abs(e.clientX - dragged.current.x) > 4) dragged.current.moved = true
+            seek(spot((e.clientX - box.left) / box.width))
+          }}
+          onPointerUp={() => {
+            // A tap on the shape (not a drag along it) also plays from there, as Signal does.
+            const d = dragged.current
+            dragged.current = undefined
+            if (d && !d.moved && ref.current?.paused) toggle()
           }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight') seek((at + 5) / (len || 1))
@@ -183,6 +194,17 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
 
   useEffect(() => onState(phase !== 'idle'), [phase, onState])
+  // The app going to the background mid-recording: kept, paused, for when the person is back.
+  useEffect(() => {
+    const away = () => {
+      if (document.visibilityState !== 'hidden' || !rec.current || phaseRef.current === 'idle') return
+      origin.current = undefined
+      setPhase('locked')
+      pause()
+    }
+    document.addEventListener('visibilitychange', away)
+    return () => document.removeEventListener('visibilitychange', away)
+  }, [])
   useEffect(() => () => stop(true), [])
 
   async function start(): Promise<boolean> {
@@ -384,7 +406,14 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             if (Date.now() - o.t < 350) setPhase('locked')
             else stop(false)
           }}
-          onPointerCancel={() => (origin.current = undefined, stop(true))}
+          // The phone took the touch away (a call, the app switched away): what was recorded is kept, paused, to
+          // send or delete, as Signal keeps an interrupted recording as a draft.
+          onPointerCancel={() => {
+            origin.current = undefined
+            if (phaseRef.current !== 'holding') return
+            if (rec.current) (setPhase('locked'), pause())
+            else stop(true)
+          }}
         >
           {phase === 'holding' ? (
             <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-white p-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>

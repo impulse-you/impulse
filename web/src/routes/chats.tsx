@@ -41,6 +41,7 @@ export function ChatList({ active }: { active?: string }) {
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all')
   const [archived, setArchived] = useState(false)
   const [held, setHeld] = useState<ChatRow>()
+  const [leaving, setLeaving] = useState<ChatRow>()
   const [starred, setStarred] = useState(false)
   const [q, setQ] = useState('')
   const [searching, setSearching] = useState(false)
@@ -222,16 +223,35 @@ export function ChatList({ active }: { active?: string }) {
               onClick={() => {
                 const g = held
                 setHeld(undefined)
-                if (!window.confirm(`Exit "${g.name}"? You stop getting its messages, and the others see that you left.`)) return
-                void api('/chat/leave', { thread: g.id })
-                  .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
-                  .catch(() => toast('That did not work. Try again.', 'bad'))
+                setLeaving(g)
               }}
               className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] text-[#ea0038] active:bg-black/5"
             >
               <LogOut className="size-5" aria-hidden /> Exit group
             </button>
           ) : null}
+        </Sheet>
+      ) : null}
+      {leaving ? (
+        // The same question the info screen asks.
+        <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <button
+            type="button"
+            onClick={() => {
+              const g = leaving
+              setLeaving(undefined)
+              void api('/chat/leave', { thread: g.id })
+                .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+                .catch(() => toast('That did not work. Try again.', 'bad'))
+            }}
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5"
+          >
+            Exit group
+          </button>
+          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+            Cancel
+          </button>
         </Sheet>
       ) : null}
       {starred ? <StarredPanel onClose={() => setStarred(false)} /> : null}

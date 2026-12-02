@@ -101,7 +101,11 @@ export function Composer(p: {
     // On an iPhone the keyboard decides on a capital when the cursor arrives in a field, and emptying the field
     // does not ask it again: the next message would start in lower case. Stepping to a hidden field and straight
     // back, inside this same tap, asks it again while the keyboard stays where it is.
-    if (isIos() && field.current && document.activeElement === field.current) capitalStep().focus({ preventScroll: true })
+    if (isIos() && field.current && document.activeElement === field.current) {
+      // Emptied in the page now (React's own update comes after this tap), so the keyboard sees an empty field.
+      field.current.value = ''
+      capitalStep().focus({ preventScroll: true })
+    }
     field.current?.focus({ preventScroll: true })
   }
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
