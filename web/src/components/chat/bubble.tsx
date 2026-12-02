@@ -213,6 +213,8 @@ export interface BubbleProps {
   status?: Status
   find?: string
   group?: boolean
+  /** The chat it is in (`impulse` or a group's id), for the voice player. */
+  thread?: string
   names: (from: string) => string
   onOpenMedia: (f: ChatFile) => void
   onJump: (id: string) => void
@@ -298,7 +300,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[min(18rem,72vw)]">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
-        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-black/5 pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
         {row}
       </div>
@@ -360,7 +362,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('flex items-center gap-2 px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
+    <div className={cn('flex items-center gap-2 px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-[26px]' : '')}>
       <div data-bubble className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
@@ -377,7 +379,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </button>
         ) : null}
         {reactions.length ? (
-          <span className={cn('absolute -bottom-4 flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-white px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+          <span className={cn('absolute -bottom-[22px] z-[1] flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-white px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
             {reactions.map((r, i) => <span key={i}>{r.emoji}</span>)}
           </span>
         ) : null}

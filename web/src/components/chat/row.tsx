@@ -8,7 +8,7 @@ import { Link } from '@tanstack/react-router'
 import { Archive, ArchiveRestore, BellOff, Bell, Camera, CheckCheck, FileText, LogOut, MailOpen, MapPin, MessageSquareDot, Mic, Pin, PinOff, Users, Video, VolumeX } from 'lucide-react'
 import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
-import { tick } from '@/lib/haptics'
+import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 
 export interface ChatRow {
@@ -106,7 +106,7 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
       {list.map((a) => {
         const A = ACTION[a]
         return (
-          <button key={a} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-1 text-[12px] font-medium text-white', A.bg)} style={{ width: W }}>
+          <button key={a} ref={hapticTap} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-1 text-[12px] font-medium text-white', A.bg)} style={{ width: W }}>
             <A.icon className="size-[22px]" aria-hidden />
             {A.label}
           </button>
@@ -131,7 +131,7 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
     <li data-id={c.id} className="relative overflow-hidden bg-white">
       {side(acts.right, false)}
       {side(acts.left, true)}
-      <div ref={face} className="wa-row relative touch-pan-y bg-white" {...longPress(() => (tick(12), onHold()))}>
+      <div ref={face} className="wa-row relative touch-pan-y bg-white" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
         <Link
           to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
           params={c.id === 'impulse' ? undefined : { id: c.id }}

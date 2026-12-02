@@ -155,7 +155,7 @@ export function rubber(v: number, min: number, max: number): number {
 }
 
 /** A press held still: fires after `ms`, unless the finger moves or lifts first. Returns the handlers to spread on the element. */
-export function longPress(fire: (el: HTMLElement) => void, ms = 450) {
+export function longPress(fire: (el: HTMLElement, at: { x: number; y: number }) => void, ms = 450) {
   let timer: number | undefined
   let at = { x: 0, y: 0 }
   const clear = () => {
@@ -167,6 +167,8 @@ export function longPress(fire: (el: HTMLElement) => void, ms = 450) {
   // tap would fall on that. So the click that follows the lift is swallowed, wherever it lands.
   const held = (el: HTMLElement) => {
     const swallow = (ev: Event) => {
+      // The see-through switch put under the finger for the lift's tick (lib/haptics.ts) must get its tap.
+      if ((ev.target as Element | null)?.closest?.('[data-haptic-lift]')) return
       ev.preventDefault()
       ev.stopPropagation()
     }
@@ -176,7 +178,7 @@ export function longPress(fire: (el: HTMLElement) => void, ms = 450) {
       window.setTimeout(() => window.removeEventListener('click', swallow, true), 400)
     }
     for (const n of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) window.addEventListener(n, lifted, true)
-    fire(el)
+    fire(el, at)
   }
   return {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
@@ -194,7 +196,7 @@ export function longPress(fire: (el: HTMLElement) => void, ms = 450) {
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
       e.preventDefault()
       clear()
-      fire(e.currentTarget)
+      fire(e.currentTarget, { x: e.clientX, y: e.clientY })
     },
   }
 }

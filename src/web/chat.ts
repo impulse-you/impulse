@@ -169,7 +169,7 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
   const inSpan = (col: typeof t.messages.createdAt | typeof t.calls.startedAt) => and(from ? gte(col, from) : undefined, o.before ? lt(col, o.before) : undefined)
   const ids = rows.map((r) => r.providerId).filter((p): p is string => !!p)
   const [reactions, calls] = await Promise.all([
-    // Reactions on these messages, and reactions stored before their target was kept (shown as a line).
+    // Reactions on these messages, and reactions stored without their target (put on the message they answered).
     orm().select().from(t.messages).where(and(scope, eq(t.messages.kind, 'reaction'),
       sql`(${t.messages.meta}->>'target' in (${ids.length ? sql.join(ids.map((i) => sql`${i}`), sql`, `) : sql`NULL`}) or (${t.messages.meta}->>'target' is null and ${inSpan(t.messages.createdAt) ?? sql`true`}))`)).orderBy(asc(t.messages.createdAt)) as Promise<Row[]>,
     o.group ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose }).from(t.calls)
@@ -197,7 +197,20 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     }
     items.push(item)
   }
-  for (const x of reactions) if (!(x.meta as Record<string, unknown> | null)?.target) items.push(itemOf(x, viewer))
+  // A reaction stored without the message it was on (some come that way from WhatsApp) is never a line of its
+  // own, which WhatsApp never shows: it goes on the message it answered, the latest one from the other side
+  // sent before it.
+  for (const x of reactions) {
+    if ((x.meta as Record<string, unknown> | null)?.target) continue
+    const who = itemOf(x, viewer).from
+    const at = x.createdAt.toISOString()
+    const on = [...items].reverse().find((i) => i.at <= at && i.from !== who && i.kind !== 'note' && i.kind !== 'call')
+    // A placement worked out this way never replaces a reaction known to be on that message.
+    if (!on || on.reactions?.some((r) => r.from === who)) continue
+    const others = on.reactions ?? []
+    on.reactions = x.body ? [...others, { emoji: x.body, from: who }] : others
+    if (!on.reactions.length) delete on.reactions
+  }
   // What this person deleted from their own view is left out; what they starred is marked.
   const mine = await messageStates(userId, items.map((i) => i.id))
   const kept = items.filter((i) => !mine.get(i.id)?.hidden)
@@ -347,7 +360,7 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown }
+  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
   const text = typeof b.text === 'string' ? b.text.trim().slice(0, 4000) : ''
@@ -376,6 +389,8 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
       : { ...base, kind: 'text', text, ...(files.length ? { attachments: files as Attachment[] } : {}), ...(replyTo ? { replyTo } : {}) }
   await markSeen(u.id, new Date())
   const r = await handleInbound(e)
+  // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
+  if (b.noCard === true && text) await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, base.id))
   if (g && r.action === 'group') await alertGroup(g, u.id, voice ? 'Voice note' : location ? 'Location' : text || (files.length > 1 ? `${files.length} files` : /^image\//.test(files[0]?.mime ?? '') ? 'Photo' : 'File'))
   json(res, 200, { ok: true, action: r.action })
 })

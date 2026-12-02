@@ -19,7 +19,9 @@ import { checkAddress, privateAddress, readTags, setResolver } from '../src/web/
 import { ulawToPcm } from '../src/voice/gemini.ts'
 import { claimCall } from '../src/voice/calls.ts'
 import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
-import { bigEmoji, callLabel, linkify, merge, placeAll, styled, type ChatItem } from '../web/src/lib/chat.ts'
+import { bigEmoji, callLabel, linkify, merge, placeAll, styled, typedLink, type ChatItem } from '../web/src/lib/chat.ts'
+import { nextAfter, setOrder } from '../web/src/lib/voice-player.ts'
+import { shapeOf } from '../web/src/lib/real-shape.ts'
 import { canChat } from '../web/src/lib/install.ts'
 import { ARM, follow } from '../web/src/lib/swipe.ts'
 import { atEdge, axisOf, rubber } from '../web/src/lib/gesture.ts'
@@ -149,7 +151,8 @@ test('the chat holds the whole conversation, from every app, in time order, and 
   assert.equal(by('Hello! See https://example.com/menu').link, 'https://example.com/menu')
   assert.equal(by('from my iPhone').channel, 'messages')
   assert.equal(by('by text').channel, 'messages', 'iMessage, RCS and SMS are one label')
-  assert.ok(items.some((i) => i.kind === 'note' && /❤️/.test(i.text)), 'a reaction stored without its target is a line')
+  assert.ok(!items.some((i) => i.kind === 'note' && /reacted/.test(i.text)), 'a reaction stored without its target is never a line (WhatsApp shows none)')
+  assert.deepEqual(by('Hello! See https://example.com/menu').reactions, [{ emoji: '👍', from: 'me' }], 'nor does it replace a reaction known to be there')
   const email = items.find((i) => i.kind === 'email')!
   assert.equal(email.email!.subject, 'Flight')
   assert.equal(email.text, 'My flight is at 9.')
@@ -328,6 +331,17 @@ test('a shared location is stored and shown', opts, async () => {
 
 // ---- How a person keeps their chats and messages (issue #197) ------------------------------------------------
 
+test('a reaction stored without its message sits on the message it answered, never as a line', opts, async () => {
+  const { u, cookie } = await person()
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'in', body: 'please hurry', minutesAgo: 5 })
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'out', kind: 'reaction', body: '✅', minutesAgo: 4 })
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'out', body: 'On it.', minutesAgo: 3 })
+  const items = (await api('/api/chat', cookie)).data.items as ChatItem[]
+  assert.ok(!items.some((i) => i.kind === 'note' && /reacted/.test(i.text)), 'no "Impulse reacted" line')
+  assert.deepEqual(items.find((i) => i.text === 'please hurry')!.reactions, [{ emoji: '✅', from: 'impulse' }])
+  assert.equal(items.find((i) => i.text === 'On it.')!.reactions, undefined)
+})
+
 test('unread counts only what alerts in the app, a muted chat stays quiet, and reading clears it', opts, async () => {
   const { u, cookie } = await person()
   await identities.upsert(u.id, 'whatsapp', u.phone)
@@ -449,7 +463,7 @@ test('a group is made, joined by its link, written in, and alerts the members wh
 
 // ---- Link cards ---------------------------------------------------------------------------------------------
 
-test('a link card never reaches a private address, and is asked for by message, never by address', opts, async () => {
+test('a link card never reaches a private address, for a message or for a link being typed', opts, async () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '0.0.0.0']) assert.ok(privateAddress(ip), ip)
   for (const ip of ['8.8.8.8', '2606:4700::1111']) assert.ok(!privateAddress(ip), ip)
   setResolver(async (h) => (h === 'inside.example' ? ['10.0.0.5'] : ['93.184.216.34']))
@@ -468,6 +482,15 @@ test('a link card never reaches a private address, and is asked for by message, 
   assert.equal(r.data.preview, null, 'a private address gets no card')
   const [m] = await q<{ meta: { preview: string } }>(`SELECT meta FROM messages WHERE id = $1`, [id])
   assert.equal(m!.meta.preview, 'none', 'and is not tried again')
+  // A link being typed: signed-in people only, never a private address, a bad address refused.
+  assert.equal((await fetch(base + '/api/chat/card', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://public.example/x' }) })).status, 401)
+  assert.equal((await api('/api/chat/card', a.cookie, { url: 'no link here' })).status, 400)
+  assert.equal((await api('/api/chat/card', a.cookie, { url: `https://inside.example/${uuid()}` })).data.preview, null, 'a private address gets no card while typing either')
+  // ✕ over the card: the message is stored with none, and the card under it is never made.
+  const cid = uuid()
+  await api('/api/chat/send', a.cookie, { id: cid, text: 'look https://public.example/page', noCard: true })
+  const [sent] = await q<{ meta: { preview?: string } }>(`SELECT meta FROM messages WHERE provider_id = $1`, [`${a.u.id}:${cid}`])
+  assert.equal(sent!.meta.preview, 'none')
 })
 
 // ---- Calling Impulse from the app --------------------------------------------------------------------------
@@ -603,6 +626,28 @@ test('places around a point and a search near it come from the geocoder once, ar
     delete process.env.PHOTON_URL
     photon.close()
   }
+})
+
+test("a typed link, the voice notes that play on, and a note's real shape", () => {
+  // The card is asked for only once the link is complete: a space after it, or typing has paused.
+  assert.equal(typedLink('see https://bistro.example/menu', false), undefined)
+  assert.equal(typedLink('see https://bistro.example/menu ', false), 'https://bistro.example/menu')
+  assert.equal(typedLink('see https://bistro.example/menu.', true), 'https://bistro.example/menu')
+  assert.equal(typedLink('see https://localhost ', false), undefined, 'not a web address')
+  assert.equal(typedLink('no link', true), undefined)
+  // After a note ends, the next one plays only when it comes straight after it.
+  const n = (id: string) => ({ id, thread: 't', src: `/m/${id}.ogg`, from: 'Impulse' })
+  setOrder('t', [n('a'), n('b'), undefined, n('c')])
+  assert.equal(nextAfter(n('a'))?.id, 'b')
+  assert.equal(nextAfter(n('b'))?.src, '', 'a message between them ends the run')
+  assert.equal(nextAfter(n('c')), undefined)
+  // A note's shape from its sound: one bar per slice, the loudest full, none invisible.
+  const sound = new Float32Array(8000).map((_, i) => (i > 6000 ? 0.9 : 0.1))
+  const bars = shapeOf(sound, 40)
+  assert.equal(bars.length, 40)
+  assert.equal(Math.max(...bars), 100)
+  assert.ok(bars[0]! < 20 && Math.min(...bars) >= 8)
+  assert.deepEqual(shapeOf(new Float32Array(0)), [])
 })
 
 test('the arithmetic behind the map, the viewer, voice bars, pictures and touches', () => {

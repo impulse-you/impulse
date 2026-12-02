@@ -9,6 +9,8 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
+import { api } from '@/lib/api'
+import { typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
@@ -38,7 +40,8 @@ export function Composer(p: {
   reply?: ReplyTo
   names: (from: string) => string
   onCancelReply: () => void
-  onSend: (text: string) => void
+  /** `card` is the link card shown above the field: kept, or taken off with ✕ (`off`). */
+  onSend: (text: string, card?: { preview?: TypedCard; off?: boolean }) => void
   /** Files chosen to send. `document` is true when they came through Document: they go as they are, as files. */
   onFiles: (files: File[], document?: boolean) => void
   onLocation: () => void
@@ -64,6 +67,25 @@ export function Composer(p: {
   const [choosingDoc, setChoosingDoc] = useState(false)
   const [recording, setRecording] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+  // The link card while typing, as WhatsApp shows it above the field: asked for once the link is complete.
+  const [settled, setSettled] = useState(false)
+  const [card, setCard] = useState<{ url: string; preview?: TypedCard; off?: boolean }>()
+  useEffect(() => {
+    setSettled(false)
+    const t = window.setTimeout(() => setSettled(true), 800)
+    return () => window.clearTimeout(t)
+  }, [text])
+  const link = typedLink(text, settled)
+  useEffect(() => {
+    if (!link) return void setCard(undefined)
+    if (card?.url === link) return
+    setCard({ url: link })
+    let gone = false
+    void api<{ preview: TypedCard | null }>('/chat/card', { url: link })
+      .then((r) => !gone && setCard((c) => (c?.url === link ? { ...c, ...(r.preview ? { preview: r.preview } : {}) } : c)))
+      .catch(() => {})
+    return () => void (gone = true)
+  }, [link]) // eslint-disable-line react-hooks/exhaustive-deps
   const docs = useRef<HTMLInputElement>(null)
   const media = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
@@ -95,8 +117,9 @@ export function Composer(p: {
   const send = () => {
     const t = text.trim()
     if (!t) return
-    p.onSend(t)
+    p.onSend(t, card?.url && typedLink(t, true) === card.url ? (card.off ? { off: true } : card.preview ? { preview: card.preview } : undefined) : undefined)
     setText('')
+    setCard(undefined)
     setEmoji(false)
     // On an iPhone the keyboard decides on a capital when the cursor arrives in a field, and emptying the field
     // does not ask it again: the next message would start in lower case. Stepping to a hidden field and straight
@@ -196,6 +219,20 @@ export function Composer(p: {
         </Sheet>
       ) : null}
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      {card?.preview && !card.off ? (
+        // The link's card, as WhatsApp shows it over the field while typing; ✕ sends the message without it.
+        <div key={card.url} className="-mx-2 -mt-1.5 mb-1.5 flex items-stretch gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          {card.preview.image ? <img src={card.preview.image} alt="" className="size-14 shrink-0 rounded-md object-cover" /> : <span className="w-[3px] shrink-0 self-stretch rounded-full bg-[var(--wa-green)]" />}
+          <span className="min-w-0 flex-1 self-center">
+            <span className="line-clamp-2 block text-[13.5px] font-semibold leading-tight text-[#111b21]">{card.preview.title}</span>
+            {card.preview.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{card.preview.description}</span> : null}
+            <span className="block truncate text-[12px] text-[var(--wa-meta)]">{card.preview.site}</span>
+          </span>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCard((c) => c && { ...c, off: true })} className="flex size-[22px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] border-[#54656f] text-[#54656f]" aria-label="Remove link preview">
+            <X className="size-3" strokeWidth={3} />
+          </button>
+        </div>
+      ) : null}
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
         <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>

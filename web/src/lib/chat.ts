@@ -208,3 +208,17 @@ export const presence = (busy: boolean, typingWord = 'typing…') => (busy ? typ
 
 /** An address for a shared location that opens the phone's own map. */
 export const mapLink = (lat: number, lon: number, ios = false) => (ios ? `https://maps.apple.com/?q=${lat},${lon}` : `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`)
+
+export interface TypedCard { url: string; title: string; site: string; image?: string; description?: string }
+/** The first web link in what is being typed, once it is complete: followed by a space or a new line, or typing has paused (`settled`). */
+export function typedLink(text: string, settled: boolean): string | undefined {
+  const m = /(https?:\/\/[^\s<>"')\]]+)(\s)?/.exec(text)
+  if (!m) return undefined
+  if (!m[2] && !settled) return undefined
+  const url = m[1]!.replace(/[.,;:!?]+$/, '')
+  try {
+    return new URL(url).hostname.includes('.') ? url : undefined
+  } catch {
+    return undefined
+  }
+}

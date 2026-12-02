@@ -15,6 +15,8 @@ export interface Pending {
   kind: ChatItem['kind']
   location?: { lat: number; lon: number; label?: string; address?: string }
   audio?: ChatFile
+  /** The card shown above the field while it was typed, shown on the message at once. */
+  preview?: ChatItem['preview']
   failed?: boolean
   /** How far its files have gone up, 0 to 1. */
   progress?: number
@@ -129,8 +131,8 @@ export function useChat(thread: string) {
 
   /** Shows a message at once and sends it. `body` carries what the server needs beyond the id. */
   const send = useCallback(
-    (p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown> }) => {
-      const cid = newId()
+    (p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown>; cid?: string }) => {
+      const cid = p.cid ?? newId()
       const one: Pending = { ...p, cid, at: new Date().toISOString(), body: { ...p.body, id: cid } }
       setPending((all) => [...all, one])
       void deliver(one)

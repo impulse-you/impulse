@@ -14,6 +14,8 @@ import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
+import { MiniPlayer } from '@/components/chat/mini-player'
+import { setOrder } from '@/lib/voice-player'
 import { ForwardPicker } from '@/components/chat/forward'
 import { StarredPanel } from '@/components/chat/starred'
 import { Sheet } from '@/components/chat/sheet'
@@ -22,7 +24,7 @@ import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
-import { tick } from '@/lib/haptics'
+import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
 import { useMe } from '@/components/shell'
@@ -158,11 +160,21 @@ export function Conversation({ thread }: { thread: string }) {
   )
 
   // Messages written here and not stored yet, drawn like the rest.
-  const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}) }))
-  const all = useMemo(() => merge(chat.items, shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}), ...(p.preview ? { preview: p.preview } : {}) }))
+  // A card that was shown while typing stays on the message once it is stored, until the stored one's own card (the same, made once) arrives.
+  const typedCards = useRef(new Map<string, NonNullable<ChatItem['preview']>>())
+  const all = useMemo(() => merge(chat.items.map((i) => (i.preview === undefined && i.cid && typedCards.current.has(i.cid) ? { ...i, preview: typedCards.current.get(i.cid)! } : i)), shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
   // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
   tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
   const days = useMemo(() => placeAll(all), [all])
+  // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
+  // the chat is closed (lib/voice-player.ts).
+  useEffect(() => {
+    setOrder(
+      thread,
+      all.filter((i) => i.kind !== 'note').map((i) => (i.kind === 'voice' && i.audio && !i.id.startsWith('p:') ? { id: i.id, thread, src: i.audio.url, from: names(i.from), ...(i.audio.seconds ? { seconds: i.audio.seconds } : {}) } : undefined)),
+    )
+  }, [all, thread, names])
   // The card under a link is made once on the server, the first time its message is shown; the next poll brings it.
   const askedPreview = useRef(new Set<string>())
   useEffect(() => {
@@ -298,8 +310,10 @@ export function Conversation({ thread }: { thread: string }) {
   }
 
   const replyBody = reply ? { replyTo: reply.id } : {}
-  const sendText = (text: string) => {
-    chat.send({ kind: 'text', text, ...(reply ? { replyTo: reply } : {}), body: { text, ...replyBody } })
+  const sendText = (text: string, card?: { preview?: NonNullable<ChatItem['preview']>; off?: boolean }) => {
+    const cid = newId()
+    if (card?.preview) typedCards.current.set(cid, card.preview)
+    chat.send({ cid, kind: 'text', text, ...(reply ? { replyTo: reply } : {}), ...(card?.preview ? { preview: card.preview } : {}), body: { text, ...replyBody, ...(card?.off ? { noCard: true } : {}) } })
     setReply(undefined)
     setAtBottom(true)
   }
@@ -405,9 +419,25 @@ export function Conversation({ thread }: { thread: string }) {
   // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
   const allRef = useRef(all)
   allRef.current = all
+  // When a swipe that opened a reply was really the phone going back (the chat closes right after it), that
+  // reply is not kept for the next visit.
+  const swipedAt = useRef(0)
+  useEffect(
+    () => () => {
+      if (Date.now() - swipedAt.current < 1200) {
+        try {
+          sessionStorage.removeItem(`impulse:chat-reply:${thread}`)
+        } catch {
+          /* nothing kept */
+        }
+      }
+    },
+    [thread],
+  )
   useSwipeToReply(scroller, (id) => {
     const i = allRef.current.find((x) => x.id === id)
     if (!i) return
+    swipedAt.current = Date.now()
     setReply(quoteOf(i))
     composer.current?.focus()
   })
@@ -415,11 +445,11 @@ export function Conversation({ thread }: { thread: string }) {
   // conversation, so a redraw in the middle of a hold cannot lose its timer; the lift is never a tap (lib/gesture.ts).
   const press = useMemo(
     () =>
-      longPress((row) => {
+      longPress((row, at) => {
         const i = allRef.current.find((x) => x.id === row.dataset.swipe)
         const el = row.querySelector<HTMLElement>('[data-bubble]')
         if (!i || !el) return
-        tick(15)
+        tickAtLift(at.x, at.y, 15)
         setAction({ item: i, el })
       }, 420),
     [],
@@ -529,6 +559,8 @@ export function Conversation({ thread }: { thread: string }) {
       )}
 
       <PushAsk />
+      {/* A voice note from another chat still playing: on an iPhone under the floating header, else in line. */}
+      <MiniPlayer hideIn={thread} className={ios && find === undefined ? 'absolute inset-x-0 top-[calc(max(0.5rem,var(--status-clear))+3.75rem)] z-20' : ''} />
       {/* The conversation */}
       <div
         ref={scroller}
@@ -581,6 +613,7 @@ export function Conversation({ thread }: { thread: string }) {
                     status={statusOf(item)}
                     find={find && find.length > 1 ? find : undefined}
                     group={isGroup}
+                    thread={thread}
                     names={names}
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}
