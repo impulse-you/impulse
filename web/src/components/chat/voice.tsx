@@ -1,6 +1,8 @@
 // Voice notes, as WhatsApp has them: a player with play, a bar to drag to any point, the length and a speed
 // switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
 // locks on a slide up (or a tap) so it can be finished hands-free.
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2, User } from 'lucide-react'
 import { clock } from '@/lib/chat'
@@ -184,6 +186,19 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   }, [])
   useEffect(() => () => stop(true), [])
 
+  // Impulse's own question before the phone's, or how to allow a blocked microphone (Android, computers).
+  const [ask, setAsk] = useState<'prompt' | 'denied'>()
+  const allow = async () => {
+    try {
+      const m = await navigator.mediaDevices.getUserMedia({ audio: true })
+      m.getTracks().forEach((t) => t.stop())
+      setAsk(undefined)
+      setError('The microphone is on. Hold the button to record.')
+      window.setTimeout(() => setError(undefined), 4000)
+    } catch {
+      setAsk('denied')
+    }
+  }
   async function start(): Promise<boolean> {
     setError(undefined)
     const type = recordingType()
@@ -192,21 +207,18 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       setPhase('idle')
       return false
     }
-    // Not yet asked (Android, a computer): this press only asks, as WhatsApp asks before its first recording. Asked
-    // during a hold, Android's prompt comes up under the finger and is easily dismissed, and after a few dismissals
-    // Chrome blocks the microphone for the site without asking again. An iPhone asks during the hold and records.
+    // Not yet asked, or blocked (Android, a computer): a dialog of Impulse's own first, as WhatsApp shows one, and
+    // the phone's prompt only after its Continue. Asked during the hold, Android's prompt comes up under the finger,
+    // is easily dismissed, and after a few dismissals Chrome blocks the microphone without asking again. An iPhone
+    // asks during the hold and records.
     if (!apple()) {
       const state = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then((s) => s.state).catch(() => undefined)
-      if (state === 'prompt') {
+      if (state === 'prompt' || state === 'denied') {
+        // The press opened the dialog: its release must not lock a recording either.
+        origin.current = undefined
+        phaseRef.current = 'idle'
         setPhase('idle')
-        try {
-          const ask = await navigator.mediaDevices.getUserMedia({ audio: true })
-          ask.getTracks().forEach((t) => t.stop())
-          setError('The microphone is on. Hold the button to record.')
-        } catch (e) {
-          setError(micProblem(e))
-        }
-        window.setTimeout(() => setError(undefined), 4500)
+        setAsk(state)
         return false
       }
     }
@@ -276,8 +288,11 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       return true
     } catch (e) {
       // Told apart, as Sendbird does: a microphone turned off for the app, and none at all.
-      setError(micProblem(e))
-      window.setTimeout(() => setError(undefined), 4500)
+      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') (origin.current = undefined, setAsk('denied'))
+      else {
+        setError(micProblem(e))
+        window.setTimeout(() => setError(undefined), 4500)
+      }
       setPhase('idle')
       return false
     }
@@ -335,6 +350,26 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const cancelling = dx < -60
   return (
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
+      <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
+        {ask === 'denied' ? (
+          <DialogContent title="The microphone is blocked" description="To send voice notes, allow the microphone for Impulse: hold the Impulse icon, then App info › Permissions › Microphone › Allow. In Chrome, tap the icon next to app.impulse.you › Permissions.">
+            <Button size="lg" className="w-full" onClick={() => setAsk(undefined)}>
+              OK
+            </Button>
+          </DialogContent>
+        ) : (
+          <DialogContent title="Allow the microphone?" description="To send voice notes, Impulse needs your microphone. Your phone asks next: tap Allow.">
+            <div className="flex flex-col gap-2">
+              <Button size="lg" className="w-full" onClick={() => void allow()}>
+                Continue
+              </Button>
+              <Button size="lg" variant="outline" className="w-full" onClick={() => setAsk(undefined)}>
+                Not now
+              </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
       {preview ? <audio ref={player} src={preview} onPlay={() => (claimSound(player.current ?? undefined), setPreviewOn(true))} onPause={() => setPreviewOn(false)} onEnded={() => (setPreviewOn(false), setPreviewAt(0))} onTimeUpdate={(e) => setPreviewAt(e.currentTarget.currentTime)} /> : null}
       {phase === 'holding' ? (
         // Holding: WhatsApp's one row, the time and "Slide to cancel" moving with the finger.
