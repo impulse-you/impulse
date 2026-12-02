@@ -20,6 +20,21 @@ export interface Numbers {
   call?: string
 }
 
+/**
+ * The Messages line is a shared trial line while LINQ_SHARED_LINE=1. Such a line passes on texts only from
+ * numbers its owner has added to it by hand; anyone else sees "Delivered" and Impulse never hears of it. One
+ * person texted that number from her phone and got silence. So while the line is shared, a person is told the
+ * Messages number only once a text of theirs has actually arrived on it. On a line of Impulse's own, everyone is.
+ */
+export const sharedLine = () => process.env.LINQ_SHARED_LINE === '1'
+
+/** The numbers to show one person: all of them, less the Messages number where texting it would reach nobody. */
+export function numbersFor(all: Numbers, hasTextedOnIt: boolean): Numbers {
+  if (!sharedLine() || hasTextedOnIt || !all.imessage) return all
+  const { imessage: _withheld, ...rest } = all
+  return rest
+}
+
 /** How long one provider is given to answer, and how soon a missing answer is asked for again. */
 export const patience = { lookupMs: 3000, retryMs: 5 * 60_000 }
 

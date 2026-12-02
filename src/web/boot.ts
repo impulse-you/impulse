@@ -6,8 +6,8 @@
 // The server already knows the answers when it sends the page, so it sends them with it. The app starts with
 // its data and asks for nothing before it draws.
 import type { User } from '../db/repo.ts'
-import { identities } from '../db/repo.ts'
-import { numbers } from '../gateway/numbers.ts'
+import { identities, messages } from '../db/repo.ts'
+import { numbers, numbersFor } from '../gateway/numbers.ts'
 import { usage } from '../agent/usage.ts'
 import { isAdmin } from './admin.ts'
 import { connectorList, inviteFor } from './api.ts'
@@ -16,8 +16,8 @@ import { publicUser } from '../server.ts'
 
 /** What `GET /api/me` answers. */
 export async function meData(u: User) {
-  const [ids, n] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({}))])
-  return { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: n, ...(isAdmin(u.phone) ? { admin: true } : {}) }
+  const [ids, n, texted] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({})), messages.lastInboundAt(u.id, 'imessage').catch(() => undefined)])
+  return { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, !!texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
 }
 
 /** The pages of the signed-in workspace. */
