@@ -7,7 +7,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search, UserPlus } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
@@ -34,6 +34,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { look } from '@/lib/look'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
+import { MaterialBack, MaterialCall, MaterialMore } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -509,7 +510,7 @@ export function Conversation({ thread }: { thread: string }) {
         {find !== undefined ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Close search">
-              <ArrowLeft className="size-6" />
+              <MaterialBack className="size-6" />
             </button>
             <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
             <span className="px-1 text-xs text-[var(--wa-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
@@ -523,7 +524,7 @@ export function Conversation({ thread }: { thread: string }) {
         ) : (
           <>
             <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--wa-press)] sm:hidden" aria-label="Back to chats">
-              <ArrowLeft className="size-6" />
+              <MaterialBack className="size-6" />
             </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
@@ -538,7 +539,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             {isGroup ? null : (
               <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Voice call">
-                <Phone className="size-[22px]" />
+                <MaterialCall className="size-6" />
               </button>
             )}
             <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)] sm:flex" aria-label="Search">
@@ -546,7 +547,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <MenuRoot>
               <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="More options">
-                <EllipsisVertical className="size-[22px]" />
+                <MaterialMore className="size-[22px]" />
               </MenuTrigger>
               <MenuContent>
                 <MenuItem onSelect={() => setPanel({ kind: 'media' })}>Media, links and docs</MenuItem>
