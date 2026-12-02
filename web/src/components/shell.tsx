@@ -12,6 +12,7 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
+import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
 
@@ -235,7 +236,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           on every screen. Phones add the bottom bar: 60px plus the home-indicator inset. */}
       <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-3.75rem-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
         {u ? (
-          children
+          <>
+            {/* A voice note still playing after its chat was left (Chat's own screens show it themselves). */}
+            {chatty ? null : <MiniPlayer className="-mx-5 mb-4 rounded-none sm:mx-0 sm:rounded-xl" />}
+            {children}
+          </>
         ) : me.isError ? (
           <div role="alert" className="mx-auto max-w-sm py-16 text-center">
             <h1 className="font-serif text-2xl">Can't reach Impulse</h1>

@@ -14,6 +14,8 @@ import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
+import { MiniPlayer } from '@/components/chat/mini-player'
+import { setOrder } from '@/lib/voice-player'
 import { ForwardPicker } from '@/components/chat/forward'
 import { StarredPanel } from '@/components/chat/starred'
 import { Sheet } from '@/components/chat/sheet'
@@ -165,6 +167,14 @@ export function Conversation({ thread }: { thread: string }) {
   // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
   tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
   const days = useMemo(() => placeAll(all), [all])
+  // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
+  // the chat is closed (lib/voice-player.ts).
+  useEffect(() => {
+    setOrder(
+      thread,
+      all.filter((i) => i.kind !== 'note').map((i) => (i.kind === 'voice' && i.audio && !i.id.startsWith('p:') ? { id: i.id, thread, src: i.audio.url, from: names(i.from), ...(i.audio.seconds ? { seconds: i.audio.seconds } : {}) } : undefined)),
+    )
+  }, [all, thread, names])
   // The card under a link is made once on the server, the first time its message is shown; the next poll brings it.
   const askedPreview = useRef(new Set<string>())
   useEffect(() => {
@@ -549,6 +559,8 @@ export function Conversation({ thread }: { thread: string }) {
       )}
 
       <PushAsk />
+      {/* A voice note from another chat still playing: on an iPhone under the floating header, else in line. */}
+      <MiniPlayer hideIn={thread} className={ios && find === undefined ? 'absolute inset-x-0 top-[calc(max(0.5rem,var(--status-clear))+3.75rem)] z-20' : ''} />
       {/* The conversation */}
       <div
         ref={scroller}
@@ -601,6 +613,7 @@ export function Conversation({ thread }: { thread: string }) {
                     status={statusOf(item)}
                     find={find && find.length > 1 ? find : undefined}
                     group={isGroup}
+                    thread={thread}
                     names={names}
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}

@@ -10,6 +10,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
+import { typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
@@ -20,19 +21,6 @@ const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointe
 const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤗 🤭 🤔 🤨 😐 😑 😶 🙄 😏 😬 😌 😔 😪 😴 😷 🤒 🥵 🥶 😵 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😲 😳 🥺 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 👏 🙌 🙏 🤝 💪 👀 🧠 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 ✨ 🔥 🎉 🎂 🎁 ✅ ❌ ⚠️ ❓ ❗ ⭐ 🌟 ☀️ 🌧️ ⛅ 🌙 ☕ 🍕 🍔 🍣 🍜 🥗 🍰 🍷 🍺 ✈️ 🚗 🚕 🚆 🏠 🏥 🏦 🛒 💳 💰 📅 ⏰ 📞 📧 📎 📄 📍 🎵 ⚽ 🏏'.split(' ')
 
 export interface ReplyTo { id: string; text: string; from: string }
-export interface TypedCard { url: string; title: string; site: string; image?: string; description?: string }
-/** The first web link in what is being typed, once it is complete: followed by a space or a new line, or typing has paused (`settled`). */
-export function typedLink(text: string, settled: boolean): string | undefined {
-  const m = /(https?:\/\/[^\s<>"')\]]+)(\s)?/.exec(text)
-  if (!m) return undefined
-  if (!m[2] && !settled) return undefined
-  const url = m[1]!.replace(/[.,;:!?]+$/, '')
-  try {
-    return new URL(url).hostname.includes('.') ? url : undefined
-  } catch {
-    return undefined
-  }
-}
 
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 let stepField: HTMLInputElement | undefined

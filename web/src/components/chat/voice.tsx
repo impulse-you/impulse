@@ -8,13 +8,10 @@ import { level, toBars } from '@/lib/waveform'
 import { hapticTap, tick } from '@/lib/haptics'
 import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
+import { claimSound, nextRate, play, seek, toggle, useVoicePlayer, type Note } from '@/lib/voice-player'
+import { realShape } from '@/lib/real-shape'
 
-/** Only one sound plays at a time: starting one stops the one before. */
-let playing: HTMLAudioElement | undefined
-export function claimSound(a: HTMLAudioElement | undefined) {
-  if (playing && playing !== a) playing.pause()
-  playing = a
-}
+export { claimSound } from '@/lib/voice-player'
 
 /** A fixed pattern of bars, from the address, so a note looks the same every time it is drawn. */
 function bars(seed: string, n = 36): number[] {
@@ -26,84 +23,38 @@ function bars(seed: string, n = 36): number[] {
   })
 }
 
-export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; mine: boolean; waveform?: number[]; seconds?: number }) {
-  const ref = useRef<HTMLAudioElement>(null)
-  const [on, setOn] = useState(false)
-  const [at, setAt] = useState(0)
-  // A note recorded in the app comes with its length: some recordings do not say theirs until they have played.
-  const [len, setLen] = useState(seconds ?? 0)
-  const [played, setPlayed] = useState(false)
-  const [rate, setRate] = useState(1)
-  const [broken, setBroken] = useState(false)
-  // The note's real shape when it was measured as it was recorded; a steady made-up one otherwise.
-  const shape = useRef(waveform?.length ? waveform.map((v) => Math.max(0.12, v / 100)) : bars(src)).current
+/**
+ * A voice note's bubble: play, its shape to tap or drag to any point, the time, a speed switch (1×, 1.5×,
+ * 2×), and a small mic that turns blue once it has been listened to. It is a view of the app's one player
+ * (lib/voice-player.ts), so a note keeps playing after its chat is closed, shown in a bar on the other screens.
+ * A note recorded elsewhere (on WhatsApp, or Impulse's own spoken reply) has its real shape worked out on the
+ * phone the first time it comes into view (lib/real-shape.ts); a made-up one is shown until then.
+ */
+export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string }) {
+  const p = useVoicePlayer()
+  const note: Note = { id: id ?? src, thread: thread ?? '', src, from: from ?? '', ...(seconds ? { seconds } : {}) }
+  const current = p.note?.id === note.id
+  const on = current && p.playing
+  const at = current ? p.at : 0
+  const len = (current && p.len) || seconds || 0
+  const played = p.heard.has(note.id)
+  const box = useRef<HTMLDivElement>(null)
+  const [shape, setShape] = useState(() => (waveform?.length ? waveform.map((v) => Math.max(0.12, v / 100)) : bars(src)))
   useEffect(() => {
-    const a = ref.current
-    if (!a) return
-    const t = () => setAt(a.currentTime)
-    const m = () => Number.isFinite(a.duration) && setLen(a.duration)
-    const end = () => {
-      setOn(false)
-      setAt(0)
-      setPlayed(true)
-      // As WhatsApp does, the voice note that follows straight after plays by itself.
-      const own = a.closest('[id^="m-"]')
-      const next = own?.nextElementSibling?.querySelector<HTMLAudioElement>('audio[data-voice]')
-      if (next) window.setTimeout(() => (claimSound(next), void next.play().catch(() => {})), 250)
-    }
-    const play = () => setOn(true)
-    const pause = () => setOn(false)
-    const err = () => setBroken(true)
-    a.addEventListener('timeupdate', t)
-    a.addEventListener('loadedmetadata', m)
-    a.addEventListener('durationchange', m)
-    a.addEventListener('ended', end)
-    a.addEventListener('play', play)
-    a.addEventListener('pause', pause)
-    a.addEventListener('error', err)
-    return () => {
-      a.removeEventListener('timeupdate', t)
-      a.removeEventListener('loadedmetadata', m)
-      a.removeEventListener('durationchange', m)
-      a.removeEventListener('ended', end)
-      a.removeEventListener('play', play)
-      a.removeEventListener('pause', pause)
-      a.removeEventListener('error', err)
-    }
-  }, [])
-  const toggle = () => {
-    const a = ref.current
-    if (!a) return
-    if (a.paused) {
-      claimSound(a)
-      a.playbackRate = rate
-      void a.play().catch(() => setBroken(true))
-    } else a.pause()
-  }
-  const seek = (fraction: number) => {
-    const a = ref.current
-    if (!a || !len) return
-    a.currentTime = Math.max(0, Math.min(len, fraction * len))
-    setAt(a.currentTime)
-  }
+    if (waveform?.length || !box.current || !id) return
+    return realShape(box.current, src, id, (b) => setShape(b.map((v) => Math.max(0.12, v / 100))))
+  }, [src, id]) // eslint-disable-line react-hooks/exhaustive-deps
   const dragged = useRef<{ x: number; moved: boolean } | undefined>(undefined)
   /** Where a touch on the shape lands; the first few percent mean the very start (Signal's rule). */
-  const spot = (f: number) => (f < 0.04 ? 0 : f)
-  const nextRate = () => {
-    const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1
-    setRate(r)
-    if (ref.current) ref.current.playbackRate = r
-  }
+  const spot = (f: number) => (f < 0.04 ? 0 : Math.min(1, f))
   const done = len ? at / len : 0
-  if (broken) return <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">This voice note can't be played on this device.</div>
+  if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">This voice note can't be played on this device.</div>
   return (
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      {/* Its length is known from the message, so nothing is downloaded until it is played (one request less per note on a phone). */}
-      <audio ref={ref} src={src} preload={seconds ? 'none' : 'metadata'} data-voice />
-      <button type="button" onClick={toggle} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
+      <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
-      <div className="min-w-0 flex-1">
+      <div ref={box} className="min-w-0 flex-1">
         <div
           role="slider"
           tabIndex={0}
@@ -113,26 +64,26 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
           aria-valuenow={Math.round(at)}
           className="relative flex h-7 cursor-pointer touch-none items-center gap-[2px]"
           onPointerDown={(e) => {
-            const box = e.currentTarget.getBoundingClientRect()
+            const r = e.currentTarget.getBoundingClientRect()
             dragged.current = { x: e.clientX, moved: false }
-            seek(spot((e.clientX - box.left) / box.width))
+            seek(note, spot((e.clientX - r.left) / r.width))
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-            const box = e.currentTarget.getBoundingClientRect()
+            const r = e.currentTarget.getBoundingClientRect()
             if (dragged.current && Math.abs(e.clientX - dragged.current.x) > 4) dragged.current.moved = true
-            seek(spot((e.clientX - box.left) / box.width))
+            seek(note, spot((e.clientX - r.left) / r.width))
           }}
           onPointerUp={() => {
             // A tap on the shape (not a drag along it) also plays from there, as Signal does.
             const d = dragged.current
             dragged.current = undefined
-            if (d && !d.moved && ref.current?.paused) toggle()
+            if (d && !d.moved && !on) play(note)
           }}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowRight') seek((at + 5) / (len || 1))
-            if (e.key === 'ArrowLeft') seek((at - 5) / (len || 1))
+            if (e.key === 'ArrowRight') seek(note, (at + 5) / (len || 1))
+            if (e.key === 'ArrowLeft') seek(note, (at - 5) / (len || 1))
           }}
         >
           {shape.map((h, i) => (
@@ -146,8 +97,8 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
           <Mic className={cn('size-3', played || mine ? 'text-[#34b7f1]' : 'text-[var(--wa-green)]')} aria-hidden />
         </div>
       </div>
-      <button type="button" onClick={nextRate} className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', on || rate !== 1 ? 'bg-black/30 text-white' : 'hidden')} aria-label={`Playback speed ${rate} times`}>
-        {rate}×
+      <button type="button" onClick={nextRate} className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', on || p.rate !== 1 ? 'bg-black/30 text-white' : 'hidden')} aria-label={`Playback speed ${p.rate} times`}>
+        {p.rate}×
       </button>
     </div>
   )

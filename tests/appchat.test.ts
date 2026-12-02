@@ -19,7 +19,9 @@ import { checkAddress, privateAddress, readTags, setResolver } from '../src/web/
 import { ulawToPcm } from '../src/voice/gemini.ts'
 import { claimCall } from '../src/voice/calls.ts'
 import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
-import { bigEmoji, callLabel, linkify, merge, placeAll, styled, type ChatItem } from '../web/src/lib/chat.ts'
+import { bigEmoji, callLabel, linkify, merge, placeAll, styled, typedLink, type ChatItem } from '../web/src/lib/chat.ts'
+import { nextAfter, setOrder } from '../web/src/lib/voice-player.ts'
+import { shapeOf } from '../web/src/lib/real-shape.ts'
 import { canChat } from '../web/src/lib/install.ts'
 import { ARM, follow } from '../web/src/lib/swipe.ts'
 import { atEdge, axisOf, rubber } from '../web/src/lib/gesture.ts'
@@ -612,6 +614,28 @@ test('places around a point and a search near it come from the geocoder once, ar
     delete process.env.PHOTON_URL
     photon.close()
   }
+})
+
+test("a typed link, the voice notes that play on, and a note's real shape", () => {
+  // The card is asked for only once the link is complete: a space after it, or typing has paused.
+  assert.equal(typedLink('see https://bistro.example/menu', false), undefined)
+  assert.equal(typedLink('see https://bistro.example/menu ', false), 'https://bistro.example/menu')
+  assert.equal(typedLink('see https://bistro.example/menu.', true), 'https://bistro.example/menu')
+  assert.equal(typedLink('see https://localhost ', false), undefined, 'not a web address')
+  assert.equal(typedLink('no link', true), undefined)
+  // After a note ends, the next one plays only when it comes straight after it.
+  const n = (id: string) => ({ id, thread: 't', src: `/m/${id}.ogg`, from: 'Impulse' })
+  setOrder('t', [n('a'), n('b'), undefined, n('c')])
+  assert.equal(nextAfter(n('a'))?.id, 'b')
+  assert.equal(nextAfter(n('b'))?.src, '', 'a message between them ends the run')
+  assert.equal(nextAfter(n('c')), undefined)
+  // A note's shape from its sound: one bar per slice, the loudest full, none invisible.
+  const sound = new Float32Array(8000).map((_, i) => (i > 6000 ? 0.9 : 0.1))
+  const bars = shapeOf(sound, 40)
+  assert.equal(bars.length, 40)
+  assert.equal(Math.max(...bars), 100)
+  assert.ok(bars[0]! < 20 && Math.min(...bars) >= 8)
+  assert.deepEqual(shapeOf(new Float32Array(0)), [])
 })
 
 test('the arithmetic behind the map, the viewer, voice bars, pictures and touches', () => {

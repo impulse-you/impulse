@@ -17,6 +17,7 @@ import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/mi
 import { Conversation } from '@/routes/chat'
 import { ACTION, actionsFor, ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
 import { Sheet } from '@/components/chat/sheet'
+import { MiniPlayer } from '@/components/chat/mini-player'
 import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
@@ -163,6 +164,8 @@ export function ChatList({ active }: { active?: string }) {
           </>
         )}
       </div>
+      {/* A voice note still playing after its chat was left, as WhatsApp shows it over the list. */}
+      <MiniPlayer className="mt-1" />
       <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
         {!term && !archived && archivedCount ? (
           <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[#f0f2f5]">
