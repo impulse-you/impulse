@@ -222,3 +222,12 @@ export function typedLink(text: string, settled: boolean): string | undefined {
     return undefined
   }
 }
+
+/** A link's address as WhatsApp writes it under a card: the host, without "www.". */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}

@@ -3,7 +3,7 @@
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useState, type ReactNode } from 'react'
 import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
-import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { bigEmoji, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
@@ -175,14 +175,19 @@ function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: React
 }
 
 /** The card over a message with a link, as WhatsApp draws it: the picture at the left, the title, and the site. */
+/**
+ * A link's card, as WhatsApp draws it in a message: the page's picture large across the top, then the title, a
+ * few lines of its description, and its address with a link icon.
+ */
 function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
   return (
-    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 flex min-h-[5rem] overflow-hidden rounded-[10px]', mine ? 'bg-black/[0.07]' : 'bg-[var(--wa-sheet)]')}>
-      {p.image ? <img src={p.image} alt="" loading="lazy" className="w-20 shrink-0 self-stretch object-cover" /> : null}
-      <span className="flex min-w-0 flex-1 flex-col justify-center px-2.5 py-2">
-        <span className="line-clamp-3 block text-[14px] font-semibold leading-snug">{p.title}</span>
+    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 block overflow-hidden rounded-[8px]', mine ? 'bg-black/[0.08]' : 'bg-[var(--wa-sheet)]')}>
+      {p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" draggable={false} className="block aspect-[1.91/1] w-full bg-black/10 object-cover" /> : null}
+      <span className="block px-2.5 pb-2 pt-1.5">
+        <span className="line-clamp-2 block text-[14px] font-semibold leading-snug">{p.title}</span>
+        {p.description ? <span className="mt-0.5 line-clamp-3 block text-[13px] leading-snug text-[var(--wa-meta)]">{p.description}</span> : null}
         <span className="mt-1 flex items-center gap-1 truncate text-[12.5px] text-[var(--wa-meta)]">
-          <Link2 className="size-3.5 shrink-0" aria-hidden /> {p.site}
+          <Link2 className="size-3.5 shrink-0" aria-hidden /> {hostOf(p.url)}
         </span>
       </span>
     </a>
@@ -343,19 +348,20 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   } else {
     body = (
-      <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : 'max-w-full')}>
+      <div className={cn(media.length || item.preview?.image ? 'w-[min(18rem,72vw)]' : 'max-w-full')}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
         {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} /> : null}
-        {item.text ? (
+        {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
+        {item.text && !(item.preview?.image && item.text.trim() === item.preview.url) ? (
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)] leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>
             <RichText text={item.text} find={p.find} />
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>
-        ) : docs.length ? row : null}
+        ) : docs.length || item.preview ? row : null}
       </div>
     )
   }
