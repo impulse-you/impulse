@@ -562,3 +562,33 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 	uniqueIndex("push_subscriptions_endpoint_key").on(table.endpoint),
 	index("push_subscriptions_user_id_idx").on(table.userId),
 ]);
+
+/**
+ * How one person keeps one chat in the Impulse app (issue #197): how far they have read it, and whether it is
+ * pinned, muted, archived or marked unread. `thread` is `impulse` for their chat with Impulse, or a group's id.
+ */
+export const chatState = pgTable("chat_state", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	thread: text().notNull(),
+	readAt: timestamp("read_at", { precision: 3, mode: 'date' }),
+	pinnedAt: timestamp("pinned_at", { precision: 3, mode: 'date' }),
+	muted: boolean().default(false).notNull(),
+	archived: boolean().default(false).notNull(),
+	markedUnread: boolean("marked_unread").default(false).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.thread], name: "chat_state_pkey" }),
+]);
+
+/**
+ * What one person has done to one message in the app: starred it, or deleted it from their own view. Kept
+ * apart from the message, which is one row for everyone in a group: one member's star is not another's.
+ */
+export const messageState = pgTable("message_state", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	messageId: text("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
+	starredAt: timestamp("starred_at", { precision: 3, mode: 'date' }),
+	hidden: boolean().default(false).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.messageId], name: "message_state_pkey" }),
+	index("message_state_starred_idx").on(table.userId, table.starredAt),
+]);

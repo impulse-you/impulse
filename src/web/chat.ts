@@ -14,6 +14,7 @@ import { mediaUrl } from '../storage/media.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { isAdmin } from '../admins.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
+import { hide, IMPULSE, isMuted, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
 
 function me(ctx: Ctx): User {
@@ -27,7 +28,7 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
+export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
 /** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -43,7 +44,10 @@ export interface ChatItem {
   text: string
   files?: ChatFile[]
   audio?: ChatFile
-  location?: { lat: number; lon: number }
+  location?: { lat: number; lon: number; label?: string; address?: string }
+  /** This person starred it; it was passed on from another chat. */
+  starred?: boolean
+  forwarded?: boolean
   /** The message this one answers, as a quoted line. */
   reply?: { id: string; text: string; from: string }
   /** Reactions put on this message, by either side. */
@@ -59,6 +63,9 @@ export interface ChatItem {
 type Row = typeof t.messages.$inferSelect
 type CallRow = Pick<typeof t.calls.$inferSelect, 'id' | 'medium' | 'direction' | 'status' | 'summary' | 'startedAt' | 'endedAt' | 'purpose'>
 
+/** A tiny blurred preview kept with a picture: a JPEG of about a kilobyte, as a data address. */
+const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{20,2800}$/
+
 /** A stored file as a link the page can load: our own storage is signed; a link we sent is kept; anything else (a provider's id) cannot be shown. */
 export function fileLink(a: { url?: unknown; mime?: unknown; name?: unknown }): ChatFile | undefined {
   const url = typeof a.url === 'string' ? a.url : ''
@@ -66,7 +73,10 @@ export function fileLink(a: { url?: unknown; mime?: unknown; name?: unknown }): 
   const name = typeof a.name === 'string' ? a.name : undefined
   const size = typeof (a as { size?: unknown }).size === 'number' ? (a as { size: number }).size : undefined
   const link = url.startsWith('r2:') ? mediaUrl(url.slice(3)) : /^https:\/\//.test(url) ? url : undefined
-  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}) } : undefined
+  const x = a as { w?: unknown; h?: unknown; thumb?: unknown }
+  const shape = typeof x.w === 'number' && typeof x.h === 'number' && x.w > 0 && x.h > 0 ? { w: x.w, h: x.h } : {}
+  const thumb = typeof x.thumb === 'string' && THUMB.test(x.thumb) ? { thumb: x.thumb } : {}
+  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb } : undefined
 }
 
 /** The first web link in a text, for its card. */
@@ -89,7 +99,9 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
   }
   if (m.kind === 'location') {
     const lat = Number(meta.lat), lon = Number(meta.lon)
-    return { ...base, kind: 'location', text: '', ...(Number.isFinite(lat) && Number.isFinite(lon) ? { location: { lat, lon } } : {}) }
+    const label = typeof meta.label === 'string' && meta.label ? { label: meta.label } : {}
+    const address = typeof meta.address === 'string' && meta.address ? { address: meta.address } : {}
+    return { ...base, kind: 'location', text: '', ...(Number.isFinite(lat) && Number.isFinite(lon) ? { location: { lat, lon, ...label, ...address } } : {}), ...(meta.forwarded ? { forwarded: true } : {}) }
   }
   if (m.kind === 'email') {
     // "From Asha <a@x.com>: Subject\nbody" (received) or "To b@y.com: Subject\nbody" (sent).
@@ -104,7 +116,7 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
   const files = Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map(fileLink).filter((f): f is ChatFile => !!f) : []
   const link = m.kind === 'text' ? firstLink(body) : undefined
   const preview = meta.preview === 'none' ? null : meta.preview && typeof meta.preview === 'object' ? previewOf(meta.preview as Record<string, unknown>) : undefined
-  return { ...base, kind: 'text', text: body, ...(files.length ? { files } : {}), ...(link ? { link } : {}), ...(preview !== undefined ? { preview } : {}) }
+  return { ...base, kind: 'text', text: body, ...(files.length ? { files } : {}), ...(link ? { link } : {}), ...(preview !== undefined ? { preview } : {}), ...(meta.forwarded ? { forwarded: true } : {}) }
 }
 
 function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
@@ -182,9 +194,13 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     items.push(item)
   }
   for (const x of reactions) if (!(x.meta as Record<string, unknown> | null)?.target) items.push(itemOf(x, viewer))
-  for (const c of calls) items.push(callItem(c, now))
-  items.sort((a, b) => a.at.localeCompare(b.at))
-  return { items, more }
+  // What this person deleted from their own view is left out; what they starred is marked.
+  const mine = await messageStates(userId, items.map((i) => i.id))
+  const kept = items.filter((i) => !mine.get(i.id)?.hidden)
+  for (const i of kept) if (mine.get(i.id)?.starred) i.starred = true
+  for (const c of calls) kept.push(callItem(c, now))
+  kept.sort((a, b) => a.at.localeCompare(b.at))
+  return { items: kept, more }
 }
 
 /** Whether Impulse is working on something for them: a message not yet taken up, or a turn running now. */
@@ -263,7 +279,9 @@ export async function alertGroup(g: AppGroup, writer: string | undefined, text: 
   const name = members.find((m) => m.id === writer)?.name
   for (const m of members) {
     if (m.id === writer || (await appOpen(m.id))) continue
-    await notify(m.id, { title: g.name ?? 'Group', body: name ? `${name}: ${text}` : text, tag: g.id, url: `/chat/${g.id}` }).catch(() => 0)
+    if (await isMuted(m.id, g.id)) continue
+    const badge = (await unreadTotal(m.id).catch(() => 0)) + 1
+    await notify(m.id, { title: g.name ?? 'Group', body: name ? `${name}: ${text}` : text, tag: g.id, url: `/chat/${g.id}`, badge }).catch(() => 0)
   }
 }
 
@@ -309,7 +327,11 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
   const mime = typeof x.mime === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(x.mime) ? x.mime : 'application/octet-stream'
   const name = typeof x.name === 'string' ? x.name.replace(/[\r\n"\\/]/g, ' ').slice(0, 120) : undefined
   const size = typeof x.size === 'number' && Number.isFinite(x.size) ? Math.max(0, Math.round(x.size)) : undefined
-  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}) } as Attachment
+  const y = f as { w?: unknown; h?: unknown; thumb?: unknown }
+  const px = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 20000 ? Math.round(n) : undefined)
+  const shape = px(y.w) && px(y.h) ? { w: px(y.w), h: px(y.h) } : {}
+  const thumb = typeof y.thumb === 'string' && THUMB.test(y.thumb) ? { thumb: y.thumb } : {}
+  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb } as Attachment
 }
 
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
@@ -330,7 +352,9 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
     Object.assign(voice, bars.length ? { waveform: bars } : {}, typeof v.seconds === 'number' && Number.isFinite(v.seconds) ? { seconds: Math.max(0, Math.min(3600, Math.round(v.seconds))) } : {})
   }
   const loc = b.location as { lat?: unknown; lon?: unknown } | undefined
-  const location = loc && typeof loc.lat === 'number' && typeof loc.lon === 'number' && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180 ? { lat: loc.lat, lon: loc.lon } : undefined
+  const words = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+  const place = loc as { label?: unknown; address?: unknown } | undefined
+  const location = loc && typeof loc.lat === 'number' && typeof loc.lon === 'number' && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180 ? { lat: loc.lat, lon: loc.lon, ...(words(place?.label, 80) ? { label: words(place?.label, 80) } : {}), ...(words(place?.address, 200) ? { address: words(place?.address, 200) } : {}) } : undefined
   if (!text && !files.length && !voice && !location) throw new AuthError('Write something first.')
   await ensureAppIdentity(u.id)
   const replyTo = b.replyTo ? await ownProviderId(u.id, b.replyTo, g?.id) : undefined
@@ -338,7 +362,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const e: Inbound = voice
     ? { ...base, kind: 'voice_note', audio: voice, ...(replyTo ? { replyTo } : {}) }
     : location
-      ? { ...base, kind: 'location', lat: location.lat, lon: location.lon }
+      ? { ...base, kind: 'location', ...location }
       : { ...base, kind: 'text', text, ...(files.length ? { attachments: files as Attachment[] } : {}), ...(replyTo ? { replyTo } : {}) }
   await markSeen(u.id, new Date())
   const r = await handleInbound(e)
@@ -381,11 +405,17 @@ const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', '
  * folder; the message that names it is sent next.
  */
 RAW_BODY.add('/api/chat/upload')
+/**
+ * The largest file the app takes: more than the 25 MB other channels carry, because a video from a phone's
+ * own library cannot be made smaller in a browser the way WhatsApp's app shrinks one. The page refuses a
+ * bigger file before sending any of it.
+ */
+export const appUploadMb = () => Math.max(ceilings.attachmentMb(), 64)
 route('POST', '/api/chat/upload', async (req, res, ctx) => {
   const u = me(ctx)
   if (!(await allow(`upload:${u.id}`, 300, windows.DAY))) throw new AuthError('Too many files today. Try again tomorrow.', 429)
-  const data = await readBytes(req, ceilings.attachmentMb() * 1024 * 1024).catch((e) => {
-    throw e instanceof AuthError && e.status === 413 ? new AuthError(`Files can be up to ${ceilings.attachmentMb()} MB.`, 413) : e
+  const data = await readBytes(req, appUploadMb() * 1024 * 1024).catch((e) => {
+    throw e instanceof AuthError && e.status === 413 ? new AuthError(`Files can be up to ${appUploadMb()} MB.`, 413) : e
   })
   if (!data.length) throw new AuthError('That file is empty.')
   const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
@@ -397,23 +427,168 @@ route('POST', '/api/chat/upload', async (req, res, ctx) => {
   json(res, 200, { key, url: mediaUrl(key) })
 })
 
-/** The chats on the list: Impulse first, then the person's app groups, each with its last message. */
+/** A message as one line on the chat list: its words, or what kind of thing it is. */
+export function lineOf(i: ChatItem): { text: string; kind: 'text' | 'photo' | 'video' | 'document' | 'voice' | 'location' | 'email' | 'call' | 'note' } {
+  if (i.kind === 'voice') return { text: i.audio?.seconds ? `${Math.floor(i.audio.seconds / 60)}:${String(i.audio.seconds % 60).padStart(2, '0')}` : 'Voice message', kind: 'voice' }
+  if (i.kind === 'location') return { text: i.location?.label ?? 'Location', kind: 'location' }
+  if (i.kind === 'email') return { text: i.email?.subject ?? 'Email', kind: 'email' }
+  if (i.kind === 'note') return { text: i.text, kind: 'note' }
+  const f = i.files?.[0]
+  if (f && /^image\//.test(f.mime)) return { text: i.text || 'Photo', kind: 'photo' }
+  if (f && /^video\//.test(f.mime)) return { text: i.text || 'Video', kind: 'video' }
+  if (f) return { text: i.text || f.name || 'Document', kind: 'document' }
+  return { text: i.text, kind: 'text' }
+}
+
+/**
+ * The chats on the list: Impulse first, then the person's app groups, pinned ones on top and the rest by
+ * their newest message. Each comes with its last message as a preview, how many are unread, and how the
+ * person keeps it (pinned, muted, archived).
+ */
 route('GET', '/api/chats', async (_req, res, ctx) => {
   const u = me(ctx)
+  const states = await statesOf(u.id)
   const lastOf = async (scope: SQL, viewer?: string) => {
-    const [m] = (await orm().select().from(t.messages).where(and(scope, notInArray(t.messages.kind, ['contact_card', 'reaction']))).orderBy(desc(t.messages.createdAt)).limit(1)) as Row[]
+    const [m] = (await orm().select().from(t.messages).where(and(scope, notInArray(t.messages.kind, ['contact_card', 'reaction', 'member_joined']))).orderBy(desc(t.messages.createdAt)).limit(1)) as Row[]
     if (!m) return undefined
     const i = itemOf(m, viewer)
-    const text = i.kind === 'voice' ? '🎤 Voice note' : i.kind === 'location' ? '📍 Location' : i.kind === 'email' ? `✉️ ${i.email?.subject ?? 'Email'}` : i.text || (i.files?.length ? (/^image\//.test(i.files[0]!.mime) ? '📷 Photo' : '📄 Document') : '')
-    return { text: text.slice(0, 120), at: i.at, from: i.from }
+    const p = lineOf(i)
+    return { text: p.text.slice(0, 120), kind: p.kind, at: i.at, from: i.from }
+  }
+  const row = async (id: string, name: string, isGroup: boolean, scope: SQL, typing: boolean) => {
+    const s = states.get(id)
+    return { id, name, isGroup, last: await lastOf(scope, isGroup ? u.id : undefined), unread: await unreadIn(u.id, id, s), pinned: !!s?.pinnedAt, pinnedAt: s?.pinnedAt?.toISOString(), muted: !!s?.muted, archived: !!s?.archived, typing }
   }
   const groups = await orm().select({ g: t.groups }).from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(and(eq(t.groupMembers.userId, u.id), eq(t.groups.channel, 'app')))
   const chats = [
-    { id: 'impulse', name: 'Impulse', isGroup: false, last: await lastOf(and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!) },
-    ...(await Promise.all(groups.map(async ({ g }) => ({ id: g.id, name: g.name ?? 'Group', isGroup: true, last: await lastOf(eq(t.messages.groupId, g.id), u.id) })))),
+    await row(IMPULSE, 'Impulse', false, and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!, await busy(u.id)),
+    ...(await Promise.all(groups.map(async ({ g }) => row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id))))),
   ]
-  chats.sort((a, b) => (a.id === 'impulse' ? -1 : b.id === 'impulse' ? 1 : (b.last?.at ?? '').localeCompare(a.last?.at ?? '')))
+  chats.sort((a, b) => (a.id === IMPULSE ? -1 : b.id === IMPULSE ? 1 : (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '') || (b.last?.at ?? '').localeCompare(a.last?.at ?? '')))
   json(res, 200, { chats })
+})
+
+/** The newest message of a chat is on the person's screen: all of it is read. */
+route('POST', '/api/chat/read', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const g = await threadOf(u, b.thread)
+  await markRead(u.id, g ? g.id : IMPULSE)
+  json(res, 200, { ok: true })
+})
+
+/** Pin, mute, archive, or mark a chat unread (or read), as its row on the list offers. */
+route('POST', '/api/chat/state', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown; pin?: unknown; mute?: unknown; archive?: unknown; unread?: unknown }
+  const g = await threadOf(u, b.thread)
+  const thread = g ? g.id : IMPULSE
+  const patch: Parameters<typeof setState>[2] = {}
+  if (typeof b.pin === 'boolean') patch.pinnedAt = b.pin ? new Date() : null
+  if (typeof b.mute === 'boolean') patch.muted = b.mute
+  if (typeof b.archive === 'boolean') patch.archived = b.archive
+  if (typeof b.unread === 'boolean') Object.assign(patch, b.unread ? { markedUnread: true } : { markedUnread: false, readAt: new Date() })
+  if (!Object.keys(patch).length) throw new AuthError('Bad request.')
+  await setState(u.id, thread, patch)
+  json(res, 200, { ok: true })
+})
+
+/** A message this person may act on: one in their own chat with Impulse, or in an app group they are in. */
+async function ownMessage(userId: string, id: unknown): Promise<Row | undefined> {
+  if (typeof id !== 'string' || !UUID.test(id)) return undefined
+  const [m] = (await orm().select().from(t.messages).where(eq(t.messages.id, id))) as Row[]
+  if (!m) return undefined
+  if (m.groupId) return (await memberGroup(userId, m.groupId)) ? m : undefined
+  return m.userId === userId ? m : undefined
+}
+
+route('POST', '/api/chat/star', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; on?: unknown }
+  const m = await ownMessage(u.id, b.id)
+  if (!m) throw new AuthError('Not found.', 404)
+  await setStar(u.id, m.id, b.on !== false)
+  json(res, 200, { ok: true })
+})
+
+/** Deletes messages from this person's own Chat. */
+route('POST', '/api/chat/delete', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { ids?: unknown }
+  const ids = Array.isArray(b.ids) ? b.ids.slice(0, 100) : []
+  const mine = (await Promise.all(ids.map((id) => ownMessage(u.id, id)))).filter((m): m is Row => !!m)
+  if (!mine.length) throw new AuthError('Not found.', 404)
+  await hide(u.id, mine.map((m) => m.id))
+  json(res, 200, { ok: true, deleted: mine.length })
+})
+
+/** Everything this person has starred, newest first, each with the chat it is in. */
+route('GET', '/api/chat/starred', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const rows = await orm().select({ m: t.messages, at: t.messageState.starredAt }).from(t.messageState).innerJoin(t.messages, eq(t.messages.id, t.messageState.messageId))
+    .where(and(eq(t.messageState.userId, u.id), sql`${t.messageState.starredAt} is not null`, eq(t.messageState.hidden, false))).orderBy(desc(t.messageState.starredAt)).limit(200)
+  const names = new Map<string, string>()
+  const items = []
+  for (const { m } of rows as Array<{ m: Row }>) {
+    if (m.groupId) {
+      const g = await memberGroup(u.id, m.groupId)
+      if (!g) continue
+      names.set(m.groupId, g.name ?? 'Group')
+    } else if (m.userId !== u.id) continue
+    items.push({ ...itemOf(m, m.groupId ? u.id : undefined), starred: true, thread: m.groupId ?? IMPULSE, chat: m.groupId ? names.get(m.groupId)! : 'Impulse' })
+  }
+  json(res, 200, { items })
+})
+
+/** A stored file as something a new message can carry: our own storage by its key, wherever it is kept. */
+function carried(a: Record<string, unknown>): Attachment | undefined {
+  const url = typeof a.url === 'string' ? a.url : ''
+  const key = url.startsWith('r2:') ? url.slice(3) : (() => {
+    try {
+      const p = new URL(url)
+      return p.pathname.startsWith('/m/') ? decodeURIComponent(p.pathname.slice(3)) : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  if (!key) return undefined
+  const { url: _u, ...rest } = a
+  return { ...rest, url: `r2:${key}`, mime: typeof a.mime === 'string' ? a.mime : 'application/octet-stream' } as Attachment
+}
+
+/**
+ * Passes a message on to other chats of this person's (their chat with Impulse, or app groups they are in),
+ * as WhatsApp's Forward does: it arrives there as a new message from them, marked as forwarded, with its
+ * files reused where they are stored.
+ */
+route('POST', '/api/chat/forward', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; to?: unknown }
+  const m = await ownMessage(u.id, b.id)
+  const to = Array.isArray(b.to) ? [...new Set(b.to)].slice(0, 5) : []
+  if (!m || !to.length) throw new AuthError('Not found.', 404)
+  if (!(await allow(`forward:${u.id}`, 200, windows.DAY))) throw new AuthError('Too many forwards today.', 429)
+  const meta = (m.meta ?? {}) as Record<string, unknown>
+  await ensureAppIdentity(u.id)
+  let sent = 0
+  for (const thread of to) {
+    const g = await threadOf(u, thread === IMPULSE ? undefined : thread)
+    const base = { id: `${u.id}:${randomUUID()}`, channel: 'app' as const, from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), forwarded: true, ...(g ? { groupId: g.externalId } : {}) }
+    const files = Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map(carried).filter((f): f is Attachment => !!f) : []
+    const audio = m.kind === 'voice_note' && meta.audio ? carried(meta.audio as Record<string, unknown>) : undefined
+    const text = (m.body ?? '').replace(/^\[voice note\]\s*/, '')
+    const e: Inbound | undefined =
+      m.kind === 'location' && Number.isFinite(Number(meta.lat)) ? { ...base, kind: 'location', lat: Number(meta.lat), lon: Number(meta.lon), ...(typeof meta.label === 'string' ? { label: meta.label } : {}), ...(typeof meta.address === 'string' ? { address: meta.address } : {}) }
+      : audio ? { ...base, kind: 'voice_note', audio }
+      : text || files.length ? { ...base, kind: 'text', text: m.kind === 'email' ? text : text, ...(files.length ? { attachments: files } : {}) }
+      : undefined
+    if (!e) continue
+    const r = await handleInbound(e)
+    if (g && r.action === 'group') await alertGroup(g, u.id, text || 'Forwarded message')
+    sent++
+  }
+  if (!sent) throw new AuthError('That message cannot be forwarded.')
+  json(res, 200, { ok: true, sent })
 })
 
 route('POST', '/api/chat/groups', async (_req, res, ctx) => {
@@ -436,26 +611,78 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
   json(res, 200, { id: g.id, name: g.name ?? 'Group' })
 })
 
+/** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
+const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
+/** A kept tile is checked against the map again after this long (OpenStreetMap asks for at least seven days). */
+const TILE_FRESH_MS = 7 * 86_400_000
+
 /**
- * A map tile for a location bubble. The server fetches it from OpenStreetMap once and keeps it, so a phone
- * showing a shared location never contacts the map provider itself (which would tell it where the person
- * is looking). Only the two zoom levels the chat draws are served.
+ * A map tile, for location bubbles and the full-screen map. The server fetches it from OpenStreetMap when
+ * someone first looks at that square and keeps it, so a phone never contacts the map provider itself (which
+ * would tell it where the person is looking). OpenStreetMap's tile rules are followed: we name ourselves,
+ * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
+ * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
  */
 route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
   const u = me(ctx)
   const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]
-  if ((z !== 15 && z !== 16) || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
+  if (z < 3 || z > 18 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
   const key = `tiles/${z}/${x}/${y}.png`
-  const headers = { 'cache-control': 'private, max-age=2592000, immutable' }
+  const headers = { 'content-type': 'image/png', 'cache-control': 'private, max-age=604800' }
   const kept = await getObject(key).catch(() => undefined)
-  if (kept) return void res.writeHead(200, { 'content-type': 'image/png', ...headers }).end(Buffer.from(kept.data))
-  if (!(await allow(`tiles:${u.id}`, 400, windows.DAY))) throw new AuthError('Too many maps today.', 429)
-  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': 'Impulse/1.0 (+https://impulse.you)' }, signal: AbortSignal.timeout(8000) })
-  if (!r.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) throw new AuthError('The map is not available right now.', 502)
+  const age = kept ? Date.now() - Number(kept.meta.fetched ?? 0) : Infinity
+  if (kept && age < TILE_FRESH_MS) return void res.writeHead(200, headers).end(Buffer.from(kept.data))
+  const serveKept = () => void res.writeHead(200, headers).end(Buffer.from(kept!.data))
+  // New squares are rationed per person and overall: a map that is moved about needs many, a scraper needs more.
+  if (!(await allow(`tiles:${u.id}`, 2000, windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
+    if (kept) return serveKept()
+    throw new AuthError('Too many maps today.', 429)
+  }
+  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': OSM_AGENT, referer: 'https://app.impulse.you/', ...(kept?.meta.etag ? { 'if-none-match': kept.meta.etag } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => undefined)
+  if (kept && r?.status === 304) {
+    await putObject(key, kept.data, 'image/png', { fetched: String(Date.now()), ...(kept.meta.etag ? { etag: kept.meta.etag } : {}) }).catch(() => {})
+    return serveKept()
+  }
+  if (!r?.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) {
+    if (kept) return serveKept()
+    throw new AuthError('The map is not available right now.', 502)
+  }
   const data = Buffer.from(await r.arrayBuffer())
   if (data.length > 512 * 1024) throw new AuthError('The map is not available right now.', 502)
-  await putObject(key, data, 'image/png').catch(() => {})
-  res.writeHead(200, { 'content-type': 'image/png', ...headers }).end(data)
+  const etag = r.headers.get('etag')
+  await putObject(key, data, 'image/png', { fetched: String(Date.now()), ...(etag ? { etag } : {}) }).catch(() => {})
+  res.writeHead(200, headers).end(data)
+})
+
+let lastPlaceAt = 0
+/**
+ * The name and address of a point on the map, for a place the person picked to send. Asked of OpenStreetMap's
+ * Nominatim by our server (never by the phone), kept by position to about ten metres so the same spot is asked
+ * once, and held to its rule of one request a second. Only a person's own pick asks; nothing is looked up in bulk.
+ */
+route('GET', '/api/chat/place', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const lat = Number(ctx.url.searchParams.get('lat')), lon = Number(ctx.url.searchParams.get('lon'))
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new AuthError('Bad request.')
+  const key = `places/${lat.toFixed(4)}_${lon.toFixed(4)}.json`
+  const kept = await getObject(key).catch(() => undefined)
+  if (kept) return json(res, 200, JSON.parse(Buffer.from(kept.data).toString('utf8')))
+  const none = { label: '', address: '' }
+  if (!(await allow(`place:${u.id}`, 200, windows.DAY))) return json(res, 200, none)
+  const wait = lastPlaceAt + 1100 - Date.now()
+  lastPlaceAt = Math.max(Date.now(), lastPlaceAt + 1100)
+  if (wait > 4000) return json(res, 200, none)
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, signal: AbortSignal.timeout(6000) }).catch(() => undefined)
+  if (!r?.ok) return json(res, 200, none)
+  const d = (await r.json().catch(() => ({}))) as { name?: string; display_name?: string; address?: Record<string, string> }
+  const a = d.address ?? {}
+  const street = [a.house_number, a.road ?? a.pedestrian ?? a.neighbourhood].filter(Boolean).join(' ')
+  const town = a.city ?? a.town ?? a.village ?? a.suburb ?? a.county ?? ''
+  const address = [street, a.suburb && a.suburb !== town ? a.suburb : '', town, a.state].filter(Boolean).filter((v, n, all) => all.indexOf(v) === n).join(', ').slice(0, 200) || (d.display_name ?? '').slice(0, 200)
+  const out = { label: (d.name || street || town || '').slice(0, 80), address }
+  await putObject(key, JSON.stringify(out), 'application/json').catch(() => {})
+  json(res, 200, out)
 })
 
 /**

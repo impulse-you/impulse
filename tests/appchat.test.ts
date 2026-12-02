@@ -259,7 +259,7 @@ test('a file can be sent only once the person is known, only from their own fold
   const other = await person('+12025550833')
   const theirs = await api('/api/chat/send', cookie, { id: uuid(), text: 'look', files: [{ key: `inbound/${other.u.id}/${uuid()}.png`, mime: 'image/png' }] })
   assert.equal(theirs.status, 400, "a key in someone else's folder is refused")
-  const big = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { cookie, 'content-type': 'video/mp4', 'content-length': String(30 * 1024 * 1024) }, body: new Uint8Array(30 * 1024 * 1024) }).catch(() => undefined)
+  const big = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { cookie, 'content-type': 'video/mp4', 'content-length': String(66 * 1024 * 1024) }, body: new Uint8Array(66 * 1024 * 1024) }).catch(() => undefined)
   assert.ok(!big || big.status === 413, 'over the ceiling is refused')
 })
 
@@ -306,6 +306,88 @@ test('a shared location is stored and shown', opts, async () => {
   await api('/api/chat/send', cookie, { id: uuid(), location: { lat: 51.5, lon: -0.12 } })
   const items = (await api('/api/chat', cookie)).data.items as ChatItem[]
   assert.deepEqual(items.find((i) => i.kind === 'location')!.location, { lat: 51.5, lon: -0.12 })
+})
+
+// ---- How a person keeps their chats and messages (issue #197) ------------------------------------------------
+
+test('unread counts only what alerts in the app, a muted chat stays quiet, and reading clears it', opts, async () => {
+  const { u, cookie } = await person()
+  await identities.upsert(u.id, 'whatsapp', u.phone)
+  await identities.upsert(u.id, 'app', u.id)
+  await q(`UPDATE users SET channel_choice = 'app', last_user_msg_at = now() WHERE id = $1`, [u.id])
+  const list = async () => (await api('/api/chats', cookie)).data.chats[0]
+  // What was said before they ever opened Chat is not news.
+  await row({ userId: u.id, channel: 'app', direction: 'out', body: 'old news', minutesAgo: 30 })
+  assert.equal((await list()).unread, 0)
+  assert.equal((await api('/api/chat/read', cookie, {})).status, 200)
+  await subscribe(cookie)
+  const me = async () => (await users.byId(u.id))!
+  await sendToUser(await me(), { kind: 'text', text: 'Your table is booked' }, { origin: 'task' })
+  await sendToUser(await me(), { kind: 'text', text: 'Sent on WhatsApp' }, { origin: 'reply', channel: 'whatsapp' })
+  const c = await list()
+  assert.equal(c.unread, 1, 'the WhatsApp message alerted there and does not count')
+  assert.equal(c.last.text, 'Sent on WhatsApp')
+  assert.equal(pushed.at(-1)!.body.badge, 1, 'the icon carries the number unread')
+  // Muted: no notification, but still counted on its row.
+  await api('/api/chat/state', cookie, { mute: true })
+  const before = pushed.length
+  await sendToUser(await me(), { kind: 'text', text: 'Quietly' }, { origin: 'task', channel: 'app' })
+  assert.equal(pushed.length, before, 'a muted chat does not notify')
+  assert.equal((await list()).unread, 2)
+  assert.equal((await list()).muted, true)
+  await api('/api/chat/read', cookie, {})
+  assert.equal((await list()).unread, 0)
+  await api('/api/chat/state', cookie, { unread: true })
+  assert.equal((await list()).unread, 1, 'marked unread shows as one')
+  await api('/api/chat/state', cookie, { pin: true, archive: true })
+  const kept = await list()
+  assert.deepEqual([kept.pinned, kept.archived], [true, true])
+  assert.equal((await api('/api/chat/state', cookie, {})).status, 400)
+})
+
+test('a star and a delete are one person’s own, and a forward arrives as their message in the other chat', opts, async () => {
+  const a = await person('+12025550861', 'Asha Rao')
+  const b = await person('+12025550862', 'Ben Cole')
+  const g = await api('/api/chat/groups', a.cookie, { name: 'Trip' })
+  await api('/api/chat/join', b.cookie, { code: String(g.data.invite).split('/').pop() })
+  await api('/api/chat/send', a.cookie, { id: uuid(), text: 'Hotel is booked', thread: g.data.id })
+  const see = async (cookie: string) => ((await api(`/api/chat?thread=${g.data.id}`, cookie)).data.items as Array<ChatItem & { starred?: boolean }>).find((i) => i.text === 'Hotel is booked')
+  const id = (await see(a.cookie))!.id
+  assert.equal((await api('/api/chat/star', b.cookie, { id })).status, 200)
+  assert.equal((await see(b.cookie))!.starred, true)
+  assert.equal((await see(a.cookie))!.starred, undefined, "one member's star is not another's")
+  const starred = await api('/api/chat/starred', b.cookie)
+  assert.deepEqual(starred.data.items.map((i: { text: string; chat: string }) => [i.text, i.chat]), [['Hotel is booked', 'Trip']])
+  assert.equal((await api('/api/chat/delete', b.cookie, { ids: [id] })).status, 200)
+  assert.equal(await see(b.cookie), undefined, 'deleted from his own view')
+  assert.ok(await see(a.cookie), 'and still there for her')
+  assert.equal((await api('/api/chat/starred', b.cookie)).data.items.length, 0)
+  // A stranger to the group can do none of it.
+  const c = await person('+12025550863', 'Cy Doe')
+  assert.equal((await api('/api/chat/star', c.cookie, { id })).status, 404)
+  assert.equal((await api('/api/chat/delete', c.cookie, { ids: [id] })).status, 404)
+  assert.equal((await api('/api/chat/forward', c.cookie, { id, to: ['impulse'] })).status, 404)
+  // Forward: from the group into her own chat with Impulse.
+  const f = await api('/api/chat/forward', a.cookie, { id, to: ['impulse'] })
+  assert.equal(f.data.sent, 1)
+  const mine = ((await api('/api/chat', a.cookie)).data.items as Array<ChatItem & { forwarded?: boolean }>).find((i) => i.text === 'Hotel is booked')!
+  assert.equal(mine.from, 'me')
+  assert.equal(mine.forwarded, true)
+  // And never into a group she is not in.
+  const other = await api('/api/chat/groups', c.cookie, { name: 'Private' })
+  assert.equal((await api('/api/chat/forward', a.cookie, { id, to: [other.data.id] })).status, 404)
+})
+
+test('a picked place travels with its name, and maps are served only as the chat draws them', opts, async () => {
+  const { cookie } = await person()
+  await api('/api/chat/send', cookie, { id: uuid(), location: { lat: 12.9716, lon: 77.6412, label: 'Smile Studio', address: '100 Feet Road, Indiranagar' } })
+  const item = ((await api('/api/chat', cookie)).data.items as ChatItem[]).find((i) => i.kind === 'location')!
+  assert.deepEqual(item.location, { lat: 12.9716, lon: 77.6412, label: 'Smile Studio', address: '100 Feet Road, Indiranagar' })
+  const [m] = await q<{ body: string }>(`SELECT body FROM messages WHERE kind = 'location'`)
+  assert.match(m!.body, /Smile Studio, 100 Feet Road/, 'Impulse reads the place by name too')
+  assert.equal((await api('/api/chats', cookie)).data.chats[0].last.kind, 'location')
+  assert.equal((await fetch(base + '/api/chat/tile/15/1/1')).status, 401, 'maps are for signed-in people')
+  for (const bad of ['/api/chat/tile/2/0/0', '/api/chat/tile/19/1/1', '/api/chat/tile/15/99999999/1', '/api/chat/tile/15/-1/1', '/api/chat/place?lat=120&lon=0', '/api/chat/place?lat=x&lon=1']) assert.ok([400, 404].includes((await fetch(base + bad, { headers: { cookie } })).status), bad)
 })
 
 // ---- Group chats in the app ---------------------------------------------------------------------------------
