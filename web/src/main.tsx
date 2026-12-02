@@ -8,7 +8,7 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
+import { markListBeneath, navTypes, noteNav, watchEdgeSwipes } from './lib/back'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
 import { Button } from './components/ui/button'
@@ -128,6 +128,25 @@ function Broken({ reset }: { reset: () => void }) {
   )
 }
 
+/*
+ * Opened straight onto a chat on a phone (Android reopening the app where it was left, a notification, a link):
+ * the Chats list is put beneath it first, so the phone's Back goes to the list as it does after a normal start,
+ * instead of closing the app (owner, 2026-12-03). Once per tab, so a reload does not stack another list.
+ */
+let seededList = false
+try {
+  const p = location.pathname
+  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !sessionStorage.getItem('impulse:list-beneath')) {
+    sessionStorage.setItem('impulse:list-beneath', '1')
+    const here = p + location.search + location.hash
+    history.replaceState(null, '', '/chats')
+    history.pushState(null, '', here)
+    seededList = true
+  }
+} catch {
+  /* Back closes the app from here, as before */
+}
+
 export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
 
@@ -144,6 +163,10 @@ pageChanged(location.pathname)
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
   pageChanged(toLocation.pathname)
   noteNav(fromLocation?.pathname, toLocation.pathname)
+  if (seededList) {
+    seededList = false
+    if (/^\/chat(\/|$)/.test(toLocation.pathname)) markListBeneath()
+  }
   if (launching && toLocation.pathname === '/chats') {
     launching = false
     void router.navigate({ to: '/chat', viewTransition: false })
