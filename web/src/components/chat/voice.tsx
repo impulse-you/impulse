@@ -6,6 +6,7 @@ import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'luc
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { tick } from '@/lib/haptics'
+import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
 
 /** Only one sound plays at a time: starting one stops the one before. */
@@ -41,7 +42,15 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
     if (!a) return
     const t = () => setAt(a.currentTime)
     const m = () => Number.isFinite(a.duration) && setLen(a.duration)
-    const end = () => (setOn(false), setAt(0), setPlayed(true))
+    const end = () => {
+      setOn(false)
+      setAt(0)
+      setPlayed(true)
+      // As WhatsApp does, the voice note that follows straight after plays by itself.
+      const own = a.closest('[id^="m-"]')
+      const next = own?.nextElementSibling?.querySelector<HTMLAudioElement>('audio[data-voice]')
+      if (next) window.setTimeout(() => (claimSound(next), void next.play().catch(() => {})), 250)
+    }
     const play = () => setOn(true)
     const pause = () => setOn(false)
     const err = () => setBroken(true)
@@ -86,7 +95,7 @@ export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; min
   if (broken) return <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">This voice note can't be played on this device.</div>
   return (
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      <audio ref={ref} src={src} preload="metadata" />
+      <audio ref={ref} src={src} preload="metadata" data-voice />
       <button type="button" onClick={toggle} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
@@ -154,8 +163,15 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const [dx, setDx] = useState(0)
   const [dy, setDy] = useState(0)
   const [error, setError] = useState<string>()
-  const rec = useRef<{ r: MediaRecorder; chunks: Blob[]; start: number; stream: MediaStream; cancel: boolean; timer: number; levels: number[]; meter?: AudioContext } | undefined>(undefined)
+  const rec = useRef<{ r: MediaRecorder; chunks: Blob[]; start: number; stream: MediaStream; cancel: boolean; timer: number; levels: number[]; meter?: AudioContext; pausedMs: number; pausedAt: number; mime: string } | undefined>(undefined)
   const [live, setLive] = useState<number[]>([])
+  // Locked, a recording can be paused, listened to, and carried on, as in WhatsApp.
+  const [paused, setPaused] = useState(false)
+  const [preview, setPreview] = useState<string>()
+  const [previewOn, setPreviewOn] = useState(false)
+  const player = useRef<HTMLAudioElement>(null)
+  /** How long has been recorded, pauses left out. */
+  const elapsed = (x: NonNullable<typeof rec.current>) => (Date.now() - x.start - x.pausedMs - (x.pausedAt ? Date.now() - x.pausedAt : 0)) / 1000
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
 
   useEffect(() => onState(phase !== 'idle'), [phase, onState])
@@ -193,8 +209,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       } catch {
         /* recorded without a shape */
       }
-      const s = { r, chunks, start: Date.now(), stream, cancel: false, levels, meter, timer: window.setInterval(() => {
-        setSecs((Date.now() - s.start) / 1000)
+      const s = { r, chunks, start: Date.now(), stream, cancel: false, levels, meter, pausedMs: 0, pausedAt: 0, mime: type.split(';')[0]!, timer: window.setInterval(() => {
+        if (s.pausedAt) return
+        setSecs(elapsed(s))
         if (read) {
           levels.push(read())
           setLive(levels.slice(-30))
@@ -203,7 +220,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       r.onstop = () => {
         window.clearInterval(s.timer)
         stream.getTracks().forEach((t) => t.stop())
-        const seconds = (Date.now() - s.start) / 1000
+        const seconds = elapsed(s)
         const mime = type.split(';')[0]!
         void meter?.close().catch(() => {})
         if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: mime }), mime, seconds, ...(levels.length ? { waveform: toBars(levels) } : {}) })
@@ -212,7 +229,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       rec.current = s
       setSecs(0)
       setLive([])
+      setPaused(false)
       tick(20)
+      playSound('rec-start')
       return true
     } catch {
       setError('Allow the microphone to record a voice note.')
@@ -226,10 +245,40 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     if (s) {
       s.cancel = cancel
       if (s.r.state !== 'inactive') s.r.stop()
+      playSound(cancel ? 'rec-cancel' : 'rec-stop')
     }
     setPhase('idle')
     setDx(0)
     setDy(0)
+    setPaused(false)
+    setPreviewOn(false)
+    setPreview((u) => (u && URL.revokeObjectURL(u), undefined))
+  }
+  /** Pauses a locked recording and makes what there is so far playable. */
+  function pause() {
+    const s = rec.current
+    if (!s || s.r.state !== 'recording') return
+    s.r.addEventListener('dataavailable', () => window.setTimeout(() => rec.current === s && setPreview((u) => (u && URL.revokeObjectURL(u), URL.createObjectURL(new Blob(s.chunks, { type: s.mime })))), 0), { once: true })
+    try {
+      s.r.requestData()
+      s.r.pause()
+    } catch {
+      return
+    }
+    s.pausedAt = Date.now()
+    setPaused(true)
+    tick(10)
+  }
+  function resume() {
+    const s = rec.current
+    if (!s || s.r.state !== 'paused') return
+    player.current?.pause()
+    setPreviewOn(false)
+    s.r.resume()
+    s.pausedMs += Date.now() - s.pausedAt
+    s.pausedAt = 0
+    setPaused(false)
+    tick(10)
   }
 
   const cancelling = dx < -60
@@ -237,7 +286,15 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
       {phase !== 'idle' ? (
         <div className="flex h-12 flex-1 items-center gap-3 rounded-full bg-white px-4 shadow-sm">
-          <span className="size-2.5 animate-pulse rounded-full bg-[#ea0038]" aria-hidden />
+          {phase === 'locked' && paused ? (
+            // Paused: listen to what is recorded so far before sending or carrying on.
+            <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="-ml-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-[#54656f] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
+              {previewOn ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
+            </button>
+          ) : (
+            <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-[#ea0038]" aria-hidden />
+          )}
+          {preview ? <audio ref={player} src={preview} onPlay={() => (claimSound(player.current ?? undefined), setPreviewOn(true))} onPause={() => setPreviewOn(false)} onEnded={() => setPreviewOn(false)} /> : null}
           <span className="tabular-nums text-[15px]" aria-live="off">{clock(secs)}</span>
           {phase === 'holding' ? (
             <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--wa-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
@@ -249,6 +306,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <span className="flex h-6 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
                 {live.map((v, i) => <span key={i} className="w-[3px] shrink-0 rounded-full bg-[#8696a0]" style={{ height: `${Math.max(12, Math.round(v * 100))}%` }} />)}
               </span>
+              <button type="button" onClick={() => (paused ? resume() : pause())} className={cn('flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-black/5', paused ? 'text-[#ea0038]' : 'text-[#54656f]')} aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
+                {paused ? <Mic className="size-5" /> : <Pause className="size-5 fill-current" />}
+              </button>
               <button type="button" onClick={() => stop(true)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[#ea0038] hover:bg-black/5" aria-label="Delete recording">
                 <Trash2 className="size-5" />
               </button>
