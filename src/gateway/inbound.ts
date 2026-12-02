@@ -34,6 +34,8 @@ export interface InboundDeps {
   call?: (e: Inbound & { kind: 'call' }, user: User | undefined) => Promise<void>
   /** The reaction to put on a text the moment it arrives, or '' for none (see `glance`). */
   glance?: (user: User, said: string, before: string | undefined) => Promise<Glance>
+  /** Turns a voice note's sound into words. Tests stand in for the speech model. */
+  transcribe?: (data: Uint8Array, mime: string) => Promise<string>
 }
 
 /** The reactions every chat app can show. */
@@ -146,7 +148,7 @@ async function linkByToken(e: Inbound): Promise<User | undefined> {
   return users.byId(link!.userId)
 }
 
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'text/csv': 'csv' }
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/amr': 'amr', 'audio/webm': 'webm', 'audio/wav': 'wav', 'audio/x-caf': 'caf', 'video/mp4': 'mp4', 'text/csv': 'csv' }
 
 /** Copies inbound attachments into our storage, so the agent and tasks can open them (R2.11). */
 export async function keepAttachments(userId: string, list: Attachment[], deps: InboundDeps, channel: Inbound['channel']): Promise<Attachment[]> {
@@ -172,10 +174,30 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
   return out
 }
 
-async function transcribeNote(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<string> {
+/** A voice note's sound, fetched once: it is transcribed and it is kept. */
+async function noteSound(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<{ data: Uint8Array; mime: string }> {
   const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
   const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => ({ data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }))
-  return (await transcribe(media.data, media.mime || e.audio.mime)).text
+  return { data: media.data, mime: media.mime || e.audio.mime }
+}
+
+/**
+ * Keeps a voice note's sound in our own storage and says where. The provider's own reference stops working
+ * (WhatsApp's after about 30 days), and then only the words would be left. If it cannot be kept, the
+ * reference it came with is returned, as before.
+ */
+export async function keepSound(userId: string, sound: { data: Uint8Array; mime: string }, came: Attachment): Promise<Attachment> {
+  try {
+    if (!sound.data.length) throw new Error('empty')
+    if (sound.data.length > ceilings.attachmentMb() * 1024 * 1024) throw new Error(`too large (${Math.round(sound.data.length / 1048576)} MB)`)
+    const mime = sound.mime.split(';')[0]!.trim()
+    const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? 'bin'}`
+    await putObject(key, sound.data, mime)
+    return { url: `r2:${key}`, mime }
+  } catch (err) {
+    console.warn('[voice] sound not kept:', String(err).slice(0, 160))
+    return came
+  }
 }
 
 export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
@@ -229,7 +251,20 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     : Promise.resolve(false)
   if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
   // Voice notes are transcribed before the agent sees them (R2.5).
-  const transcript = e.kind === 'voice_note' ? await transcribeNote(e, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)) : undefined
+  let transcript: string | undefined
+  if (e.kind === 'voice_note') {
+    const note = e
+    const sound = await noteSound(note, deps).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined))
+    if (sound) {
+      const words = deps.transcribe ?? (async (data: Uint8Array, mime: string) => (await transcribe(data, mime)).text)
+      const [said, kept] = await Promise.all([
+        words(sound.data, sound.mime).catch((err) => (console.warn('[voice]', String(err).slice(0, 200)), undefined)),
+        keepSound(user.id, sound, note.audio),
+      ])
+      transcript = said
+      e = { ...note, audio: kept }
+    }
+  }
   await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
     replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
