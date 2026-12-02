@@ -270,7 +270,9 @@ export const inviteLink = (code: string) => `${config.publicUrl.replace(/\/$/, '
 
 export async function createGroup(u: User, name: string): Promise<AppGroup> {
   const [g] = await orm().insert(t.groups).values({ channel: 'app', externalId: inviteCode(), name, notes: '(new group: introduce yourself briefly once someone writes)' }).returning()
-  await orm().insert(t.groupMembers).values({ groupId: g!.id, externalId: u.id, userId: u.id })
+  // Made or joined in the app by the person themselves, so their Impulse may hear from the group from the start;
+  // it still asks them before sharing anything (R11). They can turn it off under Connections.
+  await orm().insert(t.groupMembers).values({ groupId: g!.id, externalId: u.id, userId: u.id, trusted: true })
   await orm().insert(t.messages).values({ groupId: g!.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} created the group "${name}"`, meta: { from: u.id } })
   return g!
 }
@@ -279,7 +281,7 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
   if (!/^g_[A-Za-z0-9_-]{10,30}$/.test(code)) return undefined
   const [g] = await orm().select().from(t.groups).where(and(eq(t.groups.channel, 'app'), eq(t.groups.externalId, code)))
   if (!g) return undefined
-  const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id }).onConflictDoNothing().returning()
+  const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id, trusted: true }).onConflictDoNothing().returning()
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g.id))
