@@ -55,7 +55,7 @@ export async function startShop(): Promise<Shop> {
   const signin: Shop['signin'] = { required: false, sent: [], wrong: 0, in: false }
   const place: Shop['place'] = { required: false }
   const savedCards: Shop['savedCards'] = { on: false, cvvAsked: 0 }
-  const AT_SHOP = [{ last4: '5802', name: 'Axis Visa ending 5802' }, { last4: '6156', name: 'Visa ending 6156' }]
+  const AT_SHOP = [{ last4: '4242', name: 'Visa ending 4242' }, { last4: '4444', name: 'Mastercard ending 4444' }]
   const SAVED = [{ name: 'Home', line: '14 Hill Road, Bandra, Mumbai 400050' }, { name: 'Office', line: 'Unit 7, BKC, Mumbai 400051' }]
   const stays: Shop['stays'] = []
   const flights: Shop['flights'] = []
