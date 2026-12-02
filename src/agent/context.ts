@@ -3,6 +3,7 @@
 // relevant memories and observations, the recent conversation, open tasks,
 // schedules, and the new events that woke it.
 import { callText, recentCalls } from '../voice/history.ts'
+import { selfLine } from '../voice/persona.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
@@ -110,6 +111,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const openQs = await questions.open(user.id)
   const waitingOn = await loops.waiting(user.id)
   const lines: string[] = []
+  // Impulse writes of itself as it sounds: one assistant, whichever way it is reached.
+  if (selfLine()) lines.push(`## Yourself\n${selfLine()}\n`)
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   const google = (await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')).filter(Boolean)
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)

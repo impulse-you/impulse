@@ -9,9 +9,11 @@
 import { accessToken, serviceAccount } from '../gcp.ts'
 import { ceilings } from '../safety/limits.ts'
 import type { CallPlan } from './calls.ts'
+import { genderLine, geminiVoice, voiceEngine } from './persona.ts'
+
+export { geminiVoice, voiceEngine }
 
 export const geminiModel = () => process.env.IMPULSE_GEMINI_MODEL ?? 'gemini-3.8-live'
-export const geminiVoice = () => process.env.IMPULSE_GEMINI_VOICE ?? 'Charon'
 const location = () => process.env.IMPULSE_GEMINI_LOCATION ?? 'us-central1'
 const project = () => process.env.IMPULSE_GEMINI_PROJECT ?? serviceAccount().project_id
 const LIVE_URL = () => `wss://${location()}-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`
@@ -22,8 +24,6 @@ export async function openLive(): Promise<Socket> {
   return new WebSocket(LIVE_URL(), { headers: { authorization: `Bearer ${token}` } } as unknown as string[])
 }
 
-/** The engine calls run on: Gemini Live, or OpenAI's realtime model. */
-export const voiceEngine = (): 'gemini' | 'openai' => (process.env.IMPULSE_VOICE_ENGINE === 'gemini' ? 'gemini' : 'openai')
 
 // ---- Audio: μ-law <-> PCM ---------------------------------------------------
 
@@ -142,7 +142,8 @@ export function startGemini(
           responseModalities: ['AUDIO'],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: geminiVoice() } }, ...(plan.language ? { languageCode: plan.language } : {}) },
         },
-        systemInstruction: { parts: [{ text: plan.instructions }] },
+        // How it speaks of itself follows the voice it speaks in (see persona.ts).
+        systemInstruction: { parts: [{ text: plan.instructions + genderLine(geminiVoice()) }] },
         tools: plan.tools.length ? [{ functionDeclarations: plan.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] : [],
         inputAudioTranscription: {},
         outputAudioTranscription: {},

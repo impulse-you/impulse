@@ -374,6 +374,9 @@ test('Concierge: Impulse phones a business for anyone, says it is an AI assistan
   assert.match(model!.session.instructions, /You are an AI assistant calling a business on behalf of Sam Rao\. Say so at the start/)
   assert.match(model!.session.instructions, /Goal: Book a room for two on 5 December/)
   assert.match(model!.session.instructions, /Never give card numbers/)
+  // On OpenAI's engine the default voice is marin, a woman's, and the instructions say so.
+  assert.equal(model!.session.audio.output.voice, 'marin')
+  assert.match(model!.session.instructions, /\n- Your voice on this call is a woman's\./)
   assert.deepEqual(model!.session.tools.map((t) => t.name), ['end_call'], 'on a call to a business it cannot look anything up or take new work')
   await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Hotel Sunrise, how can I help?' })
   await model!.emit({ type: 'response.function_call_arguments.done', call_id: 'e1', name: 'end_call', arguments: '{"success":true,"summary":"Booked a double room for 5 Dec at $180, confirmation HS-4471, spoke to Priya."}' })
@@ -501,6 +504,8 @@ test('on Gemini Live a call speaks Indian English, hears the caller, runs its to
   assert.equal(setup.model, 'projects/impulse-test/locations/us-central1/publishers/google/models/gemini-3.8-live')
   assert.deepEqual(setup.generationConfig.speechConfig, { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }, languageCode: 'en-IN' })
   assert.match(setup.systemInstruction.parts[0].text, /speak it with a North Indian accent/)
+  // Charon is a man's voice, so the call is told to speak of itself as a man (R12.7).
+  assert.match(setup.systemInstruction.parts[0].text, /\n- Your voice on this call is a man's\. Wherever a language marks the speaker's own gender, speak of yourself as a man/)
   assert.deepEqual(setup.tools[0].functionDeclarations.map((t: { name: string }) => t.name).sort(), ['hand_off', 'lookup'])
   assert.deepEqual(setup.inputAudioTranscription, {})
   // Audio before the session is ready is not sent; after it, phone μ-law goes in as 8 kHz PCM.

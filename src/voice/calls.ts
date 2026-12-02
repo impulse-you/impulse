@@ -17,6 +17,7 @@ import { callNumberRefused } from '../safety/numbers.ts'
 import { accentFor, accentPlace, speechLocale } from './accent.ts'
 import { callBrief } from './brief.ts'
 import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
+import { genderLine, openaiVoice } from './persona.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
@@ -31,7 +32,6 @@ import { buildContext } from '../agent/context.ts'
 
 const API = 'https://api.openai.com/v1'
 export const REALTIME_MODEL = process.env.IMPULSE_REALTIME_MODEL ?? 'gpt-realtime-2.1'
-export const VOICE = process.env.IMPULSE_VOICE ?? 'marin'
 
 const auth = () => ({ authorization: `Bearer ${need('OPENAI_API_KEY')}`, ...(config.openaiProject ? { 'openai-project': config.openaiProject } : {}) })
 
@@ -132,9 +132,10 @@ function session(plan: CallPlan) {
   return {
     type: 'realtime',
     model: REALTIME_MODEL,
-    instructions: plan.instructions,
+    // How it speaks of itself follows the voice it speaks in (see persona.ts).
+    instructions: plan.instructions + genderLine(openaiVoice()),
     // The hint keeps the written record in the language actually spoken (short answers were being written down as other languages).
-    audio: { output: { voice: VOICE }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
+    audio: { output: { voice: openaiVoice() }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
     tools: plan.tools,
     tool_choice: 'auto',
   }
