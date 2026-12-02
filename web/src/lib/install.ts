@@ -74,6 +74,13 @@ export interface InstallState {
   inApp: boolean
 }
 
+/**
+ * Whether Chat is offered here (issue #172): in the installed app on any device, and in a computer's browser,
+ * which can show notifications. Never in a phone's or tablet's browser, where it could not alert anyone: there
+ * the person is offered Add to Home Screen instead, which brings Chat.
+ */
+export const canChat = (s: Pick<InstallState, 'done' | 'platform'> = { done: runningAsApp(), platform: platform() }): boolean => s.done || s.platform === 'other'
+
 /** Whether to offer it: on a phone, in the browser. Not on a computer, and not inside the app itself. */
 export const shouldOffer = (s: Pick<InstallState, 'done' | 'platform'>): boolean => !s.done && s.platform !== 'other'
 

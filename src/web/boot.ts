@@ -31,7 +31,7 @@ export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
 /** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
-export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings')
+export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
 
 /**
  * Where a page request should be sent instead, if anywhere. The app made these moves itself, after loading:
@@ -41,7 +41,7 @@ export const safeNext = (next: string | null | undefined) => (next && next.start
 export function pageRedirect(url: URL, user: User | undefined): string | undefined {
   const path = url.pathname
   // The profile step keeps where they were going (a connect or invite link), so they get there afterwards.
-  const profile = (next: string | null | undefined) => (next && next !== '/settings' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
+  const profile = (next: string | null | undefined) => (next && next !== '/settings' && next !== '/' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
   // The start of the app is served, not redirected: the page knows whether it was opened from its own icon
   // (then Chat) or in a browser (then Settings), which the server cannot tell. Whatever start address a phone
   // remembers for an app installed earlier, it lands here.

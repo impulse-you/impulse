@@ -83,7 +83,7 @@ function countryFromTimeZone(): string | undefined {
 
 /** Where to go once signed in: a same-site path asked for in ?next=, else Settings. */
 function afterSignIn(next: string | undefined): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings'
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
 }
 
 export function SignIn({ mode }: { mode: 'signin' | 'start' }) {

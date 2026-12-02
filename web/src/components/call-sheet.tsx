@@ -1,0 +1,191 @@
+// The call screen, as WhatsApp's: full screen, Impulse's picture, "Calling…" then the time, and the round
+// buttons at the bottom (speaker where the browser can choose, mute, and the red End). The sound goes through
+// Impulse's own audio relay to the same voice every call uses.
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
+import { api, ApiError } from '@/lib/api'
+import { RATE, WORKLET, decode, encode, fromBase64, mediaMessage, socketUrl, startMessage, toBase64 } from '@/lib/call'
+import { clock } from '@/lib/chat'
+import { claimSound } from '@/components/chat/voice'
+import { cn } from '@/lib/utils'
+
+type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
+
+const ios = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+export function CallSheet({ onClose }: { onClose: () => void }) {
+  const [phase, setPhase] = useState<Phase>('asking')
+  const [why, setWhy] = useState<string>()
+  const [secs, setSecs] = useState(0)
+  const [muted, setMuted] = useState(false)
+  const [small, setSmall] = useState(false)
+  const live = useRef<{ ws?: WebSocket; ctx?: AudioContext; stream?: MediaStream; audio?: HTMLAudioElement; lock?: { release(): Promise<void> }; timer?: number; hidden?: number; started?: number } | undefined>(undefined)
+  const mutedRef = useRef(false)
+  mutedRef.current = muted
+
+  const end = (reason?: string) => {
+    const l = live.current
+    live.current = undefined
+    if (!l) return
+    try {
+      l.ws?.readyState === WebSocket.OPEN && l.ws.send(JSON.stringify({ event: 'stop' }))
+    } catch {
+      /* closed */
+    }
+    l.ws?.close()
+    l.stream?.getTracks().forEach((t) => t.stop())
+    void l.ctx?.close().catch(() => {})
+    l.audio?.pause()
+    void l.lock?.release().catch(() => {})
+    window.clearInterval(l.timer)
+    window.clearTimeout(l.hidden)
+    setPhase(reason ? 'failed' : 'ended')
+    if (reason) setWhy(reason)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    const begin = async () => {
+      const l: NonNullable<typeof live.current> = {}
+      live.current = l
+      try {
+        // The microphone first, with the browser's echo and noise handling on.
+        l.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+      } catch {
+        return end('Allow the microphone to call Impulse.')
+      }
+      if (cancelled) return end()
+      let id: string
+      try {
+        id = (await api<{ id: string }>('/call', {})).id
+      } catch (e) {
+        return end(e instanceof ApiError ? e.message : "Can't reach Impulse. Check your connection.")
+      }
+      if (cancelled || !live.current) return end()
+      setPhase('calling')
+      // One sound context at the phone's rate: the browser converts the microphone and the speaker to it.
+      const ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
+      l.ctx = ctx
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
+      await ctx.audioWorklet.addModule(url)
+      URL.revokeObjectURL(url)
+      const node = new AudioWorkletNode(ctx, 'impulse-call', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+      ctx.createMediaStreamSource(l.stream).connect(node)
+      // Played through an audio element, so the browser's echo cancelling knows what is being played.
+      const out = ctx.createMediaStreamDestination()
+      node.connect(out)
+      const audio = new Audio()
+      audio.srcObject = out.stream
+      audio.autoplay = true
+      l.audio = audio
+      claimSound(audio)
+      void audio.play().catch(() => {})
+      void ctx.resume()
+      const ws = new WebSocket(socketUrl(location))
+      l.ws = ws
+      ws.onopen = () => ws.send(startMessage(id))
+      ws.onmessage = (m) => {
+        let ev: { event?: string; media?: { payload?: string } }
+        try {
+          ev = JSON.parse(String(m.data))
+        } catch {
+          return
+        }
+        if (ev.event === 'media' && ev.media?.payload) {
+          if (!l.started) {
+            l.started = Date.now()
+            setPhase('connected')
+            l.timer = window.setInterval(() => setSecs((Date.now() - l.started!) / 1000), 500)
+          }
+          node.port.postMessage(decode(fromBase64(ev.media.payload)))
+        } else if (ev.event === 'clear') node.port.postMessage('clear')
+      }
+      node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+        if (ws.readyState !== WebSocket.OPEN) return
+        const frame = mutedRef.current ? new Float32Array(e.data.length) : e.data
+        ws.send(mediaMessage(toBase64(encode(frame))))
+      }
+      ws.onclose = () => {
+        if (live.current) end(l.started ? undefined : 'The call could not be connected. Try again in a moment.')
+      }
+      // Keep the screen on: an iPhone pauses the sound of a web app whose screen locks.
+      try {
+        l.lock = await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen')
+      } catch {
+        /* not offered here */
+      }
+    }
+    void begin()
+    // An iPhone stops a web app's microphone when it is put away: end the call rather than leave Impulse
+    // talking to silence. Elsewhere the call carries on.
+    const vis = () => {
+      const l = live.current
+      if (!l || !ios()) return
+      if (document.visibilityState === 'hidden') l.hidden = window.setTimeout(() => end(), 10_000)
+      else window.clearTimeout(l.hidden)
+    }
+    document.addEventListener('visibilitychange', vis)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', vis)
+      end()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (phase === 'ended') {
+      const t = window.setTimeout(onClose, 1200)
+      return () => window.clearTimeout(t)
+    }
+  }, [phase, onClose])
+
+  const status = phase === 'asking' ? 'Starting…' : phase === 'calling' ? 'Calling…' : phase === 'connected' ? clock(secs) : phase === 'ended' ? 'Call ended' : 'Call failed'
+
+  if (small && (phase === 'calling' || phase === 'connected'))
+    return (
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--wa-green)] pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-sm font-medium text-white">
+        Tap to return to call · {status}
+      </button>
+    )
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-[#0b141a] to-[#1f2c34] px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-white">
+      <div className="flex w-full items-center justify-between">
+        <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
+          <ChevronDown className="size-6" />
+        </button>
+        <span className="flex items-center gap-1.5 text-xs text-white/60">
+          <svg viewBox="0 0 24 24" className="size-3.5" aria-hidden><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z" /></svg>
+          Impulse voice call
+        </span>
+        <span className="size-10" />
+      </div>
+      <div className="mt-[12vh] flex flex-col items-center">
+        <span className={cn('relative size-32 overflow-hidden rounded-full bg-ink', phase === 'calling' ? 'animate-pulse' : '')}>
+          <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />
+        </span>
+        <h2 className="mt-5 text-3xl font-medium">Impulse</h2>
+        <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>
+        {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-[#ff8a80]">{why}</p> : null}
+        {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-xs text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
+      </div>
+      <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
+        <button type="button" disabled aria-label="Speaker: uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
+          <Volume2 className="size-6" />
+        </button>
+        <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('flex size-14 items-center justify-center rounded-full', muted ? 'bg-white text-ink' : 'bg-white/10')}>
+          {muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
+        </button>
+        {phase === 'ended' || phase === 'failed' ? (
+          <button type="button" onClick={onClose} aria-label="Close" className="flex size-14 items-center justify-center rounded-full bg-white/20">
+            <ChevronDown className="size-6" />
+          </button>
+        ) : (
+          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[#ea0038]">
+            <PhoneOff className="size-6" />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

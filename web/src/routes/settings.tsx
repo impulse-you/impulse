@@ -12,7 +12,7 @@ import { BrandIcon, hasBrand } from '@/components/brand'
 import { formatPhone } from '@/lib/phone'
 import { Input } from '@/components/ui/input'
 import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { canMakePasskey, markOffered, offerPasskey, wasOffered } from '@/lib/passkey'
+import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
 import { ErrorText, LoadError, MenuContent, MenuItem, MenuRoot, MenuTrigger, Progress, Switch } from '@/components/ui/misc'
 import { attempt, reason } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
@@ -109,30 +109,10 @@ export function Settings() {
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editing, setEditing] = useState<'name' | 'icloud' | 'limit'>()
   const [addingPasskey, setAddingPasskey] = useState(false)
-  // Loaded when it is needed, not with the page.
   const addPasskey = async () => {
     setAddingPasskey(true)
-    await attempt(async () => {
-      const { startRegistration } = await import('@simplewebauthn/browser')
-      const options = await api<Parameters<typeof startRegistration>[0]['optionsJSON']>('/passkeys/options', {})
-      await api('/passkeys/verify', await startRegistration({ optionsJSON: options }))
-      await qc.invalidateQueries({ queryKey: ['passkeys'] })
-    }, 'Passkey added')
+    await addPasskeyNow(qc)
     setAddingPasskey(false)
-  }
-  // Offered once on each device, when it has become possible here (see lib/passkey).
-  const [offer, setOffer] = useState(false)
-  useEffect(() => {
-    let live = true
-    if (!pk.data) return
-    void canMakePasskey().then((can) => {
-      if (live && offerPasskey(pk.data, { canMakePasskey: can, offered: wasOffered() })) setOffer(true)
-    })
-    return () => void (live = false)
-  }, [pk.data])
-  const answered = () => {
-    markOffered()
-    setOffer(false)
   }
   const [confirmImported, setConfirmImported] = useState(false)
   const [disconnecting, setDisconnecting] = useState<Connector>()
@@ -255,18 +235,6 @@ export function Settings() {
         </Row>
       </Section>
 
-      <Dialog open={offer} onOpenChange={(open) => !open && answered()}>
-        <DialogContent title="Add a passkey" description="Sign in faster with your face, fingerprint or device lock. Your account stays safe even if someone takes over your number.">
-          <div className="flex flex-col gap-2">
-            <Button size="lg" className="w-full" aria-busy={addingPasskey} onClick={() => (answered(), void addPasskey())}>
-              Create passkey
-            </Button>
-            <Button size="lg" variant="outline" className="w-full" onClick={answered}>
-              Not now
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <div id="connectors" className="scroll-mt-24">
       <Section title="Connectors" description="You can remove an account at any time.">

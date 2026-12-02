@@ -74,12 +74,13 @@ test('a person is sent to the right page by the server, before any of the app ha
   assert.deepEqual(await where('/vault?tab=cards'), [302, '/signin?next=%2Fvault%3Ftab%3Dcards'])
   assert.deepEqual(await where('/signin'), [200, null], 'the sign-in page itself is shown')
   // Signed in: the sign-in page is skipped. It used to load, ask who was there, and load the app a second time.
-  assert.deepEqual(await where('/', cookie), [302, '/settings'])
-  assert.deepEqual(await where('/signin', cookie), [302, '/settings'])
-  assert.deepEqual(await where('/start', cookie), [302, '/settings'])
+  // The start of the app is served: the page opens Chat when it is the installed app, Settings in a browser.
+  assert.deepEqual(await where('/', cookie), [200, null])
+  assert.deepEqual(await where('/signin', cookie), [302, '/'])
+  assert.deepEqual(await where('/start', cookie), [302, '/'])
   assert.deepEqual(await where('/signin?next=/vault', cookie), [302, '/vault'])
-  assert.deepEqual(await where('/signin?next=//evil.example', cookie), [302, '/settings'], 'never to another site')
-  assert.deepEqual(await where('/signin?next=https://evil.example', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/signin?next=//evil.example', cookie), [302, '/'], 'never to another site')
+  assert.deepEqual(await where('/signin?next=https://evil.example', cookie), [302, '/'])
   assert.deepEqual(await where('/settings', cookie), [200, null])
   // Signed in without a finished profile: to the profile form.
   const half = await person({ name: null, email: null, phone: '+12025550712' })
