@@ -144,10 +144,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 @keyframes pop-in {
   from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(0.98); }
 }
-/* A dialog opened near the top on a phone comes in where it stays, not from the middle. */
-@keyframes pop-in-top {
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
-}
 @keyframes fade-in {
   from { opacity: 0; }
 }
