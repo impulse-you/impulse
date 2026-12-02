@@ -2,7 +2,7 @@
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { memo, useState, type ReactNode } from 'react'
-import { CheckCheck, Clock, Download, Link2, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
+import { CheckCheck, Clock, Download, Forward, Link2, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
 import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
@@ -173,6 +173,8 @@ export interface BubbleProps {
   onRetry?: () => void
   onOpenCall?: (item: ChatItem) => void
   onOpenEmail?: (item: ChatItem) => void
+  /** Offered where the device has a share sheet. */
+  onShare?: (item: ChatItem) => void
   highlighted?: boolean
 }
 
@@ -292,7 +294,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   }
 
   return (
-    <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
+    <div className={cn('flex items-center gap-2 px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
       <div data-bubble className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
@@ -314,6 +316,12 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </span>
         ) : null}
       </div>
+      {/* WhatsApp's shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}
+      {p.onShare && (media.length || item.preview) && status !== 'sending' && status !== 'failed' ? (
+        <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-black/25 text-white" aria-label="Share">
+          <Forward className="size-[18px]" />
+        </button>
+      ) : null}
     </div>
   )
 })
