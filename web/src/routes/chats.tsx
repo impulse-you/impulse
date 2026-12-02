@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, LogOut, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { prefetch } from '@/lib/chat-cache'
-import { usePinnedPage } from '@/lib/frame'
+import { usePinnedPage, useTopColour } from '@/lib/frame'
 import { toast } from '@/components/ui/toast'
 import { dayLabel } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -121,8 +121,11 @@ export function ChatList({ active }: { active?: string }) {
   )
   // Only the list scrolls, never the page: on an iPhone that keeps iOS's frosted band off its top.
   usePinnedPage()
+  // The status bar takes the list's colour, not the chat's it may have shown last.
+  const top = useRef<HTMLDivElement>(null)
+  useTopColour(top, '--wa-list')
   return (
-    <div data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
+    <div ref={top} data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
         {archived ? (
           <div className="flex h-11 items-center gap-3">

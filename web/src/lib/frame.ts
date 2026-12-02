@@ -223,3 +223,37 @@ export function usePinnedPage(): void {
     }
   }, [])
 }
+
+/**
+ * The colour behind the status bar while a page is open: the colour at the top of that page (a CSS variable read
+ * off `el`), set as the page's theme colour and the document's background, and read again when the phone turns
+ * dark or light. An iPhone takes the bar's colour from the page; it kept the chat's wallpaper colour over the
+ * white Chats list after moving from one to the other.
+ */
+export function useTopColour(el: RefObject<HTMLElement | null>, variable: string): void {
+  useEffect(() => {
+    const node = el.current
+    if (!node) return
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'theme-color'
+      document.head.append(meta)
+    }
+    const before = { meta: meta.content, root: document.documentElement.style.backgroundColor }
+    const set = () => {
+      const colour = getComputedStyle(node).getPropertyValue(variable).trim()
+      if (!colour) return
+      meta!.content = colour
+      document.documentElement.style.backgroundColor = colour
+    }
+    set()
+    const dark = window.matchMedia('(prefers-color-scheme: dark)')
+    dark.addEventListener('change', set)
+    return () => {
+      dark.removeEventListener('change', set)
+      meta!.content = before.meta
+      document.documentElement.style.backgroundColor = before.root
+    }
+  }, [el, variable])
+}
