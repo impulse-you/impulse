@@ -22,8 +22,9 @@
 
 export type Pace = 'more' | 'normal' | 'less' | 'urgent'
 /** What an unprompted message is about. */
-export type Kind = 'work' | 'time_sensitive' | 'mail' | 'night_before' | 'weekend' | 'follow_up' | 'idea'
-export const KINDS: Kind[] = ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea']
+/** `people`: the one-time suggestion to bring the people they plan with (see people/nudge.ts). */
+export type Kind = 'work' | 'time_sensitive' | 'mail' | 'night_before' | 'weekend' | 'follow_up' | 'idea' | 'people'
+export const KINDS: Kind[] = ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people']
 
 /** The kinds a person can turn off by name, as they would say it. */
 export const SWITCHES: Record<string, Kind> = { nightly: 'night_before', thursday: 'weekend', mail: 'mail', follow_ups: 'follow_up', ideas: 'idea' }
@@ -44,9 +45,9 @@ const AT_PACE: Record<Pace, Kind[]> = {
   // What they asked for and what has a clock on it; no check-ins.
   less: ['work', 'time_sensitive', 'mail'],
   // Instinct's defaults.
-  normal: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up'],
+  normal: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'people'],
   // The same, and now and then a useful idea.
-  more: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea'],
+  more: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people'],
 }
 
 /** Whether something of this kind may be raised unasked with this person, given the pace they set. */

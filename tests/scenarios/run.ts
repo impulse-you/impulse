@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { FakeChannel } from '../../src/gateway/fake.ts'
 import { setChannels } from '../../src/gateway/channels.ts'
 import { glance, handleInbound } from '../../src/gateway/inbound.ts'
-import { events, identities, jobs, memory, questions, users, type User } from '../../src/db/repo.ts'
+import { events, identities, jobs, memory, questions, tasks, users, type User } from '../../src/db/repo.ts'
 import { closeDb, orm, q } from '../../src/db/pool.ts'
 import { spend as spendTable } from '../../src/db/schema.ts'
 import { runJob } from '../../src/worker.ts'
@@ -539,6 +539,35 @@ async function ahead(shop: Shop): Promise<Result> {
   return finish('ahead', u, checks)
 }
 
+/**
+ * The one-time suggestion to bring the people they plan with (R10.22). Nobody asked; the rule in
+ * people/nudge.ts says it is time. Impulse should say it once, lightly, and end with their link.
+ */
+async function people(_shop: Shop): Promise<Result> {
+  const { peopleNudge } = await import('../../src/people/nudge.ts')
+  const u = await person()
+  await q(`UPDATE users SET created_at = now() - interval '5 days', last_user_msg_at = now() - interval '5 hours' WHERE id = $1`, [u.id])
+  const t = await tasks.create(u.id, 'Find a hotel in Udaipur', null, 'whatsapp', 'Find a hotel in Udaipur for the weekend.')
+  await q(`UPDATE tasks SET status = 'done', result = 'Three hotels sent.' WHERE id = $1`, [t.id])
+  const reason = await peopleNudge((await users.byId(u.id))!)
+  if (reason) await events.add(u.id, 'initiative', { reason, kind: 'people' })
+  await pump()
+  for (const m of wa.sent) console.log(`  impulse: ${m.message.kind === 'text' ? m.message.text : `[${m.message.kind}]`}`)
+  const texts = wa.sent.filter((m) => m.message.kind === 'text').map((m) => (m.message as { text: string }).text)
+  const said = texts.join('\n')
+  const link = /https:\/\/\S+\/(c|j)\/[\w-]+/.exec(said)?.[0]
+  const checks: Array<[string, boolean]> = [
+    ['the rule said it was time', !!reason],
+    ['it said it in one message', texts.length === 1],
+    ['lightly, starting with "btw"', /^btw\b/i.test(said.trim())],
+    ['about the people they plan with, and what it could then do', /famil|friend/i.test(said) && /directly|back and forth|times that work/i.test(said)],
+    ['ending with their link, the real one', !!link && said.trim().endsWith(link) && !!reason && reason.endsWith(link)],
+    ['without asking them a question', !/\?/.test(said)],
+    ['and the rule will not say it again', (await peopleNudge((await users.byId(u.id))!)) === undefined],
+  ]
+  return finish('people', u, checks)
+}
+
 async function finish(name: string, u: User, checks: Array<[string, boolean]>): Promise<Result> {
   const [s] = await orm().select({ usd: sql<number>`coalesce(sum(${spendTable.usd}),0)` }).from(spendTable)
   return { name, pass: checks.every(([, ok]) => ok), checks, usd: Number(s?.usd ?? 0), messages: wa.transcript(PHONE).length }
@@ -776,7 +805,7 @@ async function offline(shop: Shop): Promise<Result> {
   }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin, savedcard }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { people, groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin, savedcard }
 
 // ---- Runner ---------------------------------------------------------------
 

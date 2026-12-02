@@ -4,6 +4,7 @@
 import { onTick, ticks } from './ticks.ts'
 import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
+import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
 import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
 import { agentTurn } from './agent/turn.ts'
@@ -184,6 +185,15 @@ export async function initiative(now = new Date(), check: (userId: string, now: 
     while (next < batch.length) {
       const u = batch[next++]!
       try {
+        // Once ever, and by a fixed rule, not the model's judgement: the suggestion to bring the people they
+        // plan with. It takes this quiet moment; anything else worth raising waits for the next one.
+        const who = await users.byId(u.id)
+        const people = who && mayRaise('people', prefsOf(who)) ? await peopleNudge(who, now) : undefined
+        if (people) {
+          await events.add(u.id, 'initiative', { reason: people, kind: 'people' })
+          woke++
+          continue
+        }
         const verdict = await check(u.id, now)
         // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
         const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(u.id)))
