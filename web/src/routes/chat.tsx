@@ -9,7 +9,11 @@ import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, ActionSheet, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
+import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
+import { useSwipeToReply } from '@/lib/swipe'
+import { tick } from '@/lib/haptics'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
 import { PushAsk } from '@/components/chat/push-card'
@@ -47,40 +51,24 @@ export function upload(file: Blob, name: string, onProgress?: (f: number) => voi
 
 const READ_KEY = (t: string) => `impulse:chat-read:${t}`
 
-/** Keeps the screen the height of what is visible above the keyboard, so the composer sits right on top of it. */
-function useViewportHeight() {
-  const [h, setH] = useState<number>()
-  useEffect(() => {
-    const vv = window.visualViewport
-    // Only a phone's screen is the chat's own; on a computer it fills its pane.
-    if (!vv || window.matchMedia('(min-width: 640px)').matches) return
-    const on = () => {
-      setH(vv.height)
-      // iOS scrolls the page up when the keyboard opens; the chat has its own scroller, so put the page back.
-      window.scrollTo(0, 0)
-    }
-    on()
-    vv.addEventListener('resize', on)
-    vv.addEventListener('scroll', on)
-    return () => {
-      vv.removeEventListener('resize', on)
-      vv.removeEventListener('scroll', on)
-    }
-  }, [])
-  return h
-}
-
 export function Conversation({ thread }: { thread: string }) {
   const chat = useChat(thread)
   const navigate = useNavigate()
-  const height = useViewportHeight()
+  const frame = useRef<HTMLDivElement>(null)
+  // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
+  const keyboard = useVisibleFrame(frame)
+  const composer = useRef<{ focus(): void }>(null)
   const ios = look() === 'ios'
   // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
   // on it, without the room kept for the home indicator.
-  const keyboard = !!height && typeof window !== 'undefined' && height < window.innerHeight - 120
   const scroller = useRef<HTMLDivElement>(null)
+  useBottomAnchor(scroller)
+  // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not.
+  const born = useRef<Set<string> | undefined>(undefined)
+  const tail = useRef<Set<string>>(new Set())
+  const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id)
   const [reply, setReply] = useState<ReplyTo>()
-  const [action, setAction] = useState<ChatItem>()
+  const [action, setAction] = useState<MenuTarget>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<File[]>()
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
@@ -107,6 +95,8 @@ export function Conversation({ thread }: { thread: string }) {
   // Messages written here and not stored yet, drawn like the rest.
   const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}) }))
   const all = useMemo(() => merge(chat.items, shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
+  tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
   const days = useMemo(() => placeAll(all), [all])
   // The card under a link is made once on the server, the first time its message is shown; the next poll brings it.
   const askedPreview = useRef(new Set<string>())
@@ -141,11 +131,18 @@ export function Conversation({ thread }: { thread: string }) {
       const target = firstUnread ? document.getElementById(`unread-${thread}`) : undefined
       if (target) target.scrollIntoView({ block: 'center' })
       else s.scrollTop = s.scrollHeight
-    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTop = s.scrollHeight
+    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current ? 'smooth' : 'auto' })
     else if (count > prevCount.current) setNewCount((n) => n + (count - prevCount.current))
     prevCount.current = count
   }, [lastId, chat.loaded, chat.busy]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!chat.loaded) return
+    const seen = (born.current ??= new Set())
+    // Given a moment to play before they count as old.
+    const t = window.setTimeout(() => all.forEach((i) => seen.add(i.cid ?? i.id)), born.current.size ? 400 : 0)
+    return () => window.clearTimeout(t)
+  }, [all, chat.loaded])
   // Older pages load on reaching the top, without moving what is on screen.
   const keep = useRef<{ h: number; top: number } | undefined>(undefined)
   const firstId = all[0]?.id
@@ -260,43 +257,51 @@ export function Conversation({ thread }: { thread: string }) {
     setViewer({ all: shown, start: Math.max(0, shown.findIndex((s) => s.file.url === f.url)) })
   }
 
-  // Press and hold (or right-click) a message for its actions; on a phone a swipe right replies, as WhatsApp.
-  const hold = useRef<{ t: number; x: number; y: number; id: string; moved: boolean } | undefined>(undefined)
-  const [swipe, setSwipe] = useState<{ id: string; dx: number }>()
   const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: i.text || (i.kind === 'voice' ? 'Voice note' : i.kind === 'location' ? 'Location' : i.files?.length ? (/^image/.test(i.files[0]!.mime) ? 'Photo' : /^video/.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '') })
+  const actable = (i: ChatItem) => !i.id.startsWith('p:') && i.kind !== 'call' && i.kind !== 'note'
+  // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
+  const allRef = useRef(all)
+  allRef.current = all
+  useSwipeToReply(scroller, (id) => {
+    const i = allRef.current.find((x) => x.id === id)
+    if (!i) return
+    setReply(quoteOf(i))
+    composer.current?.focus()
+  })
+  // Press and hold (or right-click) a message for its reactions and actions.
+  const hold = useRef<{ t: number; x: number; y: number } | undefined>(undefined)
+  const openMenu = (i: ChatItem, row: HTMLElement) => {
+    const el = row.querySelector<HTMLElement>('[data-bubble]')
+    if (!el) return
+    tick(15)
+    setAction({ item: i, el })
+  }
+  const letGo = () => {
+    if (hold.current) window.clearTimeout(hold.current.t)
+    hold.current = undefined
+  }
   const gestures = (i: ChatItem) =>
-    i.id.startsWith('p:') || i.kind === 'call' || i.kind === 'note'
-      ? {}
-      : {
-          onContextMenu: (e: React.MouseEvent) => (e.preventDefault(), setAction(i)),
-          onPointerDown: (e: React.PointerEvent) => {
+    actable(i)
+      ? {
+          'data-swipe': i.id,
+          onContextMenu: (e: React.MouseEvent<HTMLElement>) => (e.preventDefault(), letGo(), openMenu(i, e.currentTarget)),
+          onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
             if (e.pointerType === 'mouse') return
-            const h = { t: window.setTimeout(() => (hold.current = undefined, navigator.vibrate?.(15), setAction(i)), 450), x: e.clientX, y: e.clientY, id: i.id, moved: false }
-            hold.current = h
+            const row = e.currentTarget
+            letGo()
+            hold.current = { t: window.setTimeout(() => (hold.current = undefined, openMenu(i, row)), 420), x: e.clientX, y: e.clientY }
           },
           onPointerMove: (e: React.PointerEvent) => {
             const h = hold.current
-            if (!h || h.id !== i.id) return
-            const dx = e.clientX - h.x
-            if (Math.abs(dx) > 8 || Math.abs(e.clientY - h.y) > 8) window.clearTimeout(h.t)
-            if (dx > 10 && Math.abs(e.clientY - h.y) < 30) setSwipe({ id: i.id, dx: Math.min(dx, 90) })
+            if (h && (Math.abs(e.clientX - h.x) > 8 || Math.abs(e.clientY - h.y) > 8)) letGo()
           },
-          onPointerUp: () => {
-            const h = hold.current
-            if (h) window.clearTimeout(h.t)
-            hold.current = undefined
-            if (swipe && swipe.id === i.id && swipe.dx > 60) setReply(quoteOf(i))
-            setSwipe(undefined)
-          },
-          onPointerCancel: () => {
-            if (hold.current) window.clearTimeout(hold.current.t)
-            hold.current = undefined
-            setSwipe(undefined)
-          },
+          onPointerUp: letGo,
+          onPointerCancel: letGo,
         }
+      : {}
 
   return (
-    <div data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full" style={height ? { height: `${height}px` } : undefined}>
+    <div ref={frame} data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full">
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
@@ -401,13 +406,13 @@ export function Conversation({ thread }: { thread: string }) {
               <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
-              <div key={item.id} id={`m-${item.id}`}>
+              <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'wa-in-mine' : 'wa-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
                   <div id={`unread-${thread}`} className="my-2 bg-white/50 py-1 text-center">
                     <span className="rounded-full bg-white px-3 py-1 text-xs font-medium uppercase text-[#54656f]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
                   </div>
                 ) : null}
-                <div {...gestures(item)} className="touch-pan-y select-none sm:select-text" style={swipe?.id === item.id ? { transform: `translateX(${swipe.dx}px)` } : undefined}>
+                <div {...gestures(item)} className="wa-row touch-pan-y select-none sm:select-text">
                   <Bubble
                     item={item}
                     first={first}
@@ -458,16 +463,17 @@ export function Conversation({ thread }: { thread: string }) {
         onVoice={(r) => void sendVoice(r)}
         ios={ios}
         keyboard={keyboard}
+        handle={composer}
       />
 
       {action ? (
-        <ActionSheet
-          item={action}
-          mine={action.from === 'me'}
+        <MessageMenu
+          target={action}
+          mine={action.item.from === 'me'}
           onClose={() => setAction(undefined)}
-          onReact={(e) => (void chat.react(action.id, e), setAction(undefined))}
-          onReply={() => (setReply(quoteOf(action)), setAction(undefined))}
-          onInfo={() => (setPanel({ kind: 'info', item: action }), setAction(undefined))}
+          onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
+          onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
+          onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
         />
       ) : null}
       {picked ? <SendFiles files={picked} onClose={() => setPicked(undefined)} onSend={(c, f) => void sendFiles(c, f)} /> : null}

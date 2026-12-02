@@ -21,6 +21,7 @@ import { claimCall } from '../src/voice/calls.ts'
 import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
 import { bigEmoji, callLabel, linkify, merge, placeAll, styled, type ChatItem } from '../web/src/lib/chat.ts'
 import { canChat } from '../web/src/lib/install.ts'
+import { ARM, follow } from '../web/src/lib/swipe.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -413,6 +414,13 @@ test('the screen draws the conversation as a messenger does', () => {
   const rows = days.flatMap((d) => d.rows)
   assert.deepEqual(rows.map((r) => r.label), ['WhatsApp', undefined, undefined, undefined, undefined], 'labelled only where the app changes, never for the app')
   assert.deepEqual(rows.map((r) => r.first), [true, false, false, true, false], 'a tail on the first of each run')
+  assert.deepEqual(rows.map((r) => r.last), [false, false, true, false, true], 'on an iPhone the tail is on the last of each run')
+  // A swipe to reply: the bubble follows the finger to the arming point, a third as fast after, and never far.
+  assert.equal(follow(-20), 0)
+  assert.equal(follow(30), 30)
+  assert.equal(follow(ARM), ARM)
+  assert.equal(follow(ARM + 30), ARM + 10)
+  assert.ok(follow(2000) <= 96)
   assert.deepEqual(linkify('see https://a.example/x, then www.b.example.'), [{ text: 'see ' }, { link: 'https://a.example/x' }, { text: ', then ' }, { link: 'www.b.example' }, { text: '.' }])
   assert.deepEqual(styled('a *bold* and _soft_ word'), [{ text: 'a ' }, { text: 'bold', b: true }, { text: ' and ' }, { text: 'soft', i: true }, { text: ' word' }])
   assert.ok(bigEmoji('👍'))

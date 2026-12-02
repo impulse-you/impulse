@@ -2,7 +2,7 @@
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { memo, useState, type ReactNode } from 'react'
-import { CheckCheck, Clock, Download, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
+import { CheckCheck, Clock, Download, Link2, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
 import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
@@ -128,15 +128,16 @@ function Doc({ f, mine }: { f: ChatFile; mine: boolean }) {
   )
 }
 
-/** The card under a message with a link: its picture, title and site. */
+/** The card over a message with a link, as WhatsApp draws it: the picture at the left, the title, and the site. */
 function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
   return (
-    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 block overflow-hidden rounded-md', mine ? 'bg-[#cfe9c7]' : 'bg-[#f5f6f6]')}>
-      {p.image ? <img src={p.image} alt="" loading="lazy" className="aspect-[1.91/1] w-full object-cover" /> : null}
-      <span className="block px-2.5 py-2">
-        <span className="line-clamp-2 block text-[14px] font-medium leading-snug">{p.title}</span>
-        {p.description ? <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-[var(--wa-meta)]">{p.description}</span> : null}
-        <span className="mt-0.5 block truncate text-xs text-[var(--wa-meta)]">{p.site}</span>
+    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 flex min-h-[5rem] overflow-hidden rounded-[10px]', mine ? 'bg-black/[0.07]' : 'bg-[#f5f6f6]')}>
+      {p.image ? <img src={p.image} alt="" loading="lazy" className="w-20 shrink-0 self-stretch object-cover" /> : null}
+      <span className="flex min-w-0 flex-1 flex-col justify-center px-2.5 py-2">
+        <span className="line-clamp-3 block text-[14px] font-semibold leading-snug">{p.title}</span>
+        <span className="mt-1 flex items-center gap-1 truncate text-[12.5px] text-[var(--wa-meta)]">
+          <Link2 className="size-3.5 shrink-0" aria-hidden /> {p.site}
+        </span>
       </span>
     </a>
   )
@@ -146,11 +147,11 @@ function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: bool
 function Quote({ r, onJump, names }: { r: NonNullable<ChatItem['reply']>; onJump: (id: string) => void; names: (from: string) => string }) {
   const me = r.from === 'me'
   return (
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className="mb-1 flex w-full overflow-hidden rounded-md bg-black/5 text-left">
-      <span className={cn('w-1 shrink-0', me ? 'bg-[#06cf9c]' : 'bg-[#53bdeb]')} />
-      <span className="min-w-0 px-2 py-1.5">
-        <span className={cn('block text-[12.5px] font-medium', me ? 'text-[#06a77d]' : 'text-[#3a97c9]')}>{names(r.from)}</span>
-        <span className="line-clamp-2 block text-[13px] text-[var(--wa-meta)]">{r.text}</span>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className="mb-1 flex w-full overflow-hidden rounded-[10px] bg-black/[0.06] text-left">
+      <span className={cn('w-1 shrink-0', me ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} />
+      <span className="min-w-0 px-2.5 py-1.5">
+        <span className={cn('block text-[13.5px] font-semibold', me ? 'text-[#1c7ed6]' : 'text-[#b9722a]')}>{names(r.from)}</span>
+        <span className="line-clamp-3 block text-[13.5px] leading-snug text-[var(--wa-meta)]">{r.text}</span>
       </span>
     </button>
   )
@@ -292,7 +293,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
-      <div className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
+      <div data-bubble className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           body

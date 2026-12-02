@@ -1,11 +1,13 @@
 // The bar at the bottom of the chat, as WhatsApp has it: emoji, the message field, the paperclip (document,
 // photos and videos, camera, location), the camera, and the round button that is a mic while the field is
 // empty and Send once something is written. A reply shows above it as a quoted strip.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { hapticTap } from '@/lib/haptics'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
+const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤗 🤭 🤔 🤨 😐 😑 😶 🙄 😏 😬 😌 😔 😪 😴 😷 🤒 🥵 🥶 😵 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😲 😳 🥺 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 👏 🙌 🙏 🤝 💪 👀 🧠 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 ✨ 🔥 🎉 🎂 🎁 ✅ ❌ ⚠️ ❓ ❗ ⭐ 🌟 ☀️ 🌧️ ⛅ 🌙 ☕ 🍕 🍔 🍣 🍜 🥗 🍰 🍷 🍺 ✈️ 🚗 🚕 🚆 🏠 🏥 🏦 🛒 💳 💰 📅 ⏰ 📞 📧 📎 📄 📍 🎵 ⚽ 🏏'.split(' ')
 
 export interface ReplyTo { id: string; text: string; from: string }
@@ -23,6 +25,8 @@ export function Composer(p: {
   ios?: boolean
   /** The keyboard is open. */
   keyboard?: boolean
+  /** Lets the screen put the cursor in the field. */
+  handle?: Ref<{ focus(): void }>
 }) {
   const [text, setText] = useState(() => {
     try {
@@ -55,8 +59,11 @@ export function Composer(p: {
     f.style.height = 'auto'
     f.style.height = `${Math.min(f.scrollHeight, 144)}px`
   }, [text])
+  // Whoever opens a reply (a swipe, the menu) puts the cursor in the field inside their own touch, which is
+  // what lets a phone open its keyboard.
+  useImperativeHandle(p.handle, () => ({ focus: () => field.current?.focus({ preventScroll: true }) }), [])
   useEffect(() => {
-    if (p.reply) field.current?.focus()
+    if (p.reply && !coarseNow()) field.current?.focus()
   }, [p.reply])
 
   const send = () => {
@@ -128,16 +135,15 @@ export function Composer(p: {
         </div>
       ) : null}
       {p.reply ? (
-        <div className="mx-1 mb-1 flex overflow-hidden rounded-t-xl bg-white/90 p-1.5">
-          <div className="flex min-w-0 flex-1 overflow-hidden rounded-md bg-black/5">
-            <span className={cn('w-1 shrink-0', p.reply.from === 'me' ? 'bg-[#06cf9c]' : 'bg-[#53bdeb]')} />
-            <span className="min-w-0 px-2 py-1.5">
-              <span className={cn('block text-[12.5px] font-medium', p.reply.from === 'me' ? 'text-[#06a77d]' : 'text-[#3a97c9]')}>{p.names(p.reply.from)}</span>
-              <span className="line-clamp-2 block text-[13px] text-[var(--wa-meta)]">{p.reply.text}</span>
-            </span>
-          </div>
-          <button type="button" onClick={p.onCancelReply} className="ml-1 flex size-8 items-center justify-center self-start rounded-full text-[var(--wa-meta)] hover:bg-black/5" aria-label="Cancel reply">
-            <X className="size-4" />
+        // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
+        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className={cn('w-[3px] shrink-0 self-stretch rounded-full', p.reply.from === 'me' ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} />
+          <span className="min-w-0 flex-1">
+            <span className={cn('block truncate text-[13.5px] font-semibold leading-tight', p.reply.from === 'me' ? 'text-[#1c7ed6]' : 'text-[#b9722a]')}>{p.names(p.reply.from)}</span>
+            <span className="block truncate text-[13.5px] leading-snug text-[var(--wa-meta)]">{p.reply.text}</span>
+          </span>
+          <button type="button" onClick={p.onCancelReply} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#54656f] text-[#54656f]" aria-label="Cancel reply">
+            <X className="size-3" strokeWidth={3} />
           </button>
         </div>
       ) : null}
@@ -164,7 +170,7 @@ export function Composer(p: {
           )}
           <div className={cn('relative flex pb-0.5', recording ? 'flex-1' : '')}>
             {text.trim() && !recording ? (
-              <button type="button" onClick={send} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
                 <SendHorizontal className="size-[18px]" />
               </button>
             ) : (
@@ -215,7 +221,7 @@ export function Composer(p: {
           )}
           <div className={cn('relative flex', recording ? 'flex-1' : '')}>
             {text.trim() && !recording ? (
-              <button type="button" onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
                 <SendHorizontal className="size-5" />
               </button>
             ) : (
