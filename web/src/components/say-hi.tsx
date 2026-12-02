@@ -38,7 +38,7 @@ export function SayHi() {
     }
   }
   return (
-    <section aria-labelledby="say-hi" className="space-y-4 rounded-2xl border border-line bg-white p-5">
+    <section aria-labelledby="say-hi" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <div>
         <h2 id="say-hi" className="font-serif text-xl">Say hi to Impulse</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">Send your first message on the app you'll use most. "Hey Impulse!" is already typed: just send it. You can use the others too.</p>

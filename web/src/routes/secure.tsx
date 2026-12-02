@@ -60,7 +60,7 @@ export function Secure() {
     return (
       <AuthShell title="Confirm your purchase" subtitle="Impulse will place this order with your saved card once you confirm.">
         <div className="space-y-5">
-          <dl className="rounded-2xl border border-line bg-white p-4">
+          <dl className="rounded-2xl border border-line bg-surface p-4">
             <dt className="sr-only">Item</dt>
             <dd className="text-lg font-medium">{info.meta.item}</dd>
             <dt className="sr-only">Seller</dt>

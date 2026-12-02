@@ -43,7 +43,7 @@ export function InstallGuide({ browser }: { browser: Browser }) {
           it would sit on the bottom of the picture, which is where the first tap is. A tap pauses it. */}
       <video
         ref={video}
-        className="mx-auto block h-auto max-h-[52dvh] w-auto max-w-full cursor-pointer rounded-3xl border border-line bg-white"
+        className="mx-auto block h-auto max-h-[52dvh] w-auto max-w-full cursor-pointer rounded-3xl border border-line bg-surface"
         src={demoVideo}
         poster={demoPoster}
         width={DEMO.width}

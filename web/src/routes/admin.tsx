@@ -29,7 +29,7 @@ interface Metrics {
 }
 
 const BLUE = '#2a78d6'
-const GRID = '#e7e6e2'
+const GRID = 'var(--color-line)'
 const RAMP = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf'] // light to dark: low to high
 const CHANNEL: Record<string, string> = { whatsapp: 'WhatsApp', imessage: 'iMessage', telegram: 'Telegram', sms: 'SMS', email: 'Email', app: 'Impulse app' }
 const PROVIDER: Record<string, string> = { google: 'Google Workspace', outlook: 'Outlook', github: 'GitHub', slack: 'Slack', notion: 'Notion', linear: 'Linear', granola: 'Granola', plaid: 'Bank accounts (Plaid)', shopify: 'Shop Pay', onepassword: '1Password', stripe: 'Stripe Link' }
@@ -39,7 +39,7 @@ const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 
 function Tile({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-line bg-white p-4">
+    <div className="rounded-2xl border border-line bg-surface p-4">
       <div className="text-xs text-ink-soft">{label}</div>
       <div className="mt-1 font-serif text-3xl leading-none">{value}</div>
       {note ? <div className="mt-2 text-xs text-ink-faint">{note}</div> : null}
@@ -48,10 +48,10 @@ function Tile({ label, value, note }: { label: string; value: ReactNode; note?: 
 }
 
 const LEVEL = {
-  critical: { label: 'Act now', className: 'bg-bad text-white' },
-  warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-ink' },
+  critical: { label: 'Act now', className: 'bg-bad text-paper' },
+  warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-[#16171a]' },
   unknown: { label: 'Not read', className: 'bg-mist text-ink-soft' },
-  ok: { label: 'Fine', className: 'bg-[#dcefe3] text-good' },
+  ok: { label: 'Fine', className: 'bg-[#dcefe3] text-[#1f7a4d]' },
 } as const
 
 /** Every limit Impulse depends on, how full it is, read every five minutes by the leading copy. */
@@ -81,7 +81,7 @@ function Capacity({ rows }: { rows: Metrics['capacity'] }) {
 
 function Panel({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-white p-5">
+    <section className="rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-serif text-xl">{title}</h2>
       {note ? <p className="mt-1 text-sm text-ink-soft">{note}</p> : null}
       <div className="mt-4">{children}</div>
@@ -179,7 +179,7 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
                 const v = c.weeks[w]
                 if (v === undefined) return <td key={w} />
                 const step = Math.min(RAMP.length - 1, Math.floor(v / (100 / RAMP.length)))
-                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-ink')} style={{ background: v === 0 ? '#f4f3f0' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
+                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-[#16171a]')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
               })}
             </tr>
           ))}
@@ -205,10 +205,10 @@ const STATUS: Record<string, string> = { active: 'Has access', waitlist: 'On the
 function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const p = useQuery({ queryKey: ['admin-person', id], queryFn: () => api<PersonDetail>(`/admin/people/${id}`), retry: false })
   const d = p.data
-  if (!d) return <div className="rounded-2xl border border-line bg-white p-5 text-sm text-ink-soft">{p.isError ? 'Could not load this person.' : 'Loading…'}</div>
+  if (!d) return <div className="rounded-2xl border border-line bg-surface p-5 text-sm text-ink-soft">{p.isError ? 'Could not load this person.' : 'Loading…'}</div>
   const t = d.totals
   return (
-    <div className="rounded-2xl border border-ink/15 bg-white p-5">
+    <div className="rounded-2xl border border-ink/15 bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-serif text-xl">{d.name ?? 'No name yet'}</h3>
@@ -243,7 +243,7 @@ function People() {
   const rows = list.data?.people ?? []
   return (
     <Panel title="People" note="Pick someone to see how they use Impulse. Figures only: no message text, and phone numbers are masked.">
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-field bg-white px-3 text-sm outline-none focus:border-ink/40" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-field bg-surface px-3 text-sm outline-none focus:border-ink/40" />
       {open ? <div className="mb-4"><Person id={open} onClose={() => setOpen(undefined)} /></div> : null}
       <div className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -279,7 +279,7 @@ export function Admin() {
           <h1 className="font-serif text-3xl">Dashboard</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. Sign-up is open, so everyone who signs up is given access at once. People only wait if Impulse is at capacity or the waitlist is switched on. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
         </div>
-        <div className="flex rounded-full border border-line bg-white p-0.5 text-sm" role="group" aria-label="Period">
+        <div className="flex rounded-full border border-line bg-surface p-0.5 text-sm" role="group" aria-label="Period">
           {[30, 90, 180].map((n) => (
             <button key={n} onClick={() => setDays(n)} className={cn('min-h-8 rounded-full px-3 py-1', days === n ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink')} aria-pressed={days === n}>{n} days</button>
           ))}
@@ -330,7 +330,7 @@ export function Admin() {
 
       <People />
 
-      <details className="rounded-2xl border border-line bg-white p-5 text-sm">
+      <details className="rounded-2xl border border-line bg-surface p-5 text-sm">
         <summary className="cursor-pointer font-medium">Daily figures as a table</summary>
         <table className="mt-3 w-full tabular-nums">
           <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Day</th><th className="pb-1 text-right font-normal">Active</th><th className="pb-1 text-right font-normal">Sign-ups</th><th className="pb-1 text-right font-normal">Messages</th><th className="pb-1 text-right font-normal">Tasks</th><th className="pb-1 text-right font-normal">Spend</th></tr></thead>

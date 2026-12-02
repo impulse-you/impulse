@@ -20,7 +20,13 @@ import { PasskeyOffer } from '@/components/passkey-offer'
 
 /** The wordmark. Its size is given, so the page does not shift when it loads. */
 export function Logo({ className }: { className?: string }) {
-  return <img src="/brand/impulse-logotype-ink.svg" alt="Impulse" width={2708} height={965} className={cn('h-8 w-auto', className)} />
+  // The ink wordmark on paper; the paper one when the app is dark.
+  return (
+    <>
+      <img src="/brand/impulse-logotype-ink.svg" alt="Impulse" width={2708} height={965} className={cn('h-8 w-auto dark:hidden', className)} />
+      <img src="/brand/impulse-logotype-paper.svg" alt="Impulse" width={2708} height={965} className={cn('hidden h-8 w-auto dark:block', className)} />
+    </>
+  )
 }
 
 /** The centred card used by sign-in, profile, the channel step and the secure links. */
@@ -129,7 +135,7 @@ export function RowsSkeleton({ rows = 3, bare }: { rows?: number; bare?: boolean
   ))
   // `bare` is for inside a card that is already drawn.
   if (bare) return <div role="status" aria-busy="true" className="divide-y divide-line"><span className="sr-only">Loading</span>{lines}</div>
-  return <div className="divide-y divide-line/70 rounded-2xl bg-white shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)]" aria-hidden>{lines}</div>
+  return <div className="divide-y divide-line/70 rounded-2xl bg-surface shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]" aria-hidden>{lines}</div>
 }
 
 /** The signed-in workspace: Vault, Connections, Settings and the Invites popup, plus the account menu. */

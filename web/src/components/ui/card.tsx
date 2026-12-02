@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /** A group of rows: white on the page, edged with a hairline and the faintest shadow rather than a drawn border. */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-2xl bg-white shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)]', className)} {...props} />
+  return <div className={cn('rounded-2xl bg-surface shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]', className)} {...props} />
 }
 
 /** A titled group of rows. The group is named by its heading. */

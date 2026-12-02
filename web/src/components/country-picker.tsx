@@ -20,14 +20,14 @@ export function CountryPicker({ value, onChange }: { value: CountryCode; onChang
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         aria-label={`Country: ${names.of(value) ?? value}, +${getCountryCallingCode(value)}`}
-        className="flex h-11 w-[7.5rem] shrink-0 items-center gap-2 rounded-xl border border-field bg-white pl-3 pr-2.5 text-[15px] hover:border-ink/60 data-[state=open]:border-ink/40"
+        className="flex h-11 w-[7.5rem] shrink-0 items-center gap-2 rounded-xl border border-field bg-surface pl-3 pr-2.5 text-[15px] hover:border-ink/60 data-[state=open]:border-ink/40"
       >
         <span className="text-lg leading-none" aria-hidden>{flag(value)}</span>
         <span className="tabular-nums">+{getCountryCallingCode(value)}</span>
         <ChevronDown className="ml-auto size-4 text-ink-faint" aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} className="z-50 w-72 overflow-hidden rounded-xl border border-line bg-white shadow-lg">
+        <Popover.Content align="start" sideOffset={6} className="z-50 w-72 overflow-hidden rounded-xl border border-line bg-surface shadow-lg">
           <Command
             label="Countries"
             filter={(itemValue, search) => {
