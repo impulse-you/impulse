@@ -2,7 +2,9 @@
 // Reply, Copy, Save, Share, Info), the sheet that shows picked files before they are sent with a caption, a
 // call's details with what was said, and "Media, links and docs".
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Copy, Download, FileText, Info, Plus, Reply, SendHorizontal, Share2, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Users, X } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { toast } from '@/components/ui/toast'
 import { callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { cn } from '@/lib/utils'
 
@@ -259,6 +261,53 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
       ) : (
         <p className="p-8 text-center text-sm text-[var(--wa-meta)]">No links yet</p>
       )}
+    </Panel>
+  )
+}
+
+/** "Contact info" (or "Group info"), as WhatsApp opens on a tap of the name: the picture, call and search, and the rest of the app. */
+export function AboutPanel(p: { title: string; subtitle: string; isGroup: boolean; invite?: string; onClose: () => void; onCall?: () => void; onSearch: () => void; onMedia: () => void }) {
+  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-[16px]'
+  return (
+    <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
+      <div className="flex flex-col items-center bg-white px-4 pb-5 pt-6">
+        <span className="size-24 overflow-hidden rounded-full bg-ink">
+          {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+        </span>
+        <div className="mt-3 text-[22px] font-semibold">{p.title}</div>
+        <div className="text-[14px] text-[var(--wa-meta)]">{p.subtitle}</div>
+        <div className="mt-4 flex gap-3">
+          {p.onCall ? (
+            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[#f0f2f5] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
+              <Phone className="size-5" aria-hidden /> Voice
+            </button>
+          ) : null}
+          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[#f0f2f5] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
+            <Search className="size-5" aria-hidden /> Search
+          </button>
+        </div>
+      </div>
+      <div className="mt-2 divide-y divide-line bg-white">
+        <button type="button" onClick={p.onMedia} className={row}>
+          <ImageIcon className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Media, links and docs</span> <ChevronRight className="size-4 text-[var(--wa-meta)]" aria-hidden />
+        </button>
+        {p.isGroup && p.invite ? (
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(p.invite!).then(() => toast('Invite link copied'))} className={row}>
+            <Link2 className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Copy invite link</span>
+          </button>
+        ) : null}
+      </div>
+      <div className="mt-2 divide-y divide-line bg-white">
+        {[
+          { to: '/connections', label: 'Connections', icon: Users },
+          { to: '/vault', label: 'Vault', icon: KeyRound },
+          { to: '/settings', label: 'Settings', icon: Settings },
+        ].map((l) => (
+          <Link key={l.to} to={l.to} className={row}>
+            <l.icon className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">{l.label}</span> <ChevronRight className="size-4 text-[var(--wa-meta)]" aria-hidden />
+          </Link>
+        ))}
+      </div>
     </Panel>
   )
 }

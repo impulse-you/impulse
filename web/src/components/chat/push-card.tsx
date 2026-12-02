@@ -6,6 +6,7 @@ import { howToAllow, pushState, subscribe, turnOn, worker, type PushState } from
 import { canChat } from '@/lib/install'
 import { Row, Section } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 const LATER = 'impulse:push-later'
 
@@ -81,5 +82,50 @@ export function NotificationsSection() {
         ) : null}
       </Row>
     </Section>
+  )
+}
+
+const ASKED = 'impulse:push-asked'
+
+/**
+ * Asks once, on a device that can show notifications and has not answered, as WhatsApp asks when it is first
+ * opened: Turn on (the phone then asks for real, which needs this tap) or Not now. After that the switch is in
+ * Settings, with how to allow them if the phone was told no.
+ */
+export function PushAsk() {
+  const [state, setState] = useState<PushState>(() => pushState())
+  const [open, setOpen] = useState(() => {
+    try {
+      return pushState() === 'default' && !localStorage.getItem(ASKED)
+    } catch {
+      return false
+    }
+  })
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void worker()
+    if (state === 'granted') void subscribe().catch(() => {})
+  }, [state])
+  const done = () => {
+    try {
+      localStorage.setItem(ASKED, '1')
+    } catch {
+      /* asked again next time */
+    }
+    setOpen(false)
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && done()}>
+      <DialogContent title="Turn on notifications?" description="Know when Impulse writes, even when the app is closed. You can change this in Settings.">
+        <div className="flex flex-col gap-2">
+          <Button size="lg" className="w-full" aria-busy={busy} onClick={async () => (setBusy(true), setState(await turnOn().catch(() => pushState())), setBusy(false), done())}>
+            {busy ? 'Turning on…' : 'Turn on'}
+          </Button>
+          <Button size="lg" variant="outline" className="w-full" onClick={done}>
+            Not now
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

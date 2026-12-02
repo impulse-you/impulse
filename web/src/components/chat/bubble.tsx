@@ -6,11 +6,18 @@ import { CheckCheck, Clock, Download, Mail, MapPin, Phone, PhoneIncoming, PhoneM
 import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
+import { look } from '@/lib/look'
 
 export type Status = 'sending' | 'failed' | 'sent' | 'read'
 
-/** The tail on the first bubble of a run. */
+/** The tail of a run's bubble: at the top of the first on Android and the web, at the bottom of the last on an iPhone. */
 function Tail({ mine }: { mine: boolean }) {
+  if (look() === 'ios')
+    return (
+      <svg aria-hidden viewBox="0 0 12 16" width="12" height="16" className={cn('absolute bottom-0', mine ? '-right-[5px] text-[var(--wa-out)]' : '-left-[5px] text-[var(--wa-in)]')}>
+        {mine ? <path fill="currentColor" d="M0 3 L0 16 L12 16 C6 15 2 11 0 3 Z" /> : <path fill="currentColor" d="M12 3 L12 16 L0 16 C6 15 10 11 12 3 Z" />}
+      </svg>
+    )
   return (
     <svg aria-hidden viewBox="0 0 8 13" width="8" height="13" className={cn('absolute top-0', mine ? '-right-2 text-[var(--wa-out)]' : '-left-2 text-[var(--wa-in)]')}>
       {mine ? <path fill="currentColor" d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" /> : <path fill="currentColor" d="M2.812 1H8v11.193L1.533 3.568C.474 2.156 1.042 1 2.812 1z" />}
@@ -154,6 +161,7 @@ const CHANNEL_COLOUR: Record<string, string> = { WhatsApp: 'text-[#1fa855]', Mes
 export interface BubbleProps {
   item: ChatItem
   first: boolean
+  last?: boolean
   label?: string
   status?: Status
   find?: string
@@ -192,6 +200,8 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
 /** One message. Memoised: the list redraws every few seconds while the chat is open. */
 export const Bubble = memo(function Bubble(p: BubbleProps) {
   const { item, first, label, status } = p
+  const ios = look() === 'ios'
+  const tail = ios ? !!p.last : first
   const [open, setOpen] = useState(false)
   if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
   if (item.kind === 'note')
@@ -250,7 +260,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         <div className="mb-1 flex items-center gap-1.5 text-[12.5px] text-[var(--wa-meta)]">
           <Mail className="size-3.5" aria-hidden /> {item.email?.who ? (mine ? `From you to Impulse` : `To ${item.email.who}`) : 'Email'}
         </div>
-        <div className="text-[14.5px] font-medium">{item.email?.subject}</div>
+        <div className="text-[length:var(--wa-text)] font-medium">{item.email?.subject}</div>
         <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-[14px] leading-snug', !open && long ? 'line-clamp-4' : '')}>{item.text}</p>
         {docs.map((f) => <div key={f.url} className="mt-1"><Doc f={f} mine={mine} /></div>)}
         {long ? (
@@ -270,7 +280,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} /> : null}
         {item.text ? (
-          <p className={cn('whitespace-pre-wrap break-words text-[14.5px] leading-[1.35]', media.length ? 'px-1 pt-1' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)] leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>
             <RichText text={item.text} find={p.find} />
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
@@ -287,8 +297,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {emojiOnly ? (
           body
         ) : (
-          <div className={cn('relative rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]', first ? (mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
-            {first ? <Tail mine={mine} /> : null}
+          <div className={cn('relative px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', ios ? 'rounded-[18px] px-3' : 'rounded-lg', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]', tail ? (ios ? (mine ? 'rounded-br-[5px]' : 'rounded-bl-[5px]') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
+            {tail ? <Tail mine={mine} /> : null}
             {body}
           </div>
         )}

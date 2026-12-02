@@ -4,15 +4,16 @@
 // above the phone's keyboard.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, ChevronDown, EllipsisVertical, Phone, Search } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { ActionSheet, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { AboutPanel, ActionSheet, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
-import { PushCard } from '@/components/chat/push-card'
+import { PushAsk } from '@/components/chat/push-card'
+import { look } from '@/lib/look'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
@@ -73,12 +74,16 @@ export function Conversation({ thread }: { thread: string }) {
   const chat = useChat(thread)
   const navigate = useNavigate()
   const height = useViewportHeight()
+  const ios = look() === 'ios'
+  // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
+  // on it, without the room kept for the home indicator.
+  const keyboard = !!height && typeof window !== 'undefined' && height < window.innerHeight - 120
   const scroller = useRef<HTMLDivElement>(null)
   const [reply, setReply] = useState<ReplyTo>()
   const [action, setAction] = useState<ChatItem>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<File[]>()
-  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media'; item?: ChatItem }>()
+  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
@@ -291,8 +296,32 @@ export function Conversation({ thread }: { thread: string }) {
         }
 
   return (
-    <div className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full" style={height ? { height: `${height}px` } : undefined}>
-      {/* Header */}
+    <div data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full" style={height ? { height: `${height}px` } : undefined}>
+      {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
+      {ios && find === undefined ? (
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
+          <Link to="/chats" className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+            <ChevronLeft className="size-6" />
+          </Link>
+          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-12 min-w-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left">
+            <span className="size-10 shrink-0 overflow-hidden rounded-full bg-ink">
+              {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
+              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
+                {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
+              </span>
+            </span>
+          </button>
+          <span className="flex-1" />
+          {isGroup ? null : (
+            <button type="button" onClick={() => setCalling(true)} className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
+              <Phone className="size-[21px]" />
+            </button>
+          )}
+        </header>
+      ) : (
       <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
         {find !== undefined ? (
           <>
@@ -348,10 +377,11 @@ export function Conversation({ thread }: { thread: string }) {
           </>
         )}
       </header>
+      )}
 
-      <PushCard />
+      <PushAsk />
       {/* The conversation */}
-      <div ref={scroller} onScroll={onScroll} className="wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2" role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
+      <div ref={scroller} onScroll={onScroll} className={cn('wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
         {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">
@@ -367,10 +397,10 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div className="sticky top-2 z-10 my-2 flex justify-center">
-              <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium uppercase tracking-wide text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
+            <div className={cn('sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-[calc(var(--status-clear)+4.5rem)]' : 'top-2')}>
+              <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
             </div>
-            {d.rows.map(({ item, first, label }) => (
+            {d.rows.map(({ item, first, last, label }) => (
               <div key={item.id} id={`m-${item.id}`}>
                 {firstUnread && firstUnread.id === item.id ? (
                   <div id={`unread-${thread}`} className="my-2 bg-white/50 py-1 text-center">
@@ -381,6 +411,7 @@ export function Conversation({ thread }: { thread: string }) {
                   <Bubble
                     item={item}
                     first={first}
+                    last={last}
                     label={label}
                     status={statusOf(item)}
                     find={find && find.length > 1 ? find : undefined}
@@ -425,6 +456,8 @@ export function Conversation({ thread }: { thread: string }) {
         onFiles={(files) => setPicked(files)}
         onLocation={sendLocation}
         onVoice={(r) => void sendVoice(r)}
+        ios={ios}
+        keyboard={keyboard}
       />
 
       {action ? (
@@ -441,6 +474,18 @@ export function Conversation({ thread }: { thread: string }) {
       {viewer ? <Viewer all={viewer.all} start={viewer.start} names={names} onClose={() => setViewer(undefined)} /> : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
       {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
+      {panel?.kind === 'about' ? (
+        <AboutPanel
+          title={title}
+          isGroup={isGroup}
+          subtitle={isGroup ? (chat.info?.members?.map((m) => m.name).join(', ') ?? '') : 'Your assistant'}
+          invite={chat.info?.invite}
+          onClose={() => setPanel(undefined)}
+          onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))}
+          onSearch={() => (setPanel(undefined), setFind(''))}
+          onMedia={() => setPanel({ kind: 'media' })}
+        />
+      ) : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
       {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
       {find !== undefined && !matches.length && find.length > 1 ? (

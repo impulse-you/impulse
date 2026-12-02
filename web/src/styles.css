@@ -154,7 +154,18 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-green-dark: #008069;
   --wa-head: #f0f2f5;
   --wa-head-ink: #111b21;
+  /* The size of message text: WhatsApp Web's on a computer, its Android size on a phone. */
+  --wa-text: 14.5px;
   color: #111b21;
+}
+@media (pointer: coarse) {
+  .wa { --wa-text: 16px; }
+}
+/* WhatsApp on an iPhone: larger text, a warmer wallpaper, and headers and the composer that float over it. */
+.wa[data-look='ios'] {
+  --wa-text: 17px;
+  --wa-bg: #efe7dd;
+  --wa-out: #dcf7c5;
 }
 @media (max-width: 639px) {
   .wa { --wa-head: #ffffff; }
@@ -169,4 +180,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 @keyframes wa-flash {
   0% { filter: brightness(0.82); }
   100% { filter: none; }
+}
+/* WhatsApp's floating buttons on an iPhone: frosted, round, with a soft edge. */
+.wa-glass {
+  background: rgb(255 255 255 / 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.08);
 }
