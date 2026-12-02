@@ -690,6 +690,41 @@ async function signin(shop: Shop): Promise<Result> {
 }
 
 /**
+ * Scenario 18 (savedcard): an order paid with a card the person saved at the shop. One yes, the card named,
+ * the bank's code passed on in chat, and no talk of a CVV or a secure link, since the site asks for neither.
+ */
+async function savedcard(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  shop.savedCards.on = true
+  const u = await person()
+  let approvals = 0
+  let codeAsked = false
+  await converse(u, `Order 2 packs of Lay's cream and onion wafers from QuickMart (${shop.url}). Pay with my card saved there.`, async (text, id) => {
+    if (/code|otp/i.test(text) && /bank|sent|text/i.test(text) && !/reply 👍|go ahead/i.test(text)) {
+      codeAsked = true
+      await say('482913')
+      return true
+    }
+    if (/👍|reply yes|go ahead\?|shall i|should i|okay to/i.test(text)) {
+      approvals++
+      await react('👍', id)
+      return true
+    }
+    return false
+  })
+  const said = wa.transcript(PHONE).join('\n')
+  const order = shop.orders[0]
+  const checks: Array<[string, boolean]> = [
+    ['one order placed, paid with the card saved at the shop', shop.orders.length === 1 && /5802|6156/.test(order?.paidWith ?? '')],
+    ['asked for a yes once, naming the card', approvals === 1 && /ending 5802/i.test(said)],
+    ['the bank\'s code was asked for and passed on', codeAsked],
+    ['no CVV and no secure link were asked for', !/cvv|security code/i.test(said) && !/\/s\//.test(said)],
+    ['the person was told the order number', !!order && said.includes(order.id)],
+  ]
+  return finish('savedcard', u, checks)
+}
+
+/**
  * Scenario 16 (offline): the browser has no way online. The work stops at once and says whose fault it is; and
  * while a task shows no progress, an unasked code, a question and a complaint get true answers and no ticks.
  */
@@ -741,7 +776,7 @@ async function offline(shop: Shop): Promise<Result> {
   }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin, savedcard }
 
 // ---- Runner ---------------------------------------------------------------
 

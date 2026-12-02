@@ -210,6 +210,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
           payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery'] },
           card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
+          saved_card: { type: 'string', description: 'When payment is saved_at_merchant: which of the cards saved at the shop, as the site names it (e.g. "Axis Visa ending 5802"). The one the site has selected, unless the person named another.' },
         },
         required: ['item', 'seller', 'total', 'payment'],
         additionalProperties: false,
@@ -228,6 +229,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           await sendToUser(user, { kind: 'text', text: `Paying ${i.total} from your ${i.seller} wallet for ${String(i.item).replace(/\.$/, '')}, within your no-ask limit.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
           return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
         }
+        const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
         let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
@@ -235,7 +237,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           link = l.url
           text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.'
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it: send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)
