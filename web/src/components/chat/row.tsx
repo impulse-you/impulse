@@ -122,7 +122,7 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
   else if (c.last)
     line = (
       <span className="flex min-w-0 items-center gap-1">
-        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} className={c.typing ? '' : 'text-[var(--wa-meta)]'} /></span> : null}
+        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} size="list" className={c.typing ? '' : 'text-[var(--wa-meta)]'} /></span> : null}
         {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
         <span className="truncate">{c.last.text}</span>
       </span>

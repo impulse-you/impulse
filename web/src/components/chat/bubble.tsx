@@ -34,15 +34,30 @@ function Tail({ mine }: { mine: boolean }) {
 }
 
 /**
- * WhatsApp's ticks, drawn as WhatsApp draws them on a phone: two checks of the same size with tall, steep long
- * strokes, the second tucked against the first. A clock while sending; two grey once Impulse has it (Impulse is
- * the recipient, so stored is delivered); two blue once read.
+ * WhatsApp's ticks, to its measurements on an iPhone (the owner's screenshots at 3x, 2026-12-03, fitted to 97%
+ * of their pixels): a check of a 1.44 pt stroke, its short stroke from (0.73, 6.59) down to (3.33, 9.25) and its
+ * long one up to (9.98, 0.70), in a 10.67 x 10 box. The double tick repeats it 4.35 pt to the right, its short
+ * stroke starting 69% of the way down, in a 15 x 10 box. On the chats list WhatsApp draws them larger (17.67 x
+ * 11.33, a 1.77 pt stroke). A clock while sending; two grey once Impulse has it (Impulse is the recipient, so
+ * stored is delivered); two blue once read.
  */
-export function TickMark({ read, className }: { read?: boolean; className?: string }) {
+const TICK = {
+  bubble: { w: 15, h: 10, single: 10.67, stroke: 1.444, a: [0.728, 6.591], b: [3.328, 9.25], c: [9.976, 0.7], dx: 4.345, t: 0.688 },
+  list: { w: 17.67, h: 11.33, single: 12.67, stroke: 1.769, a: [0.993, 7.417], b: [4.327, 10.347], c: [11.672, 1.115], dx: 5.036, t: 0.672 },
+} as const
+
+export function TickMark({ read, double = true, size = 'bubble', className }: { read?: boolean; double?: boolean; size?: keyof typeof TICK; className?: string }) {
+  const k = TICK[size]
+  const [ax, ay] = k.a
+  const [bx, by] = k.b
+  const [cx, cy] = k.c
+  const w = double ? k.w : k.single
+  const sx = ax + (bx - ax) * k.t + k.dx
+  const sy = ay + (by - ay) * k.t
   return (
-    <svg viewBox="0 0 18 12" width="18" height="12" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn('shrink-0', read ? 'text-[var(--wa-tick-read)]' : 'text-[var(--wa-tick)]', className)}>
-      <path d="M1.2 6.7 4.5 10.2 11 1.4" />
-      <path d="M7.3 8.9 8.6 10.2 15.1 1.4" />
+    <svg viewBox={`0 0 ${w} ${k.h}`} width={w} height={k.h} fill="none" stroke="currentColor" strokeWidth={k.stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn('shrink-0 overflow-visible', read ? 'text-[var(--wa-tick-read)]' : 'text-[var(--wa-tick)]', className)}>
+      <path d={`M${ax} ${ay}L${bx} ${by}L${cx} ${cy}`} />
+      {double ? <path d={`M${sx.toFixed(3)} ${sy.toFixed(3)}L${bx + k.dx} ${by}L${cx + k.dx} ${cy}`} /> : null}
     </svg>
   )
 }
@@ -52,7 +67,8 @@ export function Ticks({ status }: { status: Status }) {
   if (status === 'failed') return <RotateCcw className="size-3.5 text-bad" aria-label="Not sent" />
   return (
     <span role="img" aria-label={status === 'read' ? 'Read' : 'Delivered'} className="inline-flex">
-      <TickMark read={status === 'read'} />
+      {/* Placed as WhatsApp places it: 4.3 pt after the time, its top 1.3 pt over the time's capitals. */}
+      <TickMark read={status === 'read'} className="-ml-[0.67px] -translate-y-[0.33px]" />
     </span>
   )
 }
