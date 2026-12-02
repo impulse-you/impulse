@@ -155,6 +155,11 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
   const ch = deps.channel(channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
   const out: Attachment[] = []
   for (const a of list.slice(0, 10)) {
+    // A file put in the app's chat was uploaded straight into this person's folder: it is kept already.
+    if (channel === 'app' && a.url.startsWith(`r2:inbound/${userId}/`)) {
+      out.push(a)
+      continue
+    }
     try {
       const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => {
         if (Number(r.headers.get('content-length') ?? 0) > ceilings.attachmentMb() * 1024 * 1024) throw new Error('attachment too large')
@@ -187,6 +192,8 @@ async function noteSound(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps)
  * reference it came with is returned, as before.
  */
 export async function keepSound(userId: string, sound: { data: Uint8Array; mime: string }, came: Attachment): Promise<Attachment> {
+  // Recorded in the app: uploaded straight into their folder already.
+  if (came.url.startsWith(`r2:inbound/${userId}/`)) return came
   try {
     if (!sound.data.length) throw new Error('empty')
     if (sound.data.length > ceilings.attachmentMb() * 1024 * 1024) throw new Error(`too large (${Math.round(sound.data.length / 1048576)} MB)`)
@@ -238,7 +245,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     return { userId: user.id, action: 'linked' }
   }
 
-  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents })
+  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents }, user.id)
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
   // A voice note or a file gets a reaction at once (🎧, 👀), before it is transcribed or read, so they know it
   // landed while Impulse works on it. Plain messages get none: the reply itself is the answer.
@@ -272,6 +279,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
       ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
       ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+      // What a reaction was put on, so the chat can show it on that message.
+      ...(e.kind === 'reaction' ? { target: e.target } : {}),
       ...(e.profileName ? { profileName: e.profileName } : {}),
       ...((await acked) ? { ack } : {}),
       threadId: e.threadId,

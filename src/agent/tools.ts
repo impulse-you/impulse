@@ -489,11 +489,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_channel_choice',
-      description: 'When the person says which app you should message them on when you write first ("always use WhatsApp", "text me on iMessage"), remember it. Replies still go where they write. Pass "" to go back to the app they use most.',
-      input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', ''] } }, required: ['channel'], additionalProperties: false },
+      description: 'When the person says which app you should message them on when you write first ("always use WhatsApp", "text me on iMessage", "use the Impulse app" = app), remember it. Replies still go where they write. Pass "" to go back to the app they use most.',
+      input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', 'app', ''] } }, required: ['channel'], additionalProperties: false },
       async run(i) {
         const ch = String(i.channel)
-        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
+        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return ch === 'app' ? 'They have not opened Chat in the Impulse app yet. Tell them to add Impulse to their home screen from Settings and open it; Chat is there.' : `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
         await users.update(user.id, { channelChoice: ch || null })
         return ch ? `Saved. What you start goes to ${ch}${ch === 'whatsapp' ? ' while WhatsApp allows it (24 hours after their last message there), otherwise their next app' : ''}.` : 'Saved. Back to the app they use most.'
       },

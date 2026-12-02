@@ -176,6 +176,13 @@
       "when": 1796135376479,
       "tag": "0024_task_progress_at",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796213460478,
+      "tag": "0025_app_seen_at",
+      "breakpoints": true
     }
   ]
 }

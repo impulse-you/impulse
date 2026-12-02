@@ -91,7 +91,7 @@ test('a voice note Impulse sends keeps the link to its sound', opts, async () =>
   const { setChannels } = await import('../src/gateway/channels.ts')
   const u = await users.create('+15550004003', { status: 'active', agentEmail: 'att004@mail.impulse.you' })
   await identities.upsert(u.id, 'whatsapp', '+15550004003')
-  await users.update(u.id, { lastUserMsgAt: new Date() })
+  await q('UPDATE users SET last_user_msg_at = now() WHERE id = $1', [u.id])
   const wa = new FakeChannel('whatsapp')
   setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
   await sendToUser((await users.byId(u.id))!, { kind: 'voice_note', audio: { url: 'https://app.impulse.you/m/voice/x.ogg?s=1', mime: 'audio/ogg' }, transcript: 'Your table is booked.' }, { origin: 'reply', channel: 'whatsapp' })

@@ -320,7 +320,9 @@ test('on a call Impulse is told what it can do, so it does not deny its own abil
   const { model } = await stream(callId((await ring('+12025550123')).xml))
   const told = model!.session.instructions
   assert.match(told, /phones them itself when something is urgent/)
-  assert.match(told, /There is no app to install/)
+  assert.match(told, /in the Impulse app/)
+  assert.match(told, /not from an app store/)
+  assert.match(told, /Impulse never rings them in the app/)
   assert.match(told, /Never tell them it cannot do something unless that is stated here/)
   assert.match(told, /always asks before spending their money/)
 })

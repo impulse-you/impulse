@@ -25,7 +25,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'message': {
       const bits = [p.channel === 'email'
         ? `[${at}] The person emailed you from their own address. Answer them by email in the same thread: agent_email_send to their address, subject "Re: ..." of theirs, in_reply_to the Message-ID shown, written as a short friendly email. Don't also answer in chat`
-        : `[${at}] The person wrote on ${p.channel} (message id ${p.providerId})`]
+        : `[${at}] The person wrote ${p.channel === 'app' ? 'in the Impulse app' : `on ${p.channel}`} (message id ${p.providerId})`]
       if (p.replyTo) bits.push(`in reply to ${p.replyTo}`)
       let s = bits.join(' ') + ':\n'
       if (p.kind === 'voice_note') s += p.transcript ? `(voice note) ${p.transcript}` : '(voice note; transcript unavailable)'
@@ -116,7 +116,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   const google = (await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')).filter(Boolean)
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
-  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => i.channel).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
+  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : i.channel)).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
   lines.push(paceLine(prefsOf(user)))
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)

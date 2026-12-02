@@ -31,7 +31,7 @@ const first = <T>(rows: T[]): T | undefined => rows[0]
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
@@ -149,6 +149,9 @@ export const messages = {
     return groups.filter((g) => g.files.length >= 2).reverse().slice(0, limit).map(({ at, files, text }) => ({ at, files, text }))
   },
   byProviderId: async (providerId: string) => first(await orm().select().from(t.messages).where(eq(t.messages.providerId, providerId))) as StoredMessage | undefined,
+  /** One of this person's own messages, by the channel's id for it. Ids are not unique across people (a retry, two providers), so anything a person names is looked up within their own. */
+  byProviderIdFor: async (userId: string, providerId: string) =>
+    first(await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId))).orderBy(desc(t.messages.createdAt)).limit(1)) as StoredMessage | undefined,
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
   /** When the person last wrote on a channel. */
@@ -444,6 +447,8 @@ export const questions = {
 export const pendingQuestions: PendingQuestions = {
   find: async (threadKey, messageId) =>
     first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))),
+  findForUser: async (userId, messageId) =>
+    messageId ? first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))) : undefined,
 }
 
 /** The gateway's SeenEvents, backed by seen_events (insert wins once). */

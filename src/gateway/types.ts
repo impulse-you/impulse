@@ -1,9 +1,10 @@
 // One shape for every channel. An adapter (iMessage line, WhatsApp, SMS,
 // email) turns its provider's webhooks into Inbound events and sends Outbound
 // ones; nothing above the gateway knows which channel it is talking to,
-// except through `capabilities`.
+// except through `capabilities`. `app` is Impulse's own Chat screen: no
+// provider, the messages are only stored and, when nobody is looking, pushed.
 
-export type ChannelKind = 'imessage' | 'whatsapp' | 'sms' | 'telegram' | 'email'
+export type ChannelKind = 'imessage' | 'whatsapp' | 'sms' | 'telegram' | 'email' | 'app'
 
 export interface Attachment {
   url: string
@@ -17,7 +18,7 @@ interface InboundBase {
   channel: ChannelKind
   /**
    * Sender's id on the channel: E.164 number (iMessage, SMS, WhatsApp), Telegram
-   * chat id, or email address. Empty on WhatsApp when the user has a username
+   * chat id, email address, or the account's own id (the app). Empty on WhatsApp when the user has a username
    * and Meta withholds the number; then `bsuid` identifies them.
    */
   from: string
@@ -74,4 +75,5 @@ export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
   sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false },
   telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
+  app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true },
 }

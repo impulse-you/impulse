@@ -141,6 +141,8 @@ export const users = pgTable("users", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	/** The first time Impulse was installed on one of their phones (opened as the app for the first time). For the admin dashboard only: it changes nothing the person sees. */
 	appInstalledAt: timestamp("app_installed_at", { precision: 3, mode: 'date' }),
+	/** When the Chat screen last asked for news (it does every few seconds while it is on screen); null once it was put away. Seen in the last 10 s means a message can simply appear there, with no notification. */
+	appSeenAt: timestamp("app_seen_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */

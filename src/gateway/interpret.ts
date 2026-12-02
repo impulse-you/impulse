@@ -19,6 +19,12 @@ export type Intent =
 export interface PendingQuestions {
   /** The open question asked by this message in this thread, if any. */
   find(threadId: string, messageId: string): Promise<{ id: string } | undefined>
+  /**
+   * The open question this person was asked by this message, on whichever channel it went out. The app shows
+   * the whole conversation, so a 👍 there may be on a question sent on WhatsApp: it is found by the message
+   * itself, within the person's own questions, never by a thread id the app does not have.
+   */
+  findForUser?(userId: string, messageId: string): Promise<{ id: string } | undefined>
 }
 
 export interface SeenEvents {
@@ -31,13 +37,14 @@ const YES = new Set(['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '�
 const NO = new Set(['👎', '👎🏻', '👎🏼', '👎🏽', '👎🏾', '👎🏿', '❌', 'dislike'])
 const RESET = /^\s*\/(new|reset)\s*$/i
 
-export async function interpret(event: Inbound, deps: { questions: PendingQuestions; seen: SeenEvents }): Promise<Intent> {
+export async function interpret(event: Inbound, deps: { questions: PendingQuestions; seen: SeenEvents }, userId?: string): Promise<Intent> {
   if (!(await deps.seen.firstTime(`${event.channel}:${event.id}`))) return { type: 'ignore', reason: 'duplicate' }
 
   switch (event.kind) {
     case 'reaction': {
       const yes = YES.has(event.emoji)
-      const q = yes || NO.has(event.emoji) ? await deps.questions.find(event.threadId, event.target) : undefined
+      const asked = () => (event.channel === 'app' && userId && deps.questions.findForUser ? deps.questions.findForUser(userId, event.target) : deps.questions.find(event.threadId, event.target))
+      const q = yes || NO.has(event.emoji) ? await asked() : undefined
       // A 👍/👎 on an open question answers it, in code. Any other reaction is
       // a reply like a text (as on Instinct): the agent reads it in context,
       // but it is never recorded as consent to something else.

@@ -418,6 +418,7 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/(signin|start)\/?$/, 'src/routes/signin.tsx'],
   [/^\/settings\/?$/, 'src/routes/settings.tsx'],
+  [/^\/chat\/?$/, 'src/routes/chat.tsx'],
   [/^\/vault\/?$/, 'src/routes/vault.tsx'],
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],
   [/^\/admin\/?$/, 'src/routes/admin.tsx'],

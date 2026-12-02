@@ -7,6 +7,7 @@ import { TelegramChannel } from './adapters/telegram.ts'
 import { TwilioChannel } from './adapters/twilio.ts'
 import { LinqChannel } from './adapters/linq.ts'
 import { EmailChannel } from './adapters/email.ts'
+import { AppChannel } from './adapters/app.ts'
 
 export interface Channels {
   get(kind: ChannelKind, opts?: { emailFrom?: string }): Channel | undefined
@@ -15,6 +16,7 @@ export interface Channels {
   telegram?: TelegramChannel
   sms?: TwilioChannel
   linq?: LinqChannel
+  app?: AppChannel
 }
 
 let live: Channels | undefined
@@ -28,14 +30,17 @@ export function channels(): Channels {
   const t = config.twilio
   const sms = t.sid && t.token && t.from ? new TwilioChannel({ sid: t.sid, token: t.token, from: t.from }) : undefined
   const linq = config.linq.key ? new LinqChannel(config.linq.key) : undefined
+  // The app's own chat needs no keys: it is always there.
+  const app = new AppChannel()
   live = {
-    whatsapp, whatsappSignin, telegram, sms, linq,
+    whatsapp, whatsappSignin, telegram, sms, linq, app,
     get(kind, opts) {
       switch (kind) {
         case 'whatsapp': return whatsapp
         case 'telegram': return telegram
         case 'sms': return sms
         case 'imessage': return linq
+        case 'app': return app
         case 'email': return config.resend.key && opts?.emailFrom ? new EmailChannel(config.resend.key, opts.emailFrom) : undefined
       }
     },

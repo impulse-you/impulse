@@ -9,20 +9,32 @@ import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
+import { appReachable } from '../gateway/adapters/app.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
  * app they asked for (set_channel_choice), else the one they use most, else the one they chose at sign-up.
+ *
+ * The Impulse app counts only when the person can be alerted there: its chat is open, or they have
+ * notifications on. Otherwise the message goes to the next channel they use, so nothing waits unseen in a
+ * closed app (it still shows there). When nothing else can carry it, it is kept in the app rather than lost.
+ * `pinned` names a channel that must be used whatever else is true (a reaction goes where its message is).
  */
-export async function route(user: User, prefer?: string): Promise<Identity | undefined> {
+export async function route(user: User, prefer?: string, o: { pinned?: boolean } = {}): Promise<Identity | undefined> {
   const ids = await identities.forUser(user.id)
-  const usable = ids.filter((i) => i.channel !== 'email')
+  const app = ids.find((i) => i.channel === 'app')
+  if (o.pinned && prefer) {
+    const p = ids.find((i) => i.channel === prefer && i.channel !== 'email')
+    if (p) return p
+  }
+  const reachable = app ? await appReachable(user.id) : false
+  const usable = ids.filter((i) => i.channel !== 'email' && (i.channel !== 'app' || reachable))
   if (prefer) {
     const p = usable.find((i) => i.channel === prefer)
     if (p) return p
   }
   const main = user.channelChoice ?? (await messages.mainChannel(user.id))
-  return usable.find((i) => i.channel === main) ?? usable.find((i) => i.channel === user.channelChoice) ?? usable.find((i) => i.channel === user.homeChannel) ?? usable[0]
+  return usable.find((i) => i.channel === main) ?? usable.find((i) => i.channel === user.channelChoice) ?? usable.find((i) => i.channel === user.homeChannel) ?? usable[0] ?? app
 }
 
 /** How to address a user on a channel: the thread id the adapter expects. */
@@ -60,9 +72,11 @@ export function splitReference(text: string, channel: string): string[] {
 /** When we last sent to each person from this process, to pace a run of messages. */
 const lastSent = new Map<string, number>()
 
-export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string } = { origin: 'reply' }): Promise<SendResult> {
+export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string; pinned?: boolean } = { origin: 'reply' }): Promise<SendResult> {
   const now = o.now ?? new Date()
-  const id = await route(user, o.channel)
+  // A reaction goes to the channel of the message it is put on: its target means nothing anywhere else.
+  const on = message.kind === 'reaction' ? await messages.byProviderIdFor(user.id, message.target) : undefined
+  const id = on ? await route(user, on.channel, { pinned: true }) : await route(user, o.channel, { pinned: !!o.pinned })
   if (!id) return { sent: false, blocked: { ok: false, reason: 'whatsapp_window' } }
   const kind = id.channel as ChannelKind
   const ch = channels().get(kind)
@@ -88,12 +102,17 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     // would; Meta has not granted one). A follow-up that falls outside it goes by another way the person
     // already uses, if there is one, so it is not silently dropped.
     if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
-      const others = (await identities.forUser(user.id)).map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && channels().get(c as ChannelKind))
+      const ids = await identities.forUser(user.id)
+      const reachable = ids.some((i) => i.channel === 'app') && (await appReachable(user.id, now))
+      const others = ids.map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && (c !== 'app' || reachable) && channels().get(c as ChannelKind))
       // As Instinct: past WhatsApp's 24 hours, the app they asked for, else the one they use most after WhatsApp.
       const used = await messages.channelsByUse(user.id, now)
       const next = others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
       if (next) return sendToUser(user, message, { ...o, channel: next, now })
     }
+    // Nothing else can carry it, and they have the app: it is kept there, to be read when they open it,
+    // rather than dropped. (The app has no 24-hour rule.)
+    if (verdict.reason === 'whatsapp_window' && kind !== 'app' && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendToUser(user, message, { ...o, channel: 'app', pinned: true, now })
     return { sent: false, channel: kind, blocked: verdict }
   }
   // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
@@ -141,7 +160,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
-      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
+      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
     })
   }
   lastSent.set(user.id, Date.now())
