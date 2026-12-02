@@ -117,6 +117,8 @@ export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: {
 }
 
 let beneath = false
+/** The Chats list was put beneath a chat the app opened straight onto (main.tsx): Back is "go back" there too. */
+export const markListBeneath = () => void (beneath = true)
 /** Whether the chat list is the entry under the chat that is open: then Back is simply "go back". */
 export const listBeneath = () => beneath
 export function noteNav(from: string | undefined, to: string): void {
