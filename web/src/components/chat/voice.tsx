@@ -2,6 +2,7 @@
 // switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { MicGlyph } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2, User } from 'lucide-react'
@@ -479,7 +480,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <Lock className="size-4" />
             </span>
           ) : null}
-          <Mic className={small ? 'size-5' : 'size-6'} />
+          {small ? <MicGlyph /> : <Mic className="size-6" />}
         </button>
       )}
       {error ? (

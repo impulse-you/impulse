@@ -7,7 +7,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
@@ -635,6 +635,19 @@ export function Conversation({ thread }: { thread: string }) {
             ))}
           </section>
         ))}
+        {/* A group with only you in it: how to bring people in, right where it starts, as WhatsApp offers after a
+            group is made. The same link is under the group's info (Invite to group via link). */}
+        {isGroup && chat.loaded && chat.info?.invite && (chat.info.members?.length ?? 0) <= 1 ? (
+          <div className="my-3 flex justify-center px-3">
+            <button
+              type="button"
+              onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
+              className="flex items-center gap-2 rounded-full bg-[var(--wa-float)] px-4 py-2 text-[15px] font-medium text-[var(--wa-green-dark)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] active:opacity-70"
+            >
+              <UserPlus className="size-[18px]" aria-hidden /> Invite people
+            </button>
+          </div>
+        ) : null}
         {chat.busy ? (
           // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
           <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'wa-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>

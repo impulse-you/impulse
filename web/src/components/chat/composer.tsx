@@ -10,6 +10,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
+import { CameraGlyph } from '@/components/chat/wa-icons'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
@@ -134,6 +135,15 @@ export function Composer(p: {
     if (p.reply && !coarseNow()) field.current?.focus()
   }, [p.reply])
 
+  // The emoji button, or the keyboard button while the emoji are open: that one brings the keyboard back in the
+  // same tap (a phone raises it only for a focus made during a tap). It used to close the emoji and leave neither.
+  const emojiOrKeyboard = () => {
+    setAttach(false)
+    if (emoji) {
+      setEmoji(false)
+      field.current?.focus()
+    } else setEmoji(true)
+  }
   const send = () => {
     const t = text.trim()
     if (!t) return
@@ -291,14 +301,14 @@ export function Composer(p: {
               </button>
               <div className="ml-[9.33px] flex min-h-[30px] min-w-0 flex-1 items-end rounded-[15px] border-[0.33px] border-[var(--wa-field-line)] bg-[var(--wa-field)]">
                 {messageField}
-                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex h-[29.33px] w-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+                <button type="button" onClick={emojiOrKeyboard} className="flex h-[29.33px] w-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
                   {/* Emoji, as the button opens: WhatsApp's sticker icon there is for stickers and GIFs, which Chat does not have. */}
                   {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" strokeWidth={1.75} />}
                 </button>
               </div>
               {text.trim() ? null : (
                 <button type="button" onClick={() => pick(camera.current)} className="ml-[10.17px] flex h-[30px] w-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
-                  <Camera className="size-[25px]" strokeWidth={1.75} />
+                  <CameraGlyph />
                 </button>
               )}
             </>
@@ -317,7 +327,7 @@ export function Composer(p: {
       <div className="flex items-end gap-1.5">
           {recording ? null : (
             <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-[var(--wa-field)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-              <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+              <button type="button" onClick={emojiOrKeyboard} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
                 {emoji ? <Keyboard className="size-6" /> : <Smile className="size-6" />}
               </button>
               <textarea

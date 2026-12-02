@@ -29,22 +29,43 @@ function remember(h: number): void {
 }
 
 /** Pins `frame` to the visible area on a phone. Answers whether the keyboard is open. */
-export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
-  const [keyboard, setKeyboard] = useState(false)
-  useEffect(() => {
-    const el = frame.current
-    const vv = window.visualViewport
-    if (!el || !vv || !window.matchMedia(PHONE).matches) return
-    const root = document.documentElement
-    const body = document.body
-    const before = { rootOverflow: root.style.overflow, bodyOverflow: body.style.overflow, bodyPosition: body.style.position, bodyInset: body.style.inset, bodyWidth: body.style.width, overscroll: root.style.overscrollBehavior }
-    // The page itself never scrolls while Chat is open: only the conversation does.
+/**
+ * Pins the page itself (nothing but what is inside scrolls), counted: each pin is let go by its own release, and
+ * the page is free again only when the last one is. Two pages could pin at once (the chat, and the list kept for
+ * the laptop's two panes); each restoring what it had found left the page pinned for good, and every page after
+ * it, Settings and the rest, could no longer scroll (owner, 2026-12-03).
+ */
+let pins = 0
+function pinPage(): () => void {
+  const root = document.documentElement
+  const body = document.body
+  if (pins++ === 0) {
     root.style.overflow = 'hidden'
     root.style.overscrollBehavior = 'none'
     body.style.overflow = 'hidden'
     body.style.position = 'fixed'
     body.style.inset = '0'
     body.style.width = '100%'
+  }
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    if (--pins > 0) return
+    pins = 0
+    for (const k of ['overflow', 'overscrollBehavior'] as const) root.style[k] = ''
+    for (const k of ['overflow', 'position', 'inset', 'width'] as const) body.style[k] = ''
+  }
+}
+
+export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
+  const [keyboard, setKeyboard] = useState(false)
+  useEffect(() => {
+    const el = frame.current
+    const vv = window.visualViewport
+    if (!el || !vv || !window.matchMedia(PHONE).matches) return
+    // The page itself never scrolls while Chat is open: only the conversation does.
+    const unpin = pinPage()
     let full = Math.max(window.innerHeight, vv.height)
     let open = false
     // Nothing set yet: the first size is set at once, so later changes have a height to glide from.
@@ -113,12 +134,7 @@ export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
       vv.removeEventListener('scroll', place)
       window.removeEventListener('orientationchange', place)
       Object.assign(el.style, { position: '', top: '', left: '', right: '', height: '', transform: '', transition: '' })
-      root.style.overflow = before.rootOverflow
-      root.style.overscrollBehavior = before.overscroll
-      body.style.overflow = before.bodyOverflow
-      body.style.position = before.bodyPosition
-      body.style.inset = before.bodyInset
-      body.style.width = before.bodyWidth
+      unpin()
     }
   }, [frame])
   return keyboard
@@ -201,27 +217,11 @@ export function useFloatingDates(scroller: RefObject<HTMLElement | null>): void 
  * app on iOS 26 frosts the top of a page that can scroll or bounce as a whole (the band under the status bar,
  * WebKit 301994); a page that cannot is left clear, as the chat is.
  */
-export function usePinnedPage(): void {
+export function usePinnedPage(on = true): void {
   useEffect(() => {
-    if (!window.matchMedia(PHONE).matches) return
-    const root = document.documentElement
-    const body = document.body
-    const before = { rootOverflow: root.style.overflow, overscroll: root.style.overscrollBehavior, bodyOverflow: body.style.overflow, bodyPosition: body.style.position, bodyInset: body.style.inset, bodyWidth: body.style.width }
-    root.style.overflow = 'hidden'
-    root.style.overscrollBehavior = 'none'
-    body.style.overflow = 'hidden'
-    body.style.position = 'fixed'
-    body.style.inset = '0'
-    body.style.width = '100%'
-    return () => {
-      root.style.overflow = before.rootOverflow
-      root.style.overscrollBehavior = before.overscroll
-      body.style.overflow = before.bodyOverflow
-      body.style.position = before.bodyPosition
-      body.style.inset = before.bodyInset
-      body.style.width = before.bodyWidth
-    }
-  }, [])
+    if (!on || !window.matchMedia(PHONE).matches) return
+    return pinPage()
+  }, [on])
 }
 
 /**
@@ -230,17 +230,16 @@ export function usePinnedPage(): void {
  * dark or light. An iPhone takes the bar's colour from the page; it kept the chat's wallpaper colour over the
  * white Chats list after moving from one to the other.
  */
-export function useTopColour(el: RefObject<HTMLElement | null>, variable: string): void {
+export function useTopColour(el: RefObject<HTMLElement | null>, variable: string, on = true): void {
   useEffect(() => {
     const node = el.current
-    if (!node) return
+    if (!on || !node) return
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (!meta) {
       meta = document.createElement('meta')
       meta.name = 'theme-color'
       document.head.append(meta)
     }
-    const before = { meta: meta.content, root: document.documentElement.style.backgroundColor }
     const set = () => {
       const colour = getComputedStyle(node).getPropertyValue(variable).trim()
       if (!colour) return
@@ -253,8 +252,8 @@ export function useTopColour(el: RefObject<HTMLElement | null>, variable: string
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
       watch.disconnect()
-      document.documentElement.style.backgroundColor = before.root
-      meta!.content = document.documentElement.dataset.theme === 'dark' ? '#111214' : before.meta === '#111214' ? '#fbfbfa' : before.meta
+      document.documentElement.style.backgroundColor = ''
+      meta!.content = document.documentElement.dataset.theme === 'dark' ? '#111214' : '#fbfbfa'
     }
-  }, [el, variable])
+  }, [el, variable, on])
 }
