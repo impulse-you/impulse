@@ -8,7 +8,7 @@ import { Button } from './button'
 /** An on/off switch. Off is drawn dark enough to be seen as a control, not a smudge. */
 export function Switch(props: React.ComponentProps<typeof SwitchP.Root>) {
   return (
-    <SwitchP.Root {...props} className={cn('relative h-7 w-12 shrink-0 rounded-full bg-field transition-colors data-[state=checked]:bg-ink disabled:opacity-50', props.className)}>
+    <SwitchP.Root {...props} className={cn('relative h-7 w-12 shrink-0 rounded-full bg-field transition-colors data-[state=checked]:bg-on disabled:opacity-50', props.className)}>
       <SwitchP.Thumb className="block size-6 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />
     </SwitchP.Root>
   )
