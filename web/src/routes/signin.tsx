@@ -1,6 +1,7 @@
 // Sign in / sign up (R1.2, R1.10, R1.12): country picker, phone number, a
 // human check, one Send code button; then the 6-digit code with a resend
 // countdown and "change number". New accounts go on to the profile form.
+import { clearCaches } from '@/lib/chat-cache'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -93,6 +94,10 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   // Already signed in: skip the form and go where they were headed.
   const me = useMe()
   const signedIn = me.data?.user
+  // Signed out: no chat kept on this phone may show to whoever signs in next (lib/chat-cache.ts).
+  useEffect(() => {
+    if (me.isError) clearCaches()
+  }, [me.isError])
   useEffect(() => {
     if (!signedIn) return
     if (!signedIn.name || !signedIn.email) void navigate({ to: '/profile', search: { next: search.next } })
