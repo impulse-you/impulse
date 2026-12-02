@@ -10,10 +10,10 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
-import { typedLink, type TypedCard } from '@/lib/chat'
+import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, Sticker, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, SendHorizontal, Smile, Sticker, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
@@ -76,6 +76,13 @@ export function Composer(p: {
     return () => window.clearTimeout(t)
   }, [text])
   const link = typedLink(text, settled)
+  // The link as it is being typed (shown at once), and whether the person took the card off.
+  const typing = /https?:\/\/[^\s]*/i.exec(text)?.[0]
+  const [dismissed, setDismissed] = useState(false)
+  useEffect(() => {
+    if (!typing) setDismissed(false)
+  }, [typing])
+  const shown = card?.preview && card.url === link ? card.preview : undefined
   useEffect(() => {
     if (!link) return void setCard(undefined)
     if (card?.url === link) return
@@ -117,7 +124,8 @@ export function Composer(p: {
   const send = () => {
     const t = text.trim()
     if (!t) return
-    p.onSend(t, card?.url && typedLink(t, true) === card.url ? (card.off ? { off: true } : card.preview ? { preview: card.preview } : undefined) : undefined)
+    p.onSend(t, typedLink(t, true) ? (dismissed ? { off: true } : card?.preview && card.url === typedLink(t, true) ? { preview: card.preview } : undefined) : undefined)
+    setDismissed(false)
     setText('')
     setCard(undefined)
     setEmoji(false)
@@ -220,16 +228,26 @@ export function Composer(p: {
         </Sheet>
       ) : null}
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
-      {card?.preview && !card.off ? (
-        // The link's card, as WhatsApp shows it over the field while typing; ✕ sends the message without it.
-        <div key={card.url} className="-mx-2 -mt-1.5 mb-1.5 flex items-stretch gap-2 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          {card.preview.image ? <img src={card.preview.image} alt="" className="size-14 shrink-0 rounded-md object-cover" /> : <span className="w-[3px] shrink-0 self-stretch rounded-full bg-[var(--wa-green)]" />}
-          <span className="min-w-0 flex-1 self-center">
-            <span className="line-clamp-2 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{card.preview.title}</span>
-            {card.preview.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{card.preview.description}</span> : null}
-            <span className="block truncate text-[12px] text-[var(--wa-meta)]">{card.preview.site}</span>
-          </span>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCard((c) => c && { ...c, off: true })} className="flex size-[22px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Remove link preview">
+      {typing && !dismissed ? (
+        // WhatsApp's strip over the field for a link being typed: at once, with a link icon and the address as it
+        // is typed; once the page's card is found, its picture, title, description and address. ✕ sends without it.
+        <div className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2.5 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          {shown ? (
+            <>
+              {shown.image ? <img src={shown.image} alt="" className="size-14 shrink-0 rounded-md object-cover" /> : null}
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-1 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{shown.title}</span>
+                {shown.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{shown.description}</span> : null}
+                <span className="block truncate text-[12px] text-[var(--wa-meta)]">{hostOf(shown.url)}</span>
+              </span>
+            </>
+          ) : (
+            <>
+              <Link2 className="size-5 shrink-0 text-[var(--wa-meta)]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--wa-meta)]">{typing.replace(/^https?:\/\/(www\.)?/i, '')}</span>
+            </>
+          )}
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Remove link preview">
             <X className="size-3" strokeWidth={3} />
           </button>
         </div>
