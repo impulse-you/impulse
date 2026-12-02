@@ -361,8 +361,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
   if (item.kind === 'note')
     return (
-      <div className="flex justify-center px-3">
-        <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1.5 text-center text-[12.5px] text-[var(--wa-meta)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{item.text}</span>
+      // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
+      // never sits against the date over it; on an iPhone in the date pill's look.
+      <div className="my-2 flex justify-center px-3">
+        <span className={look() === 'ios' ? 'rounded-[8px] bg-[var(--wa-note)] px-[9.67px] py-[3px] text-center text-[13px] leading-[17px] text-[var(--wa-meta)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--wa-note)] px-3 py-1.5 text-center text-[12.5px] text-[var(--wa-meta)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{item.text}</span>
       </div>
     )
   const mine = item.from === 'me'

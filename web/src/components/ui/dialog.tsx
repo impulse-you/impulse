@@ -14,13 +14,17 @@ export const DialogClose = D.Close
  * the on-screen keyboard takes half the height.
  * It scrolls up and down only, never sideways, whatever is put in it.
  */
-export function DialogContent({ className, title, description, children }: { className?: string; title: string; description?: string; children: React.ReactNode }) {
+export function DialogContent({ className, title, description, children, top, focusFirst = true }: { className?: string; title: string; description?: string; children: React.ReactNode; top?: boolean; focusFirst?: boolean }) {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-40 bg-ink/40 animate-[fade-in_150ms_ease-out]" />
       <D.Content
+        // `top`: a form opens near the top on a phone, where the keyboard cannot rise over its field.
+        // `focusFirst` off: the keyboard waits for a tap instead of covering the dialog the moment it opens.
+        onOpenAutoFocus={focusFirst ? undefined : (e) => e.preventDefault()}
         className={cn(
           'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl border border-line bg-paper p-6 shadow-xl animate-[pop-in_180ms_ease-out]',
+          top && 'max-sm:top-[max(1rem,env(safe-area-inset-top))] max-sm:translate-y-0 max-sm:animate-[pop-in-top_180ms_ease-out]',
           className,
         )}
       >

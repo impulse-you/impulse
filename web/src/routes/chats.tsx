@@ -34,7 +34,7 @@ export const FIND_KEY = 'impulse:find'
 /** What a row's action sends to the server. */
 const PATCH: Record<Exclude<RowAction, 'leave'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
 
-export function ChatList({ active }: { active?: string }) {
+export function ChatList({ active, page }: { active?: string; page?: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const ios = look() === 'ios'
@@ -120,10 +120,10 @@ export function ChatList({ active }: { active?: string }) {
     </MenuRoot>
   )
   // Only the list scrolls, never the page: on an iPhone that keeps iOS's frosted band off its top.
-  usePinnedPage()
+  usePinnedPage(page)
   // The status bar takes the list's colour, not the chat's it may have shown last.
   const top = useRef<HTMLDivElement>(null)
-  useTopColour(top, '--wa-list')
+  useTopColour(top, '--wa-list', page)
   return (
     <div ref={top} data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
@@ -273,7 +273,7 @@ export function ChatList({ active }: { active?: string }) {
       ) : null}
       {starred ? <StarredPanel onClose={() => setStarred(false)} /> : null}
       <Dialog open={creating} onOpenChange={(o) => (setCreating(o), setName(''))}>
-        <DialogContent title="New group" description="A group chat with friends and Impulse. Impulse reads along and helps with plans, bookings and splitting costs. Anyone you invite needs Impulse on their phone.">
+        <DialogContent top focusFirst={!window.matchMedia('(pointer: coarse)').matches} title="New group" description="A group chat with friends and Impulse. Impulse reads along and helps with plans, bookings and splitting costs. Anyone you invite needs Impulse on their phone.">
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -287,7 +287,7 @@ export function ChatList({ active }: { active?: string }) {
             className="space-y-4"
           >
             <Field label="Group name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required autoFocus />
+              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required autoComplete="off" autoFocus={!window.matchMedia('(pointer: coarse)').matches} />
             </Field>
             <Button type="submit" size="lg" className="w-full" disabled={!name.trim()}>
               Create group
@@ -327,7 +327,7 @@ export function ChatFrame({ active, children }: { active: string; children: Reac
 }
 
 export function ChatsPage() {
-  return <ChatList />
+  return <ChatList page />
 }
 
 export function GroupChatPage() {
