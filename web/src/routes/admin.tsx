@@ -31,7 +31,7 @@ interface Metrics {
 const BLUE = '#2a78d6'
 const GRID = '#e7e6e2'
 const RAMP = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf'] // light to dark: low to high
-const CHANNEL: Record<string, string> = { whatsapp: 'WhatsApp', imessage: 'iMessage', telegram: 'Telegram', sms: 'SMS', email: 'Email' }
+const CHANNEL: Record<string, string> = { whatsapp: 'WhatsApp', imessage: 'iMessage', telegram: 'Telegram', sms: 'SMS', email: 'Email', app: 'Impulse app' }
 const PROVIDER: Record<string, string> = { google: 'Google Workspace', outlook: 'Outlook', github: 'GitHub', slack: 'Slack', notion: 'Notion', linear: 'Linear', granola: 'Granola', plaid: 'Bank accounts (Plaid)', shopify: 'Shop Pay', onepassword: '1Password', stripe: 'Stripe Link' }
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const show = (v: number | null, unit = '%') => (v === null ? '—' : `${v}${unit}`)

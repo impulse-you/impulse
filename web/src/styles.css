@@ -131,3 +131,36 @@ h1[tabindex="-1"]:focus { outline: none; }
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
 }
+
+/*
+ * Chat (issue #172) is laid out and coloured as WhatsApp is, so it feels familiar at once: the beige wallpaper,
+ * white bubbles from Impulse, pale green ones from the person, grey times and blue ticks.
+ */
+.wa {
+  --wa-bg: #efeae2;
+  --wa-in: #ffffff;
+  --wa-out: #d9fdd3;
+  --wa-meta: #667781;
+  --wa-note: #ffffffe6;
+  --wa-blue: #53bdeb;
+  --wa-link: #027eb5;
+  --wa-green: #1daa61;
+  --wa-green-dark: #008069;
+  --wa-head: #f0f2f5;
+  --wa-head-ink: #111b21;
+  color: #111b21;
+}
+@media (max-width: 639px) {
+  .wa { --wa-head: #ffffff; }
+}
+.wa-wallpaper {
+  background-color: var(--wa-bg);
+  background-image:
+    radial-gradient(circle at 12px 12px, rgb(0 0 0 / 0.035) 1.5px, transparent 2px),
+    radial-gradient(circle at 36px 30px, rgb(0 0 0 / 0.03) 2.5px, transparent 3px);
+  background-size: 48px 48px;
+}
+@keyframes wa-flash {
+  0% { filter: brightness(0.82); }
+  100% { filter: none; }
+}

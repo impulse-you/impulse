@@ -1,0 +1,480 @@
+// Chat (issue #172): the whole conversation with Impulse, from every app, laid out as WhatsApp lays out a
+// chat. The header (back to the chat list, Impulse's picture, "online" or "typing…", the call button and the
+// menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
+// above the phone's keyboard.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ArrowLeft, ChevronDown, EllipsisVertical, Phone, Search } from 'lucide-react'
+import { useChat, type Pending } from '@/lib/use-chat'
+import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
+import { Bubble, type Status } from '@/components/chat/bubble'
+import { Composer, type ReplyTo } from '@/components/chat/composer'
+import { ActionSheet, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { Viewer, type Shown } from '@/components/chat/viewer'
+import { CallSheet } from '@/components/call-sheet'
+import { PushCard } from '@/components/chat/push-card'
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
+import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/utils'
+import { api } from '@/lib/api'
+import type { Recording } from '@/components/chat/voice'
+
+/** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
+export function upload(file: Blob, name: string, onProgress?: (f: number) => void): Promise<{ key: string; url: string }> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', '/api/chat/upload')
+    x.withCredentials = true
+    x.setRequestHeader('content-type', file.type || 'application/octet-stream')
+    x.setRequestHeader('x-file-name', encodeURIComponent(name))
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
+    x.onload = () => {
+      const data = (() => {
+        try {
+          return JSON.parse(x.responseText) as { key?: string; url?: string; error?: string }
+        } catch {
+          return {}
+        }
+      })()
+      if (x.status >= 200 && x.status < 300 && data.key) resolve({ key: data.key, url: data.url ?? '' })
+      else reject(new Error(data.error ?? "That file didn't go through."))
+    }
+    x.onerror = () => reject(new Error("That file didn't go through. Check your connection."))
+    x.send(file)
+  })
+}
+
+const READ_KEY = (t: string) => `impulse:chat-read:${t}`
+
+/** Keeps the screen the height of what is visible above the keyboard, so the composer sits right on top of it. */
+function useViewportHeight() {
+  const [h, setH] = useState<number>()
+  useEffect(() => {
+    const vv = window.visualViewport
+    // Only a phone's screen is the chat's own; on a computer it fills its pane.
+    if (!vv || window.matchMedia('(min-width: 640px)').matches) return
+    const on = () => {
+      setH(vv.height)
+      // iOS scrolls the page up when the keyboard opens; the chat has its own scroller, so put the page back.
+      window.scrollTo(0, 0)
+    }
+    on()
+    vv.addEventListener('resize', on)
+    vv.addEventListener('scroll', on)
+    return () => {
+      vv.removeEventListener('resize', on)
+      vv.removeEventListener('scroll', on)
+    }
+  }, [])
+  return h
+}
+
+export function Conversation({ thread }: { thread: string }) {
+  const chat = useChat(thread)
+  const navigate = useNavigate()
+  const height = useViewportHeight()
+  const scroller = useRef<HTMLDivElement>(null)
+  const [reply, setReply] = useState<ReplyTo>()
+  const [action, setAction] = useState<ChatItem>()
+  const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
+  const [picked, setPicked] = useState<File[]>()
+  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media'; item?: ChatItem }>()
+  const [calling, setCalling] = useState(false)
+  const [find, setFind] = useState<string>()
+  const [findAt, setFindAt] = useState(0)
+  const [flash, setFlash] = useState<string>()
+  const [newCount, setNewCount] = useState(0)
+  const [atBottom, setAtBottom] = useState(true)
+  const [readMark] = useState(() => {
+    try {
+      return localStorage.getItem(READ_KEY(thread)) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const isGroup = thread !== 'impulse'
+  const title = chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
+  const names = useCallback(
+    (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (chat.info?.members?.find((m) => m.id === from)?.name ?? 'Someone')),
+    [chat.info],
+  )
+
+  // Messages written here and not stored yet, drawn like the rest.
+  const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}) }))
+  const all = useMemo(() => merge(chat.items, shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
+  const days = useMemo(() => placeAll(all), [all])
+  // The card under a link is made once on the server, the first time its message is shown; the next poll brings it.
+  const askedPreview = useRef(new Set<string>())
+  useEffect(() => {
+    for (const i of chat.items.slice(-30)) {
+      if (!i.link || i.preview !== undefined || askedPreview.current.has(i.id)) continue
+      askedPreview.current.add(i.id)
+      void api('/chat/preview', { id: i.id }).catch(() => {})
+    }
+  }, [chat.items])
+  const lastImpulse = useMemo(() => [...chat.items].reverse().find((i) => i.from !== 'me' && i.kind !== 'call' && i.kind !== 'note')?.at ?? '', [chat.items])
+  const statusOf = (i: ChatItem): Status | undefined => {
+    if (i.from !== 'me') return undefined
+    const p = chat.pending.find((x) => x.cid === i.cid && i.id.startsWith('p:'))
+    if (p) return p.failed ? 'failed' : 'sending'
+    return i.at < lastImpulse || chat.busy ? 'read' : 'sent'
+  }
+  const firstUnread = useMemo(() => (readMark ? all.find((i) => i.from !== 'me' && i.at > readMark && i.kind !== 'note') : undefined), [readMark, all])
+  const unreadCount = firstUnread ? all.filter((i) => i.from !== 'me' && i.at >= firstUnread.at).length : 0
+  const matches = useMemo(() => (find && find.length > 1 ? all.filter((i) => i.text.toLowerCase().includes(find.toLowerCase())) : []), [find, all])
+
+  // Stay at the newest message unless the person has scrolled up; then count what arrived.
+  const lastId = all.at(-1)?.id
+  const count = all.length
+  const prevCount = useRef(0)
+  const firstDraw = useRef(true)
+  useLayoutEffect(() => {
+    const s = scroller.current
+    if (!s || !chat.loaded) return
+    if (firstDraw.current) {
+      firstDraw.current = false
+      const target = firstUnread ? document.getElementById(`unread-${thread}`) : undefined
+      if (target) target.scrollIntoView({ block: 'center' })
+      else s.scrollTop = s.scrollHeight
+    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTop = s.scrollHeight
+    else if (count > prevCount.current) setNewCount((n) => n + (count - prevCount.current))
+    prevCount.current = count
+  }, [lastId, chat.loaded, chat.busy]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Older pages load on reaching the top, without moving what is on screen.
+  const keep = useRef<{ h: number; top: number } | undefined>(undefined)
+  const firstId = all[0]?.id
+  useLayoutEffect(() => {
+    const s = scroller.current
+    if (s && keep.current) {
+      s.scrollTop = s.scrollHeight - keep.current.h + keep.current.top
+      keep.current = undefined
+    }
+  }, [firstId])
+  const onScroll = () => {
+    const s = scroller.current
+    if (!s) return
+    const bottom = s.scrollHeight - s.scrollTop - s.clientHeight < 80
+    setAtBottom(bottom)
+    if (bottom) setNewCount(0)
+    if (s.scrollTop < 300 && chat.more) {
+      keep.current = { h: s.scrollHeight, top: s.scrollTop }
+      void chat.loadOlder()
+    }
+  }
+  // What has been seen is remembered, for the "unread messages" line next time.
+  useEffect(() => {
+    if (!atBottom || !all.length || document.visibilityState !== 'visible') return
+    try {
+      localStorage.setItem(READ_KEY(thread), all.at(-1)!.at)
+    } catch {
+      /* nothing to keep it in */
+    }
+    // The badge on the icon is cleared once the chat has been looked at.
+    ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
+  }, [atBottom, all, thread])
+
+  const jump = (id: string) => {
+    const el = document.getElementById(`m-${id}`)
+    if (!el) return toast('That message is further back. Scroll up to load it.')
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlash(id)
+    setTimeout(() => setFlash(undefined), 1300)
+  }
+  useEffect(() => {
+    const m = matches[matches.length - 1 - findAt]
+    if (m) jump(m.id)
+  }, [findAt, matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toBottom = () => {
+    const s = scroller.current
+    if (s) s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
+    setNewCount(0)
+  }
+
+  const replyBody = reply ? { replyTo: reply.id } : {}
+  const sendText = (text: string) => {
+    chat.send({ kind: 'text', text, ...(reply ? { replyTo: reply } : {}), body: { text, ...replyBody } })
+    setReply(undefined)
+    setAtBottom(true)
+  }
+
+  /** Files go up first, shown at once with their own pictures; the message is sent once all are stored. */
+  const sendFiles = async (caption: string, files: File[], quote = reply) => {
+    setPicked(undefined)
+    const cid = newId()
+    const replyBody = quote ? { replyTo: quote.id } : {}
+    const local: ChatFile[] = files.map((f) => ({ url: URL.createObjectURL(f), mime: f.type || 'application/octet-stream', name: f.name, size: f.size }))
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, quote)) }
+    chat.hold(p)
+    setReply(undefined)
+    setAtBottom(true)
+    try {
+      const keys = await Promise.all(files.map(async (f) => ({ ...(await upload(f, f.name)), mime: f.type || 'application/octet-stream', name: f.name, size: f.size })))
+      const body = { id: cid, text: caption, files: keys.map(({ key, mime, name, size }) => ({ key, mime, name, size })), ...replyBody }
+      await chat.deliver({ ...p, body })
+    } catch (e) {
+      chat.hold({ ...p, failed: true, body: {} })
+      toast(e instanceof Error ? e.message : "That didn't go through.", 'bad')
+    }
+  }
+
+  const sendVoice = async (r: Recording, quote = reply) => {
+    const cid = newId()
+    const replyBody = quote ? { replyTo: quote.id } : {}
+    const url = URL.createObjectURL(r.blob)
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
+    chat.hold(p)
+    setReply(undefined)
+    setAtBottom(true)
+    try {
+      const ext = r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'
+      const up = await upload(r.blob, `voice-note.${ext}`)
+      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds) }, ...replyBody } })
+    } catch (e) {
+      chat.hold({ ...p, failed: true })
+      toast(e instanceof Error ? e.message : "That voice note didn't go through.", 'bad')
+    }
+  }
+
+  const sendLocation = () => {
+    if (!navigator.geolocation) return toast("This device can't share its location.", 'bad')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const location = { lat: Number(pos.coords.latitude.toFixed(6)), lon: Number(pos.coords.longitude.toFixed(6)) }
+        chat.send({ kind: 'location', text: '', location, body: { location, ...replyBody } })
+        setReply(undefined)
+      },
+      () => toast('Allow location for Impulse to share where you are.', 'bad'),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    )
+  }
+
+  const openMedia = (f: ChatFile) => {
+    const shown: Shown[] = all.flatMap((i) => (i.files ?? []).filter((x) => /^(image|video)\//.test(x.mime)).map((file) => ({ file, at: i.at, from: i.from })))
+    setViewer({ all: shown, start: Math.max(0, shown.findIndex((s) => s.file.url === f.url)) })
+  }
+
+  // Press and hold (or right-click) a message for its actions; on a phone a swipe right replies, as WhatsApp.
+  const hold = useRef<{ t: number; x: number; y: number; id: string; moved: boolean } | undefined>(undefined)
+  const [swipe, setSwipe] = useState<{ id: string; dx: number }>()
+  const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: i.text || (i.kind === 'voice' ? 'Voice note' : i.kind === 'location' ? 'Location' : i.files?.length ? (/^image/.test(i.files[0]!.mime) ? 'Photo' : /^video/.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '') })
+  const gestures = (i: ChatItem) =>
+    i.id.startsWith('p:') || i.kind === 'call' || i.kind === 'note'
+      ? {}
+      : {
+          onContextMenu: (e: React.MouseEvent) => (e.preventDefault(), setAction(i)),
+          onPointerDown: (e: React.PointerEvent) => {
+            if (e.pointerType === 'mouse') return
+            const h = { t: window.setTimeout(() => (hold.current = undefined, navigator.vibrate?.(15), setAction(i)), 450), x: e.clientX, y: e.clientY, id: i.id, moved: false }
+            hold.current = h
+          },
+          onPointerMove: (e: React.PointerEvent) => {
+            const h = hold.current
+            if (!h || h.id !== i.id) return
+            const dx = e.clientX - h.x
+            if (Math.abs(dx) > 8 || Math.abs(e.clientY - h.y) > 8) window.clearTimeout(h.t)
+            if (dx > 10 && Math.abs(e.clientY - h.y) < 30) setSwipe({ id: i.id, dx: Math.min(dx, 90) })
+          },
+          onPointerUp: () => {
+            const h = hold.current
+            if (h) window.clearTimeout(h.t)
+            hold.current = undefined
+            if (swipe && swipe.id === i.id && swipe.dx > 60) setReply(quoteOf(i))
+            setSwipe(undefined)
+          },
+          onPointerCancel: () => {
+            if (hold.current) window.clearTimeout(hold.current.t)
+            hold.current = undefined
+            setSwipe(undefined)
+          },
+        }
+
+  return (
+    <div className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full" style={height ? { height: `${height}px` } : undefined}>
+      {/* Header */}
+      <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
+        {find !== undefined ? (
+          <>
+            <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-black/5" aria-label="Close search">
+              <ArrowLeft className="size-6" />
+            </button>
+            <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
+            <span className="px-1 text-xs text-[var(--wa-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
+            <button type="button" disabled={findAt >= matches.length - 1} onClick={() => setFindAt((n) => n + 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Earlier match">
+              <ChevronDown className="size-5 rotate-180" />
+            </button>
+            <button type="button" disabled={findAt <= 0} onClick={() => setFindAt((n) => n - 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Later match">
+              <ChevronDown className="size-5" />
+            </button>
+          </>
+        ) : (
+          <>
+            <Link to="/chats" className="flex h-10 items-center rounded-full pl-1 hover:bg-black/5 sm:hidden" aria-label="Back to chats">
+              <ArrowLeft className="size-6" />
+            </Link>
+            <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
+              <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
+                {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
+                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
+                  {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
+                </span>
+              </span>
+            </button>
+            {isGroup ? null : (
+              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-black/5" aria-label="Voice call">
+                <Phone className="size-[22px]" />
+              </button>
+            )}
+            <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-black/5 sm:flex" aria-label="Search">
+              <Search className="size-[22px]" />
+            </button>
+            <MenuRoot>
+              <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-black/5" aria-label="More options">
+                <EllipsisVertical className="size-[22px]" />
+              </MenuTrigger>
+              <MenuContent>
+                <MenuItem onSelect={() => setPanel({ kind: 'media' })}>Media, links and docs</MenuItem>
+                <MenuItem onSelect={() => setFind('')}>Search</MenuItem>
+                {isGroup && chat.info?.invite ? <MenuItem onSelect={() => void navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied'))}>Copy invite link</MenuItem> : null}
+                <MenuItem onSelect={() => void navigate({ to: '/settings' })}>Settings</MenuItem>
+                <MenuItem onSelect={() => void navigate({ to: '/vault' })}>Vault</MenuItem>
+                <MenuItem onSelect={() => void navigate({ to: '/connections' })}>Connections</MenuItem>
+              </MenuContent>
+            </MenuRoot>
+          </>
+        )}
+      </header>
+
+      <PushCard />
+      {/* The conversation */}
+      <div ref={scroller} onScroll={onScroll} className="wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2" role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
+        {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
+        {!chat.loaded && !chat.error ? (
+          <div className="space-y-3 p-4" role="status" aria-busy="true">
+            <span className="sr-only">Loading</span>
+            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-white/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
+          </div>
+        ) : null}
+        {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
+        {!isGroup && chat.loaded ? (
+          <div className="mx-auto my-3 max-w-sm rounded-lg bg-[var(--wa-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+            Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
+          </div>
+        ) : null}
+        {days.map((d) => (
+          <section key={d.day} aria-label={dayLabel(d.at)}>
+            <div className="sticky top-2 z-10 my-2 flex justify-center">
+              <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium uppercase tracking-wide text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
+            </div>
+            {d.rows.map(({ item, first, label }) => (
+              <div key={item.id} id={`m-${item.id}`}>
+                {firstUnread && firstUnread.id === item.id ? (
+                  <div id={`unread-${thread}`} className="my-2 bg-white/50 py-1 text-center">
+                    <span className="rounded-full bg-white px-3 py-1 text-xs font-medium uppercase text-[#54656f]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
+                  </div>
+                ) : null}
+                <div {...gestures(item)} className="touch-pan-y select-none sm:select-text" style={swipe?.id === item.id ? { transform: `translateX(${swipe.dx}px)` } : undefined}>
+                  <Bubble
+                    item={item}
+                    first={first}
+                    label={label}
+                    status={statusOf(item)}
+                    find={find && find.length > 1 ? find : undefined}
+                    group={isGroup}
+                    names={names}
+                    highlighted={flash === item.id}
+                    onOpenMedia={openMedia}
+                    onJump={jump}
+                    onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
+                    onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
+                  />
+                </div>
+              </div>
+            ))}
+          </section>
+        ))}
+        {chat.busy ? (
+          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing">
+            <div className="relative rounded-lg rounded-tl-none bg-[var(--wa-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+              <span className="flex gap-1">
+                {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}
+              </span>
+            </div>
+          </div>
+        ) : null}
+        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-lg bg-[#fff3cd] px-3 py-1.5 text-center text-xs text-[#6b5900]">{chat.error}</div> : null}
+      </div>
+
+      {!atBottom ? (
+        <button type="button" onClick={toBottom} className="absolute bottom-24 right-4 z-20 flex size-11 items-center justify-center rounded-full bg-white text-[var(--wa-meta)] shadow-md sm:right-6" aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+          <ChevronDown className="size-6" />
+          {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wa-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
+        </button>
+      ) : null}
+
+      <Composer
+        reply={reply}
+        names={names}
+        draftKey={`impulse:draft:${thread}`}
+        onCancelReply={() => setReply(undefined)}
+        onSend={sendText}
+        onFiles={(files) => setPicked(files)}
+        onLocation={sendLocation}
+        onVoice={(r) => void sendVoice(r)}
+      />
+
+      {action ? (
+        <ActionSheet
+          item={action}
+          mine={action.from === 'me'}
+          onClose={() => setAction(undefined)}
+          onReact={(e) => (void chat.react(action.id, e), setAction(undefined))}
+          onReply={() => (setReply(quoteOf(action)), setAction(undefined))}
+          onInfo={() => (setPanel({ kind: 'info', item: action }), setAction(undefined))}
+        />
+      ) : null}
+      {picked ? <SendFiles files={picked} onClose={() => setPicked(undefined)} onSend={(c, f) => void sendFiles(c, f)} /> : null}
+      {viewer ? <Viewer all={viewer.all} start={viewer.start} names={names} onClose={() => setViewer(undefined)} /> : null}
+      {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
+      {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
+      {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
+      {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
+      {find !== undefined && !matches.length && find.length > 1 ? (
+        <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
+          <span className="rounded-full bg-ink px-3 py-1 text-xs text-paper">No matches</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** The first time, with nothing said yet: a greeting and three things to ask. */
+function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) => void }) {
+  if (isGroup)
+    return (
+      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--wa-note)] p-4 text-center text-sm text-[#54656f]">
+        Say hello. Impulse reads the group and joins in when it can help: plans, bookings, splitting costs.
+      </div>
+    )
+  const ideas = ['Book a table for two tomorrow at 8', 'Remind me to call Mum on Sunday', 'Find me the cheapest flight to Goa next month']
+  return (
+    <div className="mx-auto mt-8 flex max-w-sm flex-col items-center px-4 text-center">
+      <img src="/brand/impulse-icon-dark.svg" alt="" className="size-16 rounded-full" />
+      <h1 className="mt-3 font-serif text-2xl">Hi, I'm Impulse</h1>
+      <p className="mt-1 text-sm text-[#54656f]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
+      <div className="mt-4 flex w-full flex-col gap-2">
+        {ideas.map((t) => (
+          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-white px-4 py-2.5 text-sm shadow-sm hover:bg-white/80">
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+

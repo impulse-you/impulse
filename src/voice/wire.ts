@@ -9,8 +9,8 @@ import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
 import { orm } from '../db/pool.ts'
-import { featureAccess, messages as messagesTable } from '../db/schema.ts'
-import { and, eq, sql } from 'drizzle-orm'
+import { calls, featureAccess, messages as messagesTable } from '../db/schema.ts'
+import { and, eq, gt, or, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
@@ -57,6 +57,27 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   // The phone network vouches for some caller IDs (full attestation); others can be faked, and such a caller is told nothing private.
   const verified = viaWhatsApp || form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
   res.end(streamTwiml(await ringing(u, from, verified, viaWhatsApp ? 'whatsapp' : 'pstn')))
+})
+
+/**
+ * Calling Impulse from the app (issue #172, part 5). The signed-in person is the caller, so they are trusted
+ * as one the phone network vouches for. The same limits as a phone call apply; the answer is the id the
+ * app's socket names in its first message, as a phone provider's stream does.
+ */
+route('POST', '/api/call', async (_req, res, ctx) => {
+  const u = ctx.user
+  if (!u) return json(res, 401, { error: 'Please sign in.' })
+  if (u.status !== 'active') return json(res, 403, { error: 'Calls open when your spot on the waitlist does.' })
+  const time = await callTime(u)
+  if (time.over) return json(res, 429, { error: `You have used today's ${time.allowance} minutes of calls with Impulse. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message.` })
+  // One call in the app at a time. A call that never connected stops counting after a minute (its socket claims
+  // it within a second or two); one left open, after the call ceiling.
+  const now = Date.now()
+  const [open] = await orm().select({ id: calls.id }).from(calls).where(and(eq(calls.userId, u.id), eq(calls.medium, 'app'),
+    or(and(eq(calls.status, 'ringing'), gt(calls.startedAt, new Date(now - 60_000))), and(eq(calls.status, 'connected'), gt(calls.startedAt, new Date(now - ceilings.callMinutes() * 60_000)))))).limit(1)
+  if (open) return json(res, 409, { error: 'You are already on a call with Impulse.' })
+  if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
+  json(res, 200, { id: await ringing(u, u.id, true, 'app') })
 })
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */

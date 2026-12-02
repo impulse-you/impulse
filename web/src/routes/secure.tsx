@@ -10,6 +10,7 @@ import { AuthShell, AuthSkeleton } from '@/components/shell'
 import { reason } from '@/components/ui/toast'
 import { useTitle } from '@/lib/page'
 import { VaultForm } from '@/components/vault-forms'
+import { runningAsApp } from '@/lib/install'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
@@ -38,8 +39,16 @@ export function Secure() {
   if (link.isError) return <AuthShell title="This link has expired" subtitle={(link.error as Error).message} children={null} />
   if (done)
     return (
-      <AuthShell title="Saved" subtitle="You can close this page. Impulse will carry on in your chat.">
-        <CheckCircle2 className="size-10 text-good" aria-hidden />
+      // In the installed app the chat is one tap away, as WhatsApp brings you back to the conversation.
+      <AuthShell title="Saved" subtitle={runningAsApp() ? 'Impulse will carry on in your chat.' : 'You can close this page. Impulse will carry on in your chat.'}>
+        <div className="flex flex-col items-center gap-6">
+          <CheckCircle2 className="size-10 text-good" aria-hidden />
+          {runningAsApp() ? (
+            <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/chat' })}>
+              Back to chat
+            </Button>
+          ) : null}
+        </div>
       </AuthShell>
     )
   const info = link.data!

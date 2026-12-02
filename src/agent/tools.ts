@@ -453,10 +453,13 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
         // Unless a style is given, a voice note sounds the way people around them speak.
-        const audio = await speak(String(i.text), str(i.style) ?? voiceNoteStyle(user.country, user.phone), noteVoice())
-        const key = `voice/${user.id}/${randomUUID()}.ogg`
-        await putObject(key, audio, 'audio/ogg')
-        return sentText(await send({ kind: 'voice_note', audio: { url: mediaUrl(key), mime: 'audio/ogg' }, transcript: String(i.text) }))
+        // Where it is going decides its format: an iPhone may not play OGG in a page, so the app gets MP3.
+        const to = (await route(user, state.channel))?.channel
+        const mp3 = to === 'app'
+        const audio = await speak(String(i.text), str(i.style) ?? voiceNoteStyle(user.country, user.phone), noteVoice(), mp3 ? 'mp3' : 'opus')
+        const key = `voice/${user.id}/${randomUUID()}.${mp3 ? 'mp3' : 'ogg'}`
+        await putObject(key, audio, mp3 ? 'audio/mpeg' : 'audio/ogg')
+        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
       },
     },
     {
@@ -489,11 +492,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_channel_choice',
-      description: 'When the person says which app you should message them on when you write first ("always use WhatsApp", "text me on iMessage"), remember it. Replies still go where they write. Pass "" to go back to the app they use most.',
-      input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', ''] } }, required: ['channel'], additionalProperties: false },
+      description: 'When the person says which app you should message them on when you write first ("always use WhatsApp", "text me on iMessage", "use the Impulse app" = app), remember it. Replies still go where they write. Pass "" to go back to the app they use most.',
+      input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', 'app', ''] } }, required: ['channel'], additionalProperties: false },
       async run(i) {
         const ch = String(i.channel)
-        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
+        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return ch === 'app' ? 'They have not opened Chat in the Impulse app yet. Tell them to add Impulse to their home screen from Settings and open it; Chat is there.' : `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
         await users.update(user.id, { channelChoice: ch || null })
         return ch ? `Saved. What you start goes to ${ch}${ch === 'whatsapp' ? ' while WhatsApp allows it (24 hours after their last message there), otherwise their next app' : ''}.` : 'Saved. Back to the app they use most.'
       },

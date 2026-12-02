@@ -1,0 +1,187 @@
+// Chat in the Impulse app (issue #172): the pure parts of the screen, kept free of React and of the '@/'
+// alias so node tests can import them as they do lib/install.ts.
+
+export interface ChatFile { url: string; mime: string; name?: string; size?: number }
+/** One thing in the conversation, as GET /api/chat returns it (src/web/chat.ts on the server). */
+export interface ChatItem {
+  id: string
+  /** The id the device gave a message it sent, so the copy shown at once is replaced by the stored one. */
+  cid?: string
+  at: string
+  from: 'me' | 'impulse' | string
+  /** The name shown over a message in a group chat. */
+  who?: string
+  channel: string
+  kind: 'text' | 'voice' | 'location' | 'email' | 'call' | 'note'
+  text: string
+  files?: ChatFile[]
+  audio?: ChatFile
+  location?: { lat: number; lon: number }
+  reply?: { id: string; text: string; from: string }
+  reactions?: Array<{ emoji: string; from: string }>
+  email?: { subject: string; who: string }
+  call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
+  preview?: { url: string; title: string; site: string; image?: string; description?: string } | null
+  link?: string
+}
+
+/** A new id for a message written on this device. */
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20)}`
+}
+
+/** Where a message was said, as a label. None for the app itself. */
+export const CHANNEL_NAME: Record<string, string> = { whatsapp: 'WhatsApp', messages: 'Messages', telegram: 'Telegram', email: 'Email' }
+
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+
+/** The pill over each day: Today, Yesterday, a weekday within the week, else the date. */
+export function dayLabel(at: string | Date, now = new Date(), locale?: string): string {
+  const d = new Date(at)
+  if (sameDay(d, now)) return 'Today'
+  const y = new Date(now)
+  y.setDate(now.getDate() - 1)
+  if (sameDay(d, y)) return 'Yesterday'
+  const days = (now.getTime() - d.getTime()) / 86_400_000
+  if (days < 7 && days > 0) return d.toLocaleDateString(locale, { weekday: 'long' })
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** The day a message belongs to, as a key. */
+export const dayKey = (at: string | Date) => {
+  const d = new Date(at)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+/** The time inside a bubble. */
+export const timeLabel = (at: string | Date, locale?: string) => new Date(at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+
+/** A call's length as a messenger says it: "45 sec", "3 min", "1 hr 5 min". */
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} sec`
+  const m = Math.round(seconds / 60)
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`
+}
+
+/** "0:07", "1:32": the length of a voice note or a call in progress. */
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+
+/** The words on a call row. */
+export function callLabel(c: NonNullable<ChatItem['call']>): { title: string; detail: string; missed: boolean } {
+  const where = c.medium === 'whatsapp' ? 'WhatsApp call' : c.medium === 'app' ? 'Voice call' : 'Phone call'
+  if (!c.answered) return { title: c.theyCalled ? `Cancelled ${where.toLowerCase()}` : `Missed ${where.toLowerCase()}`, detail: c.theyCalled ? 'Not answered' : 'No answer', missed: !c.theyCalled }
+  return { title: where, detail: duration(c.seconds), missed: false }
+}
+
+/** A file's size as people read it. */
+export function size(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** The short name of a file's type, for the document row ("PDF", "DOCX"). */
+export function fileType(f: Pick<ChatFile, 'mime' | 'name'>): string {
+  const ext = f.name?.match(/\.([a-z0-9]{1,5})$/i)?.[1]
+  if (ext) return ext.toUpperCase()
+  const sub = f.mime.split('/')[1] ?? 'file'
+  return (sub === 'pdf' ? 'PDF' : sub.replace(/^vnd\..*$/, 'FILE').replace(/^x-/, '')).toUpperCase().slice(0, 5)
+}
+
+export const isImage = (f: Pick<ChatFile, 'mime'>) => /^image\//.test(f.mime)
+export const isVideo = (f: Pick<ChatFile, 'mime'>) => /^video\//.test(f.mime)
+export const isAudio = (f: Pick<ChatFile, 'mime'>) => /^audio\//.test(f.mime)
+
+export type Piece = { text: string } | { link: string }
+/** Text cut into plain words and links, so links can be tapped. */
+export function linkify(text: string): Piece[] {
+  const out: Piece[] = []
+  const re = /\bhttps?:\/\/[^\s<>"')\]]+|\bwww\.[^\s<>"')\]]+\.[a-z]{2,}[^\s<>"')\]]*/gi
+  let last = 0
+  for (const m of text.matchAll(re)) {
+    let link = m[0]
+    const trail = link.match(/[.,;:!?]+$/)?.[0] ?? ''
+    if (trail) link = link.slice(0, -trail.length)
+    const at = m.index ?? 0
+    if (at > last) out.push({ text: text.slice(last, at) })
+    out.push({ link })
+    last = at + link.length
+  }
+  if (last < text.length) out.push({ text: text.slice(last) })
+  return out
+}
+export const href = (link: string) => (/^https?:\/\//i.test(link) ? link : `https://${link}`)
+
+/** *bold*, _italic_, ~strike~ and `code`, as WhatsApp formats them. */
+export type Styled = { text: string; b?: boolean; i?: boolean; s?: boolean; code?: boolean }
+export function styled(text: string): Styled[] {
+  const out: Styled[] = []
+  const re = /(^|[\s(])([*_~`])(?=\S)([^\n]*?\S)\2(?=$|[\s.,;:!?)])/g
+  let last = 0
+  for (const m of text.matchAll(re)) {
+    const at = (m.index ?? 0) + m[1]!.length
+    if (at > last) out.push({ text: text.slice(last, at) })
+    const mark = m[2]!
+    out.push({ text: m[3]!, ...(mark === '*' ? { b: true } : mark === '_' ? { i: true } : mark === '~' ? { s: true } : { code: true }) })
+    last = at + m[3]!.length + 2
+  }
+  if (last < text.length) out.push({ text: text.slice(last) })
+  return out
+}
+
+/** Only emoji, three or fewer: drawn large without a bubble, as WhatsApp does. */
+export function bigEmoji(text: string): boolean {
+  const t = text.trim()
+  if (!t || t.length > 24) return false
+  if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(t)) return false
+  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t.replace(/\s/g, ''))].length : t.replace(/\s/g, '').length
+  return seg <= 3 && !/^[0-9#*]+$/.test(t)
+}
+
+export interface Placed {
+  item: ChatItem
+  /** First of a run from the same side: it gets the bubble's tail and a little more room above. */
+  first: boolean
+  /** Where it was said, shown when it changes from the message before and is not the app. */
+  label?: string
+}
+/** The conversation cut into days, each message knowing whether it starts a run and whether to label its app. */
+export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; rows: Placed[] }> {
+  const days: Array<{ day: string; at: string; rows: Placed[] }> = []
+  let prev: ChatItem | undefined
+  let lastChannel = 'app'
+  for (const item of items) {
+    const key = dayKey(item.at)
+    if (!days.length || days.at(-1)!.day !== key) {
+      days.push({ day: key, at: item.at, rows: [] })
+      prev = undefined
+    }
+    const inline = item.kind === 'call' || item.kind === 'note'
+    const first = !prev || inline || prev.kind === 'call' || prev.kind === 'note' || prev.from !== item.from || new Date(item.at).getTime() - new Date(prev.at).getTime() > 10 * 60_000
+    let label: string | undefined
+    if (!inline) {
+      if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]
+      lastChannel = item.channel
+    }
+    days.at(-1)!.rows.push({ item, first: first || !!label, ...(label ? { label } : {}) })
+    prev = item
+  }
+  return days
+}
+
+/** Two lists of the conversation made one: by id, the newer copy winning, in time order. */
+export function merge(a: ChatItem[], b: ChatItem[]): ChatItem[] {
+  const by = new Map<string, ChatItem>()
+  for (const x of a) by.set(x.id, x)
+  for (const x of b) by.set(x.id, x)
+  return [...by.values()].sort((x, y) => x.at.localeCompare(y.at) || x.id.localeCompare(y.id))
+}
+
+/** The word under the name in the header. */
+export const presence = (busy: boolean, typingWord = 'typing…') => (busy ? typingWord : 'online')
+
+/** An address for a shared location that opens the phone's own map. */
+export const mapLink = (lat: number, lon: number, ios = false) => (ios ? `https://maps.apple.com/?q=${lat},${lon}` : `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`)

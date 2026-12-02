@@ -24,11 +24,11 @@ export async function transcribe(audio: Uint8Array, mime: string): Promise<{ tex
 }
 
 /** Speech as OGG/Opus. `style` steers language, accent and tone, e.g. "Hindi, warm, an Indian accent". */
-export async function speak(text: string, style?: string, voice = 'alloy'): Promise<Uint8Array> {
+export async function speak(text: string, style?: string, voice = 'alloy', format: 'opus' | 'mp3' = 'opus'): Promise<Uint8Array> {
   const r = await fetch(`${API}/audio/speech`, {
     method: 'POST',
     headers: { ...headers(), 'content-type': 'application/json' },
-    body: JSON.stringify({ model: TTS_MODEL, voice, input: text, response_format: 'opus', ...(style ? { instructions: `Speak naturally, like a friendly assistant leaving a voice note. ${style}` } : {}) }),
+    body: JSON.stringify({ model: TTS_MODEL, voice, input: text, response_format: format, ...(style ? { instructions: `Speak naturally, like a friendly assistant leaving a voice note. ${style}` } : {}) }),
   })
   if (!r.ok) throw new Error(`speech ${r.status}: ${await r.text()}`)
   return new Uint8Array(await r.arrayBuffer())

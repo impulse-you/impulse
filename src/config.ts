@@ -47,6 +47,12 @@ export const config = {
     token: opt('TELEGRAM_BOT_TOKEN'),
     secret: opt('TELEGRAM_WEBHOOK_SECRET'),
   },
+  /** Notifications from the Impulse app (issue #172). Without the keys they are off: messages go to other apps. */
+  push: {
+    publicKey: opt('VAPID_PUBLIC_KEY'),
+    privateKey: opt('VAPID_PRIVATE_KEY'),
+    subject: opt('VAPID_SUBJECT') ?? 'mailto:ops@impulse.you',
+  },
   linq: {
     key: opt('LINQ_API_KEY'),
     secret: opt('LINQ_WEBHOOK_SECRET'),

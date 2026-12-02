@@ -154,7 +154,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If something they said is unclear or a detail is missing, ask them now, while you have them on the line.
 - Don't promise a result you can't be sure of. Say you will try, and that you'll text them what happens.
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
-- What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email) or by calling, as now. There is no app to install. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
+- What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email), in the Impulse app, or by calling, as now. The Impulse app is added to the phone's home screen from the browser (Settings shows how), not from an app store; its Chat screen holds the whole conversation from every app, and they can message and call Impulse there. Impulse never rings them in the app: an urgent call goes to their phone number. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone), accentPlace(u.country, u.phone))}`
 
@@ -179,7 +179,7 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {
       if (name === 'hand_off') {
-        await events.add(u.id, 'message', { channel: 'call', providerId: `call:${callId}`, kind: 'text', text: `(said on a ${medium} call) ${String(args.request)}` })
+        await events.add(u.id, 'message', { channel: 'call', providerId: `call:${callId}`, kind: 'text', text: `(said on ${/^[AEIOU]/i.test(medium) ? "an" : "a"} ${medium} call) ${String(args.request)}` })
         return 'Passed to Impulse; the result will come in chat.'
       }
       if (name === 'lookup') return trusted ? lookup(u, String(args.question)) : 'Not available on this call. Offer to text it to them and use hand_off.'
@@ -440,7 +440,7 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
  * provider and that the caller has an account; this records the call so its audio stream can claim it.
  * `verified` is whether the phone network vouched for the caller's number.
  */
-export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' = 'pstn'): Promise<string> {
+export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' | 'app' = 'pstn'): Promise<string> {
   const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
   return c!.id
 }
@@ -457,7 +457,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean; accent?: string }
-  const medium = c.medium === 'whatsapp' ? 'WhatsApp' : 'phone'
+  const medium = c.medium === 'whatsapp' ? 'WhatsApp' : c.medium === 'app' ? 'Impulse app' : 'phone'
   // No call outlasts the per-call ceiling, or what is left of the person's calling time today.
   const maxMinutes = Math.min(ceilings.callMinutes(), Math.max(1, (await callTime(u)).left))
   // What the voice may truthfully say about their accounts ("you already have my email").

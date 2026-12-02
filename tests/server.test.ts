@@ -87,7 +87,7 @@ test('every response tells the browser what it must not do with our pages; a rou
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'referrer-policy': 'strict-origin-when-cross-origin',
-    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+    'permissions-policy': 'camera=(), microphone=(self), geolocation=(self)',
   }
   // The API, a missing API route, the workspace page and a webhook that fails its check: all of them.
   for (const [path, init] of [['/api/config', {}], ['/api/nope', {}], ['/signin', {}], ['/health', {}], ['/api/webhooks/telegram', { method: 'POST', body: '{}' }]] as const) {

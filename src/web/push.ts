@@ -1,0 +1,95 @@
+// Notifications from the Impulse app (issue #172, part 2). A device that turned them on is a row in
+// push_subscriptions, tied to the session that made it; a message is pushed to each of the person's devices.
+// A push service that says the subscription is gone (404, 410) has that row removed, so a deleted app stops
+// counting as reachable after one message.
+import { and, count, eq } from 'drizzle-orm'
+import webpush from 'web-push'
+import { route, json, type Ctx } from '../server.ts'
+import { AuthError } from './auth.ts'
+import { hashToken } from './tokens.ts'
+import { orm } from '../db/pool.ts'
+import { pushSubscriptions } from '../db/schema.ts'
+import { config } from '../config.ts'
+
+/** The push services browsers use. An endpoint is an address the server will post to, so only these are taken. */
+const SERVICES = ['.push.apple.com', 'fcm.googleapis.com', '.push.services.mozilla.com', '.notify.windows.com', 'updates.push.services.mozilla.com']
+export function knownService(endpoint: string): boolean {
+  let u: URL
+  try {
+    u = new URL(endpoint)
+  } catch {
+    return false
+  }
+  if (u.protocol !== 'https:' || u.port) return false
+  return SERVICES.some((s) => (s.startsWith('.') ? u.hostname.endsWith(s) && u.hostname.length > s.length : u.hostname === s))
+}
+
+export const pushOn = () => !!(config.push.publicKey && config.push.privateKey)
+
+/** Whether this person has turned notifications on, on any device. */
+export async function hasPush(userId: string): Promise<boolean> {
+  if (!pushOn()) return false
+  const [r] = await orm().select({ n: count() }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
+  return (r?.n ?? 0) > 0
+}
+
+export interface Note { title: string; body: string; tag?: string; url?: string; badge?: number }
+
+/** What sends one push: replaced in tests. Answers the push service's status. */
+export type Sender = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<number>
+let sender: Sender = async (sub, payload) => {
+  try {
+    const r = await webpush.sendNotification(sub, payload, { vapidDetails: { subject: config.push.subject, publicKey: config.push.publicKey!, privateKey: config.push.privateKey! }, TTL: 24 * 3600, urgency: 'high' })
+    return r.statusCode
+  } catch (e) {
+    const status = (e as { statusCode?: number }).statusCode
+    if (status) return status
+    throw e
+  }
+}
+export const setSender = (s: Sender) => void (sender = s)
+
+/** Sends one notification to every device of theirs that has notifications on. */
+export async function notify(userId: string, n: Note): Promise<number> {
+  if (!pushOn()) return 0
+  const subs = await orm().select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
+  let sent = 0
+  await Promise.all(subs.map(async (s) => {
+    const status = await sender({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ url: '/chat', ...n })).catch((e) => (console.warn('[push]', String(e).slice(0, 160)), 0))
+    if (status === 404 || status === 410) await orm().delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id))
+    else if (status >= 200 && status < 300) sent++
+  }))
+  return sent
+}
+
+function me(ctx: Ctx) {
+  if (!ctx.user || !ctx.token) throw new AuthError('Please sign in.', 401)
+  return ctx.user
+}
+
+/** The public key the page subscribes with (null while notifications are off). */
+route('GET', '/api/push/key', async (_req, res, ctx) => {
+  me(ctx)
+  json(res, 200, { key: pushOn() ? config.push.publicKey : null })
+})
+
+route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
+  const endpoint = typeof b.endpoint === 'string' ? b.endpoint : ''
+  const p256dh = typeof b.keys?.p256dh === 'string' ? b.keys.p256dh : ''
+  const auth = typeof b.keys?.auth === 'string' ? b.keys.auth : ''
+  if (!knownService(endpoint) || endpoint.length > 1000 || !/^[A-Za-z0-9_-]{20,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,100}$/.test(auth)) throw new AuthError('Bad request.')
+  const sessionId = hashToken(ctx.token!)
+  // One row per device: a device signed in as someone else since takes the row over.
+  await orm().insert(pushSubscriptions).values({ userId: u.id, sessionId, endpoint, p256dh, auth })
+    .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId: u.id, sessionId, p256dh, auth } })
+  json(res, 200, { ok: true })
+})
+
+route('POST', '/api/push/unsubscribe', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown }
+  if (typeof b.endpoint === 'string') await orm().delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, u.id), eq(pushSubscriptions.endpoint, b.endpoint)))
+  json(res, 200, { ok: true })
+})

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, KeyRound, LogOut, Settings, Ticket, Users } from 'lucide-react'
+import { BarChart3, KeyRound, LogOut, MessageCircle, Settings, Ticket, Users } from 'lucide-react'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
 import { visitor } from '@/lib/boot'
@@ -12,6 +12,8 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
+import { canChat } from '@/lib/install'
+import { PasskeyOffer } from '@/components/passkey-offer'
 
 /** The wordmark. Its size is given, so the page does not shift when it loads. */
 export function Logo({ className }: { className?: string }) {
@@ -61,11 +63,13 @@ export function useMe() {
 /** Whether an error means "not signed in", as opposed to the server not answering. */
 export const signedOut = (err: unknown) => err instanceof ApiError && err.status === 401
 
-const NAV = [
+const SECTIONS = [
   { to: '/vault', label: 'Vault', icon: KeyRound },
   { to: '/connections', label: 'Connections', icon: Users },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
+/** Chat comes first wherever it is offered (lib/install.ts): the list on a phone, the conversation on a computer. */
+const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', label: 'Chats', icon: MessageCircle } as const, ...SECTIONS] : SECTIONS)
 
 /**
  * Phones: the sections as a tab bar along the bottom, within thumb reach. Its height is fixed (60px, plus the
@@ -75,7 +79,7 @@ function TabBar() {
   const tab = 'flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
     <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden" aria-label="Sections">
-      {NAV.map((n) => (
+      {nav(true).map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
           {n.label}
@@ -149,28 +153,34 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!signedIn) return
     const warm = () => {
-      for (const to of ['/settings', '/vault', '/connections'] as const) void router.preloadRoute({ to }).catch(() => {})
+      for (const to of [...(canChat() ? (['/chat'] as const) : []), '/settings', '/vault', '/connections'] as const) void router.preloadRoute({ to }).catch(() => {})
       for (const key of ['vault', 'connections', 'groups', 'passkeys', 'usage', 'connectors']) void qc.prefetchQuery({ queryKey: [key], queryFn: () => api(`/${key}`), staleTime: 60_000 })
     }
     const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
     const t = idle ? idle(warm, { timeout: 3000 }) : window.setTimeout(warm, 1200)
     return () => (idle ? (window as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback?.(t) : window.clearTimeout(t))
   }, [signedIn, router, qc])
+  // Chat has a frame of its own: on a phone the conversation is the whole screen (its own header, no bars),
+  // as WhatsApp's is, and the list keeps only the bottom bar; on a computer it fills the space under the bar.
+  const path = useRouterState({ select: (st) => st.location.pathname })
+  const talking = /^\/chat(\/|$)/.test(path)
+  const listing = path === '/chats'
+  const chatty = talking || listing
   if (out || needsProfile) return null
   return (
-    <div className="min-h-dvh">
+    <div className={cn('min-h-dvh', chatty ? 'h-dvh overflow-hidden sm:flex sm:flex-col' : '')}>
       <a href="#main" className="skip-link">
         Skip to content
       </a>
       {/* Fixed to the screen, like the bottom bar: a sticky bar moves with the page when a browser pulls or
           bounces it at the top (the installed app does not), so in the browser it slid down with the content. */}
-      <header ref={setHeader} className="fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <header ref={setHeader} className={cn('fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur', chatty ? 'hidden sm:block' : '')}>
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
           <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg">
             <Logo />
           </Link>
           <nav className="hidden flex-1 items-center gap-1 text-sm sm:flex" aria-label="Sections">
-            {NAV.map((n) => (
+            {nav(false).map((n) => (
               <Link key={n.to} to={n.to} className="rounded-full px-3 py-2 text-ink-soft hover:bg-mist hover:text-ink" activeProps={{ className: 'bg-mist !text-ink font-medium' }}>
                 {n.label}
               </Link>
@@ -213,8 +223,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       {/* Holds the top bar's place, so the page starts below it. The same box as the bar: notch, height, border. */}
-      <div aria-hidden className="border-b border-transparent pt-[env(safe-area-inset-top)]"><div className="h-14 sm:h-16" /></div>
+      <div aria-hidden className={cn('shrink-0 border-b border-transparent pt-[env(safe-area-inset-top)]', chatty ? 'hidden sm:block' : '')}><div className="h-14 sm:h-16" /></div>
       <InstallDialogs installed={u ? !!u.appInstalled : undefined} />
+      {u ? <PasskeyOffer /> : null}
       {u?.status === 'waitlist' ? (
         <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.
@@ -222,7 +233,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       ) : null}
       {/* Under the last thing on a page there is the same 40px as between two sections (space-y-10 on each page),
           on every screen. Phones add the bottom bar: 60px plus the home-indicator inset. */}
-      <main id="main" tabIndex={-1} className="mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8">
+      <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-3.75rem-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
         {u ? (
           children
         ) : me.isError ? (
@@ -237,7 +248,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <PageSkeleton />
         )}
       </main>
-      <TabBar />
+      {talking ? null : <TabBar />}
     </div>
   )
 }

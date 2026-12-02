@@ -41,7 +41,7 @@ export function Profile() {
             // Back to where they started (a connect or invite link), else Settings, where they say hi to Impulse
             // and see the connectors. Same-site paths only.
             const next = search.next
-            window.location.href = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings'
+            window.location.href = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
           } catch (err) {
             setError(reason(err))
           } finally {

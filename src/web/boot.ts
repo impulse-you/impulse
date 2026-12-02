@@ -17,11 +17,12 @@ import { publicUser } from '../server.ts'
 /** What `GET /api/me` answers. */
 export async function meData(u: User) {
   const [ids, n, texted] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({})), messages.lastInboundAt(u.id, 'imessage').catch(() => undefined)])
-  return { user: publicUser(u), channels: ids.map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, !!texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
+  // The app's own chat is not an address to show anyone: its id there is the account's own.
+  return { user: publicUser(u), channels: ids.filter((i) => i.channel !== 'app').map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, !!texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
 }
 
 /** The pages of the signed-in workspace. */
-export const WORKSPACE = /^\/(settings|vault|connections|admin)\/?$/
+export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings|vault|connections|admin)\/?$/
 /** Every address the app itself answers (the rest are not found). */
 /** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
 export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/
@@ -30,7 +31,7 @@ export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
 /** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
-export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/settings')
+export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
 
 /**
  * Where a page request should be sent instead, if anywhere. The app made these moves itself, after loading:
@@ -40,8 +41,11 @@ export const safeNext = (next: string | null | undefined) => (next && next.start
 export function pageRedirect(url: URL, user: User | undefined): string | undefined {
   const path = url.pathname
   // The profile step keeps where they were going (a connect or invite link), so they get there afterwards.
-  const profile = (next: string | null | undefined) => (next && next !== '/settings' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
-  if (path === '/') return user ? (complete(user) ? '/settings' : '/profile') : '/signin'
+  const profile = (next: string | null | undefined) => (next && next !== '/settings' && next !== '/' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
+  // The start of the app is served, not redirected: the page knows whether it was opened from its own icon
+  // (then Chat) or in a browser (then Settings), which the server cannot tell. Whatever start address a phone
+  // remembers for an app installed earlier, it lands here.
+  if (path === '/') return user ? (complete(user) ? undefined : '/profile') : '/signin'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
   if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
@@ -52,8 +56,9 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
 
 /** The data for a signed-in page, keyed as the app's queries are. Settings gets everything it shows. */
 export async function bootFor(u: User, token: string | undefined, pathname: string): Promise<Record<string, unknown>> {
-  const workspace = WORKSPACE.test(pathname)
-  const settings = /^\/settings\/?$/.test(pathname)
+  // The start of the app is Settings in a browser, so it carries what Settings shows.
+  const workspace = WORKSPACE.test(pathname) || pathname === '/'
+  const settings = /^\/settings\/?$/.test(pathname) || pathname === '/'
   const [me, invites, passkeys, used, connectors] = await Promise.all([
     meData(u),
     workspace ? inviteFor(u.id) : undefined,

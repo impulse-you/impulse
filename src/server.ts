@@ -351,15 +351,20 @@ async function otherHost(host: 'files' | 'invite', method: string, url: URL, res
   return gone()
 }
 
-route('GET', '/m/*', async (_req, res, ctx) => {
+route('GET', '/m/*', async (req, res, ctx) => {
   const key = decodeURIComponent(ctx.params.rest!)
   if (!verifyMedia(key, ctx.url.searchParams.get('s') ?? '')) return send(res, 403, 'forbidden', 'text/plain')
   const o = await getObject(key)
   if (!o) return send(res, 404, 'Not found', 'text/plain')
   const type = o.contentType && o.contentType !== 'application/octet-stream' ? o.contentType : MIME[extname(key)] ?? 'application/octet-stream'
   // Agent-made files are not trusted as pages on our origin: images and PDFs show inline, the rest download.
-  const inline = /^image\/(png|jpeg|gif|webp)$|^application\/pdf$|^audio\//.test(type)
-  send(res, 200, o.data, type, { 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`, 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' })
+  const inline = /^image\/(png|jpeg|gif|webp|heic)$|^application\/pdf$|^audio\/|^video\/(mp4|webm|quicktime)$/.test(type)
+  const headers = { 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`, 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' }
+  // An iPhone plays a video or a voice note only from a server that answers for parts of the file.
+  const part = byteRange(req.headers.range, o.data.length)
+  if (part === 'none') return void res.writeHead(416, { 'content-range': `bytes */${o.data.length}` }).end()
+  if (part) return send(res, 206, o.data.subarray(part.start, part.end + 1), type, { ...headers, 'content-range': `bytes ${part.start}-${part.end}/${o.data.length}`, 'content-length': String(part.end - part.start + 1) })
+  send(res, 200, o.data, type, headers)
 })
 
 route('GET', '/health', async (req, res) => {
@@ -387,10 +392,12 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   // A file whose name carries its own fingerprint never changes: keep it for a year. Any other (the logo, the
   // icons) is kept for a day and then checked against its tag, which costs a few bytes when it has not changed.
   const hashed = safe.startsWith('/assets/')
+  // The service worker is checked on every load: a stale one would show old notifications' behaviour for a day.
+  const worker = safe === '/sw.js'
   const etag = `"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"`
   // Fonts are read by generated pages, which run with no origin of their own: a browser only lets such a page
   // use a font the server says anyone may read.
-  const headers = { 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800', etag, ...(safe.startsWith('/fonts/') ? { 'access-control-allow-origin': '*' } : {}) }
+  const headers = { 'cache-control': worker ? 'no-cache' : hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800', etag, ...(safe.startsWith('/fonts/') ? { 'access-control-allow-origin': '*' } : {}) }
   if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
   const data = await readFile(file).catch(() => undefined)
   if (!data) return send(res, 404, 'Not found', 'text/plain')
@@ -418,6 +425,7 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/(signin|start)\/?$/, 'src/routes/signin.tsx'],
   [/^\/settings\/?$/, 'src/routes/settings.tsx'],
+  [/^\/(chat|chats)(\/.*)?$/, 'src/routes/chats.tsx'],
   [/^\/vault\/?$/, 'src/routes/vault.tsx'],
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],
   [/^\/admin\/?$/, 'src/routes/admin.tsx'],
@@ -497,6 +505,22 @@ async function servePage(res: ServerResponse, url: URL, token: string | undefine
 
 // ---- Server ---------------------------------------------------------------
 
+/** Routes that read their own body as bytes (a file upload) instead of as text. */
+export const RAW_BODY = new Set<string>()
+
+/** A request's body as bytes, refused past `limit`. */
+export async function readBytes(req: IncomingMessage, limit: number): Promise<Buffer> {
+  if (Number(req.headers['content-length'] ?? 0) > limit) throw new AuthError('Too large.', 413)
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const c of req) {
+    size += (c as Buffer).length
+    if (size > limit) throw new AuthError('Too large.', 413)
+    chunks.push(c as Buffer)
+  }
+  return Buffer.concat(chunks)
+}
+
 async function readBody(req: IncomingMessage, limit = 5 * 1024 * 1024): Promise<string> {
   const chunks: Buffer[] = []
   let size = 0
@@ -535,7 +559,8 @@ function roundTheEdge(path: string) {
  * - never show our pages inside another site's frame, where a click can be hijacked;
  * - no plugins, no <base> pointing elsewhere, no form posting to another site;
  * - send only the site's address, not the page's, when following a link out;
- * - no camera, microphone or location: the workspace uses none.
+ * - no camera; the microphone and location only for our own pages (Chat records voice notes, shares a
+ *   location and calls Impulse).
  * Scripts are not restricted here: the workspace loads the human check and analytics from other sites, and a
  * wrong rule would lock everyone out of signing in. A route that sets its own policy (generated pages, media)
  * replaces this one.
@@ -546,7 +571,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'x-frame-options': 'DENY',
   'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
   'referrer-policy': 'strict-origin-when-cross-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'permissions-policy': 'camera=(), microphone=(self), geolocation=(self)',
 }
 
 /** A request slower than this is written to the log, so a slow page can be traced to its cause. */
@@ -588,7 +613,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       }
       res.once('finish', () => { if (res.statusCode === 401) noteForged(from) })
     }
-    const raw = method === 'GET' || method === 'HEAD' ? '' : await readBody(req)
+    // A file put in Chat is read as bytes by its own route, after the person is known (see web/chat.ts).
+    const raw = method === 'GET' || method === 'HEAD' || RAW_BODY.has(url.pathname) ? '' : await readBody(req)
     const token = cookies(req)[COOKIE]
     const ctx: Ctx = { url, raw, params: {}, token, user: undefined }
     for (const r of routes) {

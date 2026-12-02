@@ -258,12 +258,12 @@ test('the language they ask for is stored and shown to the agent from then on', 
   assert.match(m.shown(), /Hindi/)
 })
 
-test('it can hand over the invite link, with how many invites are left', opts, async () => {
+test('it can hand over the invite link, which has no limit, with how many have joined', opts, async () => {
   const u = await person()
   const m = new ScriptedModel([{ calls: [{ name: 'get_invite_link' }] }, { calls: [say('Here you go.'), end] }])
   await turn(u, 'how do I invite my brother?', m)
   assert.match(resultText(m.results(1)[0]), /https?:\/\/\S+\/invite\/[a-z0-9]+/)
-  assert.match(resultText(m.results(1)[0]), /10/)
+  assert.match(resultText(m.results(1)[0]), /no limit; 0 people have joined/)
 })
 
 test('the agent ends its turn as soon as it says so: later scripted calls are never asked for', opts, async () => {

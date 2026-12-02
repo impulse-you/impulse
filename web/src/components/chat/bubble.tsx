@@ -1,0 +1,310 @@
+// One thing in the conversation, drawn as WhatsApp draws it: bubbles with a tail on the first of a run, the
+// time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
+// centred rows. Only how it looks lives here; what happens on a tap is passed in.
+import { memo, useState, type ReactNode } from 'react'
+import { CheckCheck, Clock, Download, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
+import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { VoicePlayer } from '@/components/chat/voice'
+import { cn } from '@/lib/utils'
+
+export type Status = 'sending' | 'failed' | 'sent' | 'read'
+
+/** The tail on the first bubble of a run. */
+function Tail({ mine }: { mine: boolean }) {
+  return (
+    <svg aria-hidden viewBox="0 0 8 13" width="8" height="13" className={cn('absolute top-0', mine ? '-right-2 text-[var(--wa-out)]' : '-left-2 text-[var(--wa-in)]')}>
+      {mine ? <path fill="currentColor" d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" /> : <path fill="currentColor" d="M2.812 1H8v11.193L1.533 3.568C.474 2.156 1.042 1 2.812 1z" />}
+    </svg>
+  )
+}
+
+export function Ticks({ status }: { status: Status }) {
+  if (status === 'sending') return <Clock className="size-3.5 text-[var(--wa-meta)]" aria-label="Sending" />
+  if (status === 'failed') return <RotateCcw className="size-3.5 text-bad" aria-label="Not sent" />
+  return <CheckCheck className={cn('size-4', status === 'read' ? 'text-[var(--wa-blue)]' : 'text-[var(--wa-meta)]')} aria-label={status === 'read' ? 'Read' : 'Delivered'} />
+}
+
+/**
+ * The time (and ticks) in the bottom corner of a bubble, as WhatsApp places it: `corner` pins it to the
+ * bubble's corner (the text leaves room for it with a spacer), `over` sits it on a picture, and otherwise it
+ * is a row of its own.
+ */
+function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2 text-[var(--wa-meta)]' : 'ml-auto pl-2 text-[var(--wa-meta)]')}>
+      {timeLabel(at)}
+      {status ? <Ticks status={status} /> : null}
+    </span>
+  )
+}
+/** Room at the end of the text for the time pinned in the corner, so the last line never runs under it. */
+const Room = ({ ticks }: { ticks: boolean }) => <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? 'w-[4.6rem]' : 'w-[3.3rem]')} />
+
+/** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
+export function RichText({ text, find }: { text: string; find?: string }) {
+  const mark = (s: string, key: string): ReactNode => {
+    if (!find) return s
+    const at = s.toLowerCase().indexOf(find.toLowerCase())
+    if (at < 0) return s
+    return (
+      <span key={key}>
+        {s.slice(0, at)}
+        <mark className="rounded bg-[#ffd279] text-ink">{s.slice(at, at + find.length)}</mark>
+        {mark(s.slice(at + find.length), key + 'm')}
+      </span>
+    )
+  }
+  return (
+    <>
+      {linkify(text).map((p, i) =>
+        'link' in p ? (
+          <a key={i} href={href(p.link)} target="_blank" rel="noopener noreferrer" className="break-all text-[var(--wa-link)] underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
+            {p.link}
+          </a>
+        ) : (
+          styled(p.text).map((s, j) => {
+            const k = `${i}-${j}`
+            const body = mark(s.text, k)
+            if (s.code) return <code key={k} className="rounded bg-black/5 px-1 font-mono text-[0.9em]">{body}</code>
+            if (s.b) return <strong key={k}>{body}</strong>
+            if (s.i) return <em key={k}>{body}</em>
+            if (s.s) return <s key={k}>{body}</s>
+            return <span key={k}>{body}</span>
+          })
+        ),
+      )}
+    </>
+  )
+}
+
+/** Pictures and videos: one fills the bubble; two to four make a grid; more show "+3" on the fourth. */
+function Gallery({ files, onOpen, meta }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode }) {
+  const shown = files.slice(0, 4)
+  const extra = files.length - 4
+  const one = files.length === 1
+  return (
+    <div className={cn('relative overflow-hidden rounded-md', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+      {shown.map((f, i) => (
+        <button key={f.url} type="button" onClick={(e) => (e.stopPropagation(), onOpen(f))} className={cn('relative block overflow-hidden bg-black/10', one ? 'aspect-[4/5] max-h-80 w-full sm:w-72' : 'aspect-square w-full', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')} aria-label={isVideo(f) ? 'Play video' : 'Open photo'}>
+          {isVideo(f) ? (
+            <>
+              <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="size-full object-cover" />
+              <span className="absolute inset-0 m-auto flex size-12 items-center justify-center rounded-full bg-black/45 text-white">
+                <Play className="size-6 fill-current" aria-hidden />
+              </span>
+            </>
+          ) : (
+            <img src={f.url} alt={f.name ?? 'Photo'} loading="lazy" decoding="async" className="size-full object-cover" />
+          )}
+          {i === 3 && extra > 0 ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-medium text-white">+{extra}</span> : null}
+        </button>
+      ))}
+      {meta}
+    </div>
+  )
+}
+
+/** A document: an icon, its name, type and size; tapping opens it. */
+function Doc({ f, mine }: { f: ChatFile; mine: boolean }) {
+  return (
+    <a href={f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('flex min-w-56 items-center gap-3 rounded-md p-2.5', mine ? 'bg-[#cfe9c7]' : 'bg-[#f5f6f6]')}>
+      <span className="flex h-10 w-8 shrink-0 items-center justify-center rounded bg-[#e5534b] text-[9px] font-bold text-white">{fileType(f)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14.5px]">{f.name ?? 'Document'}</span>
+        <span className="block text-xs text-[var(--wa-meta)]">
+          {fileType(f)}
+          {f.size ? ` · ${size(f.size)}` : ''}
+        </span>
+      </span>
+      <Download className="size-5 shrink-0 text-[var(--wa-meta)]" aria-label="Download" />
+    </a>
+  )
+}
+
+/** The card under a message with a link: its picture, title and site. */
+function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
+  return (
+    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 block overflow-hidden rounded-md', mine ? 'bg-[#cfe9c7]' : 'bg-[#f5f6f6]')}>
+      {p.image ? <img src={p.image} alt="" loading="lazy" className="aspect-[1.91/1] w-full object-cover" /> : null}
+      <span className="block px-2.5 py-2">
+        <span className="line-clamp-2 block text-[14px] font-medium leading-snug">{p.title}</span>
+        {p.description ? <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-[var(--wa-meta)]">{p.description}</span> : null}
+        <span className="mt-0.5 block truncate text-xs text-[var(--wa-meta)]">{p.site}</span>
+      </span>
+    </a>
+  )
+}
+
+/** The quoted strip of the message this one answers; tapping jumps to it. */
+function Quote({ r, onJump, names }: { r: NonNullable<ChatItem['reply']>; onJump: (id: string) => void; names: (from: string) => string }) {
+  const me = r.from === 'me'
+  return (
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className="mb-1 flex w-full overflow-hidden rounded-md bg-black/5 text-left">
+      <span className={cn('w-1 shrink-0', me ? 'bg-[#06cf9c]' : 'bg-[#53bdeb]')} />
+      <span className="min-w-0 px-2 py-1.5">
+        <span className={cn('block text-[12.5px] font-medium', me ? 'text-[#06a77d]' : 'text-[#3a97c9]')}>{names(r.from)}</span>
+        <span className="line-clamp-2 block text-[13px] text-[var(--wa-meta)]">{r.text}</span>
+      </span>
+    </button>
+  )
+}
+
+const CHANNEL_COLOUR: Record<string, string> = { WhatsApp: 'text-[#1fa855]', Messages: 'text-[#1a8cff]', Telegram: 'text-[#2aa2dc]', Email: 'text-[#8b5cf6]' }
+
+export interface BubbleProps {
+  item: ChatItem
+  first: boolean
+  label?: string
+  status?: Status
+  find?: string
+  group?: boolean
+  names: (from: string) => string
+  onOpenMedia: (f: ChatFile) => void
+  onJump: (id: string) => void
+  onRetry?: () => void
+  onOpenCall?: (item: ChatItem) => void
+  onOpenEmail?: (item: ChatItem) => void
+  highlighted?: boolean
+}
+
+/** A call with Impulse, or a line about the conversation: centred, as WhatsApp shows them. */
+function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => void }) {
+  const c = item.call!
+  const l = callLabel(c)
+  const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
+  const mine = c.theyCalled
+  return (
+    <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start')}>
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('relative flex min-w-56 items-center gap-3 rounded-lg px-3 py-2 text-left shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]')}>
+        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[#fde8e8] text-[#ea0038]' : 'bg-black/5 text-[var(--wa-meta)]')}>
+          {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14.5px]">{l.title}</span>
+          <span className="block text-xs text-[var(--wa-meta)]">{l.detail}</span>
+        </span>
+        <span className="self-end text-[11px] text-[var(--wa-meta)]">{timeLabel(item.at)}</span>
+      </button>
+    </div>
+  )
+}
+
+/** One message. Memoised: the list redraws every few seconds while the chat is open. */
+export const Bubble = memo(function Bubble(p: BubbleProps) {
+  const { item, first, label, status } = p
+  const [open, setOpen] = useState(false)
+  if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
+  if (item.kind === 'note')
+    return (
+      <div className="flex justify-center px-3">
+        <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1.5 text-center text-[12.5px] text-[var(--wa-meta)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{item.text}</span>
+      </div>
+    )
+  const mine = item.from === 'me'
+  const files = item.files ?? []
+  const media = files.filter((f) => isImage(f) || isVideo(f))
+  const docs = files.filter((f) => !isImage(f) && !isVideo(f))
+  const emojiOnly = item.kind === 'text' && !files.length && !item.reply && bigEmoji(item.text)
+  const reactions = item.reactions ?? []
+  const meta = <Meta at={item.at} status={mine ? status : undefined} over={!item.text && media.length > 0 && !docs.length} />
+  const row = <div className="mt-0.5 flex justify-end"><Meta at={item.at} status={mine ? status : undefined} /></div>
+  const name = p.group && !mine && first ? <span className="mb-0.5 block text-[12.5px] font-medium text-[#3a97c9]">{p.names(item.from)}</span> : null
+
+  let body: ReactNode
+  if (emojiOnly) {
+    body = (
+      <div className="px-1">
+        <span className="text-5xl leading-tight">{item.text}</span>
+        <span className="mt-0.5 flex justify-end"><span className="flex rounded-full bg-[var(--wa-note)] px-1.5 py-1"><Meta at={item.at} status={mine ? status : undefined} /></span></span>
+      </div>
+    )
+  } else if (item.kind === 'voice') {
+    body = (
+      <div className="w-[min(18rem,72vw)]">
+        {name}
+        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
+        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
+        {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-black/5 pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
+        {row}
+      </div>
+    )
+  } else if (item.kind === 'location') {
+    const l = item.location
+    body = (
+      <div className="w-64">
+        {name}
+        <a href={l ? mapLink(l.lat, l.lon, /iPhone|iPad|Mac/.test(navigator.userAgent)) : undefined} target="_blank" rel="noopener noreferrer" className="relative block h-36 overflow-hidden rounded-md bg-[#dfe7d5] [background-image:linear-gradient(#ffffff80_1px,transparent_1px),linear-gradient(90deg,#ffffff80_1px,transparent_1px)] [background-size:22px_22px]">
+          <MapPin className="absolute inset-0 m-auto size-9 fill-[#ea4335] text-[#a5281d]" aria-hidden />
+          <span className="sr-only">Open location in maps</span>
+        </a>
+        <div className="mt-1 flex items-end text-[13px] text-[var(--wa-meta)]">
+          <span>Location{l ? ` · ${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}` : ''}</span>
+          <Meta at={item.at} status={mine ? status : undefined} />
+        </div>
+      </div>
+    )
+  } else if (item.kind === 'email') {
+    const long = item.text.length > 280
+    body = (
+      <div className="w-[min(20rem,75vw)]">
+        <div className="mb-1 flex items-center gap-1.5 text-[12.5px] text-[var(--wa-meta)]">
+          <Mail className="size-3.5" aria-hidden /> {item.email?.who ? (mine ? `From you to Impulse` : `To ${item.email.who}`) : 'Email'}
+        </div>
+        <div className="text-[14.5px] font-medium">{item.email?.subject}</div>
+        <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-[14px] leading-snug', !open && long ? 'line-clamp-4' : '')}>{item.text}</p>
+        {docs.map((f) => <div key={f.url} className="mt-1"><Doc f={f} mine={mine} /></div>)}
+        {long ? (
+          <button type="button" className="mt-1 text-[13px] font-medium text-[var(--wa-link)]" onClick={(e) => (e.stopPropagation(), setOpen((o) => !o))}>
+            {open ? 'Show less' : 'Read more'}
+          </button>
+        ) : null}
+        {row}
+      </div>
+    )
+  } else {
+    body = (
+      <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : 'max-w-full')}>
+        {name}
+        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
+        {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} /> : null}
+        {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} /></div>)}
+        {item.preview ? <LinkCard p={item.preview} mine={mine} /> : null}
+        {item.text ? (
+          <p className={cn('whitespace-pre-wrap break-words text-[14.5px] leading-[1.35]', media.length ? 'px-1 pt-1' : '')}>
+            <RichText text={item.text} find={p.find} />
+            <Room ticks={mine} />
+            <Meta at={item.at} status={mine ? status : undefined} corner />
+          </p>
+        ) : docs.length ? row : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
+      <div className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
+        {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
+        {emojiOnly ? (
+          body
+        ) : (
+          <div className={cn('relative rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]', first ? (mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
+            {first ? <Tail mine={mine} /> : null}
+            {body}
+          </div>
+        )}
+        {status === 'failed' ? (
+          <button type="button" onClick={p.onRetry} className="mt-1 flex items-center gap-1 text-xs text-bad">
+            Not sent. Tap to try again.
+          </button>
+        ) : null}
+        {reactions.length ? (
+          <span className={cn('absolute -bottom-4 flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-white px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+            {reactions.map((r, i) => <span key={i}>{r.emoji}</span>)}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+})
+
+

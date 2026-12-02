@@ -1,0 +1,197 @@
+// The card under a link in Chat (issue #172, part 3), as WhatsApp draws one: the page's picture, title and
+// site. It is made once, on the server, the first time the message is shown, and saved on the message; the
+// phone never loads anything from the other site until the person taps, so opening the chat gives their
+// address to no one. Impulse's own links need no fetch: their cards are known here.
+//
+// The address is someone else's choice, so the fetch is strict: http(s) on the usual ports only, every host
+// looked up and refused if any of its addresses is private or local, each redirect checked the same way (at
+// most 3), and the page and picture held to a size and a time while they stream in.
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+import { randomUUID } from 'node:crypto'
+import { and, eq, isNull } from 'drizzle-orm'
+import { route, json } from '../server.ts'
+import { AuthError } from './auth.ts'
+import { orm } from '../db/pool.ts'
+import * as t from '../db/schema.ts'
+import { putObject } from '../storage/r2.ts'
+import { mediaUrl } from '../storage/media.ts'
+import { appLink } from '../agent/outbox.ts'
+import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
+import { linkCard } from './cards.ts'
+import { allow, windows } from '../safety/limits.ts'
+
+export interface Preview { url: string; title: string; site: string; image?: string; description?: string }
+
+/** Whether an address is one a fetch must never reach: private, local, link-local, shared or reserved. */
+export function privateAddress(ip: string): boolean {
+  let a = ip.toLowerCase()
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a)
+  if (mapped) a = mapped[1]!
+  if (isIP(a) === 4) {
+    const [p, q] = a.split('.').map(Number) as [number, number]
+    return p === 0 || p === 10 || p === 127 || (p === 100 && q >= 64 && q <= 127) || (p === 169 && q === 254) || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168) || (p === 192 && q === 0) || (p === 198 && (q === 18 || q === 19)) || p >= 224
+  }
+  if (isIP(a) === 6) return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a) || /^64:ff9b:/.test(a) || /^2001:db8/.test(a) || /^::ffff:/.test(a) || /^::(\d|$)/.test(a)
+  return true
+}
+
+/** What a host name resolves to, for the check. Replaced in tests. */
+export type Resolver = (host: string) => Promise<string[]>
+let resolve: Resolver = async (host) => (await lookup(host, { all: true, verbatim: true })).map((r) => r.address)
+export const setResolver = (r: Resolver) => void (resolve = r)
+
+/** Throws unless the address is a public web address on a usual port. */
+export async function checkAddress(raw: string): Promise<URL> {
+  const u = new URL(raw)
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error('not a web address')
+  if (u.port && !['80', '443', '8080', '8443'].includes(u.port)) throw new Error('unusual port')
+  const host = u.hostname.replace(/^\[|\]$/g, '')
+  const addresses = isIP(host) ? [host] : await resolve(host)
+  if (!addresses.length || addresses.some(privateAddress)) throw new Error('private address')
+  return u
+}
+
+/** Reads at most `limit` bytes of a response, within the time left. */
+async function readCapped(r: Response, limit: number): Promise<Buffer> {
+  const reader = r.body?.getReader()
+  if (!reader) return Buffer.alloc(0)
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > limit) {
+      void reader.cancel().catch(() => {})
+      throw new Error('too large')
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
+
+/** Fetches an address someone else chose, following at most 3 redirects, each one checked. */
+export async function safeFetch(url: string, o: { limit: number; accept: string; ms?: number }): Promise<{ data: Buffer; type: string; url: string }> {
+  const deadline = AbortSignal.timeout(o.ms ?? 5000)
+  let at = url
+  for (let hop = 0; hop <= 3; hop++) {
+    const u = await checkAddress(at)
+    const r = await fetch(u, { redirect: 'manual', signal: deadline, headers: { accept: o.accept, 'user-agent': 'Mozilla/5.0 (compatible; ImpulseLinkPreview/1.0; +https://impulse.you)' } })
+    if (r.status >= 300 && r.status < 400) {
+      const next = r.headers.get('location')
+      void r.body?.cancel().catch(() => {})
+      if (!next) throw new Error('redirect without a place')
+      at = new URL(next, u).toString()
+      continue
+    }
+    if (!r.ok) throw new Error(`status ${r.status}`)
+    if (Number(r.headers.get('content-length') ?? 0) > o.limit) throw new Error('too large')
+    return { data: await readCapped(r, o.limit), type: (r.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(), url: at }
+  }
+  throw new Error('too many redirects')
+}
+
+const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ').trim()
+
+/** The card's words and picture from a page's tags (Open Graph, falling back to the title). */
+export function readTags(html: string, base: string): { title?: string; site?: string; image?: string; description?: string } {
+  const head = html.slice(0, 200_000)
+  const meta = (name: string) => {
+    for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+      const tag = m[0]
+      const key = /(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase()
+      if (key === name) return decode(/content\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] ?? '') || undefined
+    }
+    return undefined
+  }
+  const title = meta('og:title') ?? meta('twitter:title') ?? decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? '')
+  const image = meta('og:image') ?? meta('og:image:url') ?? meta('twitter:image')
+  let abs: string | undefined
+  try {
+    abs = image ? new URL(image, base).toString() : undefined
+  } catch {
+    abs = undefined
+  }
+  return { ...(title ? { title: title.slice(0, 200) } : {}), ...(meta('og:site_name') ? { site: meta('og:site_name')!.slice(0, 80) } : {}), ...(abs ? { image: abs } : {}), ...((meta('og:description') ?? meta('description')) ? { description: (meta('og:description') ?? meta('description'))!.slice(0, 300) } : {}) }
+}
+
+/** The card for one of Impulse's own links, when it is one: a page it made, an invite, a trusted-people link. */
+export async function ownCard(link: string): Promise<Preview | undefined> {
+  let u: URL
+  try {
+    u = new URL(link)
+  } catch {
+    return undefined
+  }
+  const host = (b: string | undefined) => !!b && new URL(b).host === u.host
+  const app = new URL(appLink('/')).host === u.host
+  // A page Impulse made: its title, its one-line summary and its picture.
+  const ids = host(filesBase()) ? pageIdsIn(u.pathname) : app ? [/^\/p\/([^/]+)\/?$/.exec(u.pathname)?.[1]].filter((x): x is string => !!x) : []
+  for (const id of ids) {
+    const [p] = await orm().select({ title: t.pages.title, summary: t.pages.summary, imageKey: t.pages.imageKey }).from(t.pages).where(eq(t.pages.id, id))
+    if (p) return { url: link, title: p.title, site: 'Impulse', ...(p.summary ? { description: p.summary } : {}), ...(p.imageKey ? { image: `r2:${p.imageKey}` } : {}) }
+  }
+  // An invite or trusted-people link: the card made for other apps.
+  const path = host(inviteBase()) && /^\/j\//.test(u.pathname) ? u.pathname.replace(/^\/j\//, '/c/') : app ? u.pathname : undefined
+  if (path && /^\/(invite|c)\//.test(path)) {
+    const c = await linkCard(path)
+    if (c) return { url: link, title: c.title, site: 'Impulse', description: c.text, image: appLink(c.image) }
+  }
+  return undefined
+}
+
+/** Makes the card for a link: Impulse's own, or read from the page, with its picture copied into storage. */
+export async function makePreview(link: string, userId: string): Promise<Preview | undefined> {
+  const own = await ownCard(link)
+  if (own) return own
+  // A secure form link is never fetched or shown as a card.
+  if (/\/s\/[^/]+/.test(new URL(link).pathname) && new URL(appLink('/')).host === new URL(link).host) return undefined
+  const page = await safeFetch(link, { limit: 1024 * 1024, accept: 'text/html,application/xhtml+xml' })
+  if (!/html/.test(page.type)) return undefined
+  const tags = readTags(page.data.toString('utf8'), page.url)
+  if (!tags.title) return undefined
+  let image: string | undefined
+  if (tags.image) {
+    try {
+      const pic = await safeFetch(tags.image, { limit: 3 * 1024 * 1024, accept: 'image/*' })
+      if (/^image\/(jpeg|png|webp|gif)$/.test(pic.type) && pic.data.length) {
+        const key = `previews/${userId}/${randomUUID()}.${pic.type.split('/')[1]!.replace('jpeg', 'jpg')}`
+        await putObject(key, pic.data, pic.type)
+        image = `r2:${key}`
+      }
+    } catch {
+      /* the card goes without its picture */
+    }
+  }
+  return { url: link, title: tags.title, site: tags.site ?? new URL(page.url).hostname.replace(/^www\./, ''), ...(image ? { image } : {}), ...(tags.description ? { description: tags.description } : {}) }
+}
+
+/** A saved card as the screen loads it: a picture in our storage becomes a signed link. */
+export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.startsWith('r2:') ? { image: mediaUrl(p.image.slice(3)) } : {}) })
+
+const firstLink = (text: string) => text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?.replace(/[.,;:!?]+$/, '')
+
+/**
+ * The screen asks for the card of a message it shows with a link. The message is named, never an address,
+ * and must be in the person's own conversation (or a group of theirs). The card, or "none", is saved on the
+ * message, so it is made once.
+ */
+route('POST', '/api/chat/preview', async (_req, res, ctx) => {
+  const u = ctx.user
+  if (!u) throw new AuthError('Please sign in.', 401)
+  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown }
+  if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.id)) throw new AuthError('Bad request.')
+  const [m] = await orm().select().from(t.messages).where(eq(t.messages.id, b.id))
+  if (!m) throw new AuthError('Not found.', 404)
+  const mine = m.groupId ? (await orm().select({ g: t.groupMembers.groupId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, m.groupId), eq(t.groupMembers.userId, u.id)))).length > 0 : m.userId === u.id
+  if (!mine) throw new AuthError('Not found.', 404)
+  const meta = (m.meta ?? {}) as Record<string, unknown>
+  if (meta.preview) return json(res, 200, { preview: meta.preview === 'none' ? null : shownPreview(meta.preview as Preview) })
+  const link = firstLink(m.body ?? '')
+  if (!link) return json(res, 200, { preview: null })
+  if (!(await allow(`preview:${u.id}`, 200, windows.DAY))) return json(res, 200, { preview: null })
+  const p = await makePreview(link, u.id).catch(() => undefined)
+  await orm().update(t.messages).set({ meta: { ...meta, preview: p ?? 'none' } }).where(and(eq(t.messages.id, m.id), m.groupId ? eq(t.messages.groupId, m.groupId) : isNull(t.messages.groupId)))
+  json(res, 200, { preview: p ? shownPreview(p) : null })
+})

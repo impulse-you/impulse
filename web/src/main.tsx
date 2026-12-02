@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
 import { startFromPage } from './lib/boot'
-import { watchInstall } from './lib/install'
+import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
@@ -49,6 +49,10 @@ const ConnectWhatsApp = lazyRouteComponent(() => import('./routes/connect-whatsa
 const Shortcut = lazyRouteComponent(() => import('./routes/shortcut'), 'Shortcut')
 const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
 const PageShare = lazyRouteComponent(() => import('./routes/page-share'), 'PageShare')
+const ImpulseChat = lazyRouteComponent(() => import('./routes/chats'), 'ImpulseChatPage')
+const GroupChat = lazyRouteComponent(() => import('./routes/chats'), 'GroupChatPage')
+const Chats = lazyRouteComponent(() => import('./routes/chats'), 'ChatsPage')
+const JoinGroup = lazyRouteComponent(() => import('./routes/chats'), 'JoinGroupPage')
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
@@ -70,13 +74,29 @@ const workspace = createRoute({
     </WorkspaceShell>
   ),
 })
-const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: '/settings' }) } })
+// One rule: opened from its own icon, the app starts on Chat; opened in a browser, on Settings.
+const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true ? '/chat' : '/settings', replace: true }) } })
+// Chat only where it can alert the person (lib/install.ts): elsewhere it is Settings, which offers the install.
+const chatOnly = () => {
+  if (!canChat()) {
+    // A phone's browser tab may still hold notifications from an app removed since: they stop here.
+    void import('./lib/push').then((p) => p.dropHere())
+    throw redirect({ to: '/settings', replace: true })
+  }
+}
+const chat = createRoute({ getParentRoute: () => workspace, path: '/chat', beforeLoad: chatOnly, component: ImpulseChat })
+const groupChat = createRoute({ getParentRoute: () => workspace, path: '/chat/$id', beforeLoad: chatOnly, component: GroupChat })
+// A group's invite link is opened wherever the phone opens links (an iPhone never opens one in the Home Screen app),
+// so joining works in any browser; the page then says where the chat is.
+const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/join/$code', component: JoinGroup })
+// The list is a screen of its own on a phone; on a computer it is always beside the conversation.
+const chats = createRoute({ getParentRoute: () => workspace, path: '/chats', beforeLoad: () => { chatOnly(); if (matchMedia('(min-width: 640px)').matches) throw redirect({ to: '/chat', replace: true }) }, component: Chats })
 const settings = createRoute({ getParentRoute: () => workspace, path: '/settings', component: Settings })
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, pageShare, index, workspace.addChildren([settings, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (

@@ -1,0 +1,276 @@
+// Voice notes, as WhatsApp has them: a player with play, a bar to drag to any point, the length and a speed
+// switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
+// locks on a slide up (or a tap) so it can be finished hands-free.
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
+import { clock } from '@/lib/chat'
+import { cn } from '@/lib/utils'
+
+/** Only one sound plays at a time: starting one stops the one before. */
+let playing: HTMLAudioElement | undefined
+export function claimSound(a: HTMLAudioElement | undefined) {
+  if (playing && playing !== a) playing.pause()
+  playing = a
+}
+
+/** A fixed pattern of bars, from the address, so a note looks the same every time it is drawn. */
+function bars(seed: string, n = 36): number[] {
+  let h = 2166136261
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return Array.from({ length: n }, () => {
+    h = Math.imul(h ^ (h >>> 13), 1597334677)
+    return 0.25 + ((h >>> 0) % 1000) / 1333
+  })
+}
+
+export function VoicePlayer({ src, mine }: { src: string; mine: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null)
+  const [on, setOn] = useState(false)
+  const [at, setAt] = useState(0)
+  const [len, setLen] = useState(0)
+  const [rate, setRate] = useState(1)
+  const [broken, setBroken] = useState(false)
+  const shape = useRef(bars(src)).current
+  useEffect(() => {
+    const a = ref.current
+    if (!a) return
+    const t = () => setAt(a.currentTime)
+    const m = () => Number.isFinite(a.duration) && setLen(a.duration)
+    const end = () => (setOn(false), setAt(0))
+    const play = () => setOn(true)
+    const pause = () => setOn(false)
+    const err = () => setBroken(true)
+    a.addEventListener('timeupdate', t)
+    a.addEventListener('loadedmetadata', m)
+    a.addEventListener('durationchange', m)
+    a.addEventListener('ended', end)
+    a.addEventListener('play', play)
+    a.addEventListener('pause', pause)
+    a.addEventListener('error', err)
+    return () => {
+      a.removeEventListener('timeupdate', t)
+      a.removeEventListener('loadedmetadata', m)
+      a.removeEventListener('durationchange', m)
+      a.removeEventListener('ended', end)
+      a.removeEventListener('play', play)
+      a.removeEventListener('pause', pause)
+      a.removeEventListener('error', err)
+    }
+  }, [])
+  const toggle = () => {
+    const a = ref.current
+    if (!a) return
+    if (a.paused) {
+      claimSound(a)
+      a.playbackRate = rate
+      void a.play().catch(() => setBroken(true))
+    } else a.pause()
+  }
+  const seek = (fraction: number) => {
+    const a = ref.current
+    if (!a || !len) return
+    a.currentTime = Math.max(0, Math.min(len, fraction * len))
+    setAt(a.currentTime)
+  }
+  const nextRate = () => {
+    const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1
+    setRate(r)
+    if (ref.current) ref.current.playbackRate = r
+  }
+  const done = len ? at / len : 0
+  if (broken) return <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">This voice note can't be played on this device.</div>
+  return (
+    <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
+      <audio ref={ref} src={src} preload="metadata" />
+      <button type="button" onClick={toggle} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
+        {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Position in voice note"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(len)}
+          aria-valuenow={Math.round(at)}
+          className="relative flex h-7 cursor-pointer touch-none items-center gap-[2px]"
+          onPointerDown={(e) => {
+            const box = e.currentTarget.getBoundingClientRect()
+            seek((e.clientX - box.left) / box.width)
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const box = e.currentTarget.getBoundingClientRect()
+            seek((e.clientX - box.left) / box.width)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') seek((at + 5) / (len || 1))
+            if (e.key === 'ArrowLeft') seek((at - 5) / (len || 1))
+          }}
+        >
+          {shape.map((h, i) => (
+            <span key={i} className={cn('w-[3px] flex-1 rounded-full', i / shape.length < done ? (mine ? 'bg-[#4fb6a1]' : 'bg-[#34b7f1]') : 'bg-[#b3b9bd]')} style={{ height: `${Math.round(h * 100)}%` }} />
+          ))}
+          <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full', mine ? 'bg-[#4fb6a1]' : 'bg-[#34b7f1]')} style={{ left: `${done * 100}%` }} />
+        </div>
+        <div className="flex justify-between text-[11px] text-[var(--wa-meta)]">
+          <span>{clock(on || at ? at : len)}</span>
+        </div>
+      </div>
+      <button type="button" onClick={nextRate} className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', on || rate !== 1 ? 'bg-black/30 text-white' : 'hidden')} aria-label={`Playback speed ${rate} times`}>
+        {rate}×
+      </button>
+    </div>
+  )
+}
+
+/** The kinds of sound this browser can record, best first: iPhones record MP4 (AAC), others WebM (Opus). */
+export function recordingType(): string {
+  if (typeof MediaRecorder === 'undefined') return ''
+  for (const t of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm']) if (MediaRecorder.isTypeSupported(t)) return t
+  return ''
+}
+
+export interface Recording { blob: Blob; mime: string; seconds: number }
+
+/**
+ * The mic button and, while recording, the bar that replaces the composer. Hold to record and let go to
+ * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
+ * button stays the same element throughout a hold, so the finger lifting from it is heard.
+ */
+export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean }) {
+  const [phase, setPhase] = useState<'idle' | 'holding' | 'locked'>('idle')
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  const [secs, setSecs] = useState(0)
+  const [dx, setDx] = useState(0)
+  const [dy, setDy] = useState(0)
+  const [error, setError] = useState<string>()
+  const rec = useRef<{ r: MediaRecorder; chunks: Blob[]; start: number; stream: MediaStream; cancel: boolean; timer: number } | undefined>(undefined)
+  const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
+
+  useEffect(() => onState(phase !== 'idle'), [phase, onState])
+  useEffect(() => () => stop(true), [])
+
+  async function start(): Promise<boolean> {
+    setError(undefined)
+    const type = recordingType()
+    if (!type || !navigator.mediaDevices?.getUserMedia) {
+      setError("This browser can't record voice notes.")
+      setPhase('idle')
+      return false
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      // Let go (or cancelled) before the microphone was ready: nothing to record.
+      if (phaseRef.current === 'idle') {
+        stream.getTracks().forEach((t) => t.stop())
+        return false
+      }
+      const r = new MediaRecorder(stream, { mimeType: type })
+      const chunks: Blob[] = []
+      r.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+      const s = { r, chunks, start: Date.now(), stream, cancel: false, timer: window.setInterval(() => setSecs((Date.now() - s.start) / 1000), 200) }
+      r.onstop = () => {
+        window.clearInterval(s.timer)
+        stream.getTracks().forEach((t) => t.stop())
+        const seconds = (Date.now() - s.start) / 1000
+        const mime = type.split(';')[0]!
+        if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: mime }), mime, seconds })
+      }
+      r.start(250)
+      rec.current = s
+      setSecs(0)
+      navigator.vibrate?.(30)
+      return true
+    } catch {
+      setError('Allow the microphone to record a voice note.')
+      setPhase('idle')
+      return false
+    }
+  }
+  function stop(cancel: boolean) {
+    const s = rec.current
+    rec.current = undefined
+    if (s) {
+      s.cancel = cancel
+      if (s.r.state !== 'inactive') s.r.stop()
+    }
+    setPhase('idle')
+    setDx(0)
+    setDy(0)
+  }
+
+  const cancelling = dx < -60
+  return (
+    <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
+      {phase !== 'idle' ? (
+        <div className="flex h-12 flex-1 items-center gap-3 rounded-full bg-white px-4 shadow-sm">
+          <span className="size-2.5 animate-pulse rounded-full bg-[#ea0038]" aria-hidden />
+          <span className="tabular-nums text-[15px]" aria-live="off">{clock(secs)}</span>
+          {phase === 'holding' ? (
+            <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--wa-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
+              <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
+            </span>
+          ) : (
+            <button type="button" onClick={() => stop(true)} className="ml-auto flex size-9 items-center justify-center rounded-full text-[var(--wa-meta)] hover:bg-black/5" aria-label="Delete recording">
+              <Trash2 className="size-5" />
+            </button>
+          )}
+        </div>
+      ) : null}
+      {phase === 'locked' ? (
+        <button key="send" type="button" onClick={() => stop(false)} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send voice note">
+          <SendHorizontal className="size-5" />
+        </button>
+      ) : (
+        <button
+          key="mic"
+          type="button"
+          disabled={disabled}
+          title={error ?? 'Hold to record, release to send'}
+          aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
+          className={cn('relative flex size-12 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--wa-green)] text-white transition-transform disabled:opacity-50', phase === 'holding' ? 'scale-125' : '')}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
+            phaseRef.current = 'holding'
+            setPhase('holding')
+            void start()
+          }}
+          onPointerMove={(e) => {
+            const o = origin.current
+            if (!o) return
+            setDx(e.clientX - o.x)
+            setDy(e.clientY - o.y)
+            if (e.clientX - o.x < -110) (origin.current = undefined, stop(true))
+            else if (e.clientY - o.y < -70) (origin.current = undefined, setPhase('locked'))
+          }}
+          onPointerUp={() => {
+            const o = origin.current
+            origin.current = undefined
+            if (!o) return
+            // A quick tap locks it, as on a computer: record until Send or Delete.
+            if (Date.now() - o.t < 350) setPhase('locked')
+            else stop(false)
+          }}
+          onPointerCancel={() => (origin.current = undefined, stop(true))}
+        >
+          {phase === 'holding' ? (
+            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-white p-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
+              <Lock className="size-4" />
+            </span>
+          ) : null}
+          <Mic className="size-6" />
+        </button>
+      )}
+      {error ? (
+        <span role="alert" className="pointer-events-none absolute -top-9 right-0 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs text-paper">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  )
+}
