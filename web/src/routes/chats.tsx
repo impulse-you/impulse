@@ -14,6 +14,7 @@ import { attempt } from '@/components/ui/toast'
 import { Conversation } from '@/routes/chat'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
+import { look } from '@/lib/look'
 
 export interface ChatRow { id: string; name: string; isGroup: boolean; last?: { text: string; at: string; from: string }; unread?: number }
 
@@ -29,7 +30,7 @@ export function ChatList({ active }: { active?: string }) {
   return (
     <div className="wa flex h-full flex-col bg-white">
       <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,var(--status-clear))]">
-        <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[22px] sm:text-[#111b21]">Chats</h1>
+        <h1 className={cn('font-semibold', look() === 'ios' ? 'text-[32px] font-bold tracking-tight text-[#111b21]' : 'text-[22px] text-[var(--wa-green-dark)] sm:text-[#111b21]')}>Chats</h1>
         <button type="button" onClick={() => setCreating(true)} className="flex size-10 items-center justify-center rounded-full text-[#54656f] hover:bg-black/5" aria-label="New group">
           <MessageSquarePlus className="size-[22px]" />
         </button>

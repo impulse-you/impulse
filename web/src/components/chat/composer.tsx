@@ -2,7 +2,7 @@
 // photos and videos, camera, location), the camera, and the round button that is a mic while the field is
 // empty and Send once something is written. A reply shows above it as a quoted strip.
 import { useEffect, useRef, useState } from 'react'
-import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, SendHorizontal, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +19,10 @@ export function Composer(p: {
   onLocation: () => void
   onVoice: (r: Recording) => void
   draftKey: string
+  /** WhatsApp's iPhone layout. */
+  ios?: boolean
+  /** The keyboard is open. */
+  keyboard?: boolean
 }) {
   const [text, setText] = useState(() => {
     try {
@@ -74,8 +78,35 @@ export function Composer(p: {
     if (files.length) p.onFiles(files, cam)
   }
 
+  const messageField = (
+    <textarea
+    ref={field}
+    value={text}
+    rows={1}
+    onChange={(e) => setText(e.target.value)}
+    onFocus={() => coarse && setEmoji(false)}
+    onKeyDown={(e) => {
+      // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
+      if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+        e.preventDefault()
+        send()
+      }
+    }}
+    onPaste={(e) => {
+      const files = [...e.clipboardData.files]
+      if (files.length) {
+        e.preventDefault()
+        p.onFiles(files)
+      }
+    }}
+    placeholder="Message"
+    aria-label="Message"
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-[var(--wa-meta)]', p.ios ? 'px-3 py-[7px] text-[17px] leading-[22px]' : 'py-3 text-[16px] leading-6 sm:text-[15px]')}
+  />
+  )
   return (
-    <div className="relative z-10 bg-[var(--wa-bg)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5">
+    // With the keyboard open the composer sits right on it; otherwise above the home indicator.
+    <div className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]', p.keyboard ? 'pb-1.5' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]')}>
       <input ref={docs} type="file" multiple hidden onChange={chosen} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={chosen} aria-hidden tabIndex={-1} />
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
@@ -110,56 +141,89 @@ export function Composer(p: {
           </button>
         </div>
       ) : null}
-      <div className="flex items-end gap-1.5">
-        {recording ? null : (
-          <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-white shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-            <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-              {emoji ? <Keyboard className="size-6" /> : <Smile className="size-6" />}
-            </button>
-            <textarea
-              ref={field}
-              value={text}
-              rows={1}
-              onChange={(e) => setText(e.target.value)}
-              onFocus={() => coarse && setEmoji(false)}
-              onKeyDown={(e) => {
-                // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
-                if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  send()
-                }
-              }}
-              onPaste={(e) => {
-                const files = [...e.clipboardData.files]
-                if (files.length) {
-                  e.preventDefault()
-                  p.onFiles(files)
-                }
-              }}
-              placeholder="Message"
-              aria-label="Message"
-              className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-3 text-[16px] leading-6 outline-none placeholder:text-[var(--wa-meta)] sm:text-[15px]"
-            />
-            <button type="button" onClick={() => (setAttach((a) => !a), setEmoji(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Attach" aria-expanded={attach}>
-              <Paperclip className="size-[22px] -rotate-45" />
-            </button>
-            {text.trim() ? null : (
-              <button type="button" onClick={() => pick(camera.current)} className="-ml-2 flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Camera">
-                <Camera className="size-6" />
+      {p.ios ? (
+        // WhatsApp on an iPhone: "+", a slim field with the emoji button inside it, the camera, and the mic.
+        <div className="flex items-end gap-1.5">
+          {recording ? null : (
+            <>
+              <button type="button" onClick={() => (setAttach((a) => !a), setEmoji(false))} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label="Attach" aria-expanded={attach}>
+                <Plus className="size-7" strokeWidth={1.75} />
               </button>
+              <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-black/10 bg-white">
+                {messageField}
+                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-9 shrink-0 items-center justify-center text-[#111b21]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+                  {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" />}
+                </button>
+              </div>
+              {text.trim() ? null : (
+                <button type="button" onClick={() => pick(camera.current)} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label="Camera">
+                  <Camera className="size-[25px]" strokeWidth={1.75} />
+                </button>
+              )}
+            </>
+          )}
+          <div className={cn('relative flex pb-0.5', recording ? 'flex-1' : '')}>
+            {text.trim() && !recording ? (
+              <button type="button" onClick={send} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
+                <SendHorizontal className="size-[18px]" />
+              </button>
+            ) : (
+              <Recorder onDone={p.onVoice} onState={setRecording} small />
             )}
           </div>
-        )}
-        <div className={cn('relative flex', recording ? 'flex-1' : '')}>
-          {text.trim() && !recording ? (
-            <button type="button" onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
-              <SendHorizontal className="size-5" />
-            </button>
-          ) : (
-            <Recorder onDone={p.onVoice} onState={setRecording} />
-          )}
         </div>
-      </div>
+      ) : (
+      <div className="flex items-end gap-1.5">
+          {recording ? null : (
+            <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-white shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+              <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+                {emoji ? <Keyboard className="size-6" /> : <Smile className="size-6" />}
+              </button>
+              <textarea
+                ref={field}
+                value={text}
+                rows={1}
+                onChange={(e) => setText(e.target.value)}
+                onFocus={() => coarse && setEmoji(false)}
+                onKeyDown={(e) => {
+                  // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
+                  if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    send()
+                  }
+                }}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.files]
+                  if (files.length) {
+                    e.preventDefault()
+                    p.onFiles(files)
+                  }
+                }}
+                placeholder="Message"
+                aria-label="Message"
+                className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-3 text-[16px] leading-6 outline-none placeholder:text-[var(--wa-meta)] sm:text-[15px]"
+              />
+              <button type="button" onClick={() => (setAttach((a) => !a), setEmoji(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Attach" aria-expanded={attach}>
+                <Paperclip className="size-[22px] -rotate-45" />
+              </button>
+              {text.trim() ? null : (
+                <button type="button" onClick={() => pick(camera.current)} className="-ml-2 flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Camera">
+                  <Camera className="size-6" />
+                </button>
+              )}
+            </div>
+          )}
+          <div className={cn('relative flex', recording ? 'flex-1' : '')}>
+            {text.trim() && !recording ? (
+              <button type="button" onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
+                <SendHorizontal className="size-5" />
+              </button>
+            ) : (
+              <Recorder onDone={p.onVoice} onState={setRecording} />
+            )}
+          </div>
+        </div>
+      )}
       {emoji ? (
         <div className="mt-2 grid max-h-56 grid-cols-8 gap-1 overflow-y-auto rounded-xl bg-white p-2 sm:grid-cols-12" role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (

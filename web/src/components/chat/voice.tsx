@@ -139,7 +139,7 @@ export interface Recording { blob: Blob; mime: string; seconds: number }
  * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
  * button stays the same element throughout a hold, so the finger lifting from it is heard.
  */
-export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean }) {
+export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'holding' | 'locked'>('idle')
   const phaseRef = useRef(phase)
   phaseRef.current = phase
@@ -221,8 +221,8 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
         </div>
       ) : null}
       {phase === 'locked' ? (
-        <button key="send" type="button" onClick={() => stop(false)} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send voice note">
-          <SendHorizontal className="size-5" />
+        <button key="send" type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white', small ? 'size-9' : 'size-12')} aria-label="Send voice note">
+          <SendHorizontal className={small ? 'size-[18px]' : 'size-5'} />
         </button>
       ) : (
         <button
@@ -231,7 +231,7 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
           disabled={disabled}
           title={error ?? 'Hold to record, release to send'}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
-          className={cn('relative flex size-12 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--wa-green)] text-white transition-transform disabled:opacity-50', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--wa-green)] text-white transition-transform disabled:opacity-50', small ? 'size-9' : 'size-12', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -263,7 +263,7 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
               <Lock className="size-4" />
             </span>
           ) : null}
-          <Mic className="size-6" />
+          <Mic className={small ? 'size-5' : 'size-6'} />
         </button>
       )}
       {error ? (

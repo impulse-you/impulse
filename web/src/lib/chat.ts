@@ -145,6 +145,8 @@ export interface Placed {
   item: ChatItem
   /** First of a run from the same side: it gets the bubble's tail and a little more room above. */
   first: boolean
+  /** Last of a run from the same side: on an iPhone the tail is drawn at the bottom of this one. */
+  last: boolean
   /** Where it was said, shown when it changes from the message before and is not the app. */
   label?: string
 }
@@ -166,9 +168,11 @@ export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; ro
       if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]
       lastChannel = item.channel
     }
-    days.at(-1)!.rows.push({ item, first: first || !!label, ...(label ? { label } : {}) })
+    days.at(-1)!.rows.push({ item, first: first || !!label, last: true, ...(label ? { label } : {}) })
     prev = item
   }
+  // A message is the last of its run when the next one in the day starts a new run.
+  for (const d of days) for (let i = 0; i < d.rows.length - 1; i++) d.rows[i]!.last = d.rows[i + 1]!.first
   return days
 }
 
