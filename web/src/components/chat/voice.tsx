@@ -2,7 +2,7 @@
 // switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { MaterialMic } from '@/components/chat/wa-icons'
+import { MaterialMic, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2, User } from 'lucide-react'
@@ -62,7 +62,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, wh
       ) : (
         <span className="relative size-11 shrink-0" aria-hidden>
           {who === 'impulse' ? (
-            <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full rounded-full bg-ink" />
+            <ImpulseAvatar className="size-full" />
           ) : (
             <span className="flex size-full items-center justify-center overflow-hidden rounded-full bg-[var(--wa-avatar)] text-[var(--wa-avatar-ink)]">
               <User className="mt-2 size-9 fill-current" strokeWidth={0} />

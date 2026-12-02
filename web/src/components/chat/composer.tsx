@@ -298,8 +298,8 @@ export function Composer(p: {
       ) : null}
       {p.ios ? (
         // WhatsApp on an iPhone, measured from the owner's screenshot at 3x (2026-12-03): "+" centred 23.33 pt
-        // from the left, the field from 47 to 298 pt, 30 pt tall with a hairline, the camera centred at 328 pt and
-        // the 32 pt mic ending 9 pt from the right, all centred on the field.
+        // from the left, the field from 47 to 298 pt, 30 pt tall with a hairline, and the 32 pt mic ending 9 pt from
+        // the right. The emoji, the camera and the mic have equal room between them (18.5 pt), as the owner asked.
         <div className="flex items-end">
           {recording ? null : (
             <>
@@ -314,13 +314,13 @@ export function Composer(p: {
                 </button>
               </div>
               {text.trim() ? null : (
-                <button type="button" onClick={() => pick(camera.current)} className="ml-[10.17px] flex h-[30px] w-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
+                <button type="button" onClick={() => pick(camera.current)} className="ml-[3.17px] flex h-[30px] w-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
                   <CameraGlyph />
                 </button>
               )}
             </>
           )}
-          <div className={cn('relative flex', recording ? 'flex-1' : text.trim() ? 'ml-[9.33px]' : 'ml-[3.83px]')}>
+          <div className={cn('relative flex', recording ? 'flex-1' : text.trim() ? 'ml-[9.33px]' : 'ml-[10.83px]')}>
             {text.trim() && !recording ? (
               <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-mic)] text-[var(--wa-mic-ink)]" aria-label="Send">
                 <SendHorizontal className="size-[18px]" />

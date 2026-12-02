@@ -7,7 +7,7 @@ import { useBackClose } from '@/lib/back'
 import { Bell, BellOff, Info, LogOut, Users, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ChatRow, RowAction } from '@/components/chat/row'
-import { MaterialArchive, MaterialBack, MaterialMore, MaterialPin } from '@/components/chat/wa-icons'
+import { MaterialArchive, MaterialBack, MaterialMore, MaterialPin, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { cn } from '@/lib/utils'
 
@@ -19,7 +19,7 @@ function Avatar({ c, className }: { c: ChatRow; className?: string }) {
           <Users className="size-5" aria-hidden />
         </span>
       ) : (
-        <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" draggable={false} />
+        <ImpulseAvatar className="size-full" />
       )}
     </span>
   )

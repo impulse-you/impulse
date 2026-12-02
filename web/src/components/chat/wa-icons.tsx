@@ -33,3 +33,18 @@ export const MaterialCall = material('M6.54 5c.06.89.21 1.76.45 2.59l-1.2 1.2c-.
 export const MaterialMore = material('M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z', 'more')
 export const MaterialPin = material('M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z', 'pin')
 export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM6.24 5h11.52l.81.97H5.44l.8-.97zM5 19V8h14v11H5zm8.45-9h-2.9v3H8l4 4 4-4h-2.55z', 'archive')
+
+/**
+ * Impulse's picture in Chat: a true circle, the "im" in paper on ink, and in dark the other way round, so it
+ * stands out from the dark page instead of melting into it (the owner, 2026-12-03). The square app icon cut to
+ * a circle showed its edge at four points and was the page's own colour in dark.
+ */
+export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 'dark' | 'light' }) {
+  if (tone) return <img src={`/brand/impulse-avatar-${tone}.svg`} alt="" draggable={false} className={className} />
+  return (
+    <>
+      <img src="/brand/impulse-avatar-dark.svg" alt="" draggable={false} className={`dark:hidden ${className ?? ''}`} />
+      <img src="/brand/impulse-avatar-light.svg" alt="" draggable={false} className={`hidden dark:block ${className ?? ''}`} />
+    </>
+  )
+}
