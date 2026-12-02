@@ -289,8 +289,8 @@ export function Conversation({ thread }: { thread: string }) {
     const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
     const ready: Prepared[] = await Promise.all(files.map((f) => (asDocument ? Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }) : /^image\//.test(f.type) ? prepareImage(f) : /^video\//.test(f.type) ? prepareVideo(f) : Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }))))
-    const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(asDocument ? { doc: true } : {}) })
-    const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n) }))
+    const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(x.seconds !== undefined ? { seconds: x.seconds } : {}), ...(asDocument ? { doc: true } : {}) })
+    const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n), ...(x.poster ? { poster: URL.createObjectURL(x.poster) } : {}) }))
     const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote)) }
     chat.hold(p)
     setAtBottom(true)
@@ -309,6 +309,8 @@ export function Conversation({ thread }: { thread: string }) {
             if (now - shown >= 0.02) chat.hold({ ...p, progress: (shown = now) })
           }, stop.signal)),
           ...describe(x, n),
+          // A video's first frame goes up beside it (small; not counted in the ring).
+          ...(x.poster ? { poster: (await upload(x.poster, 'poster.jpg', undefined, stop.signal).catch(() => undefined))?.key } : {}),
         })),
       )
       going.current.delete(cid)

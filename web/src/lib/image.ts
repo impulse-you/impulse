@@ -4,7 +4,7 @@
 // before the file itself has loaded.
 
 export const LONG_EDGE = 1600
-export interface Prepared { blob: Blob; mime: string; name: string; w?: number; h?: number; thumb?: string }
+export interface Prepared { blob: Blob; mime: string; name: string; w?: number; h?: number; thumb?: string; seconds?: number; /** A video's first frame as a picture, sent beside it. */ poster?: Blob }
 
 /** The size a picture is sent at: scaled so its long edge is at most `max`, never enlarged. */
 export function fit(w: number, h: number, max = LONG_EDGE): { w: number; h: number } {
@@ -56,26 +56,53 @@ export async function prepareImage(file: File): Promise<Prepared> {
   }
 }
 
-/** A video's size, length and first frame as its preview. The video itself goes as it is. */
-export function prepareVideo(file: File): Promise<Prepared & { seconds?: number }> {
+/**
+ * A video's size, length and first frame. The video itself goes as it is. The first frame is sent beside it as
+ * a picture (long edge 480 px), so its bubble shows it at once: an iPhone leaves a video element that has not
+ * played black. The frame is taken once the video has actually moved to it ("seeked"), not when data first
+ * arrives, which an iPhone may never report for a muted video (as Tinode's preview waits for the frame).
+ */
+export function prepareVideo(file: File): Promise<Prepared> {
   const as = { blob: file as Blob, mime: file.type || 'video/mp4', name: file.name }
   return new Promise((resolve) => {
     const v = document.createElement('video')
     const url = URL.createObjectURL(file)
-    const done = (extra: Partial<Prepared & { seconds?: number }> = {}) => {
+    let over = false
+    const done = (extra: Partial<Prepared> = {}) => {
+      if (over) return
+      over = true
+      window.clearTimeout(timer)
       URL.revokeObjectURL(url)
+      v.removeAttribute('src')
       resolve({ ...as, ...extra })
     }
-    const timer = window.setTimeout(() => done(), 4000)
+    // A video the phone cannot open here still goes, without its preview.
+    const timer = window.setTimeout(() => done(v.videoWidth ? { w: v.videoWidth, h: v.videoHeight, ...(Number.isFinite(v.duration) ? { seconds: Math.round(v.duration) } : {}) } : {}), 6000)
     v.muted = true
     v.playsInline = true
-    v.preload = 'metadata'
-    v.onloadeddata = () => {
-      window.clearTimeout(timer)
-      done({ w: v.videoWidth, h: v.videoHeight, seconds: Number.isFinite(v.duration) ? Math.round(v.duration) : undefined, ...(tiny(v, v.videoWidth, v.videoHeight) ? { thumb: tiny(v, v.videoWidth, v.videoHeight) } : {}) })
+    v.preload = 'auto'
+    v.onloadedmetadata = () => {
+      // A little in, past a black first frame.
+      v.currentTime = Number.isFinite(v.duration) ? Math.min(0.5, v.duration / 2) : 0.1
     }
-    v.onerror = () => (window.clearTimeout(timer), done())
+    v.onseeked = async () => {
+      const w = v.videoWidth, h = v.videoHeight
+      const seconds = Number.isFinite(v.duration) ? Math.round(v.duration) : undefined
+      if (!w || !h) return done(seconds !== undefined ? { seconds } : {})
+      const thumb = tiny(v, w, h)
+      let poster: Blob | undefined
+      try {
+        const s = fit(w, h, 480)
+        const c = canvasOf(s.w, s.h)
+        c.getContext('2d')!.drawImage(v, 0, 0, s.w, s.h)
+        poster = (await toBlob(c, 'image/jpeg', 0.75)) ?? undefined
+      } catch {
+        /* sent without a picture of its first frame */
+      }
+      done({ w, h, ...(seconds !== undefined ? { seconds } : {}), ...(thumb ? { thumb } : {}), ...(poster ? { poster } : {}) })
+    }
+    v.onerror = () => done()
     v.src = url
-    v.currentTime = 0.1
+    v.load()
   })
 }

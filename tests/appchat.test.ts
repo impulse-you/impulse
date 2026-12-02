@@ -265,6 +265,18 @@ test('a file can be sent only once the person is known, only from their own fold
   const other = await person('+12025550833')
   const theirs = await api('/api/chat/send', cookie, { id: uuid(), text: 'look', files: [{ key: `inbound/${other.u.id}/${uuid()}.png`, mime: 'image/png' }] })
   assert.equal(theirs.status, 400, "a key in someone else's folder is refused")
+  // A video keeps its length and its first frame, a picture beside it in the person's own folder only.
+  const video = { key: `inbound/${'U'}/${uuid()}.mp4`, mime: 'video/mp4', w: 1080, h: 1920, seconds: 12.4 }
+  const mine = await person('+12025550834')
+  const own = (k: string) => k.replace('/U/', `/${mine.u.id}/`)
+  const sent = await api('/api/chat/send', mine.cookie, { id: uuid(), text: 'clip', files: [{ ...video, key: own(video.key), poster: own(`inbound/U/${uuid()}.jpg`) }] })
+  assert.equal(sent.status, 200)
+  const clip = ((await api('/api/chat', mine.cookie)).data.items as ChatItem[]).find((i) => i.text === 'clip')!.files![0]!
+  assert.equal(clip.seconds, 12)
+  assert.match(String(clip.poster), /\/m\/inbound\//)
+  await api('/api/chat/send', mine.cookie, { id: uuid(), text: 'clip2', files: [{ ...video, key: own(video.key), poster: `inbound/${other.u.id}/${uuid()}.jpg` }] })
+  const clip2 = ((await api('/api/chat', mine.cookie)).data.items as ChatItem[]).find((i) => i.text === 'clip2')!.files![0]!
+  assert.equal(clip2.poster, undefined, "a picture from someone else's folder is not taken")
   const big = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { cookie, 'content-type': 'video/mp4', 'content-length': String(66 * 1024 * 1024) }, body: new Uint8Array(66 * 1024 * 1024) }).catch(() => undefined)
   assert.ok(!big || big.status === 413, 'over the ceiling is refused')
 })
@@ -541,12 +553,15 @@ test('places around a point and a search near it come from the geocoder once, ar
     if (down) return void (res.writeHead(503), res.end())
     res.writeHead(200, { 'content-type': 'application/json' })
     const f = (name: string | undefined, lat: number, lon: number, p: Record<string, string> = {}) => ({ geometry: { coordinates: [lon, lat] }, properties: { ...(name ? { name } : {}), ...p } })
+    // Places set around whatever point was asked about, so "nearest first" holds wherever the test asks.
+    const qp = new URL(req.url ?? '/', 'http://x').searchParams
+    const la = Number(qp.get('lat')), lo = Number(qp.get('lon'))
     res.end(JSON.stringify({ features: req.url?.startsWith('/reverse') ? [
-      f('100 Feet Road', 12.9716, 77.6412, { osm_key: 'highway', osm_value: 'primary' }),
-      f('Far Cafe', 12.9736, 77.6412, { osm_key: 'amenity', osm_value: 'cafe', street: '12th Main', locality: 'Indiranagar' }),
-      f('Near Pharmacy', 12.9717, 77.6412, { osm_key: 'amenity', osm_value: 'pharmacy', housenumber: '7', street: '100 Feet Road', locality: 'Indiranagar', city: 'Bengaluru' }),
-      f(undefined, 12.9716, 77.6413, { osm_key: 'building' }),
-      f('near pharmacy', 12.9718, 77.6412),
+      f('100 Feet Road', la, lo, { osm_key: 'highway', osm_value: 'primary' }),
+      f('Far Cafe', la + 0.002, lo, { osm_key: 'amenity', osm_value: 'cafe', street: '12th Main', locality: 'Indiranagar' }),
+      f('Near Pharmacy', la + 0.0001, lo, { osm_key: 'amenity', osm_value: 'pharmacy', housenumber: '7', street: '100 Feet Road', locality: 'Indiranagar', city: 'Bengaluru' }),
+      f(undefined, la, lo + 0.0001, { osm_key: 'building' }),
+      f('near pharmacy', la + 0.0002, lo),
     ] : [f('Indiranagar Metro Station', 12.9784, 77.6408, { osm_key: 'railway', osm_value: 'station', city: 'Bengaluru' })] }))
   })
   await new Promise<void>((r) => photon.listen(0, r))
@@ -554,7 +569,8 @@ test('places around a point and a search near it come from the geocoder once, ar
   try {
     const { cookie, u } = await person()
     // A made-up point, so the kept answer is this test's own.
-    const lat = 12.9716 + Math.round(Math.random() * 1000) / 1e6, lon = 77.6412
+    // Far enough apart from run to run that an answer kept by an earlier run is never this one's.
+    const lat = Number((-60 + Math.random() * 120).toFixed(3)), lon = Number((-170 + Math.random() * 340).toFixed(3))
     assert.equal((await fetch(`${base}/api/chat/places?lat=${lat}&lon=${lon}`)).status, 401, 'signed-in people only')
     for (const bad of ['lat=95&lon=1', 'lat=x&lon=1', 'lon=1']) assert.equal((await api(`/api/chat/places?${bad}`, cookie)).status, 400, bad)
     const near = await api(`/api/chat/places?lat=${lat}&lon=${lon}`, cookie)

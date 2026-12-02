@@ -115,7 +115,8 @@ function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: 
           {f.thumb ? <span className="absolute inset-0 backdrop-blur-md" aria-hidden /> : null}
           {isVideo(f) ? (
             <>
-              <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />
+              {/* Its first frame as a picture; a video sent before that was kept is drawn by the phone itself. */}
+              {f.poster ? <img src={f.poster} alt="" loading="lazy" decoding="async" draggable={false} className="relative size-full object-cover" /> : <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />}
               <span className="absolute inset-0 m-auto flex size-12 items-center justify-center rounded-full bg-black/45 text-white">
                 <Play className="size-6 fill-current" aria-hidden />
               </span>

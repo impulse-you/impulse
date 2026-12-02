@@ -78,7 +78,9 @@ export function fileLink(a: { url?: unknown; mime?: unknown; name?: unknown }): 
   const thumb = typeof x.thumb === 'string' && THUMB.test(x.thumb) ? { thumb: x.thumb } : {}
   const doc = (a as { doc?: unknown }).doc === true ? { doc: true } : {}
   const seconds = typeof (a as { seconds?: unknown }).seconds === 'number' ? { seconds: (a as { seconds: number }).seconds } : {}
-  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds } : undefined
+  const p = (a as { poster?: unknown }).poster
+  const poster = typeof p === 'string' && p.startsWith('r2:') ? { poster: mediaUrl(p.slice(3)) } : {}
+  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds, ...poster } : undefined
 }
 
 /** The first web link in a text, for its card. */
@@ -334,7 +336,12 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
   const shape = px(y.w) && px(y.h) ? { w: px(y.w), h: px(y.h) } : {}
   const thumb = typeof y.thumb === 'string' && THUMB.test(y.thumb) ? { thumb: y.thumb } : {}
   const doc = (f as { doc?: unknown }).doc === true ? { doc: true } : {}
-  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc } as Attachment
+  const own = (k: unknown) => typeof k === 'string' && new RegExp(`^inbound/${userId}/[0-9a-f-]{36}\\.[a-z0-9]{1,5}$`).test(k)
+  const z = f as { seconds?: unknown; poster?: unknown }
+  // A video's length, and its first frame as a picture stored beside it (only from the person's own folder).
+  const seconds = /^video\//.test(mime) && typeof z.seconds === 'number' && Number.isFinite(z.seconds) && z.seconds >= 0 && z.seconds < 86_400 ? { seconds: Math.round(z.seconds) } : {}
+  const poster = /^video\//.test(mime) && own(z.poster) ? { poster: `r2:${z.poster}` } : {}
+  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds, ...poster } as Attachment
 }
 
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */

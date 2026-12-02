@@ -15,6 +15,8 @@ export interface ChatFile {
   /** A voice note's shape (bars, 0 to 100) and length in seconds, when it was recorded in the app. */
   waveform?: number[]
   seconds?: number
+  /** A video's first frame, as a picture. */
+  poster?: string
 }
 /** One thing in the conversation, as GET /api/chat returns it (src/web/chat.ts on the server). */
 export interface ChatItem {

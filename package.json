@@ -28,6 +28,7 @@
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "e2b": "^2.64.0",
+    "fix-webm-duration": "^1.0.6",
     "jpeg-js": "^0.4.4",
     "leaflet": "^1.9.4",
     "libphonenumber-js": "^1.13.17",

@@ -9,6 +9,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
+import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
@@ -59,11 +60,14 @@ export function Composer(p: {
   })
   const [emoji, setEmoji] = useState(false)
   const [attach, setAttach] = useState(false)
+  // WhatsApp's "Choose document": from files, or a photo or video sent as it is.
+  const [choosingDoc, setChoosingDoc] = useState(false)
   const [recording, setRecording] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const docs = useRef<HTMLInputElement>(null)
   const media = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
+  const docMedia = useRef<HTMLInputElement>(null)
 
   // A draft survives leaving the chat, as in WhatsApp.
   useEffect(() => {
@@ -130,7 +134,7 @@ export function Composer(p: {
     { label: 'Photos', icon: ImageIcon, bg: 'bg-[#007bfc]', ink: 'text-[#007aff]', on: () => pick(media.current) },
     { label: 'Camera', icon: Camera, bg: 'bg-[#4b5563]', ink: 'text-[#1c1c1e]', on: () => pick(camera.current) },
     { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', ink: 'text-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
-    { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', ink: 'text-[#0a84ff]', on: () => pick(docs.current) },
+    { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', ink: 'text-[#0a84ff]', on: () => (setAttach(false), coarse ? setChoosingDoc(true) : docs.current?.click()) },
   ]
   const pick = (input: HTMLInputElement | null) => {
     setAttach(false)
@@ -173,6 +177,20 @@ export function Composer(p: {
     <div ref={root} className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
       <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      {choosingDoc ? (
+        <Sheet title="Choose document" onClose={() => setChoosingDoc(false)}>
+          <p className="-mt-1 px-6 pb-3 text-center text-[13px] text-[#8e8e93]">Send original files up to 64 MB in size.</p>
+          <div className="mx-4 mb-2 divide-y divide-[#e5e5ea] overflow-hidden rounded-xl bg-[#f2f2f7]">
+            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
+              <FileText className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose from files
+            </button>
+            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
+              <ImageIcon className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose photo or video
+            </button>
+          </div>
+        </Sheet>
+      ) : null}
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
