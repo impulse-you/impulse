@@ -24,6 +24,7 @@ export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assis
 - Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose a few concrete options (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
 - Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
 - When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
+- When a tool says why something could not be done, tell the group exactly that and nothing more: never guess another cause, and never tell someone a message is waiting for them unless a tool said it was sent.
 - Be brief and friendly. Only speak when it helps: a reply to someone, a summary, a nudge to decide. Use end_turn without sending when nothing is needed.`
 
 export async function groupByExternal(channel: string, externalId: string) {
@@ -127,11 +128,24 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
     {
       name: 'ask_member_agent',
       description: 'Ask a member\'s own Impulse for something only it has (their availability, to book or pay their share). Works only if they use Impulse and trust this group; their Impulse checks with them first.',
-      input_schema: { type: 'object', properties: { member: { type: 'string', description: 'Their handle (phone or email) as it appears in the chat.' }, request: { type: 'string' } }, required: ['member', 'request'], additionalProperties: false },
+      input_schema: { type: 'object', properties: { member: { type: 'string', description: 'Who: their name as it appears in the chat, or their handle (phone or email).' }, request: { type: 'string' } }, required: ['member', 'request'], additionalProperties: false },
       async run(i) {
-        const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.externalId, String(i.member))))
-        if (!m?.userId) return 'They don\'t use Impulse: ask them directly in the chat.'
-        if (!m.trusted) return 'They haven\'t allowed this group to reach their Impulse: ask them directly in the chat.'
+        // The chat shows members of an app group by first name (their handle there is an account id), so a name finds them too.
+        const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id))
+        const said = String(i.member).trim().toLowerCase()
+        let m = members.find((x) => x.externalId.toLowerCase() === said)
+        if (!m) {
+          const named: typeof members = []
+          for (const x of members) {
+            const name = x.userId ? ((await users.byId(x.userId))?.name ?? '').toLowerCase() : ''
+            if (name && (name === said || name.split(' ')[0] === said)) named.push(x)
+          }
+          if (named.length > 1) return `More than one member is called ${String(i.member)}: ask in the chat which one.`
+          m = named[0]
+        }
+        if (!m) return `No member called ${String(i.member)} is in this group.`
+        if (!m.userId) return 'They don\'t use Impulse: ask them directly in the chat.'
+        if (!m.trusted) return 'They have turned off this group reaching their Impulse (Connections, Groups, in their Impulse app): ask them directly in the chat, or they can turn it back on there.'
         // Hand over the links the group shared, so the member's agent works from the same pages.
         const recent = await orm().select({ body: t.messages.body }).from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(40)
         const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, '')))].slice(0, 10)
