@@ -300,7 +300,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[min(18rem,72vw)]">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
-        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} who={item.from === 'impulse' ? 'impulse' : 'person'} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--wa-line)] pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
         {row}
       </div>
