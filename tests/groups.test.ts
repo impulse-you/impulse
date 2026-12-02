@@ -89,3 +89,48 @@ test('in an app group, members made or joined in the app are reached by their fi
   await setGroupTrust(b.id, g!.id, false)
   assert.match(String(await ask.run({ member: 'dipali', request: 'free?' })), /turned off this group/)
 })
+
+test('an app group: today for each member, a request carries the app, who asked and when they last wrote, and a look back is queued (#232)', opts, async () => {
+  const { createGroup, joinGroup } = await import('../src/web/chat.ts')
+  const { groupContext } = await import('../src/groups/groups.ts')
+  const { describeEvent } = await import('../src/agent/context.ts')
+  const a = await users.create('+15550005001', { status: 'active', agentEmail: 'a5001@mail.impulse.you', timeZone: 'Asia/Kolkata' })
+  const b = await users.create('+15550005002', { status: 'active', agentEmail: 'a5002@mail.impulse.you', timeZone: 'Asia/Kolkata' })
+  await orm().update(t.users).set({ name: 'Vivek K' }).where(eq(t.users.id, a.id))
+  await orm().update(t.users).set({ name: 'Dipali K' }).where(eq(t.users.id, b.id))
+  a.name = 'Vivek K'
+  b.name = 'Dipali K'
+  const g0 = await createGroup(a, 'Plans')
+  await joinGroup(b, g0.externalId)
+  // Vivek asks; Dipali wrote a little earlier.
+  await orm().insert(t.messages).values({ groupId: g0.id, channel: 'app', direction: 'in', kind: 'text', body: 'Hi', meta: { from: b.id }, createdAt: new Date(Date.now() - 3 * 60_000) })
+  await orm().insert(t.messages).values({ groupId: g0.id, channel: 'app', direction: 'in', kind: 'text', body: 'When can we meet tomorrow?', meta: { from: a.id } })
+  const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, g0.id))
+  const ask = groupTools(g!, { ended: false, sent: 0 }).find((x) => x.name === 'ask_member_agent')!
+  await events.take(a.id)
+  await events.take(b.id)
+  await ask.run({ member: 'Vivek', request: 'free tomorrow evening?' })
+  await ask.run({ member: 'Dipali', request: 'free tomorrow evening?' })
+  const [ea] = await events.take(a.id)
+  const [eb] = await events.take(b.id)
+  const pa = ea!.payload as { channel?: string; own?: string }
+  const pb = eb!.payload as { channel?: string; own?: string; lastInGroupAt?: string }
+  assert.equal(pa.channel, 'app')
+  assert.equal(pa.own, 'When can we meet tomorrow?', 'the asker is known')
+  assert.equal(pb.own, undefined, 'not the asker')
+  assert.ok(pb.lastInGroupAt, 'when Dipali last wrote')
+  // What each member's Impulse is told.
+  assert.match(describeEvent(ea!, 'Asia/Kolkata'), /no second yes is needed/)
+  assert.match(describeEvent(eb!, 'Asia/Kolkata'), /one concrete suggestion/)
+  assert.match(describeEvent(eb!, 'Asia/Kolkata'), /wrote in this group 3 minutes ago/)
+  assert.match(describeEvent(eb!, 'Asia/Kolkata'), /never with a message to another person's Impulse/)
+  // One look back, 30 minutes on, and it does not stop the group's next turn now.
+  const later = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))
+  assert.equal(later.filter((j) => j.runAt.getTime() > Date.now() + 20 * 60_000).length, 1)
+  // The group's own context: today for them, and who has not answered.
+  const ctx = await groupContext(g!)
+  assert.match(ctx, /## Now\n.+ for Vivek and Dipali \(Asia\/Kolkata\)/)
+  assert.match(ctx, /## Waiting for an answer from\n.*Vivek's Impulse/)
+  await answerGroup((await users.byId(b.id))!, g!.id, new Date().toISOString(), 'Free after 6')
+  assert.doesNotMatch(await groupContext(g!), /Dipali's Impulse \(asked/)
+})

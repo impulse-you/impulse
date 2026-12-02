@@ -224,7 +224,10 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return [...(p.links ?? []), ...(`${p.text ?? ''} ${p.body ?? ''} ${p.request ?? ''}`.match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, ''))]
   }))].filter((l) => !l.includes('/s/') && !l.includes('/api/')).slice(0, 10)
   const gr = [...evs, ...lately].find((e) => e.kind === 'group_request')?.payload as { groupId: string; askedAt: string; groupName: string } | undefined
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel: (lastMsg?.payload as { channel?: string } | undefined)?.channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  // A group's request is asked where the group is: an app group's in the app, unless they wrote since.
+  const grNow = evs.find((e) => e.kind === 'group_request')?.payload as { channel?: string } | undefined
+  const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' ? 'app' : undefined)
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])

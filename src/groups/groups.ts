@@ -16,6 +16,7 @@ import { deliver } from '../gateway/deliver.ts'
 import { runAgent, WEB_SEARCH, type Tool } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { localTime } from '../agent/context.ts'
 
 export type Group = typeof t.groups.$inferSelect
 
@@ -24,6 +25,8 @@ export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assis
 - Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose a few concrete options (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
 - Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
 - When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
+- How a member's own Impulse answers: it asks that member in their own Impulse chat, with one suggested answer to OK, and answers here once they say yes. Say so plainly if anyone asks.
+- When the answers you asked members' Impulses for are in, propose one option that fits all of them (one time, one place) and ask the group to confirm. If one has been waiting 30 minutes or more, say once who it is waiting on and that their OK is in their Impulse chat (check the chat above, and do not repeat it).
 - When a tool says why something could not be done, tell the group exactly that and nothing more: never guess another cause, and never tell someone a message is waiting for them unless a tool said it was sent.
 - Be brief and friendly. Only speak when it helps: a reply to someone, a summary, a nudge to decide. Use end_turn without sending when nothing is needed.`
 
@@ -48,7 +51,7 @@ async function wakeGroup(groupId: string) {
   const waiting = await orm()
     .select({ id: t.jobs.id })
     .from(t.jobs)
-    .where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${groupId}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.lockedAt} is null`))
+    .where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${groupId}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.lockedAt} is null`, sql`${t.jobs.runAt} <= now()`))
     .limit(1)
   if (waiting.length) return
   // Anyone in a group can make the group agent work, so each group has a daily ceiling on turns.
@@ -149,8 +152,27 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         // Hand over the links the group shared, so the member's agent works from the same pages.
         const recent = await orm().select({ body: t.messages.body }).from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(40)
         const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, '')))].slice(0, 10)
-        await events.add(m.userId, 'group_request', { groupId: g.id, groupName: g.name ?? 'a group chat', request: String(i.request), links, askedAt: new Date().toISOString() })
-        return 'Asked; their Impulse will check with them and answer here.'
+        // Who asked in the group just now, and when this member last wrote in it: their own Impulse uses both
+        // (no second yes for the person who asked; someone who just wrote here is awake, whatever the hour).
+        const lately = await orm().select({ meta: t.messages.meta, body: t.messages.body, at: t.messages.createdAt }).from(t.messages)
+          .where(and(eq(t.messages.groupId, g.id), eq(t.messages.direction, 'in'), eq(t.messages.kind, 'text'))).orderBy(desc(t.messages.createdAt)).limit(40)
+        const fromOf = (x: { meta: unknown }) => (x.meta as { from?: string } | null)?.from
+        const asker = lately[0] && Date.now() - lately[0].at.getTime() < 15 * 60_000 ? lately[0] : undefined
+        const theirs = lately.find((x) => fromOf(x) === m!.externalId)
+        await events.add(m.userId, 'group_request', {
+          groupId: g.id,
+          groupName: g.name ?? 'a group chat',
+          channel: g.channel,
+          request: String(i.request),
+          links,
+          askedAt: new Date().toISOString(),
+          ...(asker && fromOf(asker) === m.externalId ? { own: asker.body ?? '' } : {}),
+          ...(theirs ? { lastInGroupAt: theirs.at.toISOString() } : {}),
+        })
+        // A look back in 30 minutes, so an answer that never came is noticed (one wait per group at a time).
+        const later = await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${g.id}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.runAt} > now()`)).limit(1)
+        if (!later.length) await jobs.add('group_turn', null, { groupId: g.id, followUp: true }, new Date(Date.now() + 30 * 60_000))
+        return 'Asked; their Impulse will check with them in their own Impulse chat and answer here.'
       },
     },
     {
@@ -205,9 +227,30 @@ export async function groupContext(g: Group): Promise<string> {
   const names = new Map<string, string>()
   if (g.channel === 'app') for (const m of members) if (m.userId) names.set(m.externalId, (await users.byId(m.userId))?.name?.split(' ')[0] ?? 'A member')
   const who = (id: string | undefined) => (id ? (names.get(id) ?? id) : '?')
+  // Today and the time for each member where they are, so "today" and "tomorrow" mean the same to everyone.
+  const now = new Date()
+  const zones = new Map<string, string[]>()
+  for (const m of members) {
+    if (!m.userId) continue
+    const tz = (await users.byId(m.userId))?.timeZone ?? 'UTC'
+    zones.set(tz, [...(zones.get(tz) ?? []), who(m.externalId)])
+  }
+  const when = [...zones].map(([tz, ns]) => `${localTime(now, tz)} for ${ns.join(' and ')} (${tz})`).join('; ') || `${now.toISOString().slice(0, 16)} UTC`
+  // What members' Impulses were asked in the last day and have not answered yet.
+  const asked = await orm().select({ userId: t.events.userId, payload: t.events.payload, at: t.events.createdAt }).from(t.events)
+    .where(and(eq(t.events.kind, 'group_request'), sql`${t.events.payload}->>'groupId' = ${g.id}`, sql`${t.events.createdAt} > now() - interval '1 day'`))
+  const waiting: string[] = []
+  for (const a of asked) {
+    const m = members.find((x) => x.userId === a.userId)
+    if (!m) continue
+    const answered = recent.some((x) => x.kind === 'member_agent' && (x.meta as { from?: string } | null)?.from === m.externalId && x.createdAt > a.at)
+    if (!answered) waiting.push(`${who(m.externalId)}'s Impulse (asked ${Math.round((now.getTime() - a.at.getTime()) / 60_000)} minutes ago)`)
+  }
   return [
-    `## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${who(m.externalId)}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
+    `## Now\n${when}. Use these when you name a day or a time.`,
+    `\n## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${who(m.externalId)}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
     `\n## Your notes\n${g.notes ?? '(none)'}`,
+    ...(waiting.length ? [`\n## Waiting for an answer from\n${[...new Set(waiting)].join('\n')}`] : []),
     `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${who((m.meta as { from?: string })?.from)}'s Impulse` : who((m.meta as { from?: string })?.from)} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
   ].join('\n')
 }
