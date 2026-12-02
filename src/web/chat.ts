@@ -690,6 +690,80 @@ route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
 })
 
 let lastPlaceAt = 0
+
+/**
+ * Places by name for the "Send location" screen, as WhatsApp lists them: what is around a point, or what
+ * matches a search near it. From Photon, the open geocoder komoot runs on OpenStreetMap's data (its terms:
+ * free for a project's use, "please be fair - extensive usage will be throttled"). OpenStreetMap's own services
+ * do not allow this: their place listing forbids an app backend, their address service forbids search as you
+ * type. As with tiles, our server asks and keeps the answer; the phone never contacts the provider, and who
+ * asked is never sent. When Photon is slow, refuses or is gone, the list is simply empty.
+ */
+export const PLACES_PER_DAY = 300
+let lastPhotonAt = 0
+const photonBase = () => (process.env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/+$/, '')
+export interface NamedPlace { lat: number; lon: number; label: string; address: string; kind: string; metres?: number }
+interface PhotonFeature { geometry?: { coordinates?: [number, number] }; properties?: Record<string, string | number | undefined> }
+function namedPlace(f: PhotonFeature, near?: { lat: number; lon: number }): NamedPlace | undefined {
+  const [lon, lat] = f.geometry?.coordinates ?? []
+  const pr = f.properties ?? {}
+  const label = String(pr.name ?? '').trim().slice(0, 80)
+  if (!label || !Number.isFinite(lat) || !Number.isFinite(lon)) return undefined
+  // A road on its own is not a place to send.
+  if (pr.osm_key === 'highway') return undefined
+  const street = [pr.housenumber, pr.street].filter(Boolean).join(' ')
+  const area = [pr.locality ?? pr.district, pr.city ?? pr.county, pr.state].filter(Boolean).map(String)
+  const address = [street, ...area].filter((v, n, all) => v && v !== label && all.indexOf(v) === n).join(', ').slice(0, 200)
+  const out: NamedPlace = { lat: Number(lat!.toFixed(6)), lon: Number(lon!.toFixed(6)), label, address, kind: String(pr.osm_value ?? pr.osm_key ?? '') }
+  if (near) out.metres = metresBetween(out, near)
+  return out
+}
+function metresBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const k = Math.PI / 180
+  const x = (a.lon - b.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k)
+  return Math.round(Math.hypot(x, (a.lat - b.lat) * k) * 6371000)
+}
+
+route('GET', '/api/chat/places', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const sp = ctx.url.searchParams
+  const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'))
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || sp.get('lat') === null || sp.get('lon') === null) throw new AuthError('Bad request.')
+  const words = (sp.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (sp.has('q') && words.length < 3) return json(res, 200, { places: [] })
+  const near = { lat, lon }
+  // Nearby: by position rounded to about 110 m, kept a week. A search: by its words near about 1 km, kept a day.
+  const key = words
+    ? `places/q/${createHash('sha256').update(`${words.toLowerCase()}|${lat.toFixed(2)}|${lon.toFixed(2)}`).digest('hex').slice(0, 32)}.json`
+    : `places/near/${lat.toFixed(3)}_${lon.toFixed(3)}.json`
+  const fresh = words ? 86_400_000 : 7 * 86_400_000
+  const kept = await getObject(key).catch(() => undefined)
+  if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < fresh) {
+    const list = JSON.parse(Buffer.from(kept.data).toString('utf8')) as NamedPlace[]
+    return json(res, 200, { places: list.map((p) => ({ ...p, metres: metresBetween(p, near) })) })
+  }
+  const none = () => json(res, 200, { places: [] })
+  if (!(await allow(`places:${u.id}`, PLACES_PER_DAY, windows.DAY))) return none()
+  // One request at a time, a second apart, across everyone: being fair to a free service.
+  const wait = lastPhotonAt + 1000 - Date.now()
+  lastPhotonAt = Math.max(Date.now(), lastPhotonAt + 1000)
+  if (wait > 4000) return none()
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+  const url = words
+    ? `${photonBase()}/api/?q=${encodeURIComponent(words)}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&limit=8&lang=en`
+    : `${photonBase()}/reverse?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=0.3&limit=20&lang=en`
+  const r = await fetch(url, { headers: { 'user-agent': OSM_AGENT }, signal: AbortSignal.timeout(5000) }).catch(() => undefined)
+  if (!r?.ok) return none()
+  const d = (await r.json().catch(() => ({}))) as { features?: PhotonFeature[] }
+  const seen = new Set<string>()
+  const list = (d.features ?? [])
+    .map((f) => namedPlace(f, near))
+    .filter((p): p is NamedPlace => !!p && !seen.has(p.label.toLowerCase()) && !!seen.add(p.label.toLowerCase()))
+    .sort((a, b) => (words ? 0 : (a.metres ?? 0) - (b.metres ?? 0)))
+    .slice(0, words ? 8 : 12)
+  await putObject(key, JSON.stringify(list.map(({ metres: _m, ...p }) => p)), 'application/json', { fetched: String(Date.now()) }).catch(() => {})
+  json(res, 200, { places: list })
+})
 /**
  * The name and address of a point on the map, for a place the person picked to send. Asked of OpenStreetMap's
  * Nominatim by our server (never by the phone), kept by position to about ten metres so the same spot is asked

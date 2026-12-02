@@ -27,6 +27,7 @@ import { fit } from '../web/src/lib/image.ts'
 import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
 import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
 import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
+import { PLACES_PER_DAY } from '../src/web/chat.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -529,6 +530,63 @@ test('the screen draws the conversation as a messenger does', () => {
   assert.ok(canChat({ done: false, platform: 'other' }))
   assert.ok(!canChat({ done: false, platform: 'ios' }))
   assert.ok(!canChat({ done: false, platform: 'android' }))
+})
+
+test('places around a point and a search near it come from the geocoder once, are kept, and fail quietly', opts, async () => {
+  const { createServer: serve } = await import('node:http')
+  const asked: string[] = []
+  let down = false
+  const photon = serve((req, res) => {
+    asked.push(req.url ?? '')
+    if (down) return void (res.writeHead(503), res.end())
+    res.writeHead(200, { 'content-type': 'application/json' })
+    const f = (name: string | undefined, lat: number, lon: number, p: Record<string, string> = {}) => ({ geometry: { coordinates: [lon, lat] }, properties: { ...(name ? { name } : {}), ...p } })
+    res.end(JSON.stringify({ features: req.url?.startsWith('/reverse') ? [
+      f('100 Feet Road', 12.9716, 77.6412, { osm_key: 'highway', osm_value: 'primary' }),
+      f('Far Cafe', 12.9736, 77.6412, { osm_key: 'amenity', osm_value: 'cafe', street: '12th Main', locality: 'Indiranagar' }),
+      f('Near Pharmacy', 12.9717, 77.6412, { osm_key: 'amenity', osm_value: 'pharmacy', housenumber: '7', street: '100 Feet Road', locality: 'Indiranagar', city: 'Bengaluru' }),
+      f(undefined, 12.9716, 77.6413, { osm_key: 'building' }),
+      f('near pharmacy', 12.9718, 77.6412),
+    ] : [f('Indiranagar Metro Station', 12.9784, 77.6408, { osm_key: 'railway', osm_value: 'station', city: 'Bengaluru' })] }))
+  })
+  await new Promise<void>((r) => photon.listen(0, r))
+  process.env.PHOTON_URL = `http://127.0.0.1:${(photon.address() as AddressInfo).port}`
+  try {
+    const { cookie, u } = await person()
+    // A made-up point, so the kept answer is this test's own.
+    const lat = 12.9716 + Math.round(Math.random() * 1000) / 1e6, lon = 77.6412
+    assert.equal((await fetch(`${base}/api/chat/places?lat=${lat}&lon=${lon}`)).status, 401, 'signed-in people only')
+    for (const bad of ['lat=95&lon=1', 'lat=x&lon=1', 'lon=1']) assert.equal((await api(`/api/chat/places?${bad}`, cookie)).status, 400, bad)
+    const near = await api(`/api/chat/places?lat=${lat}&lon=${lon}`, cookie)
+    assert.deepEqual(near.data.places.map((p: { label: string }) => p.label), ['Near Pharmacy', 'Far Cafe'], 'named places only, no road alone, no repeats, nearest first')
+    assert.equal(near.data.places[0].address, '7 100 Feet Road, Indiranagar, Bengaluru')
+    assert.equal(near.data.places[0].kind, 'pharmacy')
+    assert.ok(near.data.places[1].metres > near.data.places[0].metres)
+    assert.equal(asked.length, 1)
+    assert.match(asked[0]!, /^\/reverse\?lat=/)
+    await api(`/api/chat/places?lat=${lat}&lon=${lon}`, cookie)
+    assert.equal(asked.length, 1, 'kept: asked once')
+    assert.deepEqual((await api(`/api/chat/places?lat=${lat}&lon=${lon}&q=me`, cookie)).data.places, [], 'a search needs three letters')
+    const found = await api(`/api/chat/places?lat=${lat}&lon=${lon}&q=metro%20${Date.now()}`, cookie)
+    assert.equal(found.data.places[0].label, 'Indiranagar Metro Station')
+    assert.match(asked.at(-1)!, /^\/api\/\?q=metro/)
+    // The service down: an empty list, not an error.
+    down = true
+    const quiet = await api(`/api/chat/places?lat=${lat + 0.01}&lon=${lon}`, cookie)
+    assert.equal(quiet.status, 200)
+    assert.deepEqual(quiet.data.places, [])
+    // Past the day's allowance for one person: nothing more is asked for them.
+    down = false
+    process.env.IMPULSE_LIMITS = '1'
+    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, PLACES_PER_DAY])
+    const before = asked.length
+    assert.deepEqual((await api(`/api/chat/places?lat=${lat + 0.02}&lon=${lon}`, cookie)).data.places, [])
+    assert.equal(asked.length, before)
+  } finally {
+    process.env.IMPULSE_LIMITS = '0'
+    delete process.env.PHOTON_URL
+    photon.close()
+  }
 })
 
 test('the arithmetic behind the map, the viewer, voice bars, pictures and touches', () => {
