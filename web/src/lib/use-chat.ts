@@ -13,9 +13,11 @@ export interface Pending {
   replyTo?: { id: string; text: string; from: string }
   files?: ChatFile[]
   kind: ChatItem['kind']
-  location?: { lat: number; lon: number }
+  location?: { lat: number; lon: number; label?: string; address?: string }
   audio?: ChatFile
   failed?: boolean
+  /** How far its files have gone up, 0 to 1. */
+  progress?: number
   /** What to send again on a retry. */
   body: Record<string, unknown>
   /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */
@@ -166,5 +168,10 @@ export function useChat(thread: string) {
     [q, thread],
   )
 
-  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, refresh: poll }
+  /** Changes a message as shown here at once (a star), ahead of the poll. */
+  const patch = useCallback((id: string, change: Partial<ChatItem>) => setItems((all) => all.map((x) => (x.id === id ? { ...x, ...change } : x))), [])
+  /** Takes messages out of what is shown (deleted from this person's Chat). */
+  const remove = useCallback((ids: string[]) => setItems((all) => all.filter((x) => !ids.includes(x.id))), [])
+
+  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, patch, remove, refresh: poll }
 }

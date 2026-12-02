@@ -107,7 +107,7 @@ function bodyOf(e: Inbound): string | null {
     case 'text': return e.text
     case 'reaction': return e.emoji
     case 'voice_note': return '[voice note]'
-    case 'location': return `[location ${e.lat},${e.lon}]`
+    case 'location': return `[location ${e.lat},${e.lon}]${e.label || e.address ? ` ${[e.label, e.address].filter(Boolean).join(', ')}` : ''}`
     default: return null
   }
 }
@@ -278,7 +278,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     meta: {
       ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
-      ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+      ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : {}),
+      ...(e.forwarded ? { forwarded: true } : {}),
       // What a reaction was put on, so the chat can show it on that message.
       ...(e.kind === 'reaction' ? { target: e.target } : {}),
       ...(e.profileName ? { profileName: e.profileName } : {}),
@@ -328,7 +329,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
     ...((await acked) ? { ack } : {}),
     ...(e.kind === 'voice_note' ? { audio: e.audio, ...(transcript ? { transcript } : {}) } : {}),
-    ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon } : {}),
+    ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : {}),
+      ...(e.forwarded ? { forwarded: true } : {}),
     ...(e.kind === 'reaction' ? { target: e.target } : {}),
   }, { at: new Date(Date.now() + debounceMs()) })
   return { userId: user.id, action: 'woke' }

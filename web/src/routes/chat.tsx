@@ -3,17 +3,29 @@
 // menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
 // above the phone's keyboard.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { listBeneath, useBackClose } from '@/lib/back'
+import { longPress } from '@/lib/gesture'
 import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
-import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
+import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
+import { SendMedia } from '@/components/chat/send-media'
+import { ForwardPicker } from '@/components/chat/forward'
+import { StarredPanel } from '@/components/chat/starred'
+import { Sheet } from '@/components/chat/sheet'
+import { LocationPicker, LocationView, type Place } from '@/components/chat/location'
+import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
-import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
+import { useBottomAnchor, useVisibleFrame, useFloatingDates } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
 import { tick } from '@/lib/haptics'
+import { playSound, readySounds } from '@/lib/sounds'
+import { traceKeyboard } from '@/lib/trace'
+import { useMe } from '@/components/shell'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
 import { PushAsk } from '@/components/chat/push-card'
@@ -25,14 +37,16 @@ import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
 
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
-export function upload(file: Blob, name: string, onProgress?: (f: number) => void): Promise<{ key: string; url: string }> {
+export function upload(file: Blob, name: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<{ key: string; url: string }> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest()
     x.open('POST', '/api/chat/upload')
     x.withCredentials = true
     x.setRequestHeader('content-type', file.type || 'application/octet-stream')
     x.setRequestHeader('x-file-name', encodeURIComponent(name))
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
+    x.upload.onprogress = (e) => onProgress?.(e.loaded)
+    signal?.addEventListener('abort', () => x.abort())
+    x.onabort = () => reject(new DOMException('Stopped', 'AbortError'))
     x.onload = () => {
       const data = (() => {
         try {
@@ -58,21 +72,72 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   const composer = useRef<{ focus(): void }>(null)
+  const qc = useQueryClient()
+  const router = useRouter()
+  const readSent = useRef<string | undefined>(undefined)
+  // Back to the list: over the entry under this chat when there is one (so the phone's own Back matches), else to it.
+  const goBack = () => (listBeneath() ? router.history.back() : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
+  useEffect(() => readySounds(), [])
+  // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
+  const admin = !!useMe().data?.admin
+  useEffect(() => (admin ? traceKeyboard() : undefined), [admin])
   const ios = look() === 'ios'
   // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
   // on it, without the room kept for the home indicator.
   const scroller = useRef<HTMLDivElement>(null)
   useBottomAnchor(scroller)
+  useFloatingDates(scroller)
   // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not.
   const born = useRef<Set<string> | undefined>(undefined)
   const tail = useRef<Set<string>>(new Set())
   const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id)
-  const [reply, setReply] = useState<ReplyTo>()
+  // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
+  const REPLY_KEY = `impulse:chat-reply:${thread}`
+  const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(`impulse:chat-reply:${thread}`) ?? 'null') ?? undefined
+    } catch {
+      return undefined
+    }
+  })
+  const setReply = (r: ReplyTo | undefined) => {
+    setReplyState(r)
+    try {
+      if (r) sessionStorage.setItem(REPLY_KEY, JSON.stringify(r))
+      else sessionStorage.removeItem(REPLY_KEY)
+    } catch {
+      /* kept for this visit only */
+    }
+  }
   const [action, setAction] = useState<MenuTarget>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
-  const [picked, setPicked] = useState<File[]>()
-  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
+  const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
+  // Sends that are still going up, so their ring's cross can stop them.
+  const going = useRef(new Map<string, AbortController>())
+  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
+  const [dropping, setDropping] = useState(false)
+  // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
+  const [forwarding, setForwarding] = useState<string>()
+  const [deleting, setDeleting] = useState<string>()
+  const star = (id: string, on: boolean) => {
+    chat.patch(id, { starred: on })
+    void api('/chat/star', { id, on })
+      .then(() => qc.invalidateQueries({ queryKey: ['starred'] }))
+      .catch(() => (chat.patch(id, { starred: !on }), toast('That did not save. Try again.', 'bad')))
+  }
+  const deleteNow = (id: string) => {
+    setDeleting(undefined)
+    setViewer(undefined)
+    void api('/chat/delete', { ids: [id] })
+      .then(() => (chat.remove([id]), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
+      .catch(() => toast('That did not delete. Try again.', 'bad'))
+  }
+  // The phone's Back closes whatever is open over the chat before it leaves the chat.
+  useBackClose(!!action, () => setAction(undefined))
+  useBackClose(!!viewer, () => setViewer(undefined))
+  useBackClose(!!picked, () => setPicked(undefined))
+  useBackClose(!!panel, () => setPanel(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
   const [flash, setFlash] = useState<string>()
@@ -138,7 +203,14 @@ export function Conversation({ thread }: { thread: string }) {
 
   useEffect(() => {
     if (!chat.loaded) return
+    const first = !born.current
     const seen = (born.current ??= new Set())
+    // WhatsApp's two small sounds in an open chat: one as a message of yours leaves, one as another arrives.
+    if (!first) {
+      const news = all.slice(-6).filter((i) => !seen.has(i.cid ?? i.id) && i.kind !== 'note' && i.kind !== 'call')
+      if (news.some((i) => i.from === 'me' && i.id.startsWith('p:'))) playSound('sent')
+      else if (news.some((i) => i.from !== 'me')) playSound('received')
+    }
     // Given a moment to play before they count as old.
     const t = window.setTimeout(() => all.forEach((i) => seen.add(i.cid ?? i.id)), born.current.size ? 400 : 0)
     return () => window.clearTimeout(t)
@@ -172,9 +244,31 @@ export function Conversation({ thread }: { thread: string }) {
     } catch {
       /* nothing to keep it in */
     }
-    // The badge on the icon is cleared once the chat has been looked at.
-    ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
-  }, [atBottom, all, thread])
+    // Read up to here, for everyone to agree on: the chat list's count and the number on the app's icon.
+    const newest = all.at(-1)!.id
+    if (readSent.current !== newest && !newest.startsWith('p:')) {
+      readSent.current = newest
+      void api('/chat/read', thread === 'impulse' ? {} : { thread })
+        .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+        .catch(() => (readSent.current = undefined))
+      ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
+    }
+  }, [atBottom, all, thread]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened from a search result or a starred message: go to that message, with the search open on what was typed.
+  const sought = useRef(false)
+  useEffect(() => {
+    if (!chat.loaded || sought.current) return
+    sought.current = true
+    try {
+      const f = JSON.parse(sessionStorage.getItem('impulse:find') ?? 'null') as { thread?: string; q?: string; id?: string } | null
+      if (!f || f.thread !== thread) return
+      sessionStorage.removeItem('impulse:find')
+      if (f.q) setFind(f.q)
+      if (f.id) window.setTimeout(() => jump(f.id!), 350)
+    } catch {
+      /* nothing to go to */
+    }
+  }, [chat.loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const jump = (id: string) => {
     const el = document.getElementById(`m-${id}`)
@@ -188,9 +282,18 @@ export function Conversation({ thread }: { thread: string }) {
     if (m) jump(m.id)
   }, [findAt, matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
+  // (so nothing unread is skipped), then to the newest message (Signal's rule).
   const toBottom = () => {
     const s = scroller.current
-    if (s) s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
+    if (!s) return
+    const line = firstUnread ? document.getElementById(`unread-${thread}`) : null
+    if (line) {
+      const box = s.getBoundingClientRect()
+      const at = line.getBoundingClientRect().top - box.top
+      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior: 'smooth' })
+    }
+    s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
     setNewCount(0)
   }
 
@@ -201,21 +304,47 @@ export function Conversation({ thread }: { thread: string }) {
     setAtBottom(true)
   }
 
-  /** Files go up first, shown at once with their own pictures; the message is sent once all are stored. */
-  const sendFiles = async (caption: string, files: File[], quote = reply) => {
+  /**
+   * Photos, videos and documents: each is made ready (a picture made smaller, with its size and a tiny preview),
+   * shown at once in the conversation with a ring that fills as it goes up, and the message is sent once all
+   * are stored. The ring's cross stops it; a failure can be tried again from the start.
+   */
+  const sendFiles = async (caption: string, files: File[], asDocument = false, quote = reply) => {
     setPicked(undefined)
+    setReply(undefined)
     const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
-    const local: ChatFile[] = files.map((f) => ({ url: URL.createObjectURL(f), mime: f.type || 'application/octet-stream', name: f.name, size: f.size }))
-    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, quote)) }
+    const ready: Prepared[] = await Promise.all(files.map((f) => (asDocument ? Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }) : /^image\//.test(f.type) ? prepareImage(f) : /^video\//.test(f.type) ? prepareVideo(f) : Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }))))
+    const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(x.seconds !== undefined ? { seconds: x.seconds } : {}), ...(asDocument ? { doc: true } : {}) })
+    const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n), ...(x.poster ? { poster: URL.createObjectURL(x.poster) } : {}) }))
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote)) }
     chat.hold(p)
-    setReply(undefined)
     setAtBottom(true)
+    const stop = new AbortController()
+    going.current.set(cid, stop)
+    const total = ready.reduce((n, x) => n + x.blob.size, 0) || 1
+    const done = ready.map(() => 0)
+    let shown = 0
     try {
-      const keys = await Promise.all(files.map(async (f) => ({ ...(await upload(f, f.name)), mime: f.type || 'application/octet-stream', name: f.name, size: f.size })))
-      const body = { id: cid, text: caption, files: keys.map(({ key, mime, name, size }) => ({ key, mime, name, size })), ...replyBody }
-      await chat.deliver({ ...p, body })
+      const keys = await Promise.all(
+        ready.map(async (x, n) => ({
+          ...(await upload(x.blob, x.name, (loaded) => {
+            done[n] = loaded
+            const now = Math.min(0.99, done.reduce((a, b) => a + b, 0) / total)
+            // The ring moves in steps worth drawing, not on every packet.
+            if (now - shown >= 0.02) chat.hold({ ...p, progress: (shown = now) })
+          }, stop.signal)),
+          ...describe(x, n),
+          // A video's first frame goes up beside it (small; not counted in the ring).
+          ...(x.poster ? { poster: (await upload(x.poster, 'poster.jpg', undefined, stop.signal).catch(() => undefined))?.key } : {}),
+        })),
+      )
+      going.current.delete(cid)
+      const body = { id: cid, text: caption, files: keys.map(({ url: _u, ...k }) => k), ...replyBody }
+      await chat.deliver({ ...p, progress: 1, body })
     } catch (e) {
+      going.current.delete(cid)
+      if (e instanceof DOMException && e.name === 'AbortError') return
       chat.hold({ ...p, failed: true, body: {} })
       toast(e instanceof Error ? e.message : "That didn't go through.", 'bad')
     }
@@ -225,35 +354,32 @@ export function Conversation({ thread }: { thread: string }) {
     const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
     const url = URL.createObjectURL(r.blob)
-    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
     try {
       const ext = r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'
       const up = await upload(r.blob, `voice-note.${ext}`)
-      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds) }, ...replyBody } })
+      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...replyBody } })
     } catch (e) {
       chat.hold({ ...p, failed: true })
       toast(e instanceof Error ? e.message : "That voice note didn't go through.", 'bad')
     }
   }
 
-  const sendLocation = () => {
-    if (!navigator.geolocation) return toast("This device can't share its location.", 'bad')
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const location = { lat: Number(pos.coords.latitude.toFixed(6)), lon: Number(pos.coords.longitude.toFixed(6)) }
-        chat.send({ kind: 'location', text: '', location, body: { location, ...replyBody } })
-        setReply(undefined)
-      },
-      () => toast('Allow location for Impulse to share where you are.', 'bad'),
-      { enableHighAccuracy: true, timeout: 15_000 },
-    )
+  // Location opens WhatsApp's send screen: the map, where you are, or a pin anywhere (components/chat/location.tsx).
+  const [locating, setLocating] = useState(false)
+  const [placeOf, setPlaceOf] = useState<ChatItem>()
+  const sendPlace = (place: Place) => {
+    setLocating(false)
+    chat.send({ kind: 'location', text: '', location: place, ...(reply ? { replyTo: reply } : {}), body: { location: place, ...replyBody } })
+    setReply(undefined)
+    setAtBottom(true)
   }
 
   const openMedia = (f: ChatFile) => {
-    const shown: Shown[] = all.flatMap((i) => (i.files ?? []).filter((x) => /^(image|video)\//.test(x.mime)).map((file) => ({ file, at: i.at, from: i.from })))
+    const shown: Shown[] = all.flatMap((i) => (i.files ?? []).filter((x) => !x.doc && /^(image|video)\//.test(x.mime)).map((file) => ({ file, at: i.at, from: i.from, ...(i.id.startsWith('p:') ? {} : { id: i.id }), ...(i.text ? { caption: i.text } : {}), ...(i.starred ? { starred: true } : {}) })))
     setViewer({ all: shown, start: Math.max(0, shown.findIndex((s) => s.file.url === f.url)) })
   }
 
@@ -285,46 +411,47 @@ export function Conversation({ thread }: { thread: string }) {
     setReply(quoteOf(i))
     composer.current?.focus()
   })
-  // Press and hold (or right-click) a message for its reactions and actions.
-  const hold = useRef<{ t: number; x: number; y: number } | undefined>(undefined)
-  const openMenu = (i: ChatItem, row: HTMLElement) => {
-    const el = row.querySelector<HTMLElement>('[data-bubble]')
-    if (!el) return
-    tick(15)
-    setAction({ item: i, el })
-  }
-  const letGo = () => {
-    if (hold.current) window.clearTimeout(hold.current.t)
-    hold.current = undefined
-  }
-  const gestures = (i: ChatItem) =>
-    actable(i)
-      ? {
-          'data-swipe': i.id,
-          onContextMenu: (e: React.MouseEvent<HTMLElement>) => (e.preventDefault(), letGo(), openMenu(i, e.currentTarget)),
-          onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-            if (e.pointerType === 'mouse') return
-            const row = e.currentTarget
-            letGo()
-            hold.current = { t: window.setTimeout(() => (hold.current = undefined, openMenu(i, row)), 420), x: e.clientX, y: e.clientY }
-          },
-          onPointerMove: (e: React.PointerEvent) => {
-            const h = hold.current
-            if (h && (Math.abs(e.clientX - h.x) > 8 || Math.abs(e.clientY - h.y) > 8)) letGo()
-          },
-          onPointerUp: letGo,
-          onPointerCancel: letGo,
-        }
-      : {}
+  // Press and hold (or right-click) a message for its reactions and actions. One set of handlers for the whole
+  // conversation, so a redraw in the middle of a hold cannot lose its timer; the lift is never a tap (lib/gesture.ts).
+  const press = useMemo(
+    () =>
+      longPress((row) => {
+        const i = allRef.current.find((x) => x.id === row.dataset.swipe)
+        const el = row.querySelector<HTMLElement>('[data-bubble]')
+        if (!i || !el) return
+        tick(15)
+        setAction({ item: i, el })
+      }, 420),
+    [],
+  )
+  const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
 
   return (
-    <div ref={frame} data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full">
+    <div
+      ref={frame}
+      data-look={ios ? 'ios' : 'android'}
+      className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full"
+      // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
+      onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDropping(false)
+        const files = [...e.dataTransfer.files].slice(0, 10)
+        if (files.length) setPicked({ files, document: !files.every((f) => /^(image|video)\//.test(f.type)) })
+      }}
+    >
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--wa-green)] bg-white/85 text-[17px] font-medium text-[var(--wa-green-dark)]">Drop files here to send them</div>
+      ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
-          <Link to="/chats" className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+          <button type="button" onClick={goBack} className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
-          </Link>
+          </button>
           <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-12 min-w-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left">
             <span className="size-10 shrink-0 overflow-hidden rounded-full bg-ink">
               {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
@@ -361,9 +488,9 @@ export function Conversation({ thread }: { thread: string }) {
           </>
         ) : (
           <>
-            <Link to="/chats" className="flex h-10 items-center rounded-full pl-1 hover:bg-black/5 sm:hidden" aria-label="Back to chats">
+            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-black/5 sm:hidden" aria-label="Back to chats">
               <ArrowLeft className="size-6" />
-            </Link>
+            </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
                 {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
@@ -406,9 +533,10 @@ export function Conversation({ thread }: { thread: string }) {
       <div
         ref={scroller}
         onScroll={onScroll}
-        // As in WhatsApp, the keyboard stays up when the conversation is tapped, and goes away on a drag downwards.
+        // The keyboard stays up when the conversation is tapped (Android and laptops), and goes away on a drag downwards.
         onMouseDown={(e) => {
-          if (keyboard && !(e.target as HTMLElement).closest('a, button, input, textarea, video, audio, [role=slider]')) e.preventDefault()
+          // Not on an iPhone: cancelling this there breaks taps (Telegram's own helper skips iOS for the same reason), so a tap on the conversation is left to iOS.
+          if (!ios && keyboard && !(e.target as HTMLElement).closest('a, button, input, textarea, video, audio, [role=slider]')) e.preventDefault()
         }}
         onTouchStart={(e) => (dragFrom.current = e.touches[0]?.clientY)}
         onTouchMove={(e) => {
@@ -434,7 +562,7 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div className={cn('sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
+            <div data-day className={cn('pointer-events-none sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
               <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
@@ -458,7 +586,10 @@ export function Conversation({ thread }: { thread: string }) {
                     onOpenMedia={openMedia}
                     onJump={jump}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
+                    progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
+                    onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
+                    onOpenLocation={setPlaceOf}
                     onShare={canShare ? shareItem : undefined}
                   />
                 </div>
@@ -467,7 +598,8 @@ export function Conversation({ thread }: { thread: string }) {
           </section>
         ))}
         {chat.busy ? (
-          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing">
+          // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
+          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'wa-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
             <div className="relative rounded-lg rounded-tl-none bg-[var(--wa-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
               <span className="flex gap-1">
                 {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}
@@ -491,8 +623,8 @@ export function Conversation({ thread }: { thread: string }) {
         draftKey={`impulse:draft:${thread}`}
         onCancelReply={() => setReply(undefined)}
         onSend={sendText}
-        onFiles={(files) => setPicked(files)}
-        onLocation={sendLocation}
+        onFiles={(files, document) => setPicked({ files, document })}
+        onLocation={() => setLocating(true)}
         onVoice={(r) => void sendVoice(r)}
         ios={ios}
         keyboard={keyboard}
@@ -507,14 +639,43 @@ export function Conversation({ thread }: { thread: string }) {
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
           onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
           onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
+          onForward={() => (setForwarding(action.item.id), setAction(undefined))}
+          onStar={(on) => (star(action.item.id, on), setAction(undefined))}
+          onDelete={() => (setDeleting(action.item.id), setAction(undefined))}
         />
       ) : null}
-      {picked ? <SendFiles files={picked} onClose={() => setPicked(undefined)} onSend={(c, f) => void sendFiles(c, f)} /> : null}
-      {viewer ? <Viewer all={viewer.all} start={viewer.start} names={names} onClose={() => setViewer(undefined)} /> : null}
+      {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}
+      {viewer ? (
+        <Viewer
+          all={viewer.all}
+          start={viewer.start}
+          names={names}
+          onClose={() => setViewer(undefined)}
+          onForward={(s) => s.id && setForwarding(s.id)}
+          onStar={(s, on) => s.id && (star(s.id, on), setViewer((v) => v && { ...v, all: v.all.map((x) => (x.id === s.id ? { ...x, starred: on } : x)) }))}
+          onDelete={(s) => s.id && setDeleting(s.id)}
+        />
+      ) : null}
+      {forwarding ? <ForwardPicker id={forwarding} onClose={() => setForwarding(undefined)} onSent={() => void chat.refresh()} /> : null}
+      {deleting ? (
+        <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5">
+            Delete for me
+          </button>
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+            Cancel
+          </button>
+        </Sheet>
+      ) : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
       {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'about' ? (
         <AboutPanel
+          thread={thread}
+          members={chat.info?.members}
+          onStarred={() => setPanel({ kind: 'starred' })}
+          onLeft={() => void navigate({ to: '/chats', replace: true })}
           title={title}
           isGroup={isGroup}
           subtitle={isGroup ? (chat.info?.members?.map((m) => m.name).join(', ') ?? '') : 'Your assistant'}
@@ -525,7 +686,10 @@ export function Conversation({ thread }: { thread: string }) {
           onMedia={() => setPanel({ kind: 'media' })}
         />
       ) : null}
+      {panel?.kind === 'starred' ? <StarredPanel onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
+      {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
+      {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}
       {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
       {find !== undefined && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">

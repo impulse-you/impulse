@@ -1,8 +1,16 @@
-// The bar at the bottom of the chat, as WhatsApp has it: emoji, the message field, the paperclip (document,
-// photos and videos, camera, location), the camera, and the round button that is a mic while the field is
-// empty and Send once something is written. A reply shows above it as a quoted strip.
+// The bar at the bottom of the chat, as WhatsApp has it: "+", the message field with emoji, the camera, and the
+// round button that is a mic while the field is empty and Send once something is written. A reply shows above
+// it as a quoted strip.
+//
+// "+" works as it does in WhatsApp on a phone: nothing covers the conversation. A panel (Photos, Camera,
+// Location, Document) rises under the bar where the keyboard would be, the conversation moves up with the bar
+// and stays in view, and "+" becomes a keyboard key that puts the keyboard back. A tap on the conversation,
+// a swipe down on the panel or the phone's Back puts it away. On a computer it is a small menu over the button.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
+import { useBackClose } from '@/lib/back'
+import { Sheet } from '@/components/chat/sheet'
+import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
@@ -12,12 +20,27 @@ const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 
 
 export interface ReplyTo { id: string; text: string; from: string }
 
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+let stepField: HTMLInputElement | undefined
+/** A field nobody sees, there only to be stepped onto and off again (16 px, so the phone does not zoom). */
+function capitalStep(): HTMLInputElement {
+  if (!stepField) {
+    stepField = document.createElement('input')
+    stepField.tabIndex = -1
+    stepField.setAttribute('aria-hidden', 'true')
+    stepField.style.cssText = 'position:fixed;z-index:-1;bottom:1rem;left:0;width:1px;font-size:16px;opacity:0;pointer-events:none'
+    document.body.appendChild(stepField)
+  }
+  return stepField
+}
+
 export function Composer(p: {
   reply?: ReplyTo
   names: (from: string) => string
   onCancelReply: () => void
   onSend: (text: string) => void
-  onFiles: (files: File[], camera?: boolean) => void
+  /** Files chosen to send. `document` is true when they came through Document: they go as they are, as files. */
+  onFiles: (files: File[], document?: boolean) => void
   onLocation: () => void
   onVoice: (r: Recording) => void
   draftKey: string
@@ -37,11 +60,14 @@ export function Composer(p: {
   })
   const [emoji, setEmoji] = useState(false)
   const [attach, setAttach] = useState(false)
+  // WhatsApp's "Choose document": from files, or a photo or video sent as it is.
+  const [choosingDoc, setChoosingDoc] = useState(false)
   const [recording, setRecording] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const docs = useRef<HTMLInputElement>(null)
   const media = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
+  const docMedia = useRef<HTMLInputElement>(null)
 
   // A draft survives leaving the chat, as in WhatsApp.
   useEffect(() => {
@@ -72,17 +98,56 @@ export function Composer(p: {
     p.onSend(t)
     setText('')
     setEmoji(false)
-    field.current?.focus()
+    // On an iPhone the keyboard decides on a capital when the cursor arrives in a field, and emptying the field
+    // does not ask it again: the next message would start in lower case. Stepping to a hidden field and straight
+    // back, inside this same tap, asks it again while the keyboard stays where it is.
+    if (isIos() && field.current && document.activeElement === field.current) {
+      // Emptied in the page now (React's own update comes after this tap), so the keyboard sees an empty field.
+      field.current.value = ''
+      capitalStep().focus({ preventScroll: true })
+    }
+    field.current?.focus({ preventScroll: true })
   }
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  // The attach panel: Back puts it away, as does a touch anywhere outside the bar, or a swipe down on it.
+  const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useBackClose(attach, () => setAttach(false))
+  useEffect(() => {
+    if (!attach) return
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setAttach(false)
+    document.addEventListener('pointerdown', away, true)
+    const undo = panel.current ? gesture(panel.current, { axis: 'y', edge: 0, onEnd: (d) => d.dy > 24 && setAttach(false) }) : undefined
+    return () => {
+      document.removeEventListener('pointerdown', away, true)
+      undo?.()
+    }
+  }, [attach])
+  /** "+" opens the panel in the keyboard's place; as a keyboard key it brings the keyboard back, inside the same tap. */
+  const toggleAttach = () => {
+    setEmoji(false)
+    if (attach) {
+      setAttach(false)
+      if (coarse) field.current?.focus({ preventScroll: true })
+    } else {
+      if (coarse) field.current?.blur()
+      setAttach(true)
+    }
+  }
+  const OPTIONS = [
+    { label: 'Photos', icon: ImageIcon, bg: 'bg-[#007bfc]', ink: 'text-[#007aff]', on: () => pick(media.current) },
+    { label: 'Camera', icon: Camera, bg: 'bg-[#4b5563]', ink: 'text-[#1c1c1e]', on: () => pick(camera.current) },
+    { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', ink: 'text-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
+    { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', ink: 'text-[#0a84ff]', on: () => (setAttach(false), coarse ? setChoosingDoc(true) : docs.current?.click()) },
+  ]
   const pick = (input: HTMLInputElement | null) => {
     setAttach(false)
     input?.click()
   }
-  const chosen = (e: React.ChangeEvent<HTMLInputElement>, cam?: boolean) => {
+  const chosen = (e: React.ChangeEvent<HTMLInputElement>, document?: boolean) => {
     const files = [...(e.target.files ?? [])]
     e.target.value = ''
-    if (files.length) p.onFiles(files, cam)
+    if (files.length) p.onFiles(files, document)
   }
 
   const messageField = (
@@ -91,7 +156,7 @@ export function Composer(p: {
     value={text}
     rows={1}
     onChange={(e) => setText(e.target.value)}
-    onFocus={() => coarse && setEmoji(false)}
+    onFocus={() => coarse && (setEmoji(false), setAttach(false))}
     onKeyDown={(e) => {
       // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
       if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
@@ -113,27 +178,24 @@ export function Composer(p: {
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
-    <div className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]', p.keyboard ? 'pb-1.5' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]')}>
-      <input ref={docs} type="file" multiple hidden onChange={chosen} aria-hidden tabIndex={-1} />
-      <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={chosen} aria-hidden tabIndex={-1} />
-      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
-      {attach ? (
-        <div className="absolute bottom-full left-2 mb-2 grid grid-cols-3 gap-4 rounded-2xl bg-white p-4 shadow-lg sm:left-12" role="menu" aria-label="Attach">
-          {[
-            { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', on: () => pick(docs.current) },
-            { label: 'Photos & videos', icon: ImageIcon, bg: 'bg-[#007bfc]', on: () => pick(media.current) },
-            { label: 'Camera', icon: Camera, bg: 'bg-[#ff2e74]', on: () => pick(camera.current) },
-            { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
-          ].map((a) => (
-            <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-20 flex-col items-center gap-1.5 text-xs text-ink-soft">
-              <span className={cn('flex size-13 items-center justify-center rounded-full text-white', a.bg)}>
-                <a.icon className="size-6" aria-hidden />
-              </span>
-              {a.label}
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
+      <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      {choosingDoc ? (
+        <Sheet title="Choose document" onClose={() => setChoosingDoc(false)}>
+          <p className="-mt-1 px-6 pb-3 text-center text-[13px] text-[#8e8e93]">Send original files up to 64 MB in size.</p>
+          <div className="mx-4 mb-2 divide-y divide-[#e5e5ea] overflow-hidden rounded-xl bg-[#f2f2f7]">
+            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
+              <FileText className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose from files
             </button>
-          ))}
-        </div>
+            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
+              <ImageIcon className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose photo or video
+            </button>
+          </div>
+        </Sheet>
       ) : null}
+      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
         <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
@@ -152,8 +214,8 @@ export function Composer(p: {
         <div className="flex items-end gap-1.5">
           {recording ? null : (
             <>
-              <button type="button" onClick={() => (setAttach((a) => !a), setEmoji(false))} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label="Attach" aria-expanded={attach}>
-                <Plus className="size-7" strokeWidth={1.75} />
+              <button type="button" onClick={toggleAttach} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                {attach && coarse ? <Keyboard className="size-6" strokeWidth={1.75} /> : <Plus className={cn('size-7 transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.75} />}
               </button>
               <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-black/10 bg-white">
                 {messageField}
@@ -190,7 +252,7 @@ export function Composer(p: {
                 value={text}
                 rows={1}
                 onChange={(e) => setText(e.target.value)}
-                onFocus={() => coarse && setEmoji(false)}
+                onFocus={() => coarse && (setEmoji(false), setAttach(false))}
                 onKeyDown={(e) => {
                   // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
                   if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
@@ -209,8 +271,8 @@ export function Composer(p: {
                 aria-label="Message"
                 className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-3 text-[16px] leading-6 outline-none placeholder:text-[var(--wa-meta)] sm:text-[15px]"
               />
-              <button type="button" onClick={() => (setAttach((a) => !a), setEmoji(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Attach" aria-expanded={attach}>
-                <Paperclip className="size-[22px] -rotate-45" />
+              <button type="button" onClick={toggleAttach} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                {attach && coarse ? <Keyboard className="size-6" /> : <Paperclip className="size-[22px] -rotate-45" />}
               </button>
               {text.trim() ? null : (
                 <button type="button" onClick={() => pick(camera.current)} className="-ml-2 flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Camera">
@@ -250,6 +312,49 @@ export function Composer(p: {
           ))}
         </div>
       ) : null}
+      {coarse ? (
+        <>
+          {/* The panel takes the keyboard's place: it grows under the bar, and the conversation moves up with it. */}
+          <div className={cn('-mx-2 grid transition-[grid-template-rows] duration-[280ms] ease-[cubic-bezier(0.33,1,0.68,1)]', attach ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')} aria-hidden={!attach} inert={!attach}>
+            <div className="min-h-0 overflow-hidden">
+              <div ref={panel} role="menu" aria-label="Attach" className={cn('mt-1.5 touch-none rounded-t-[26px] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2', p.ios ? 'bg-[#ebecee]' : 'bg-white shadow-[0_-1px_0_rgb(0_0_0/0.06)]')}>
+                <div className="mx-auto mb-3 h-[5px] w-9 rounded-full bg-black/20" aria-hidden />
+                <div className="grid grid-cols-4 gap-y-4">
+                  {OPTIONS.map((a) => (
+                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[12px] text-[#111b21] active:opacity-60">
+                      {p.ios ? (
+                        <span className={cn('flex size-[54px] items-center justify-center rounded-[16px] bg-white shadow-[0_0.5px_1px_rgb(0_0_0/0.08)]', a.ink)}>
+                          <a.icon className="size-[27px]" strokeWidth={1.9} aria-hidden />
+                        </span>
+                      ) : (
+                        <span className={cn('flex size-14 items-center justify-center rounded-full text-white', a.bg)}>
+                          <a.icon className="size-6" aria-hidden />
+                        </span>
+                      )}
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+          {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard ? 'h-1.5' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+        </>
+      ) : (
+        <>
+          {attach ? (
+            <div role="menu" aria-label="Attach" className="absolute bottom-full left-2 mb-2 w-56 overflow-hidden rounded-2xl bg-white py-1.5 shadow-xl ring-1 ring-black/5" style={{ animation: 'wa-grow 160ms ease-out both', transformOrigin: 'bottom left' }}>
+              {OPTIONS.filter((a) => a.label !== 'Camera').map((a) => (
+                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] hover:bg-black/5">
+                  <a.icon className={cn('size-5', a.ink)} aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="h-2" />
+        </>
+      )}
     </div>
   )
 }

@@ -1,7 +1,23 @@
 // Chat in the Impulse app (issue #172): the pure parts of the screen, kept free of React and of the '@/'
 // alias so node tests can import them as they do lib/install.ts.
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number }
+export interface ChatFile {
+  url: string
+  mime: string
+  name?: string
+  size?: number
+  /** A picture's or video's size in pixels and a tiny blurred preview, so its bubble has its shape at once. */
+  w?: number
+  h?: number
+  thumb?: string
+  /** Sent through Document: shown as a file, even when it is a picture. */
+  doc?: boolean
+  /** A voice note's shape (bars, 0 to 100) and length in seconds, when it was recorded in the app. */
+  waveform?: number[]
+  seconds?: number
+  /** A video's first frame, as a picture. */
+  poster?: string
+}
 /** One thing in the conversation, as GET /api/chat returns it (src/web/chat.ts on the server). */
 export interface ChatItem {
   id: string
@@ -16,7 +32,10 @@ export interface ChatItem {
   text: string
   files?: ChatFile[]
   audio?: ChatFile
-  location?: { lat: number; lon: number }
+  location?: { lat: number; lon: number; label?: string; address?: string }
+  /** This person starred it; it was passed on from another chat. */
+  starred?: boolean
+  forwarded?: boolean
   reply?: { id: string; text: string; from: string }
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }

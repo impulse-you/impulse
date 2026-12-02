@@ -32,6 +32,8 @@ interface InboundBase {
   threadId: string
   /** Set when the thread is a group chat. */
   groupId?: string
+  /** Passed on from another chat in the Impulse app (its Forward). */
+  forwarded?: boolean
   at: Date
 }
 
@@ -39,7 +41,8 @@ export type Inbound =
   | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[] })
   | (InboundBase & { kind: 'reaction'; emoji: string; target: string })
   | (InboundBase & { kind: 'voice_note'; audio: Attachment; replyTo?: string })
-  | (InboundBase & { kind: 'location'; lat: number; lon: number })
+  /** A place, with its name and address when the person picked it on a map (the Impulse app). */
+  | (InboundBase & { kind: 'location'; lat: number; lon: number; label?: string; address?: string })
   | (InboundBase & { kind: 'member_joined'; member: string })
   /** WhatsApp: the user changed number, so their BSUID changed too. */
   | (InboundBase & { kind: 'identity_changed'; previousBsuid?: string; newFrom?: string })

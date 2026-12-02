@@ -1,0 +1,125 @@
+// Back, as a phone means it (issue #197). In WhatsApp the Back button (Android) and the swipe from the left
+// edge (iPhone) first close whatever is open on top of the chat (a menu, the photo viewer, a sheet) and only
+// then leave the chat. A web app gets that by making each of those an entry in the browser's history: Back
+// pops the entry, and the thing closes.
+//
+// Also here: which way the screen should move between the chat list and a chat, for the slide between them.
+import { useEffect, useRef } from 'react'
+import { useRouter } from '@tanstack/react-router'
+
+interface Entry { close: () => void; popped: boolean; pushed: boolean; cancelled: boolean }
+/** What is open over the chat, the newest last: Back closes the last one. */
+const stack: Entry[] = []
+/** Back steps we took ourselves (to tidy away the entry of something closed another way): not the person's. */
+let ours = 0
+const waiting: Array<() => void> = []
+let listening = false
+function onPop() {
+  if (ours > 0) {
+    ours--
+    return void waiting.shift()?.()
+  }
+  const top = stack.pop()
+  if (top) {
+    top.popped = true
+    top.close()
+  }
+}
+/**
+ * History steps happen one after another, never together. A browser works out a step back from where it was
+ * asked, not from where it is by the time it acts: one thing closing (a step back) while another opens (a new
+ * entry) in the same moment would leave the new one without an entry of its own, and its close would then
+ * step out of the chat.
+ */
+let queue: Promise<void> = Promise.resolve()
+const stepBack = (back: () => void) =>
+  (queue = queue.then(
+    () =>
+      new Promise<void>((done) => {
+        let over = false
+        const fin = () => {
+          if (over) return
+          over = true
+          done()
+        }
+        ours++
+        waiting.push(fin)
+        back()
+        // Should the browser never report the step, nothing waits for ever and no later Back is swallowed.
+        window.setTimeout(() => {
+          if (over) return
+          ours = Math.max(0, ours - 1)
+          const at = waiting.indexOf(fin)
+          if (at >= 0) waiting.splice(at, 1)
+          fin()
+        }, 500)
+      }),
+  ))
+
+/**
+ * While `open`, Back closes it (calls `onClose`) and goes no further. Closing it any other way takes its
+ * entry back out of the history, so Back never has to be pressed twice. Several can be open at once (a sheet
+ * over a screen over the chat): Back closes the newest, and one closing never closes another.
+ */
+export function useBackClose(open: boolean, onClose: () => void): void {
+  const router = useRouter()
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!open) return
+    if (!listening) {
+      listening = true
+      window.addEventListener('popstate', onPop)
+    }
+    const entry: Entry = { close: () => close.current(), popped: false, pushed: false, cancelled: false }
+    stack.push(entry)
+    queue = queue.then(() => {
+      if (entry.cancelled) return
+      const here = router.history.location
+      router.history.push(here.href, { ...here.state, overlay: true } as never)
+      entry.pushed = true
+    })
+    return () => {
+      const at = stack.indexOf(entry)
+      if (at >= 0) stack.splice(at, 1)
+      if (entry.popped) return
+      // Closed before its entry was even made: there is nothing to take back.
+      if (!entry.pushed) return void (entry.cancelled = true)
+      stepBack(() => router.history.back())
+    }
+  }, [open, router])
+}
+
+const chatPath = (p: string) => /^\/chat(\/|$)/.test(p)
+
+let edgeTouchAt = 0
+/** Notes touches that start at the screen's left edge: iOS's own swipe back, which animates the screen itself. */
+export function watchEdgeSwipes(): void {
+  window.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]
+    if (t && t.clientX < 30) edgeTouchAt = Date.now()
+  }, { passive: true })
+}
+
+/**
+ * How the screen should move for a change of page: a chat slides in over the list and back out. Anything else
+ * changes at once. When iOS has just moved the screen itself for an edge swipe, ours is skipped: it would
+ * play a second time.
+ */
+export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: { pathname: string }; pathChanged: boolean }): string[] | false {
+  const from = i.fromLocation?.pathname
+  const to = i.toLocation.pathname
+  if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia('(max-width: 639px)').matches) return false
+  if (Date.now() - edgeTouchAt < 900) return false
+  if (from === '/chats' && chatPath(to)) return ['chat-in']
+  if (chatPath(from) && to === '/chats') return ['chat-out']
+  return false
+}
+
+let beneath = false
+/** Whether the chat list is the entry under the chat that is open: then Back is simply "go back". */
+export const listBeneath = () => beneath
+export function noteNav(from: string | undefined, to: string): void {
+  if (chatPath(to)) beneath = from === '/chats' ? true : from && chatPath(from) ? beneath : false
+  else beneath = false
+}

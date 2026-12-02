@@ -89,3 +89,44 @@ export function useBottomAnchor(scroller: RefObject<HTMLElement | null>): void {
     }
   }, [scroller])
 }
+
+/**
+ * The date over the conversation, as WhatsApp shows it: a day's label that has left its own place and is
+ * floating at the top is seen only while the conversation is being scrolled, and fades a second after it stops.
+ * A label still in its own place, between two days, is always seen. (The fade is in styles.css.)
+ */
+export function useFloatingDates(scroller: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const s = scroller.current
+    if (!s) return
+    let frame = 0
+    let idle = 0
+    const mark = () => {
+      frame = 0
+      const top = s.getBoundingClientRect().top
+      for (const label of s.querySelectorAll<HTMLElement>('[data-day]')) {
+        const section = label.parentElement
+        if (!section) continue
+        // Floating once its day's own beginning has gone above the top of what is shown.
+        label.toggleAttribute('data-floating', section.getBoundingClientRect().top < top - 4)
+      }
+    }
+    const onScroll = () => {
+      s.setAttribute('data-scrolling', '')
+      window.clearTimeout(idle)
+      idle = window.setTimeout(() => s.removeAttribute('data-scrolling'), 1000)
+      if (!frame) frame = requestAnimationFrame(mark)
+    }
+    mark()
+    // Days arrive after the first draw, and more as older messages load.
+    const seen = new MutationObserver(() => !frame && (frame = requestAnimationFrame(mark)))
+    seen.observe(s, { childList: true, subtree: true })
+    s.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      s.removeEventListener('scroll', onScroll)
+      seen.disconnect()
+      window.clearTimeout(idle)
+      cancelAnimationFrame(frame)
+    }
+  }, [scroller])
+}

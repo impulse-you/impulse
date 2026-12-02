@@ -51,11 +51,16 @@ export class AppChannel implements Channel {
       const { notify } = await import('../../web/push.ts')
       const { groupAudience } = await import('../../groups/app.ts')
       const group = threadId.startsWith('g_')
-      const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat' }]
+      const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat', thread: 'impulse' }]
       for (const p of people) {
         // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
         if (await appOpen(p.userId)) continue
-        await notify(p.userId, { title: p.title, body: group ? `Impulse: ${text}` : text, tag: threadId, url: p.url }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
+        // A muted chat stays quiet; its messages still count on its row in the list.
+        const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
+        if (await isMuted(p.userId, p.thread)) continue
+        // The number on the icon: everything unread, this message included (it is stored just after this).
+        const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
+        await notify(p.userId, { title: p.title, body: group ? `Impulse: ${text}` : text, tag: threadId, url: p.url, badge }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
       }
     }
     return { messageId }

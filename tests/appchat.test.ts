@@ -22,6 +22,12 @@ import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
 import { bigEmoji, callLabel, linkify, merge, placeAll, styled, type ChatItem } from '../web/src/lib/chat.ts'
 import { canChat } from '../web/src/lib/install.ts'
 import { ARM, follow } from '../web/src/lib/swipe.ts'
+import { atEdge, axisOf, rubber } from '../web/src/lib/gesture.ts'
+import { fit } from '../web/src/lib/image.ts'
+import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
+import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
+import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
+import { PLACES_PER_DAY } from '../src/web/chat.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -259,7 +265,19 @@ test('a file can be sent only once the person is known, only from their own fold
   const other = await person('+12025550833')
   const theirs = await api('/api/chat/send', cookie, { id: uuid(), text: 'look', files: [{ key: `inbound/${other.u.id}/${uuid()}.png`, mime: 'image/png' }] })
   assert.equal(theirs.status, 400, "a key in someone else's folder is refused")
-  const big = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { cookie, 'content-type': 'video/mp4', 'content-length': String(30 * 1024 * 1024) }, body: new Uint8Array(30 * 1024 * 1024) }).catch(() => undefined)
+  // A video keeps its length and its first frame, a picture beside it in the person's own folder only.
+  const video = { key: `inbound/${'U'}/${uuid()}.mp4`, mime: 'video/mp4', w: 1080, h: 1920, seconds: 12.4 }
+  const mine = await person('+12025550834')
+  const own = (k: string) => k.replace('/U/', `/${mine.u.id}/`)
+  const sent = await api('/api/chat/send', mine.cookie, { id: uuid(), text: 'clip', files: [{ ...video, key: own(video.key), poster: own(`inbound/U/${uuid()}.jpg`) }] })
+  assert.equal(sent.status, 200)
+  const clip = ((await api('/api/chat', mine.cookie)).data.items as ChatItem[]).find((i) => i.text === 'clip')!.files![0]!
+  assert.equal(clip.seconds, 12)
+  assert.match(String(clip.poster), /\/m\/inbound\//)
+  await api('/api/chat/send', mine.cookie, { id: uuid(), text: 'clip2', files: [{ ...video, key: own(video.key), poster: `inbound/${other.u.id}/${uuid()}.jpg` }] })
+  const clip2 = ((await api('/api/chat', mine.cookie)).data.items as ChatItem[]).find((i) => i.text === 'clip2')!.files![0]!
+  assert.equal(clip2.poster, undefined, "a picture from someone else's folder is not taken")
+  const big = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { cookie, 'content-type': 'video/mp4', 'content-length': String(66 * 1024 * 1024) }, body: new Uint8Array(66 * 1024 * 1024) }).catch(() => undefined)
   assert.ok(!big || big.status === 413, 'over the ceiling is refused')
 })
 
@@ -308,6 +326,88 @@ test('a shared location is stored and shown', opts, async () => {
   assert.deepEqual(items.find((i) => i.kind === 'location')!.location, { lat: 51.5, lon: -0.12 })
 })
 
+// ---- How a person keeps their chats and messages (issue #197) ------------------------------------------------
+
+test('unread counts only what alerts in the app, a muted chat stays quiet, and reading clears it', opts, async () => {
+  const { u, cookie } = await person()
+  await identities.upsert(u.id, 'whatsapp', u.phone)
+  await identities.upsert(u.id, 'app', u.id)
+  await q(`UPDATE users SET channel_choice = 'app', last_user_msg_at = now() WHERE id = $1`, [u.id])
+  const list = async () => (await api('/api/chats', cookie)).data.chats[0]
+  // What was said before they ever opened Chat is not news.
+  await row({ userId: u.id, channel: 'app', direction: 'out', body: 'old news', minutesAgo: 30 })
+  assert.equal((await list()).unread, 0)
+  assert.equal((await api('/api/chat/read', cookie, {})).status, 200)
+  await subscribe(cookie)
+  const me = async () => (await users.byId(u.id))!
+  await sendToUser(await me(), { kind: 'text', text: 'Your table is booked' }, { origin: 'task' })
+  await sendToUser(await me(), { kind: 'text', text: 'Sent on WhatsApp' }, { origin: 'reply', channel: 'whatsapp' })
+  const c = await list()
+  assert.equal(c.unread, 1, 'the WhatsApp message alerted there and does not count')
+  assert.equal(c.last.text, 'Sent on WhatsApp')
+  assert.equal(pushed.at(-1)!.body.badge, 1, 'the icon carries the number unread')
+  // Muted: no notification, but still counted on its row.
+  await api('/api/chat/state', cookie, { mute: true })
+  const before = pushed.length
+  await sendToUser(await me(), { kind: 'text', text: 'Quietly' }, { origin: 'task', channel: 'app' })
+  assert.equal(pushed.length, before, 'a muted chat does not notify')
+  assert.equal((await list()).unread, 2)
+  assert.equal((await list()).muted, true)
+  await api('/api/chat/read', cookie, {})
+  assert.equal((await list()).unread, 0)
+  await api('/api/chat/state', cookie, { unread: true })
+  assert.equal((await list()).unread, 1, 'marked unread shows as one')
+  await api('/api/chat/state', cookie, { pin: true, archive: true })
+  const kept = await list()
+  assert.deepEqual([kept.pinned, kept.archived], [true, true])
+  assert.equal((await api('/api/chat/state', cookie, {})).status, 400)
+})
+
+test('a star and a delete are one person’s own, and a forward arrives as their message in the other chat', opts, async () => {
+  const a = await person('+12025550861', 'Asha Rao')
+  const b = await person('+12025550862', 'Ben Cole')
+  const g = await api('/api/chat/groups', a.cookie, { name: 'Trip' })
+  await api('/api/chat/join', b.cookie, { code: String(g.data.invite).split('/').pop() })
+  await api('/api/chat/send', a.cookie, { id: uuid(), text: 'Hotel is booked', thread: g.data.id })
+  const see = async (cookie: string) => ((await api(`/api/chat?thread=${g.data.id}`, cookie)).data.items as Array<ChatItem & { starred?: boolean }>).find((i) => i.text === 'Hotel is booked')
+  const id = (await see(a.cookie))!.id
+  assert.equal((await api('/api/chat/star', b.cookie, { id })).status, 200)
+  assert.equal((await see(b.cookie))!.starred, true)
+  assert.equal((await see(a.cookie))!.starred, undefined, "one member's star is not another's")
+  const starred = await api('/api/chat/starred', b.cookie)
+  assert.deepEqual(starred.data.items.map((i: { text: string; chat: string }) => [i.text, i.chat]), [['Hotel is booked', 'Trip']])
+  assert.equal((await api('/api/chat/delete', b.cookie, { ids: [id] })).status, 200)
+  assert.equal(await see(b.cookie), undefined, 'deleted from his own view')
+  assert.ok(await see(a.cookie), 'and still there for her')
+  assert.equal((await api('/api/chat/starred', b.cookie)).data.items.length, 0)
+  // A stranger to the group can do none of it.
+  const c = await person('+12025550863', 'Cy Doe')
+  assert.equal((await api('/api/chat/star', c.cookie, { id })).status, 404)
+  assert.equal((await api('/api/chat/delete', c.cookie, { ids: [id] })).status, 404)
+  assert.equal((await api('/api/chat/forward', c.cookie, { id, to: ['impulse'] })).status, 404)
+  // Forward: from the group into her own chat with Impulse.
+  const f = await api('/api/chat/forward', a.cookie, { id, to: ['impulse'] })
+  assert.equal(f.data.sent, 1)
+  const mine = ((await api('/api/chat', a.cookie)).data.items as Array<ChatItem & { forwarded?: boolean }>).find((i) => i.text === 'Hotel is booked')!
+  assert.equal(mine.from, 'me')
+  assert.equal(mine.forwarded, true)
+  // And never into a group she is not in.
+  const other = await api('/api/chat/groups', c.cookie, { name: 'Private' })
+  assert.equal((await api('/api/chat/forward', a.cookie, { id, to: [other.data.id] })).status, 404)
+})
+
+test('a picked place travels with its name, and maps are served only as the chat draws them', opts, async () => {
+  const { cookie } = await person()
+  await api('/api/chat/send', cookie, { id: uuid(), location: { lat: 12.9716, lon: 77.6412, label: 'Smile Studio', address: '100 Feet Road, Indiranagar' } })
+  const item = ((await api('/api/chat', cookie)).data.items as ChatItem[]).find((i) => i.kind === 'location')!
+  assert.deepEqual(item.location, { lat: 12.9716, lon: 77.6412, label: 'Smile Studio', address: '100 Feet Road, Indiranagar' })
+  const [m] = await q<{ body: string }>(`SELECT body FROM messages WHERE kind = 'location'`)
+  assert.match(m!.body, /Smile Studio, 100 Feet Road/, 'Impulse reads the place by name too')
+  assert.equal((await api('/api/chats', cookie)).data.chats[0].last.kind, 'location')
+  assert.equal((await fetch(base + '/api/chat/tile/15/1/1')).status, 401, 'maps are for signed-in people')
+  for (const bad of ['/api/chat/tile/2/0/0', '/api/chat/tile/19/1/1', '/api/chat/tile/15/99999999/1', '/api/chat/tile/15/-1/1', '/api/chat/place?lat=120&lon=0', '/api/chat/place?lat=x&lon=1']) assert.ok([400, 404].includes((await fetch(base + bad, { headers: { cookie } })).status), bad)
+})
+
 // ---- Group chats in the app ---------------------------------------------------------------------------------
 
 test('a group is made, joined by its link, written in, and alerts the members who are not looking', opts, async () => {
@@ -337,6 +437,14 @@ test('a group is made, joined by its link, written in, and alerts the members wh
   assert.equal(job!.n, 1, "the group's Impulse is woken")
   const list = await api('/api/chats', b.cookie)
   assert.deepEqual(list.data.chats.map((x: { name: string }) => x.name), ['Impulse', 'Goa trip'])
+  // Leaving: gone from the leaver's list and closed to them; the others see it; someone outside cannot leave it.
+  assert.equal((await api('/api/chat/leave', c.cookie, { thread: g.data.id })).status, 404, 'a non-member has nothing to leave')
+  assert.equal((await api('/api/chat/leave', b.cookie, { thread: g.data.id })).status, 200)
+  assert.deepEqual((await api('/api/chats', b.cookie)).data.chats.map((x: { name: string }) => x.name), ['Impulse'])
+  assert.equal((await api(`/api/chat?thread=${g.data.id}`, b.cookie)).status, 404, 'closed to the one who left')
+  const after = await api(`/api/chat?thread=${g.data.id}`, a.cookie)
+  assert.ok((after.data.items as ChatItem[]).some((i) => i.kind === 'note' && /Ben left/.test(i.text)), 'the others see that they left')
+  assert.deepEqual(after.data.info.members.map((m: { name: string }) => m.name), ['Asha'])
 })
 
 // ---- Link cards ---------------------------------------------------------------------------------------------
@@ -434,4 +542,123 @@ test('the screen draws the conversation as a messenger does', () => {
   assert.ok(canChat({ done: false, platform: 'other' }))
   assert.ok(!canChat({ done: false, platform: 'ios' }))
   assert.ok(!canChat({ done: false, platform: 'android' }))
+})
+
+test('places around a point and a search near it come from the geocoder once, are kept, and fail quietly', opts, async () => {
+  const { createServer: serve } = await import('node:http')
+  const asked: string[] = []
+  let down = false
+  const photon = serve((req, res) => {
+    asked.push(req.url ?? '')
+    if (down) return void (res.writeHead(503), res.end())
+    res.writeHead(200, { 'content-type': 'application/json' })
+    const f = (name: string | undefined, lat: number, lon: number, p: Record<string, string> = {}) => ({ geometry: { coordinates: [lon, lat] }, properties: { ...(name ? { name } : {}), ...p } })
+    // Places set around whatever point was asked about, so "nearest first" holds wherever the test asks.
+    const qp = new URL(req.url ?? '/', 'http://x').searchParams
+    const la = Number(qp.get('lat')), lo = Number(qp.get('lon'))
+    res.end(JSON.stringify({ features: req.url?.startsWith('/reverse') ? [
+      f('100 Feet Road', la, lo, { osm_key: 'highway', osm_value: 'primary' }),
+      f('Far Cafe', la + 0.002, lo, { osm_key: 'amenity', osm_value: 'cafe', street: '12th Main', locality: 'Indiranagar' }),
+      f('Near Pharmacy', la + 0.0001, lo, { osm_key: 'amenity', osm_value: 'pharmacy', housenumber: '7', street: '100 Feet Road', locality: 'Indiranagar', city: 'Bengaluru' }),
+      f(undefined, la, lo + 0.0001, { osm_key: 'building' }),
+      f('near pharmacy', la + 0.0002, lo),
+    ] : [f('Indiranagar Metro Station', 12.9784, 77.6408, { osm_key: 'railway', osm_value: 'station', city: 'Bengaluru' })] }))
+  })
+  await new Promise<void>((r) => photon.listen(0, r))
+  process.env.PHOTON_URL = `http://127.0.0.1:${(photon.address() as AddressInfo).port}`
+  try {
+    const { cookie, u } = await person()
+    // A made-up point, so the kept answer is this test's own.
+    // Far enough apart from run to run that an answer kept by an earlier run is never this one's.
+    const lat = Number((-60 + Math.random() * 120).toFixed(3)), lon = Number((-170 + Math.random() * 340).toFixed(3))
+    assert.equal((await fetch(`${base}/api/chat/places?lat=${lat}&lon=${lon}`)).status, 401, 'signed-in people only')
+    for (const bad of ['lat=95&lon=1', 'lat=x&lon=1', 'lon=1']) assert.equal((await api(`/api/chat/places?${bad}`, cookie)).status, 400, bad)
+    const near = await api(`/api/chat/places?lat=${lat}&lon=${lon}`, cookie)
+    assert.deepEqual(near.data.places.map((p: { label: string }) => p.label), ['Near Pharmacy', 'Far Cafe'], 'named places only, no road alone, no repeats, nearest first')
+    assert.equal(near.data.places[0].address, '7 100 Feet Road, Indiranagar, Bengaluru')
+    assert.equal(near.data.places[0].kind, 'pharmacy')
+    assert.ok(near.data.places[1].metres > near.data.places[0].metres)
+    assert.equal(asked.length, 1)
+    assert.match(asked[0]!, /^\/reverse\?lat=/)
+    await api(`/api/chat/places?lat=${lat}&lon=${lon}`, cookie)
+    assert.equal(asked.length, 1, 'kept: asked once')
+    assert.deepEqual((await api(`/api/chat/places?lat=${lat}&lon=${lon}&q=me`, cookie)).data.places, [], 'a search needs three letters')
+    const found = await api(`/api/chat/places?lat=${lat}&lon=${lon}&q=metro%20${Date.now()}`, cookie)
+    assert.equal(found.data.places[0].label, 'Indiranagar Metro Station')
+    assert.match(asked.at(-1)!, /^\/api\/\?q=metro/)
+    // The service down: an empty list, not an error.
+    down = true
+    const quiet = await api(`/api/chat/places?lat=${lat + 0.01}&lon=${lon}`, cookie)
+    assert.equal(quiet.status, 200)
+    assert.deepEqual(quiet.data.places, [])
+    // Past the day's allowance for one person: nothing more is asked for them.
+    down = false
+    process.env.IMPULSE_LIMITS = '1'
+    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, PLACES_PER_DAY])
+    const before = asked.length
+    assert.deepEqual((await api(`/api/chat/places?lat=${lat + 0.02}&lon=${lon}`, cookie)).data.places, [])
+    assert.equal(asked.length, before)
+  } finally {
+    process.env.IMPULSE_LIMITS = '0'
+    delete process.env.PHOTON_URL
+    photon.close()
+  }
+})
+
+test('the arithmetic behind the map, the viewer, voice bars, pictures and touches', () => {
+  // Map: the world is one 256 px square at zoom 0, with 0,0 at its middle; the tiles for a box cover all of it.
+  assert.deepEqual(worldPoint(0, 0, 0), { x: 128, y: 128 })
+  const tiles = tilesFor(12.9716, 77.6412, 256, 144, 15)
+  assert.ok(tiles.length >= 1 && tiles.length <= 4)
+  assert.ok(tiles.every((t) => t.z === 15 && t.left <= 0 + 256 && t.top <= 144 && t.left > -256 && t.top > -256))
+  assert.ok(Math.min(...tiles.map((t) => t.left)) <= 0 && Math.max(...tiles.map((t) => t.left)) + 256 >= 256, 'no gap at either side')
+  // A hundredth of a degree north is about 1.1 km; the same point is no distance.
+  assert.ok(Math.abs(metres({ lat: 12.97, lon: 77.64 }, { lat: 12.98, lon: 77.64 }) - 1112) < 5)
+  assert.equal(metres({ lat: 1, lon: 2 }, { lat: 1, lon: 2 }), 0)
+  // "Open in": plain https links only, Apple Maps only on an iPhone.
+  const place = { lat: 12.9716, lon: 77.6412, label: 'Cafe & Co' }
+  assert.deepEqual(mapApps(place, true).map((a) => a.name), ['Apple Maps', 'Google Maps', 'Waze'])
+  assert.deepEqual(mapApps(place, false).map((a) => a.name), ['Google Maps', 'Waze'])
+  assert.ok(mapApps(place, true).every((a) => a.url.startsWith('https://') && a.url.includes('12.9716,77.6412')))
+  assert.ok(mapApps(place, true)[0]!.url.includes('q=Cafe%20%26%20Co'), 'the name is escaped')
+  // Viewer: zoom stays within 1 and 4 once the fingers lift, with give while they are down.
+  assert.equal(settle(0.4), 1)
+  assert.equal(settle(9), MAX_ZOOM)
+  assert.equal(loose(0.1), 0.5)
+  assert.equal(loose(100), MAX_ZOOM * 3)
+  // A picture no bigger than the screen cannot be moved; zoomed, only as far as its edges.
+  assert.deepEqual(clampPan({ x: 50, y: -50, z: 1 }, 300, 400, 390, 800), { x: 0, y: 0, z: 1 })
+  assert.deepEqual(clampPan({ x: 999, y: -999, z: 2 }, 390, 800, 390, 800), { x: 195, y: -400, z: 2 })
+  // Zooming about a point leaves that point where it is: a point 100 px right of centre, at double zoom.
+  const v = zoomAbout({ x: 0, y: 0, z: 1 }, 2, 295, 400, 195, 400)
+  assert.deepEqual(v, { x: -100, y: 0, z: 2 })
+  assert.deepEqual(zoomAbout({ x: 10, y: 20, z: 2 }, 2, 0, 0, 195, 400), { x: 10, y: 20, z: 2 }, 'no change of zoom, no move')
+  // Flying out of a thumbnail: starts at the thumbnail's centre, at the scale that fills it.
+  assert.deepEqual(fromThumb({ left: 0, top: 0, width: 100, height: 100 }, { left: 0, top: 200, width: 400, height: 200 }), { x: -150, y: -250, s: 0.5 })
+  // Voice: any number of samples becomes a fixed row of bars, the loudest full, none invisible; silence reads as none.
+  const bars = toBars(Array.from({ length: 333 }, (_, i) => (i === 200 ? 1 : 0.1)))
+  assert.equal(bars.length, BARS)
+  assert.equal(Math.max(...bars), 100)
+  assert.ok(Math.min(...bars) >= 8)
+  assert.deepEqual(toBars([]), [])
+  assert.equal(level(new Uint8Array([128, 128, 128])), 0)
+  assert.equal(level(new Uint8Array([128, 255, 0])), 1)
+  // Pictures: the long edge comes down to the limit and the shape is kept; a small one is left alone.
+  assert.deepEqual(fit(4000, 3000, 1600), { w: 1600, h: 1200 })
+  assert.deepEqual(fit(3000, 4000, 1600), { w: 1200, h: 1600 })
+  assert.deepEqual(fit(800, 600, 1600), { w: 800, h: 600 })
+  // Touches: nothing is decided inside the slop; then the clearer direction wins, and it stays decided.
+  assert.equal(axisOf(4, 3), undefined)
+  assert.equal(axisOf(30, 5), 'x')
+  assert.equal(axisOf(5, 30), 'y')
+  assert.equal(axisOf(22, 20), 'x')
+  assert.equal(axisOf(12, 11), undefined, 'not clear yet')
+  // A touch that starts at the very edge of the screen is the phone's own (its swipe back), never ours.
+  assert.ok(atEdge(10, 393))
+  assert.ok(atEdge(385, 393))
+  assert.ok(!atEdge(200, 393))
+  // Pulling past an end gives a third as much.
+  assert.equal(rubber(50, 0, 100), 50)
+  assert.equal(rubber(130, 0, 100), 110)
+  assert.equal(rubber(-30, 0, 100), -10)
 })

@@ -1,0 +1,63 @@
+// "Forward to…", as WhatsApp asks: the person's chats with a tick beside each chosen one, and Send. The
+// message arrives in each as their own, marked Forwarded.
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, SendHorizontal } from 'lucide-react'
+import { api } from '@/lib/api'
+import { Sheet } from '@/components/chat/sheet'
+import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/utils'
+
+interface Row { id: string; name: string; isGroup: boolean }
+
+export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: () => void; onSent?: () => void }) {
+  const q = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Row[] }>('/chats') })
+  const [to, setTo] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const rows = q.data?.chats ?? []
+  const send = async () => {
+    if (!to.length || busy) return
+    setBusy(true)
+    try {
+      await api('/chat/forward', { id, to })
+      toast(to.length === 1 ? 'Forwarded' : `Forwarded to ${to.length} chats`)
+      onSent?.()
+      onClose()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'That did not go. Try again.', 'bad')
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="Forward to" onClose={onClose}>
+      {rows.length ? (
+        <ul className="max-h-[55vh] overflow-y-auto">
+          {rows.map((c) => {
+            const on = to.includes(c.id)
+            return (
+              <li key={c.id}>
+                <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-black/5">
+                  <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-lg font-medium text-paper">
+                    {c.isGroup ? c.name.slice(0, 1).toUpperCase() : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[16px]">{c.name}</span>
+                  <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border-2', on ? 'border-[var(--wa-green)] bg-[var(--wa-green)] text-white' : 'border-[#c4cdd3]')}>{on ? <Check className="size-4" strokeWidth={3} aria-hidden /> : null}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="px-6 py-8 text-center text-[15px] text-[#667781]">{q.isLoading ? 'Loading…' : 'No chats yet.'}</p>
+      )}
+      {rows.length ? (
+        <div className="flex items-center gap-3 px-5 pb-1 pt-3">
+          <span className="min-w-0 flex-1 truncate text-[14px] text-[#667781]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
+          <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white disabled:opacity-40" aria-label="Forward">
+            <SendHorizontal className="size-5" />
+          </button>
+        </div>
+      ) : null}
+    </Sheet>
+  )
+}

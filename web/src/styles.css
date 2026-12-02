@@ -219,3 +219,29 @@ h1[tabindex="-1"]:focus { outline: none; }
   from { opacity: 0; transform: scale(0.6); }
   to { opacity: 1; transform: none; }
 }
+
+/*
+ * Between the chat list and a chat, as a phone's own apps move: the chat slides in from the right over the list,
+ * which shifts a little and dims; going back is the same in reverse (lib/back.ts names the direction). Any
+ * other change of page happens at once.
+ */
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+@keyframes wa-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
+@keyframes wa-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
+@keyframes wa-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
+@keyframes wa-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
+html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: wa-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: wa-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: wa-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
+html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: wa-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* A sheet rises from the bottom of the screen. */
+@keyframes wa-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+
+/* A day's label floating over the conversation is seen while scrolling and fades once it stops (lib/frame.ts).
+   Not quite 0 and 1: Safari jumps instead of fading between the exact ends. */
+.wa [data-day] { transition: opacity 300ms ease; }
+.wa [data-day][data-floating] { opacity: 0.00001; }
+.wa [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
+
+@keyframes wa-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }

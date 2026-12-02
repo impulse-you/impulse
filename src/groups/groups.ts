@@ -66,10 +66,10 @@ export async function handleGroupEvent(e: Inbound) {
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g!.id))
   } else if (e.from) await addMember(g!.id, e.from, e.channel)
   if (e.kind === 'text' || e.kind === 'voice_note' || e.kind === 'reaction' || e.kind === 'location') {
-    const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]` : '[voice note]'
+    const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]${e.label ? ` ${e.label}` : ''}` : '[voice note]'
     // Files and voice notes put in an app group are kept with the message, so the chat can show them.
-    const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon } : e.kind === 'reaction' ? { target: e.target } : {}
-    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
+    const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : e.kind === 'reaction' ? { target: e.target } : {}
+    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   await wakeGroup(g!.id)
