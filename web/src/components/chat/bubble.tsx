@@ -29,7 +29,7 @@ function Tail({ mine }: { mine: boolean }) {
 export function Ticks({ status }: { status: Status }) {
   if (status === 'sending') return <Clock className="size-3.5 text-[var(--wa-meta)]" aria-label="Sending" />
   if (status === 'failed') return <RotateCcw className="size-3.5 text-bad" aria-label="Not sent" />
-  return <CheckCheck className={cn('size-4', status === 'read' ? 'text-[var(--wa-blue)]' : 'text-[var(--wa-meta)]')} aria-label={status === 'read' ? 'Read' : 'Delivered'} />
+  return <CheckCheck className={cn('size-4', status === 'read' ? 'text-[var(--wa-blue)]' : 'text-[var(--wa-meta-out)]')} aria-label={status === 'read' ? 'Read' : 'Delivered'} />
 }
 
 /**
@@ -42,7 +42,7 @@ const Starred = createContext(false)
 function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
   const starred = useContext(Starred)
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2 text-[var(--wa-meta)]' : 'ml-auto pl-2 text-[var(--wa-meta)]')}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2' : 'ml-auto pl-2', over ? '' : status ? 'text-[var(--wa-meta-out)]' : 'text-[var(--wa-meta)]')}>
       {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
       {status ? <Ticks status={status} /> : null}
@@ -80,7 +80,7 @@ export function RichText({ text, find }: { text: string; find?: string }) {
           styled(p.text).map((s, j) => {
             const k = `${i}-${j}`
             const body = mark(s.text, k)
-            if (s.code) return <code key={k} className="rounded bg-black/5 px-1 font-mono text-[0.9em]">{body}</code>
+            if (s.code) return <code key={k} className="rounded bg-[var(--wa-press)] px-1 font-mono text-[0.9em]">{body}</code>
             if (s.b) return <strong key={k}>{body}</strong>
             if (s.i) return <em key={k}>{body}</em>
             if (s.s) return <s key={k}>{body}</s>
@@ -107,7 +107,7 @@ function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: 
           type="button"
           data-media={f.url}
           onClick={(e) => (e.stopPropagation(), onOpen(f))}
-          className={cn('relative block overflow-hidden bg-black/10 bg-cover bg-center', one ? 'w-full sm:w-72' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5] max-h-80' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
+          className={cn('relative block overflow-hidden bg-[var(--wa-press-strong)] bg-cover bg-center', one ? 'w-full sm:w-72' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5] max-h-80' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
           style={{ ...(one && ratio ? { aspectRatio: String(ratio) } : {}), ...(f.thumb ? { backgroundImage: `url(${f.thumb})` } : {}) }}
           aria-label={isVideo(f) ? 'Play video' : 'Open photo'}
         >
@@ -129,7 +129,7 @@ function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: 
         </button>
       ))}
       {/* While it goes up: the ring over the middle, with a cross to stop it. */}
-      {sending ? <span className="absolute inset-0 flex items-center justify-center bg-black/10">{sending}</span> : null}
+      {sending ? <span className="absolute inset-0 flex items-center justify-center bg-[var(--wa-press-strong)]">{sending}</span> : null}
       {meta}
     </div>
   )
@@ -143,7 +143,7 @@ export function Sending({ progress, onCancel, dark }: { progress?: number; onCan
   const p = Math.max(0.04, Math.min(1, progress ?? 0.04))
   const c = 2 * Math.PI * 18
   return (
-    <button type="button" onClick={(e) => (e.stopPropagation(), onCancel?.())} className={cn('relative flex size-11 shrink-0 items-center justify-center rounded-full', dark ? 'bg-black/45 text-white' : 'bg-black/10 text-[#54656f]')} aria-label="Cancel sending">
+    <button type="button" onClick={(e) => (e.stopPropagation(), onCancel?.())} className={cn('relative flex size-11 shrink-0 items-center justify-center rounded-full', dark ? 'bg-black/45 text-white' : 'bg-[var(--wa-press-strong)] text-[var(--wa-ink-soft)]')} aria-label="Cancel sending">
       <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90" aria-hidden>
         <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
         <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: 'stroke-dashoffset 200ms linear' }} />
@@ -157,9 +157,9 @@ export function Sending({ progress, onCancel, dark }: { progress?: number; onCan
 function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: ReactNode }) {
   const kind = fileType(f)
   return (
-    <a href={sending ? undefined : f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('flex min-w-56 items-center gap-3 rounded-[10px] p-2.5', mine ? 'bg-black/[0.07]' : 'bg-[#f5f6f6]')}>
+    <a href={sending ? undefined : f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('flex min-w-56 items-center gap-3 rounded-[10px] p-2.5', mine ? 'bg-black/[0.07]' : 'bg-[var(--wa-sheet)]')}>
       <span className="relative flex h-11 w-9 shrink-0 items-end justify-center rounded-[5px] pb-1 text-[9px] font-bold text-white" style={{ background: DOC_COLOUR[kind] ?? '#7b8a97' }}>
-        <span className="absolute right-0 top-0 size-2.5 rounded-bl-[4px] bg-white/45" aria-hidden />
+        <span className="absolute right-0 top-0 size-2.5 rounded-bl-[4px] bg-[var(--wa-surface)]/45" aria-hidden />
         {kind}
       </span>
       <span className="min-w-0 flex-1">
@@ -177,7 +177,7 @@ function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: React
 /** The card over a message with a link, as WhatsApp draws it: the picture at the left, the title, and the site. */
 function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
   return (
-    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 flex min-h-[5rem] overflow-hidden rounded-[10px]', mine ? 'bg-black/[0.07]' : 'bg-[#f5f6f6]')}>
+    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 flex min-h-[5rem] overflow-hidden rounded-[10px]', mine ? 'bg-black/[0.07]' : 'bg-[var(--wa-sheet)]')}>
       {p.image ? <img src={p.image} alt="" loading="lazy" className="w-20 shrink-0 self-stretch object-cover" /> : null}
       <span className="flex min-w-0 flex-1 flex-col justify-center px-2.5 py-2">
         <span className="line-clamp-3 block text-[14px] font-semibold leading-snug">{p.title}</span>
@@ -239,7 +239,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   return (
     <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start')}>
       <button type="button" onClick={() => onOpen?.(item)} className={cn('relative flex min-w-56 items-center gap-3 rounded-lg px-3 py-2 text-left shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]')}>
-        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[#fde8e8] text-[#ea0038]' : 'bg-black/5 text-[var(--wa-meta)]')}>
+        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[#ea0038]/15 text-[#ea0038]' : 'bg-[var(--wa-press)] text-[var(--wa-meta)]')}>
           {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
         </span>
         <span className="min-w-0 flex-1">
@@ -301,7 +301,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
         {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
-        {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-black/5 pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
+        {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--wa-line)] pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
         {row}
       </div>
     )
@@ -379,7 +379,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </button>
         ) : null}
         {reactions.length ? (
-          <span className={cn('absolute -bottom-[22px] z-[1] flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-white px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+          <span className={cn('absolute -bottom-[22px] z-[1] flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-[var(--wa-surface)] px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
             {reactions.map((r, i) => <span key={i}>{r.emoji}</span>)}
           </span>
         ) : null}

@@ -9,17 +9,21 @@ export function traceKeyboard(): () => void {
   let rows: Array<[number, string, number, number]> = []
   let timer: number | undefined
   let sent = 0
+  const post = (b: Record<string, unknown>) =>
+    void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b), keepalive: true }).catch(() => {})
+  // One line as soon as it starts, so a trace that never arrives can be told from one that never started.
+  post({ start: true, inner: window.innerHeight, screen: screen.height, vv: Math.round(vv.height), standalone: matchMedia('(display-mode: standalone)').matches })
   const flush = () => {
-    if (!rows.length || sent >= 6) return
+    if (!rows.length || sent >= 30) return
     sent++
-    const body = JSON.stringify({ inner: window.innerHeight, screen: screen.height, standalone: matchMedia('(display-mode: standalone)').matches, rows })
+    post({ inner: window.innerHeight, screen: screen.height, standalone: matchMedia('(display-mode: standalone)').matches, rows })
     rows = []
-    void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {})
   }
+  // Each opening or closing of the keyboard goes as soon as it has settled (most take under a second).
   const note = (what: string) => () => {
     if (rows.length < 240) rows.push([Math.round(performance.now() - t0), what, Math.round(vv.height), Math.round(vv.offsetTop)])
     window.clearTimeout(timer)
-    timer = window.setTimeout(flush, 1500)
+    timer = window.setTimeout(flush, 900)
   }
   const on: Array<[EventTarget, string, () => void]> = [
     [vv, 'resize', note('r')],

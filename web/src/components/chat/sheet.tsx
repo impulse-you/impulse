@@ -35,11 +35,11 @@ export function Sheet({ title, onClose, children, className }: { title?: string;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title ?? 'Options'}>
       <div className="absolute inset-0 bg-black/35" style={{ animation: 'wa-fade 200ms ease-out both' }} onClick={onClose} />
-      <div ref={panel} className={cn('relative w-full max-w-md rounded-t-[20px] bg-white pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[20px]', className)} style={{ animation: 'wa-sheet 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
+      <div ref={panel} className={cn('relative w-full max-w-md rounded-t-[20px] bg-[var(--wa-surface)] pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[20px]', className)} style={{ animation: 'wa-sheet 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
         <div className="flex justify-center pb-1 pt-2 sm:hidden" aria-hidden>
           <span className="h-1 w-9 rounded-full bg-black/15" />
         </div>
-        {title ? <h2 className="truncate px-5 pb-2 pt-1 text-center text-[15px] font-semibold text-[#111b21]">{title}</h2> : null}
+        {title ? <h2 className="truncate px-5 pb-2 pt-1 text-center text-[15px] font-semibold text-[var(--wa-ink)]">{title}</h2> : null}
         {children}
       </div>
     </div>

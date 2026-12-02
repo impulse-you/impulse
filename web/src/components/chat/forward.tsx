@@ -36,7 +36,7 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
             const on = to.includes(c.id)
             return (
               <li key={c.id}>
-                <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-black/5">
+                <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--wa-press)]">
                   <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-lg font-medium text-paper">
                     {c.isGroup ? c.name.slice(0, 1).toUpperCase() : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
                   </span>
@@ -48,11 +48,11 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
           })}
         </ul>
       ) : (
-        <p className="px-6 py-8 text-center text-[15px] text-[#667781]">{q.isLoading ? 'Loading…' : 'No chats yet.'}</p>
+        <p className="px-6 py-8 text-center text-[15px] text-[var(--wa-meta)]">{q.isLoading ? 'Loading…' : 'No chats yet.'}</p>
       )}
       {rows.length ? (
         <div className="flex items-center gap-3 px-5 pb-1 pt-3">
-          <span className="min-w-0 flex-1 truncate text-[14px] text-[#667781]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
+          <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--wa-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
           <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white disabled:opacity-40" aria-label="Forward">
             <SendHorizontal className="size-5" />
           </button>

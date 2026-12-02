@@ -100,7 +100,7 @@ export function ChatList({ active }: { active?: string }) {
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (
     <MenuRoot>
-      <MenuTrigger className={cn(round, ios ? 'bg-black/5 text-[#111b21]' : 'text-[#54656f] hover:bg-black/5')} aria-label="More options">
+      <MenuTrigger className={cn(round, ios ? 'bg-[var(--wa-press)] text-[var(--wa-ink)]' : 'text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)]')} aria-label="More options">
         {ios ? <Ellipsis className="size-5" /> : <EllipsisVertical className="size-[22px]" />}
       </MenuTrigger>
       <MenuContent>
@@ -111,14 +111,14 @@ export function ChatList({ active }: { active?: string }) {
     </MenuRoot>
   )
   return (
-    <div data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-white">
+    <div data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
         {archived ? (
           <div className="flex h-11 items-center gap-3">
             <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
               <ArrowLeft className="size-6" />
             </button>
-            <h1 className="text-[20px] font-semibold text-[#111b21]">Archived</h1>
+            <h1 className="text-[20px] font-semibold text-[var(--wa-ink)]">Archived</h1>
           </div>
         ) : ios ? (
           <>
@@ -128,13 +128,13 @@ export function ChatList({ active }: { active?: string }) {
                 <Plus className="size-5" strokeWidth={2.5} />
               </button>
             </div>
-            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[#111b21]">Chats</h1>
+            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[var(--wa-ink)]">Chats</h1>
           </>
         ) : (
           <div className="flex h-12 items-center justify-between">
-            <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[#111b21]">Chats</h1>
+            <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[var(--wa-ink)]">Chats</h1>
             <div className="flex items-center">
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[#54656f] hover:bg-black/5 sm:flex')} aria-label="New group">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)] sm:flex')} aria-label="New group">
                 <MessageSquarePlus className="size-[22px]" />
               </button>
               {menu}
@@ -143,9 +143,9 @@ export function ChatList({ active }: { active?: string }) {
         )}
         {archived ? null : (
           <>
-            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[#667781]', ios ? 'rounded-[10px] bg-[#eeeef0]' : 'rounded-full bg-[#f0f2f5]')}>
+            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[var(--wa-meta)]', ios ? 'rounded-[10px] bg-[var(--wa-search)]' : 'rounded-full bg-[var(--wa-sheet)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[#111b21] outline-none placeholder:text-[#667781]" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--wa-ink)] outline-none placeholder:text-[var(--wa-meta)]" />
               {q ? (
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[#8696a0] text-white">
                   <X className="size-3" strokeWidth={3} />
@@ -155,7 +155,7 @@ export function ChatList({ active }: { active?: string }) {
             {term || searching ? null : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups'] as const).map((f) => (
-                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[#d9fdd3] text-[#008069]' : 'bg-[#f0f2f5] text-[#54656f]')}>
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[var(--wa-chip-on)] text-[var(--wa-chip-on-ink)]' : 'bg-[var(--wa-chip)] text-[var(--wa-ink-soft)]')}>
                     {f}
                   </button>
                 ))}
@@ -168,12 +168,12 @@ export function ChatList({ active }: { active?: string }) {
       <MiniPlayer className="mt-1" />
       <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
         {!term && !archived && archivedCount ? (
-          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[#f0f2f5]">
-            <span className="flex w-[52px] justify-center text-[#54656f]">
+          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--wa-sheet)]">
+            <span className="flex w-[52px] justify-center text-[var(--wa-ink-soft)]">
               <Archive className="size-5" aria-hidden />
             </span>
-            <span className="flex-1 text-[16px] font-medium text-[#111b21]">Archived</span>
-            <span className="text-[13px] text-[#667781]">{archivedCount}</span>
+            <span className="flex-1 text-[16px] font-medium text-[var(--wa-ink)]">Archived</span>
+            <span className="text-[13px] text-[var(--wa-meta)]">{archivedCount}</span>
           </button>
         ) : null}
         <ul ref={rows} aria-label="Chats">
@@ -181,25 +181,25 @@ export function ChatList({ active }: { active?: string }) {
             <ChatListRow key={c.id} c={c} active={active === c.id} onAction={(a) => act(c, a)} onHold={() => setHeld(c)} />
           ))}
         </ul>
-        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[#667781]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--wa-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
-            <h2 className="bg-[#f6f6f6] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[#667781]">Messages</h2>
+            <h2 className="bg-[#f6f6f6] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--wa-meta)]">Messages</h2>
             {found.data?.items.length ? (
               found.data.items.map((f) => (
-                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[#e9edef] px-4 py-2.5 text-left active:bg-[#f0f2f5]">
+                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--wa-line)] px-4 py-2.5 text-left active:bg-[var(--wa-sheet)]">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-[16px] font-medium text-[#111b21]">{f.chat}</span>
-                    <span className="shrink-0 text-[12px] text-[#667781]">{dayLabel(f.at)}</span>
+                    <span className="truncate text-[16px] font-medium text-[var(--wa-ink)]">{f.chat}</span>
+                    <span className="shrink-0 text-[12px] text-[var(--wa-meta)]">{dayLabel(f.at)}</span>
                   </span>
-                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[#667781]">
+                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[var(--wa-meta)]">
                     {f.from === 'me' ? 'You: ' : ''}
                     <Marked text={f.text} find={term} />
                   </span>
                 </button>
               ))
             ) : (
-              <p className="px-4 py-6 text-center text-[15px] text-[#667781]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
+              <p className="px-4 py-6 text-center text-[15px] text-[var(--wa-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
             )}
           </div>
         ) : null}
@@ -215,8 +215,8 @@ export function ChatList({ active }: { active?: string }) {
           {[...actionsFor(held).right, ...actionsFor(held).left].map((a) => {
             const A = ACTION[a]
             return (
-              <button key={a} type="button" onClick={() => act(held, a)} className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-black/5">
-                <A.icon className="size-5 text-[#54656f]" aria-hidden /> {A.label === 'Unread' ? 'Mark as unread' : A.label === 'Read' ? 'Mark as read' : A.label}
+              <button key={a} type="button" onClick={() => act(held, a)} className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-[var(--wa-press)]">
+                <A.icon className="size-5 text-[var(--wa-ink-soft)]" aria-hidden /> {A.label === 'Unread' ? 'Mark as unread' : A.label === 'Read' ? 'Mark as read' : A.label}
               </button>
             )
           })}
@@ -228,7 +228,7 @@ export function ChatList({ active }: { active?: string }) {
                 setHeld(undefined)
                 setLeaving(g)
               }}
-              className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] text-[#ea0038] active:bg-black/5"
+              className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] text-[#ea0038] active:bg-[var(--wa-press)]"
             >
               <LogOut className="size-5" aria-hidden /> Exit group
             </button>
@@ -238,7 +238,7 @@ export function ChatList({ active }: { active?: string }) {
       {leaving ? (
         // The same question the info screen asks.
         <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
           <button
             type="button"
             onClick={() => {
@@ -248,11 +248,11 @@ export function ChatList({ active }: { active?: string }) {
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]"
           >
             Exit group
           </button>
-          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
             Cancel
           </button>
         </Sheet>
@@ -294,7 +294,7 @@ function Marked({ text, find }: { text: string; find: string }) {
     <>
       {from ? '…' : ''}
       {text.slice(from, at)}
-      <strong className="font-semibold text-[#111b21]">{text.slice(at, at + find.length)}</strong>
+      <strong className="font-semibold text-[var(--wa-ink)]">{text.slice(at, at + find.length)}</strong>
       {text.slice(at + find.length, at + find.length + 100)}
     </>
   )
@@ -304,7 +304,7 @@ function Marked({ text, find }: { text: string; find: string }) {
 export function ChatFrame({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0">
-      <aside className="hidden w-[22rem] shrink-0 border-r border-[#e9edef] sm:block lg:w-[26rem]">
+      <aside className="hidden w-[22rem] shrink-0 border-r border-[var(--wa-line)] sm:block lg:w-[26rem]">
         <ChatList active={active} />
       </aside>
       <div className="relative min-w-0 flex-1">{children}</div>

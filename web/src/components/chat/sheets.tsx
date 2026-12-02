@@ -24,7 +24,7 @@ export function SendFiles({ files, onSend, onClose }: { files: File[]; onSend: (
   return (
     <div role="dialog" aria-modal="true" aria-label="Send files" className="fixed inset-0 z-[60] flex flex-col bg-[#0b141a] text-white">
       <div className="flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,var(--status-clear))]">
-        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Cancel">
+        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--wa-surface)]/10" aria-label="Cancel">
           <X className="size-6" />
         </button>
         <span className="truncate text-sm text-white/80">{f.name}</span>
@@ -49,7 +49,7 @@ export function SendFiles({ files, onSend, onClose }: { files: File[]; onSend: (
         <div className="flex justify-center gap-2 overflow-x-auto px-3 pb-2">
           {list.map((x, n) => (
             <div key={n} className="relative shrink-0">
-              <button type="button" onClick={() => setAt(n)} className={cn('size-14 overflow-hidden rounded-md bg-white/10', n === at ? 'ring-2 ring-[var(--wa-green)]' : '')} aria-label={`Show ${x.name}`}>
+              <button type="button" onClick={() => setAt(n)} className={cn('size-14 overflow-hidden rounded-md bg-[var(--wa-surface)]/10', n === at ? 'ring-2 ring-[var(--wa-green)]' : '')} aria-label={`Show ${x.name}`}>
                 {/^image\//.test(x.type) ? <img src={urls[n]} alt="" className="size-full object-cover" /> : <FileText className="m-auto size-6" aria-hidden />}
               </button>
               <button type="button" onClick={() => (setList((l) => l.filter((_, k) => k !== n)), setAt(0))} className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-black text-white" aria-label={`Remove ${x.name}`}>
@@ -77,9 +77,9 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-[#f0f2f5] sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-line sm:shadow-xl">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-[var(--wa-sheet)] sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--wa-line)] sm:shadow-xl">
       <div className="flex items-center gap-4 bg-[var(--wa-head)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
-        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-black/5" aria-label="Back">
+        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Back">
           <ArrowLeft className="size-6" />
         </button>
         <h2 className="text-[17px] font-medium">{title}</h2>
@@ -94,7 +94,7 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
   const l = callLabel(c)
   return (
     <Panel title="Call info" onClose={onClose}>
-      <div className="m-3 rounded-xl bg-white p-4">
+      <div className="m-3 rounded-xl bg-[var(--wa-surface)] p-4">
         <div className="text-sm text-[var(--wa-meta)]">{dayLabel(item.at)}</div>
         <div className="mt-2 flex items-center justify-between">
           <div>
@@ -109,7 +109,7 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
         </div>
       </div>
       {c.transcript ? (
-        <div className="m-3 rounded-xl bg-white p-4">
+        <div className="m-3 rounded-xl bg-[var(--wa-surface)] p-4">
           <h3 className="mb-2 text-sm font-medium text-[var(--wa-green-dark)]">What was said</h3>
           <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed">{c.transcript}</p>
         </div>
@@ -121,10 +121,10 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
 export function MessageInfo({ item, read, onClose }: { item: ChatItem; read: boolean; onClose: () => void }) {
   return (
     <Panel title="Message info" onClose={onClose}>
-      <div className="m-3 rounded-xl bg-white p-4 text-[15px]">
+      <div className="m-3 rounded-xl bg-[var(--wa-surface)] p-4 text-[15px]">
         <p className="line-clamp-6 whitespace-pre-wrap">{item.text || (item.kind === 'voice' ? 'Voice note' : item.files?.length ? `${item.files.length} file${item.files.length > 1 ? 's' : ''}` : '')}</p>
       </div>
-      <div className="m-3 divide-y divide-line rounded-xl bg-white">
+      <div className="m-3 divide-y divide-[var(--wa-line)] rounded-xl bg-[var(--wa-surface)]">
         <div className="p-4">
           <div className="text-sm font-medium text-[var(--wa-blue)]">Read</div>
           <div className="text-sm text-[var(--wa-meta)]">{read ? 'Impulse has read it' : '—'}</div>
@@ -160,7 +160,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
         media.length ? (
           <div className="grid grid-cols-3 gap-0.5 p-0.5 sm:grid-cols-4">
             {media.map(({ f }) => (
-              <button key={f.url} type="button" onClick={() => onOpen(f)} className="aspect-square overflow-hidden bg-black/10" aria-label="Open">
+              <button key={f.url} type="button" onClick={() => onOpen(f)} className="aspect-square overflow-hidden bg-[var(--wa-press-strong)]" aria-label="Open">
                 {isVideo(f) ? <video src={`${f.url}#t=0.1`} muted preload="metadata" className="size-full object-cover" /> : <img src={f.url} alt="" loading="lazy" className="size-full object-cover" />}
               </button>
             ))}
@@ -170,7 +170,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
         )
       ) : tab === 'docs' ? (
         docs.length ? (
-          <div className="divide-y divide-line bg-white">
+          <div className="divide-y divide-[var(--wa-line)] bg-[var(--wa-surface)]">
             {docs.map(({ f, at }) => (
               <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3">
                 <span className="flex h-10 w-8 items-center justify-center rounded bg-[#e5534b] text-[9px] font-bold text-white">{fileType(f)}</span>
@@ -185,7 +185,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
           <p className="p-8 text-center text-sm text-[var(--wa-meta)]">No documents yet</p>
         )
       ) : links.length ? (
-        <div className="divide-y divide-line bg-white">
+        <div className="divide-y divide-[var(--wa-line)] bg-[var(--wa-surface)]">
           {links.map(({ link, at }, n) => (
             <a key={n} href={href(link)} target="_blank" rel="noopener noreferrer" className="block px-4 py-3">
               <span className="block break-all text-[14.5px] text-[var(--wa-link)]">{link}</span>
@@ -222,10 +222,10 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
     void api('/chat/leave', { thread: p.thread })
       .then(() => (void qc.invalidateQueries({ queryKey: ['chats'] }), p.onLeft()))
       .catch(() => toast('That did not work. Try again.', 'bad'))
-  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-[16px] active:bg-black/5'
+  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-[16px] active:bg-[var(--wa-press)]'
   return (
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
-      <div className="flex flex-col items-center bg-white px-4 pb-5 pt-6">
+      <div className="flex flex-col items-center bg-[var(--wa-surface)] px-4 pb-5 pt-6">
         <span className="size-24 overflow-hidden rounded-full bg-ink">
           {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
         </span>
@@ -233,16 +233,16 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
         <div className="text-center text-[14px] text-[var(--wa-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
         <div className="mt-4 flex gap-3">
           {p.onCall ? (
-            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[#f0f2f5] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
+            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--wa-sheet)] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
               <Phone className="size-5" aria-hidden /> Voice
             </button>
           ) : null}
-          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[#f0f2f5] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
+          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--wa-sheet)] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
             <Search className="size-5" aria-hidden /> Search
           </button>
         </div>
       </div>
-      <div className="mt-2 divide-y divide-line bg-white">
+      <div className="mt-2 divide-y divide-[var(--wa-line)] bg-[var(--wa-surface)]">
         <button type="button" onClick={p.onMedia} className={row}>
           <ImageIcon className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Media, links and docs</span> <ChevronRight className="size-4 text-[var(--wa-meta)]" aria-hidden />
         </button>
@@ -251,15 +251,15 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
         </button>
         <button type="button" role="switch" aria-checked={isMuted} onClick={mute} className={row}>
           <BellOff className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Mute notifications</span>
-          <span className={cn('relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors', isMuted ? 'bg-[var(--wa-green)]' : 'bg-[#d1d7db]')}>
-            <span className={cn('absolute top-[3px] size-5 rounded-full bg-white shadow transition-[left]', isMuted ? 'left-[23px]' : 'left-[3px]')} />
+          <span className={cn('relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors', isMuted ? 'bg-[var(--wa-green)]' : 'bg-[var(--wa-switch-off)]')}>
+            <span className={cn('absolute top-[3px] size-5 rounded-full bg-[var(--wa-surface)] shadow transition-[left]', isMuted ? 'left-[23px]' : 'left-[3px]')} />
           </span>
         </button>
       </div>
       {p.isGroup ? (
-        <div className="mt-2 bg-white">
+        <div className="mt-2 bg-[var(--wa-surface)]">
           <div className="px-4 pb-1 pt-3 text-[14px] text-[var(--wa-meta)]">{(p.members?.length ?? 0) + 1} members</div>
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-[var(--wa-line)]">
             {[...(p.members ?? []).map((m) => ({ ...m, note: '' })), { id: 'impulse', name: 'Impulse', note: 'Assistant' }].map((m) => (
               <li key={m.id} className="flex items-center gap-3.5 px-4 py-2.5">
                 <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-[15px] font-medium text-paper">
@@ -271,20 +271,20 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
             ))}
           </ul>
           {p.invite ? (
-            <button type="button" onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title: p.title, url: p.invite! }).catch(() => {}) : navigator.clipboard?.writeText(p.invite!).then(() => toast('Invite link copied')))} className={cn(row, 'border-t border-line text-[var(--wa-green-dark)]')}>
+            <button type="button" onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title: p.title, url: p.invite! }).catch(() => {}) : navigator.clipboard?.writeText(p.invite!).then(() => toast('Invite link copied')))} className={cn(row, 'border-t border-[var(--wa-line)] text-[var(--wa-green-dark)]')}>
               <Link2 className="size-5" aria-hidden /> <span className="flex-1">Invite to group via link</span>
             </button>
           ) : null}
         </div>
       ) : null}
       {p.isGroup ? (
-        <div className="mt-2 bg-white">
+        <div className="mt-2 bg-[var(--wa-surface)]">
           <button type="button" onClick={() => setLeaving(true)} className={cn(row, 'text-[#ea0038]')}>
             <LogOut className="size-5" aria-hidden /> Exit group
           </button>
         </div>
       ) : null}
-      <div className="mt-2 divide-y divide-line bg-white">
+      <div className="mt-2 divide-y divide-[var(--wa-line)] bg-[var(--wa-surface)]">
         {[
           { to: '/connections', label: 'Connections', icon: Users },
           { to: '/vault', label: 'Vault', icon: KeyRound },
@@ -297,11 +297,11 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
       </div>
       {leaving ? (
         <Sheet title={`Exit "${p.title}"?`} onClose={() => setLeaving(false)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
-          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5">
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]">
             Exit group
           </button>
-          <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+          <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
             Cancel
           </button>
         </Sheet>
