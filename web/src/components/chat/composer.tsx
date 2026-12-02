@@ -13,7 +13,7 @@ import { api } from '@/lib/api'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, SendHorizontal, Smile, Sticker, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
@@ -276,7 +276,8 @@ export function Composer(p: {
               <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-[var(--wa-line)] bg-[var(--wa-field)]">
                 {messageField}
                 <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-                  {emoji ? <Keyboard className="size-[22px]" /> : <Sticker className="size-[21px]" strokeWidth={1.75} />}
+                  {/* Emoji, as the button opens: WhatsApp's sticker icon there is for stickers and GIFs, which Chat does not have. */}
+                  {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" strokeWidth={1.75} />}
                 </button>
               </div>
               {text.trim() ? null : (

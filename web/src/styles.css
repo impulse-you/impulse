@@ -186,7 +186,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* WhatsApp on an iPhone: larger text, a warmer wallpaper, and headers and the composer that float over it. */
 .wa[data-look='ios'] {
   --wa-text: 17px;
-  --wa-bg: #efe7dd;
+  /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
+  --wa-bg: #f4f1eb;
+  --wa-bar: #f3f0eb;
   --wa-out: #dcf7c5;
 }
 @media (max-width: 639px) {
