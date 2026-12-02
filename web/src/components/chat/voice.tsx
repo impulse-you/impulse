@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
-import { tick } from '@/lib/haptics'
+import { hapticTap, tick } from '@/lib/haptics'
 import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
 
@@ -362,13 +362,13 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           </div>
           {atMax ? <div className="px-1 text-[12.5px] text-[var(--wa-meta)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <div className="flex items-center justify-between px-1">
-            <button type="button" onClick={() => stop(true)} className="flex size-11 items-center justify-center rounded-full text-[#54656f] active:bg-black/5" aria-label="Delete recording">
+            <button ref={hapticTap} type="button" onClick={() => stop(true)} className="flex size-11 items-center justify-center rounded-full text-[#54656f] active:bg-black/5" aria-label="Delete recording">
               <Trash2 className="size-6" strokeWidth={1.75} />
             </button>
             <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-[#ea0038] active:bg-black/5 disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
-            <button key="send" type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
+            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
               <SendHorizontal className={small ? 'size-[18px]' : 'size-5'} />
             </button>
           </div>
@@ -377,6 +377,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       {phase === 'locked' ? null : (
         <button
           key="mic"
+          // A tap (to lock) or the lift that sends a held note ticks on an iPhone; a tick at the start of a hold
+          // is not possible there from a web app (lib/haptics.ts).
+          ref={hapticTap}
           type="button"
           disabled={disabled}
           title={error ?? 'Hold to record, release to send'}

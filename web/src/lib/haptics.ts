@@ -31,29 +31,44 @@ export function hapticTap(el: HTMLElement | null | undefined): void {
   el.append(label)
 }
 
-let hidden: HTMLLabelElement | undefined
-/** A tick from code: a short vibration on Android; on an iPhone, a toggle of a hidden switch (best effort). */
+/** A tick from code: a short vibration on Android. An iPhone allows none from code (see above). */
 export function tick(ms = 12): void {
-  if (typeof navigator === 'undefined') return
-  if (typeof navigator.vibrate === 'function') {
-    try {
-      navigator.vibrate(ms)
-    } catch {
-      /* not allowed here */
-    }
-    return
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
+  try {
+    navigator.vibrate(ms)
+  } catch {
+    /* not allowed here */
   }
+}
+
+/**
+ * A press held still has just opened something (a menu): tick now on Android, and on an iPhone when the finger
+ * lifts, through a see-through switch put right under it for that lift. The lift's tap lands on it and nothing
+ * else; it is taken away afterwards.
+ */
+export function tickAtLift(x: number, y: number, ms = 12): void {
+  tick(ms)
   if (!isIos() || typeof document === 'undefined') return
-  if (!hidden) {
-    hidden = document.createElement('label')
-    hidden.setAttribute('aria-hidden', 'true')
-    Object.assign(hidden.style, { position: 'fixed', left: '-100px', top: '0', width: '1px', height: '1px', overflow: 'hidden', opacity: '0', pointerEvents: 'none' })
-    const sw = document.createElement('input')
-    sw.type = 'checkbox'
-    sw.setAttribute('switch', '')
-    sw.tabIndex = -1
-    hidden.append(sw)
-    document.body.append(hidden)
+  const label = document.createElement('label')
+  label.setAttribute('data-haptic-lift', '')
+  label.setAttribute('aria-hidden', 'true')
+  Object.assign(label.style, { position: 'fixed', left: `${x - 40}px`, top: `${y - 40}px`, width: '80px', height: '80px', zIndex: '2147483647', touchAction: 'none', background: 'transparent' })
+  label.style.setProperty('-webkit-tap-highlight-color', 'transparent')
+  const sw = document.createElement('input')
+  sw.type = 'checkbox'
+  sw.setAttribute('switch', '')
+  sw.tabIndex = -1
+  Object.assign(sw.style, { position: 'absolute', width: '1px', height: '1px', margin: '0', visibility: 'hidden' })
+  sw.addEventListener('click', (e) => e.stopPropagation())
+  label.append(sw)
+  let gone = false
+  const remove = () => {
+    if (gone) return
+    gone = true
+    label.remove()
   }
-  hidden.click()
+  // The lift's tap toggles the switch (the tick), and goes no further.
+  label.addEventListener('click', (e) => (e.stopPropagation(), window.setTimeout(remove, 0)))
+  document.body.append(label)
+  window.setTimeout(remove, 1500)
 }

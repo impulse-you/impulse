@@ -9,6 +9,8 @@ import { tick } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
+/** Touches starting this close to the left edge belong to the phone's swipe back (Telegram Web K keeps 30 px). */
+export const EDGE = 30
 const MAX = 96
 
 /** How far the bubble moves for a finger that moved `dx`: with it up to the arming point, a third as fast after. */
@@ -35,6 +37,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       const hit = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-swipe]')
       // A slider (the voice note's bar) keeps its own drag.
       if (!hit || (e.target as HTMLElement).closest('[role=slider], input, textarea, video')) return
+      // A touch that starts at the left edge is the phone's own swipe back (iOS's edge swipe), never a reply.
+      if (e.touches[0]!.clientX < EDGE) return
       row = hit
       x0 = e.touches[0]!.clientX
       y0 = e.touches[0]!.clientY

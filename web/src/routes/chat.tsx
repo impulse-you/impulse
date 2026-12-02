@@ -22,7 +22,7 @@ import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
-import { tick } from '@/lib/haptics'
+import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
 import { useMe } from '@/components/shell'
@@ -409,9 +409,25 @@ export function Conversation({ thread }: { thread: string }) {
   // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
   const allRef = useRef(all)
   allRef.current = all
+  // When a swipe that opened a reply was really the phone going back (the chat closes right after it), that
+  // reply is not kept for the next visit.
+  const swipedAt = useRef(0)
+  useEffect(
+    () => () => {
+      if (Date.now() - swipedAt.current < 1200) {
+        try {
+          sessionStorage.removeItem(`impulse:chat-reply:${thread}`)
+        } catch {
+          /* nothing kept */
+        }
+      }
+    },
+    [thread],
+  )
   useSwipeToReply(scroller, (id) => {
     const i = allRef.current.find((x) => x.id === id)
     if (!i) return
+    swipedAt.current = Date.now()
     setReply(quoteOf(i))
     composer.current?.focus()
   })
@@ -419,11 +435,11 @@ export function Conversation({ thread }: { thread: string }) {
   // conversation, so a redraw in the middle of a hold cannot lose its timer; the lift is never a tap (lib/gesture.ts).
   const press = useMemo(
     () =>
-      longPress((row) => {
+      longPress((row, at) => {
         const i = allRef.current.find((x) => x.id === row.dataset.swipe)
         const el = row.querySelector<HTMLElement>('[data-bubble]')
         if (!i || !el) return
-        tick(15)
+        tickAtLift(at.x, at.y, 15)
         setAction({ item: i, el })
       }, 420),
     [],
