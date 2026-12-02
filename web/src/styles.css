@@ -171,6 +171,13 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-doodles: url('/brand/chat-wallpaper.svg');
   --wa-chip: #f0f2f5;
   --wa-meta-out: var(--wa-meta);
+  /* The time on someone else's bubble, its size, the mic and Send, the field's outline, the share button. */
+  --wa-meta-in: var(--wa-meta);
+  --wa-time: 11px;
+  --wa-mic: var(--wa-green);
+  --wa-field-line: var(--wa-line);
+  --wa-share: rgb(0 0 0 / 0.25);
+  --wa-share-ink: #ffffff;
   /* Ticks on one's own message: delivered, and read. */
   --wa-tick: var(--wa-meta-out);
   --wa-tick-read: var(--wa-blue);
@@ -188,6 +195,18 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 /* WhatsApp on an iPhone: larger text, a warmer wallpaper, and headers and the composer that float over it. */
 .wa[data-look='ios'] {
+  /*
+   * WhatsApp on an iPhone, measured from the owner's screenshots at 3x (2026-12-03): the phone's own font (SF Pro),
+   * near-black text, the time on their bubbles #666666 at 12 pt, the mic #50a768, the field's hairline #b2b2b2.
+   */
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --wa-ink: #0a0a0a;
+  --wa-meta-in: #666666;
+  --wa-time: 12px;
+  --wa-mic: #50a768;
+  --wa-field-line: #b2b2b2;
+  --wa-share: #bdbdbd;
+  --wa-share-ink: #f2f2f2;
   --wa-text: 17px;
   /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
   --wa-bg: #f4f1eb;
@@ -271,6 +290,9 @@ h1[tabindex="-1"]:focus { outline: none; }
     --wa-meta-out: #a1b8af;
     --wa-tick: #a1b8af;
     --wa-card-panel-out: #10402e;
+    --wa-meta-in: var(--wa-meta);
+    --wa-field-line: var(--wa-line);
+    --wa-share: rgb(255 255 255 / 0.2);
     --wa-card-ink-out: var(--wa-ink);
     --wa-card-meta-out: var(--wa-meta-out);
   }
@@ -291,6 +313,10 @@ h1[tabindex="-1"]:focus { outline: none; }
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.08);
+}
+/* WhatsApp's header pills on an iPhone: a hairline round the glass and no shadow under it (screenshot, 3x). */
+.wa[data-look='ios'] .wa-glass {
+  box-shadow: 0 0 0 0.33px rgb(0 0 0 / 0.14);
 }
 
 /* A message arriving while the chat is open rises into place, as WhatsApp's do: yours from the composer's side. */

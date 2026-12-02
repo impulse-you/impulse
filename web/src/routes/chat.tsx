@@ -478,12 +478,14 @@ export function Conversation({ thread }: { thread: string }) {
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
-          <button type="button" onClick={goBack} className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+        // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
+        // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(0px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--wa-head-ink)]">
+          <button type="button" onClick={goBack} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
           </button>
-          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-12 min-w-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left">
-            <span className="size-10 shrink-0 overflow-hidden rounded-full bg-ink">
+          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
+            <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
               {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
             </span>
             <span className="min-w-0">
@@ -495,7 +497,7 @@ export function Conversation({ thread }: { thread: string }) {
           </button>
           <span className="flex-1" />
           {isGroup ? null : (
-            <button type="button" onClick={() => setCalling(true)} className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
+            <button type="button" onClick={() => setCalling(true)} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
               <Phone className="size-[21px]" />
             </button>
           )}
@@ -594,8 +596,9 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div data-day className={cn('pointer-events-none sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
-              <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
+            <div data-day className={cn('pointer-events-none sticky z-10 flex justify-center', ios ? 'mb-[1.67px] mt-2' : 'my-2', ios && find === undefined ? 'top-1' : 'top-2')}>
+              {/* WhatsApp's on an iPhone (screenshot at 3x): 18.67 pt tall, corners 8, 13 pt semibold near-black, a hairline shadow, 9.67 pt above the next bubble. */}
+              <span className={ios ? 'flex h-[18.67px] items-center rounded-[8px] bg-[var(--wa-note)] px-[9.67px] text-[13px] font-semibold text-[var(--wa-ink)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
               <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'wa-in-mine' : 'wa-in-theirs') : '')}>
@@ -644,8 +647,8 @@ export function Conversation({ thread }: { thread: string }) {
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className="absolute bottom-24 right-4 z-20 flex size-11 items-center justify-center rounded-full bg-[var(--wa-surface)] text-[var(--wa-meta)] shadow-md sm:right-6" aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
-          <ChevronDown className="size-6" />
+        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--wa-surface)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--wa-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--wa-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+          <ChevronDown className={ios ? 'size-[21px]' : 'size-6'} strokeWidth={ios ? 2.25 : 2} />
           {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wa-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
         </button>
       ) : null}
