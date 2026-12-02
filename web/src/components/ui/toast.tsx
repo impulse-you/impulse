@@ -62,5 +62,5 @@ export function Toaster() {
 }
 
 function Bubble({ t }: { t: Toast }) {
-  return <div className={cn('pointer-events-auto max-w-sm rounded-full px-4 py-2.5 text-sm font-medium text-white shadow-lg animate-[rise-in_160ms_ease-out]', t.bad ? 'bg-bad' : 'bg-ink')}>{t.text}</div>
+  return <div className={cn('pointer-events-auto max-w-sm rounded-full px-4 py-2.5 text-sm font-medium text-paper shadow-lg animate-[rise-in_160ms_ease-out]', t.bad ? 'bg-bad' : 'bg-ink')}>{t.text}</div>
 }

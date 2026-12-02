@@ -10,6 +10,7 @@ import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
 import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
 import { Toaster } from './components/ui/toast'
+import { startTheme } from './lib/theme'
 import { Button } from './components/ui/button'
 import { WorkspaceShell } from './components/shell'
 
@@ -26,6 +27,7 @@ const queryClient = new QueryClient({
   },
 })
 // The browser's offer to install the app comes once, early: listen for it before anything else is shown.
+startTheme()
 watchInstall()
 // A page left open, or the app on a home screen, moves itself to a new build when it comes back into view.
 keepFresh()

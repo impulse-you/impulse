@@ -33,7 +33,7 @@ export const MenuTrigger = Menu.Trigger
 export function MenuContent({ children, within }: { children: React.ReactNode; within?: HTMLElement | null }) {
   return (
     <Menu.Portal container={within ?? undefined}>
-      <Menu.Content align="end" sideOffset={8} className="z-50 min-w-48 rounded-xl border border-line bg-white p-1 shadow-lg animate-[rise-in_120ms_ease-out]">
+      <Menu.Content align="end" sideOffset={8} className="z-50 min-w-48 rounded-xl border border-line bg-surface p-1 shadow-lg animate-[rise-in_120ms_ease-out]">
         {children}
       </Menu.Content>
     </Menu.Portal>
@@ -59,7 +59,7 @@ export function ErrorText({ children, id }: { children?: React.ReactNode; id?: s
 /** Something could not be loaded: say so, and offer to try again. */
 export function LoadError({ what, retry, busy }: { what: string; retry: () => void; busy?: boolean }) {
   return (
-    <div role="alert" className="rounded-2xl border border-line bg-white px-4 py-8 text-center">
+    <div role="alert" className="rounded-2xl border border-line bg-surface px-4 py-8 text-center">
       <p className="text-sm text-ink-soft">Couldn't load {what}. Check your connection and try again.</p>
       <Button size="sm" variant="outline" className="mt-4" onClick={retry} aria-busy={busy}>
         {busy ? 'Trying…' : 'Try again'}

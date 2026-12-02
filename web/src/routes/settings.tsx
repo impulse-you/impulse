@@ -20,6 +20,8 @@ import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
 import { NotificationsSection } from '@/components/chat/push-card'
+import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
+import { Moon, Sun } from 'lucide-react'
 
 interface Connector {
   id: string
@@ -144,6 +146,8 @@ export function Settings() {
       {user.chatted ? null : <SayHi />}
       {/* First thing until Impulse has been installed on a phone once; then last, still there for another phone. */}
       {user.appInstalled ? null : <AddToHomeScreen />}
+
+      <AppearanceSection />
 
       <Section title="Contact">
         {/* Shown only when texting that number would reach Impulse (see numbersFor on the server). */}
@@ -414,5 +418,36 @@ export function Settings() {
         }}
       />
     </div>
+  )
+}
+
+/** Light or dark for the app on this device: the phone's setting (the default), or always light, or always dark. */
+function AppearanceSection() {
+  const { choice, theme } = useTheme()
+  const options: Array<{ value: ThemeChoice; label: string; icon: ReactNode }> = [
+    { value: 'system', label: 'System', icon: <Smartphone aria-hidden /> },
+    { value: 'light', label: 'Light', icon: <Sun aria-hidden /> },
+    { value: 'dark', label: 'Dark', icon: <Moon aria-hidden /> },
+  ]
+  return (
+    <Section title="Appearance">
+      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone: ${theme} now.` : `Always ${choice}, on this device.`} stack>
+        <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
+          {options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={choice === o.value}
+              onClick={() => setThemeChoice(o.value)}
+              className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
+            >
+              {o.icon}
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </Row>
+    </Section>
   )
 }

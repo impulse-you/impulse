@@ -16,8 +16,31 @@
   --color-line: #e6e6e4;
   --color-good: #1f7a4d;
   --color-bad: #b4372f;
+  /* Cards, fields and menus on the paper: white in light, a step above the paper in dark. */
+  --color-surface: #ffffff;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
+}
+
+/*
+ * Dark mode for the whole app (issue #220). <html data-theme> is set before the first paint from the choice in
+ * Settings (System, Light, Dark; lib/theme.ts and the script in index.html), so the phone's setting and the
+ * choice agree everywhere. Every dark style keys off it, never the media query directly. Text on these meets
+ * 4.5 to 1: ink 15.6, ink-soft 7.5, ink-faint 5.3 on the surface.
+ */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #ededee;
+  --color-ink-soft: #a6a8ad;
+  --color-ink-faint: #8b8d93;
+  --color-field: #6f7177;
+  --color-paper: #111214;
+  --color-mist: #1d1e21;
+  --color-line: #2c2d31;
+  --color-good: #4cc38a;
+  --color-bad: #f2716a;
+  --color-surface: #18191c;
 }
 
 html, body, #root { min-height: 100%; }
@@ -245,11 +268,11 @@ h1[tabindex="-1"]:focus { outline: none; }
   .wa { --wa-head: #ffffff; }
 }
 /*
- * Dark mode, as WhatsApp has it, when the phone is set to dark. The iPhone's values are measured from the owner's
+ * Dark mode, as WhatsApp has it, when the app is dark (html[data-theme], set from Settings or the phone). The iPhone's values are measured from the owner's
  * recording of WhatsApp on his iPhone (2026-12-02); the Android ones are WhatsApp's own dark colours. Colours that
  * mean something (the red of Delete, the green of Send) stay as they are.
  */
-@media (prefers-color-scheme: dark) {
+html[data-theme='dark'] {
   .wa {
     color-scheme: dark;
     --wa-bg: #0b141a;
