@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, LogOut, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
+import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { prefetch } from '@/lib/chat-cache'
 import { usePinnedPage, useTopColour } from '@/lib/frame'
@@ -17,7 +17,9 @@ import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { Conversation } from '@/routes/chat'
-import { ACTION, actionsFor, ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
+import { ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
+import { MoreSheet, SelectionBar } from '@/components/chat/row-menus'
+import { useBackClose } from '@/lib/back'
 import { Sheet } from '@/components/chat/sheet'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { StarredPanel } from '@/components/chat/starred'
@@ -32,7 +34,7 @@ interface Found { id: string; at: string; from: string; text: string; thread: st
 export const FIND_KEY = 'impulse:find'
 
 /** What a row's action sends to the server. */
-const PATCH: Record<Exclude<RowAction, 'leave'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
+const PATCH: Record<Exclude<RowAction, 'leave' | 'more'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
 
 export function ChatList({ active, page }: { active?: string; page?: boolean }) {
   const navigate = useNavigate()
@@ -51,6 +53,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all')
   const [archived, setArchived] = useState(false)
   const [held, setHeld] = useState<ChatRow>()
+  // Android: the rows selected by a press and hold (more by a tap), with their actions in the bar over the list.
+  const [picked, setPicked] = useState<string[]>([])
+  useBackClose(picked.length > 0, () => setPicked([]))
   const [leaving, setLeaving] = useState<ChatRow>()
   const [starred, setStarred] = useState(false)
   const [q, setQ] = useState('')
@@ -90,7 +95,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
 
   const act = (c: ChatRow, a: RowAction) => {
     setHeld(undefined)
-    if (a === 'leave') return
+    if (a === 'leave' || a === 'more') return
     // Shown at once; the server's answer follows.
     qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== c.id ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
     void attempt(async () => {
@@ -105,6 +110,15 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       /* opens the chat without the search */
     }
     void navigate(f.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: f.thread } })
+  }
+  // Contact or group info: the chat, opened on its info screen.
+  const openInfo = (c: ChatRow) => {
+    try {
+      sessionStorage.setItem('impulse:open-info', c.id)
+    } catch {
+      /* opens the chat without its info */
+    }
+    void navigate(c.id === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: c.id } })
   }
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (
@@ -127,7 +141,18 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   return (
     <div ref={top} data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
-        {archived ? (
+        {!ios && picked.length ? (
+          <SelectionBar
+            chats={all.filter((c) => picked.includes(c.id))}
+            onClose={() => setPicked([])}
+            onAct={(a) => {
+              for (const c of all.filter((x) => picked.includes(x.id))) act(c, a)
+              setPicked([])
+            }}
+            onInfo={(c) => (setPicked([]), openInfo(c))}
+            onLeave={(c) => (setPicked([]), setLeaving(c))}
+          />
+        ) : archived ? (
           <div className="flex h-11 items-center gap-3">
             <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
               <ArrowLeft className="size-6" />
@@ -192,7 +217,15 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
         ) : null}
         <ul ref={rows} aria-label="Chats">
           {shown.map((c) => (
-            <ChatListRow key={c.id} c={c} active={active === c.id} onAction={(a) => act(c, a)} onHold={() => setHeld(c)} />
+            <ChatListRow
+              key={c.id}
+              c={c}
+              active={active === c.id}
+              onAction={(a) => act(c, a)}
+              onHold={() => (ios ? setHeld(c) : setPicked((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id])))}
+              selected={!ios && picked.includes(c.id)}
+              selecting={!ios && picked.length > 0}
+            />
           ))}
         </ul>
         {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--wa-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
@@ -224,31 +257,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
-      {held ? (
-        <Sheet title={held.name} onClose={() => setHeld(undefined)}>
-          {[...actionsFor(held).right, ...actionsFor(held).left].map((a) => {
-            const A = ACTION[a]
-            return (
-              <button key={a} type="button" onClick={() => act(held, a)} className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-[var(--wa-press)]">
-                <A.icon className="size-5 text-[var(--wa-ink-soft)]" aria-hidden /> {A.label === 'Unread' ? 'Mark as unread' : A.label === 'Read' ? 'Mark as read' : A.label}
-              </button>
-            )
-          })}
-          {held.isGroup ? (
-            <button
-              type="button"
-              onClick={() => {
-                const g = held
-                setHeld(undefined)
-                setLeaving(g)
-              }}
-              className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] text-[#ea0038] active:bg-[var(--wa-press)]"
-            >
-              <LogOut className="size-5" aria-hidden /> Exit group
-            </button>
-          ) : null}
-        </Sheet>
-      ) : null}
+      {held ? <MoreSheet c={held} onClose={() => setHeld(undefined)} onAct={(a) => act(held, a)} onInfo={() => (setHeld(undefined), openInfo(held))} onLeave={() => (setHeld(undefined), setLeaving(held))} /> : null}
       {leaving ? (
         // The same question the info screen asks.
         <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
