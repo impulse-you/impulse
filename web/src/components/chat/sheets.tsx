@@ -1,6 +1,7 @@
 // The smaller pieces around the conversation: what a press and hold on a message offers (a row of reactions,
 // Reply, Copy, Save, Share, Info), the sheet that shows picked files before they are sent with a caption, a
 // call's details with what was said, and "Media, links and docs".
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -227,7 +228,7 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
       <div className="flex flex-col items-center bg-[var(--wa-surface)] px-4 pb-5 pt-6">
         <span className="size-24 overflow-hidden rounded-full bg-ink">
-          {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+          {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
         </span>
         <div className="mt-3 text-[22px] font-semibold">{p.title}</div>
         <div className="text-center text-[14px] text-[var(--wa-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
@@ -263,7 +264,7 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
             {[...(p.members ?? []).map((m) => ({ ...m, note: '' })), { id: 'impulse', name: 'Impulse', note: 'Assistant' }].map((m) => (
               <li key={m.id} className="flex items-center gap-3.5 px-4 py-2.5">
                 <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-[15px] font-medium text-paper">
-                  {m.id === 'impulse' ? <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" /> : m.name.slice(0, 1).toUpperCase()}
+                  {m.id === 'impulse' ? <ImpulseAvatar className="size-full" /> : m.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[16px]">{m.name}</span>
                 {m.note ? <span className="text-[13px] text-[var(--wa-meta)]">{m.note}</span> : null}

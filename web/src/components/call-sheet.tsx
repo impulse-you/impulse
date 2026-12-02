@@ -1,6 +1,7 @@
 // The call screen, as WhatsApp's: full screen, Impulse's picture, "Calling…" then the time, and the round
 // buttons at the bottom (speaker where the browser can choose, mute, and the red End). The sound goes through
 // Impulse's own audio relay to the same voice every call uses.
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
@@ -168,7 +169,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-[12vh] flex flex-col items-center">
         <span className={cn('relative size-32 overflow-hidden rounded-full bg-ink', phase === 'calling' ? 'animate-pulse' : '')}>
-          <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />
+          <ImpulseAvatar tone="dark" className="size-full" />
         </span>
         <h2 className="mt-5 text-3xl font-medium">Impulse</h2>
         <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>

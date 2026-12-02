@@ -134,7 +134,7 @@ export function Connections() {
         )}
       </Section>
 
-      <Section title="Group chats" description="An allowed group's Impulse may ask yours for things; yours checks with you first.">
+      <Section title="Group chats" description="A group you allow can ask your Impulse for things, and your Impulse asks you before it answers.">
         {groups.data ? (
           groups.data.groups.length ? (
             groups.data.groups.map((g) => (

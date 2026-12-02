@@ -34,7 +34,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { look } from '@/lib/look'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { MaterialBack, MaterialCall, MaterialMore } from '@/components/chat/wa-icons'
+import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -505,7 +505,7 @@ export function Conversation({ thread }: { thread: string }) {
           </button>
           <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
             <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
-              {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+              {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
@@ -544,7 +544,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
-                {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
+                {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
@@ -779,7 +779,7 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
   const ideas = ['Book a table for two tomorrow at 8', 'Remind me to call Mum on Sunday', 'Find me the cheapest flight to Goa next month']
   return (
     <div className="mx-auto mt-8 flex max-w-sm flex-col items-center px-4 text-center">
-      <img src="/brand/impulse-icon-dark.svg" alt="" className="size-16 rounded-full" />
+      <ImpulseAvatar className="size-16" />
       <h1 className="mt-3 font-serif text-2xl">Hi, I'm Impulse</h1>
       <p className="mt-1 text-sm text-[var(--wa-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
       <div className="mt-4 flex w-full flex-col gap-2">

@@ -4,6 +4,7 @@
 // owner's screenshots, 2026-12-03): on an iPhone the row slides under the finger, to the right for Unread and
 // Pin, to the left for More and Archive, and a press and hold opens the More sheet; on Android nothing slides,
 // and a press and hold selects the row (more by tapping), with the actions in a bar over the list.
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { BellOff, Bell, Camera, Check, FileText, LogOut, MapPin, Mic, Pin, Users, Video, VolumeX } from 'lucide-react'
@@ -184,7 +185,7 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
                 <Users className="size-6" aria-hidden />
               </span>
             ) : (
-              <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" draggable={false} />
+              <ImpulseAvatar className="size-full" />
             )}
           </span>
           </span>
