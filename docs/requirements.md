@@ -227,6 +227,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R12.2 | Users without Concierge get a script and a reminder when the business opens; calling Impulse yourself starts as an internal trial | built | `tests/voice.test.ts` (script instead of a call) |
 | R12.3 | Customer service agent to agent with businesses that support it | blocked | Gate: Sierra and Decagon agent-to-agent access |
 | R12.4 | Bill negotiation and refunds through chat, email and portals | live | live: `npm run scenarios refunds` (one valid claim, both grounds) |
+| R12.7 | Impulse speaks of itself as it sounds. The voice in use decides whether it is a man or a woman wherever a language marks the speaker's gender (Hindi "karunga" or "karungi"), on calls, in chat and in voice notes; the stand-in call voice and the voice-note voice follow the same gender. Changing the voice changes all of it, and a voice whose gender is not listed is never guessed at | built | `tests/persona.test.ts`, `tests/calls.test.ts` (each engine is told the gender of the voice it speaks in); both stand-in voices checked as accepted by OpenAI; not yet heard on a real call |
 
 ## R13. Files (Phase 1)
 
