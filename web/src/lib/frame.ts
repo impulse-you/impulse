@@ -195,3 +195,31 @@ export function useFloatingDates(scroller: RefObject<HTMLElement | null>): void 
     }
   }, [scroller])
 }
+
+/**
+ * Pins the page itself on a phone, as the chat's frame does, so only the list inside it scrolls. A Home Screen
+ * app on iOS 26 frosts the top of a page that can scroll or bounce as a whole (the band under the status bar,
+ * WebKit 301994); a page that cannot is left clear, as the chat is.
+ */
+export function usePinnedPage(): void {
+  useEffect(() => {
+    if (!window.matchMedia(PHONE).matches) return
+    const root = document.documentElement
+    const body = document.body
+    const before = { rootOverflow: root.style.overflow, overscroll: root.style.overscrollBehavior, bodyOverflow: body.style.overflow, bodyPosition: body.style.position, bodyInset: body.style.inset, bodyWidth: body.style.width }
+    root.style.overflow = 'hidden'
+    root.style.overscrollBehavior = 'none'
+    body.style.overflow = 'hidden'
+    body.style.position = 'fixed'
+    body.style.inset = '0'
+    body.style.width = '100%'
+    return () => {
+      root.style.overflow = before.rootOverflow
+      root.style.overscrollBehavior = before.overscroll
+      body.style.overflow = before.bodyOverflow
+      body.style.position = before.bodyPosition
+      body.style.inset = before.bodyInset
+      body.style.width = before.bodyWidth
+    }
+  }, [])
+}
