@@ -44,6 +44,8 @@ html[data-theme='dark'] {
 }
 
 html, body, #root { min-height: 100%; }
+/* The page's own colour on the root too: an iPhone takes the colour behind its status bar from it. */
+html { background-color: var(--color-paper); }
 body {
   background: var(--color-paper);
   color: var(--color-ink);
@@ -362,6 +364,28 @@ html[data-theme='dark'] {
     --wa-card-ink-out: var(--wa-ink);
     --wa-card-meta-out: var(--wa-meta-out);
   }
+}
+/*
+ * One dark for the whole app (owner, 2026-12-03: the pages' darks differed, and he preferred the workspace's).
+ * Chat's backgrounds, bars and panels take the app's own dark (paper #111214, surface #18191c, mist #1d1e21,
+ * line #2c2d31), on both looks; its bubbles, ticks and greens keep WhatsApp's colours.
+ */
+html[data-theme='dark'] .wa[data-look] {
+  --wa-bg: var(--color-paper);
+  --wa-list: var(--color-paper);
+  --wa-sheet: var(--color-paper);
+  --wa-head: var(--color-paper);
+  --wa-bar: var(--color-paper);
+  --wa-surface: var(--color-surface);
+  --wa-panel: var(--color-surface);
+  --wa-more-bg: var(--color-surface);
+  --wa-more-card: var(--color-mist);
+  --wa-search: var(--color-mist);
+  --wa-chip: var(--color-mist);
+  --wa-field: var(--color-mist);
+  --wa-line: var(--color-line);
+  --wa-float: var(--color-mist);
+  --wa-glass: rgb(29 30 33 / 0.86);
 }
 .wa-wallpaper {
   /* Small line drawings of what Impulse does, scattered as on a messenger's wallpaper (brand/chat-wallpaper.svg). */

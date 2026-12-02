@@ -147,8 +147,6 @@ export function Settings() {
       {/* First thing until Impulse has been installed on a phone once; then last, still there for another phone. */}
       {user.appInstalled ? null : <AddToHomeScreen />}
 
-      <AppearanceSection />
-
       <Section title="Contact">
         {/* Shown only when texting that number would reach Impulse (see numbersFor on the server). */}
         {numbers.imessage ? (
@@ -395,6 +393,8 @@ export function Settings() {
       </Section>
       {user.appInstalled ? <AddToHomeScreen /> : null}
       <NotificationsSection />
+      {/* Last, as the owner asked (2026-12-03). */}
+      <AppearanceSection />
 
       <Confirm
         open={!!disconnecting}
