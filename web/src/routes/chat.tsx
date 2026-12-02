@@ -267,6 +267,12 @@ export function Conversation({ thread }: { thread: string }) {
         .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
         .catch(() => (readSent.current = undefined))
       ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
+      // Android's dot on the icon is its notifications, not a number the page can clear: the chat's notifications
+      // are taken away once it is read, as WhatsApp's are (an iPhone's number goes with clearAppBadge above).
+      void navigator.serviceWorker?.getRegistration().then(async (reg) => {
+        const here = thread === 'impulse' ? '/chat' : `/chat/${thread}`
+        for (const n of (await reg?.getNotifications()) ?? []) if ((n.data as { url?: string } | null)?.url === here) n.close()
+      }).catch(() => {})
     }
   }, [atBottom, all, thread]) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened from a search result or a starred message: go to that message, with the search open on what was typed.
