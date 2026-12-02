@@ -171,11 +171,10 @@ h1[tabindex="-1"]:focus { outline: none; }
   .wa { --wa-head: #ffffff; }
 }
 .wa-wallpaper {
+  /* Small line drawings of what Impulse does, scattered as on a messenger's wallpaper (brand/chat-wallpaper.svg). */
   background-color: var(--wa-bg);
-  background-image:
-    radial-gradient(circle at 12px 12px, rgb(0 0 0 / 0.035) 1.5px, transparent 2px),
-    radial-gradient(circle at 36px 30px, rgb(0 0 0 / 0.03) 2.5px, transparent 3px);
-  background-size: 48px 48px;
+  background-image: url('/brand/chat-wallpaper.svg');
+  background-size: 420px 420px;
 }
 @keyframes wa-flash {
   0% { filter: brightness(0.82); }
@@ -212,3 +211,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 /* No grey flash or callout on a press: the press-and-hold menu is ours. */
 .wa-row { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+@keyframes wa-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes wa-grow {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: none; }
+}

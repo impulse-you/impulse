@@ -23,7 +23,6 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
   // The finger that opened it is still down: its lifting (and the phone's own long-press) must not close it.
   const opened = useRef(performance.now())
   const [more, setMore] = useState(false)
-  const [shown, setShown] = useState(false)
   const [place, setPlace] = useState<{ top: number; left: number; width: number; height: number; scale: number }>()
   const current = item.reactions?.find((r) => r.from === 'me')?.emoji
   const file = item.files?.[0] ?? item.audio
@@ -56,9 +55,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
     copy.style.visibility = 'visible'
     holder.current.replaceChildren(copy)
     el.style.visibility = 'hidden'
-    const raf = requestAnimationFrame(() => setShown(true))
     return () => {
-      cancelAnimationFrame(raf)
       el.style.visibility = ''
     }
   }, [place, el, mine])
@@ -85,12 +82,13 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
-      <div className={cn('absolute inset-0 bg-black/25 backdrop-blur-md transition-opacity duration-200', shown ? 'opacity-100' : 'opacity-0')} />
+      {/* Each part comes in with an animation of its own that starts the moment it exists: nothing waits on a callback. */}
+      <div className="absolute inset-0 bg-black/25 backdrop-blur-md" style={{ animation: 'wa-fade 180ms ease-out both' }} />
       {place ? (
         <>
           <div
-            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-white px-2 py-1.5 shadow-xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.2,0.9,0.3,1.2)]', shown ? 'scale-100 opacity-100' : 'scale-50 opacity-0', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-            style={{ bottom: `calc(100% - ${place.top - 8}px)`, ...side }}
+            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-white px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            style={{ bottom: `calc(100% - ${place.top - 8}px)`, animation: 'wa-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             {(more ? [...QUICK, ...MORE] : QUICK).map((e, n) => (
@@ -100,7 +98,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
                 className={cn('flex size-10 items-center justify-center rounded-full text-[26px] transition-transform active:scale-125', current === e ? 'bg-black/10' : '')}
-                style={shown ? { animation: `wa-pop 260ms ${Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` } : undefined}
+                style={{ animation: `wa-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
                 {e}
@@ -115,8 +113,8 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
           <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-black/10 overflow-hidden rounded-2xl bg-white/95 shadow-xl backdrop-blur transition-[transform,opacity] duration-200 ease-out', shown ? 'scale-100 opacity-100' : 'scale-90 opacity-0', mine ? 'origin-top-right' : 'origin-top-left')}
-            style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), ...side }}
+            className={cn('absolute w-60 divide-y divide-black/10 overflow-hidden rounded-2xl bg-white shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
+            style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'wa-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             <button type="button" className={row} onClick={onReply}>

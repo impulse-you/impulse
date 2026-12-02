@@ -70,6 +70,9 @@ export function useBottomAnchor(scroller: RefObject<HTMLElement | null>): void {
     if (!s || typeof ResizeObserver === 'undefined') return
     let height = s.clientHeight
     const note = () => {
+      // A scroll the browser made itself because the box just changed size is not the person's: the place
+      // they were at is still the one to keep.
+      if (s.clientHeight !== height) return
       fromBottom.current = s.scrollHeight - s.scrollTop - s.clientHeight
     }
     note()

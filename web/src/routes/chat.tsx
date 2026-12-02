@@ -257,6 +257,23 @@ export function Conversation({ thread }: { thread: string }) {
     setViewer({ all: shown, start: Math.max(0, shown.findIndex((s) => s.file.url === f.url)) })
   }
 
+  const dragFrom = useRef<number | undefined>(undefined)
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  const shareItem = useCallback((i: ChatItem) => {
+    const f = i.files?.find((x) => /^(image|video)\//.test(x.mime))
+    void (async () => {
+      try {
+        if (f && navigator.canShare) {
+          const blob = await (await fetch(f.url)).blob()
+          const file = new File([blob], f.name ?? `impulse.${(f.mime.split('/')[1] ?? 'jpg').replace('jpeg', 'jpg')}`, { type: f.mime })
+          if (navigator.canShare({ files: [file] })) return void (await navigator.share({ files: [file], ...(i.text ? { text: i.text } : {}) }))
+        }
+        await navigator.share(i.preview ? { title: i.preview.title, url: i.preview.url } : { text: i.text })
+      } catch {
+        /* the sheet was closed */
+      }
+    })()
+  }, [])
   const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: i.text || (i.kind === 'voice' ? 'Voice note' : i.kind === 'location' ? 'Location' : i.files?.length ? (/^image/.test(i.files[0]!.mime) ? 'Photo' : /^video/.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '') })
   const actable = (i: ChatItem) => !i.id.startsWith('p:') && i.kind !== 'call' && i.kind !== 'note'
   // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
@@ -386,7 +403,22 @@ export function Conversation({ thread }: { thread: string }) {
 
       <PushAsk />
       {/* The conversation */}
-      <div ref={scroller} onScroll={onScroll} className={cn('wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        // As in WhatsApp, the keyboard stays up when the conversation is tapped, and goes away on a drag downwards.
+        onMouseDown={(e) => {
+          if (keyboard && !(e.target as HTMLElement).closest('a, button, input, textarea, video, audio, [role=slider]')) e.preventDefault()
+        }}
+        onTouchStart={(e) => (dragFrom.current = e.touches[0]?.clientY)}
+        onTouchMove={(e) => {
+          if (!keyboard || dragFrom.current === undefined) return
+          if ((e.touches[0]?.clientY ?? 0) - dragFrom.current > 70) {
+            dragFrom.current = undefined
+            ;(document.activeElement as HTMLElement | null)?.blur?.()
+          }
+        }}
+        className={cn('wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
         {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">
@@ -402,7 +434,7 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div className={cn('sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-[calc(var(--status-clear)+4.5rem)]' : 'top-2')}>
+            <div className={cn('sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
               <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
@@ -427,6 +459,7 @@ export function Conversation({ thread }: { thread: string }) {
                     onJump={jump}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
+                    onShare={canShare ? shareItem : undefined}
                   />
                 </div>
               </div>
