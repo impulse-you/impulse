@@ -215,6 +215,11 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-menu-plus: var(--wa-press);
   --wa-menu-plus-ink: var(--wa-ink-soft);
   --wa-menu-dim: rgb(0 0 0 / 0.25);
+  /* A selected row on Android's list (WhatsApp's, measured), and the More sheet on an iPhone. */
+  --wa-selected: #d8fdd2;
+  --wa-more-bg: #f4f4f4;
+  --wa-more-card: #ffffff;
+  --wa-more-red: #d62e3f;
   /* Ticks on one's own message: delivered, and read. */
   --wa-tick: var(--wa-meta-out);
   --wa-tick-read: var(--wa-blue);
@@ -294,6 +299,7 @@ html[data-theme='dark'] {
     --wa-surface: #233138;
     --wa-list: #111b21;
     --wa-sheet: #0b141a;
+    --wa-selected: #103529;
     --wa-bar: #1f2c34;
     --wa-panel: #1f2c34;
     --wa-search: #202c33;
@@ -350,6 +356,9 @@ html[data-theme='dark'] {
     --wa-menu-plus: #595c56;
     --wa-menu-plus-ink: #959393;
     --wa-menu-dim: rgb(0 0 0 / 0.5);
+    --wa-more-bg: #1c1c1e;
+    --wa-more-card: #2c2c2e;
+    --wa-more-red: #ff6961;
     --wa-card-ink-out: var(--wa-ink);
     --wa-card-meta-out: var(--wa-meta-out);
   }

@@ -120,6 +120,16 @@ export function Conversation({ thread }: { thread: string }) {
   // Sends that are still going up, so their ring's cross can stop them.
   const going = useRef(new Map<string, AbortController>())
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
+  // Opened from the list's "Contact info" or "Group info": straight to the info screen.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('impulse:open-info') !== thread) return
+      sessionStorage.removeItem('impulse:open-info')
+      setPanel({ kind: 'about' })
+    } catch {
+      /* stays on the chat */
+    }
+  }, [thread])
   const [calling, setCalling] = useState(false)
   const [dropping, setDropping] = useState(false)
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
