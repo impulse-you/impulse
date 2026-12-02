@@ -245,7 +245,7 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
 })
 
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, invitesLeft: u.invitesLeft, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
 }
 
 /**

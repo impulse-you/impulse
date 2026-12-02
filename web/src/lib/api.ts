@@ -38,7 +38,6 @@ export interface Me {
     chatted?: boolean
     /** Has installed Impulse on a phone (recorded once, for the admin dashboard). */
     appInstalled?: boolean
-    invitesLeft: number
     trainingOptIn: boolean
     connectionsOn: boolean
     autopayLimit: number

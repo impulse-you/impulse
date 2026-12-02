@@ -5,7 +5,7 @@
 import { isIP } from 'node:net'
 import { codeEntered } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
-import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, eq, gt, lt, sql, or } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
 import { identities, users, type User } from '../db/repo.ts'
@@ -139,12 +139,12 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
   return { token, user, isNew }
 }
 
-/** Takes one place on an invite link; undefined when used up or unknown. */
+/** Takes one place on an invite link; undefined when unknown, or a campaign link that is used up. A person's own link has no cap. */
 export async function useInvite(code: string): Promise<{ ownerId: string | null } | undefined> {
   const [r] = await orm()
     .update(invites)
     .set({ used: sql`${invites.used} + 1` })
-    .where(and(eq(invites.code, code), lt(invites.used, invites.capacity)))
+    .where(and(eq(invites.code, code), or(eq(invites.kind, 'user'), lt(invites.used, invites.capacity))))
     .returning({ ownerId: invites.ownerId })
   return r
 }
