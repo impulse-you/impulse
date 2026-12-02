@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, LogOut, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { prefetch } from '@/lib/chat-cache'
+import { usePinnedPage } from '@/lib/frame'
 import { toast } from '@/components/ui/toast'
 import { dayLabel } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -118,6 +119,8 @@ export function ChatList({ active }: { active?: string }) {
       </MenuContent>
     </MenuRoot>
   )
+  // Only the list scrolls, never the page: on an iPhone that keeps iOS's frosted band off its top.
+  usePinnedPage()
   return (
     <div data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
