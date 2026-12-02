@@ -14,7 +14,8 @@ export interface View { x: number; y: number; z: number }
 export function clampPan(v: View, w: number, h: number, vw: number, vh: number): View {
   const mx = Math.max(0, (w * v.z - vw) / 2)
   const my = Math.max(0, (h * v.z - vh) / 2)
-  return { z: v.z, x: Math.max(-mx, Math.min(mx, v.x)), y: Math.max(-my, Math.min(my, v.y)) }
+  // (+ 0: a picture that cannot move is at 0, never at minus 0.)
+  return { z: v.z, x: Math.max(-mx, Math.min(mx, v.x)) + 0, y: Math.max(-my, Math.min(my, v.y)) + 0 }
 }
 
 /**

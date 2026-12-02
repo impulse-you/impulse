@@ -34,3 +34,27 @@ export function tilesFor(lat: number, lon: number, width: number, height: number
 
 /** Our own address for a tile. */
 export const tileUrl = (t: Pick<PlacedTile, 'z' | 'x' | 'y'>) => `/api/chat/tile/${t.z}/${t.x}/${t.y}`
+
+/** A place that can be sent: where it is and, when it was picked on the map, what it is called. */
+export interface Place { lat: number; lon: number; label?: string; address?: string }
+
+/** How far apart two points are, in metres. */
+export function metres(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const R = 6371000
+  const p = Math.PI / 180
+  const x = (b.lon - a.lon) * p * Math.cos(((a.lat + b.lat) / 2) * p)
+  const y = (b.lat - a.lat) * p
+  return Math.hypot(x, y) * R
+}
+
+/** The links that hand a place to a maps app. Each is an ordinary web address: the phone opens the app when it is there, and a web map when it is not. */
+export function mapApps(p: Place, ios: boolean): Array<{ name: string; url: string }> {
+  const q = encodeURIComponent(p.label ?? `${p.lat},${p.lon}`)
+  const ll = `${p.lat},${p.lon}`
+  return [
+    ...(ios ? [{ name: 'Apple Maps', url: `https://maps.apple.com/?ll=${ll}&q=${q}` }] : []),
+    { name: 'Google Maps', url: `https://www.google.com/maps/search/?api=1&query=${ll}` },
+    { name: 'Waze', url: `https://waze.com/ul?ll=${ll}&navigate=yes` },
+  ]
+}
+

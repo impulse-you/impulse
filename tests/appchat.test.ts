@@ -22,6 +22,11 @@ import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
 import { bigEmoji, callLabel, linkify, merge, placeAll, styled, type ChatItem } from '../web/src/lib/chat.ts'
 import { canChat } from '../web/src/lib/install.ts'
 import { ARM, follow } from '../web/src/lib/swipe.ts'
+import { atEdge, axisOf, rubber } from '../web/src/lib/gesture.ts'
+import { fit } from '../web/src/lib/image.ts'
+import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
+import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
+import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -524,4 +529,62 @@ test('the screen draws the conversation as a messenger does', () => {
   assert.ok(canChat({ done: false, platform: 'other' }))
   assert.ok(!canChat({ done: false, platform: 'ios' }))
   assert.ok(!canChat({ done: false, platform: 'android' }))
+})
+
+test('the arithmetic behind the map, the viewer, voice bars, pictures and touches', () => {
+  // Map: the world is one 256 px square at zoom 0, with 0,0 at its middle; the tiles for a box cover all of it.
+  assert.deepEqual(worldPoint(0, 0, 0), { x: 128, y: 128 })
+  const tiles = tilesFor(12.9716, 77.6412, 256, 144, 15)
+  assert.ok(tiles.length >= 1 && tiles.length <= 4)
+  assert.ok(tiles.every((t) => t.z === 15 && t.left <= 0 + 256 && t.top <= 144 && t.left > -256 && t.top > -256))
+  assert.ok(Math.min(...tiles.map((t) => t.left)) <= 0 && Math.max(...tiles.map((t) => t.left)) + 256 >= 256, 'no gap at either side')
+  // A hundredth of a degree north is about 1.1 km; the same point is no distance.
+  assert.ok(Math.abs(metres({ lat: 12.97, lon: 77.64 }, { lat: 12.98, lon: 77.64 }) - 1112) < 5)
+  assert.equal(metres({ lat: 1, lon: 2 }, { lat: 1, lon: 2 }), 0)
+  // "Open in": plain https links only, Apple Maps only on an iPhone.
+  const place = { lat: 12.9716, lon: 77.6412, label: 'Cafe & Co' }
+  assert.deepEqual(mapApps(place, true).map((a) => a.name), ['Apple Maps', 'Google Maps', 'Waze'])
+  assert.deepEqual(mapApps(place, false).map((a) => a.name), ['Google Maps', 'Waze'])
+  assert.ok(mapApps(place, true).every((a) => a.url.startsWith('https://') && a.url.includes('12.9716,77.6412')))
+  assert.ok(mapApps(place, true)[0]!.url.includes('q=Cafe%20%26%20Co'), 'the name is escaped')
+  // Viewer: zoom stays within 1 and 4 once the fingers lift, with give while they are down.
+  assert.equal(settle(0.4), 1)
+  assert.equal(settle(9), MAX_ZOOM)
+  assert.equal(loose(0.1), 0.5)
+  assert.equal(loose(100), MAX_ZOOM * 3)
+  // A picture no bigger than the screen cannot be moved; zoomed, only as far as its edges.
+  assert.deepEqual(clampPan({ x: 50, y: -50, z: 1 }, 300, 400, 390, 800), { x: 0, y: 0, z: 1 })
+  assert.deepEqual(clampPan({ x: 999, y: -999, z: 2 }, 390, 800, 390, 800), { x: 195, y: -400, z: 2 })
+  // Zooming about a point leaves that point where it is: a point 100 px right of centre, at double zoom.
+  const v = zoomAbout({ x: 0, y: 0, z: 1 }, 2, 295, 400, 195, 400)
+  assert.deepEqual(v, { x: -100, y: 0, z: 2 })
+  assert.deepEqual(zoomAbout({ x: 10, y: 20, z: 2 }, 2, 0, 0, 195, 400), { x: 10, y: 20, z: 2 }, 'no change of zoom, no move')
+  // Flying out of a thumbnail: starts at the thumbnail's centre, at the scale that fills it.
+  assert.deepEqual(fromThumb({ left: 0, top: 0, width: 100, height: 100 }, { left: 0, top: 200, width: 400, height: 200 }), { x: -150, y: -250, s: 0.5 })
+  // Voice: any number of samples becomes a fixed row of bars, the loudest full, none invisible; silence reads as none.
+  const bars = toBars(Array.from({ length: 333 }, (_, i) => (i === 200 ? 1 : 0.1)))
+  assert.equal(bars.length, BARS)
+  assert.equal(Math.max(...bars), 100)
+  assert.ok(Math.min(...bars) >= 8)
+  assert.deepEqual(toBars([]), [])
+  assert.equal(level(new Uint8Array([128, 128, 128])), 0)
+  assert.equal(level(new Uint8Array([128, 255, 0])), 1)
+  // Pictures: the long edge comes down to the limit and the shape is kept; a small one is left alone.
+  assert.deepEqual(fit(4000, 3000, 1600), { w: 1600, h: 1200 })
+  assert.deepEqual(fit(3000, 4000, 1600), { w: 1200, h: 1600 })
+  assert.deepEqual(fit(800, 600, 1600), { w: 800, h: 600 })
+  // Touches: nothing is decided inside the slop; then the clearer direction wins, and it stays decided.
+  assert.equal(axisOf(4, 3), undefined)
+  assert.equal(axisOf(30, 5), 'x')
+  assert.equal(axisOf(5, 30), 'y')
+  assert.equal(axisOf(22, 20), 'x')
+  assert.equal(axisOf(12, 11), undefined, 'not clear yet')
+  // A touch that starts at the very edge of the screen is the phone's own (its swipe back), never ours.
+  assert.ok(atEdge(10, 393))
+  assert.ok(atEdge(385, 393))
+  assert.ok(!atEdge(200, 393))
+  // Pulling past an end gives a third as much.
+  assert.equal(rubber(50, 0, 100), 50)
+  assert.equal(rubber(130, 0, 100), 110)
+  assert.equal(rubber(-30, 0, 100), -10)
 })

@@ -20,7 +20,7 @@ import { Sheet } from '@/components/chat/sheet'
 import { LocationPicker, LocationView, type Place } from '@/components/chat/location'
 import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
-import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
+import { useBottomAnchor, useVisibleFrame, useFloatingDates } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
 import { tick } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
@@ -86,6 +86,7 @@ export function Conversation({ thread }: { thread: string }) {
   // on it, without the room kept for the home indicator.
   const scroller = useRef<HTMLDivElement>(null)
   useBottomAnchor(scroller)
+  useFloatingDates(scroller)
   // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not.
   const born = useRef<Set<string> | undefined>(undefined)
   const tail = useRef<Set<string>>(new Set())
@@ -98,6 +99,7 @@ export function Conversation({ thread }: { thread: string }) {
   const going = useRef(new Map<string, AbortController>())
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
+  const [dropping, setDropping] = useState(false)
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
   const [forwarding, setForwarding] = useState<string>()
   const [deleting, setDeleting] = useState<string>()
@@ -397,7 +399,25 @@ export function Conversation({ thread }: { thread: string }) {
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
 
   return (
-    <div ref={frame} data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full">
+    <div
+      ref={frame}
+      data-look={ios ? 'ios' : 'android'}
+      className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full"
+      // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
+      onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDropping(false)
+        const files = [...e.dataTransfer.files].slice(0, 10)
+        if (files.length) setPicked({ files, document: !files.every((f) => /^(image|video)\//.test(f.type)) })
+      }}
+    >
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--wa-green)] bg-white/85 text-[17px] font-medium text-[var(--wa-green-dark)]">Drop files here to send them</div>
+      ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
@@ -514,7 +534,7 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div className={cn('sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
+            <div data-day className={cn('pointer-events-none sticky z-10 my-2 flex justify-center', ios && find === undefined ? 'top-1' : 'top-2')}>
               <span className="rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[#54656f] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
