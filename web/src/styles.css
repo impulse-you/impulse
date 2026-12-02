@@ -18,6 +18,10 @@
   --color-bad: #b4372f;
   /* Cards, fields and menus on the paper: white in light, a step above the paper in dark. */
   --color-surface: #ffffff;
+  /* A filled red button and a red toast: white text on it, in both themes. */
+  --color-danger: #b4372f;
+  /* A switch that is on. */
+  --color-on: #16171a;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
 }
@@ -41,6 +45,9 @@ html[data-theme='dark'] {
   --color-good: #4cc38a;
   --color-bad: #f2716a;
   --color-surface: #18191c;
+  /* Dark: a deep red under white text, and an on switch in Impulse's green (a white thumb on light ink was white on white). */
+  --color-danger: #c4382e;
+  --color-on: #21a35b;
 }
 
 html, body, #root { min-height: 100%; }

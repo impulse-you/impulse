@@ -48,7 +48,7 @@ function Tile({ label, value, note }: { label: string; value: ReactNode; note?: 
 }
 
 const LEVEL = {
-  critical: { label: 'Act now', className: 'bg-bad text-paper' },
+  critical: { label: 'Act now', className: 'bg-danger text-white' },
   warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-[#16171a]' },
   unknown: { label: 'Not read', className: 'bg-mist text-ink-soft' },
   ok: { label: 'Fine', className: 'bg-[#dcefe3] text-[#1f7a4d]' },
