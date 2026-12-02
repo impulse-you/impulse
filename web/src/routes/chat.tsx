@@ -200,11 +200,12 @@ export function Conversation({ thread }: { thread: string }) {
   }
 
   /** Files go up first, shown at once with their own pictures; the message is sent once all are stored. */
-  const sendFiles = async (caption: string, files: File[]) => {
+  const sendFiles = async (caption: string, files: File[], quote = reply) => {
     setPicked(undefined)
     const cid = newId()
+    const replyBody = quote ? { replyTo: quote.id } : {}
     const local: ChatFile[] = files.map((f) => ({ url: URL.createObjectURL(f), mime: f.type || 'application/octet-stream', name: f.name, size: f.size }))
-    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, ...(reply ? { replyTo: reply } : {}), body: {} }
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, quote)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
@@ -218,10 +219,11 @@ export function Conversation({ thread }: { thread: string }) {
     }
   }
 
-  const sendVoice = async (r: Recording) => {
+  const sendVoice = async (r: Recording, quote = reply) => {
     const cid = newId()
+    const replyBody = quote ? { replyTo: quote.id } : {}
     const url = URL.createObjectURL(r.blob)
-    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime }, ...(reply ? { replyTo: reply } : {}), body: {} }
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
@@ -375,7 +377,7 @@ export function Conversation({ thread }: { thread: string }) {
                     <span className="rounded-full bg-white px-3 py-1 text-xs font-medium uppercase text-[#54656f]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
                   </div>
                 ) : null}
-                <div {...gestures(item)} className="select-none sm:select-text" style={swipe?.id === item.id ? { transform: `translateX(${swipe.dx}px)` } : undefined}>
+                <div {...gestures(item)} className="touch-pan-y select-none sm:select-text" style={swipe?.id === item.id ? { transform: `translateX(${swipe.dx}px)` } : undefined}>
                   <Bubble
                     item={item}
                     first={first}

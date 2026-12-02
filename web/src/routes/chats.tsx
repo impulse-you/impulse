@@ -1,7 +1,7 @@
 // The list of chats, as WhatsApp's Chats tab: Impulse first, then group chats, each with its last message and
 // time, and a button for a new group. On a phone it is its own screen; on a computer it is the left pane
 // beside the open conversation, as WhatsApp Web lays them out.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquarePlus, Users } from 'lucide-react'
@@ -13,6 +13,7 @@ import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
 import { Conversation } from '@/routes/chat'
 import { cn } from '@/lib/utils'
+import { canChat } from '@/lib/install'
 
 export interface ChatRow { id: string; name: string; isGroup: boolean; last?: { text: string; at: string; from: string }; unread?: number }
 
@@ -125,10 +126,21 @@ export function JoinGroupPage() {
   const { code } = useParams({ strict: false }) as { code: string }
   const navigate = useNavigate()
   const join = useQuery({ queryKey: ['join', code], queryFn: () => api<{ id: string; name: string }>('/chat/join', { code }), retry: false, staleTime: Infinity })
-  if (join.data) void navigate({ to: '/chat/$id', params: { id: join.data.id }, replace: true })
+  const here = canChat()
+  useEffect(() => {
+    if (join.data && here) void navigate({ to: '/chat/$id', params: { id: join.data.id }, replace: true })
+  }, [join.data, here, navigate])
   return (
-    <div className="mx-auto max-w-sm py-16 text-center">
-      {join.isError ? (
+    <div className="mx-auto max-w-sm px-5 py-16 text-center">
+      {join.data && !here ? (
+        <>
+          <h1 className="font-serif text-2xl">You're in "{join.data.name}"</h1>
+          <p className="mt-2 text-ink-soft">The group chat is in the Impulse app. Open Impulse from your Home Screen to see it.</p>
+          <p className="mt-4 text-sm text-ink-soft">
+            No Impulse on your Home Screen yet? <Link to="/settings" className="underline">Add it from Settings</Link>.
+          </p>
+        </>
+      ) : join.isError ? (
         <>
           <h1 className="font-serif text-2xl">This invite has expired</h1>
           <p className="mt-2 text-ink-soft">Ask for a new link to the group.</p>

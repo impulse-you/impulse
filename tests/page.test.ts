@@ -25,6 +25,7 @@ before(async () => {
   mkdirSync(join(dist, 'assets'))
   writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="en"><head><title>Impulse</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>')
   for (const f of ['index-abc123.js', 'settings-s1.js', 'card-c1.js', 'signin-g1.js', 'geist-latin-wght-normal-Xy12.woff2', 'newsreader-latin-wght-normal-Zz9_.woff2', 'geist-cyrillic-wght-normal-Qq11.woff2']) writeFileSync(join(dist, 'assets', f), 'x')
+  writeFileSync(join(dist, 'sw.js'), 'self.addEventListener("push", () => {})')
   mkdirSync(join(dist, 'install'))
   writeFileSync(join(dist, 'install', 'iphone.mp4'), Buffer.from(Array.from({ length: 100 }, (_, i) => i)))
   mkdirSync(join(dist, 'brand'))
@@ -82,6 +83,11 @@ test('a person is sent to the right page by the server, before any of the app ha
   assert.deepEqual(await where('/signin?next=//evil.example', cookie), [302, '/'], 'never to another site')
   assert.deepEqual(await where('/signin?next=https://evil.example', cookie), [302, '/'])
   assert.deepEqual(await where('/settings', cookie), [200, null])
+  // Chat's pages (issue #172) are pages of the workspace: they ask for sign-in, and are served once signed in.
+  for (const path of ['/chat', '/chats', '/chat/5b1c2d3e-0000-4000-8000-000000000000', '/chat/join/g_abcdefghijkl']) {
+    assert.deepEqual(await where(path), [302, `/signin?next=${encodeURIComponent(path)}`], path)
+    assert.deepEqual(await where(path, cookie), [200, null], path)
+  }
   // Signed in without a finished profile: to the profile form.
   const half = await person({ name: null, email: null, phone: '+12025550712' })
   assert.deepEqual(await where('/settings', half.cookie), [302, '/profile'])
@@ -369,4 +375,10 @@ test('an install is recorded once on the account, for the dashboard', opts, asyn
   await post()
   assert.deepEqual((await users.byId(u.id))!.appInstalledAt, first)
   assert.equal((await fetch(base + '/api/me/app-installed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+})
+
+test('the service worker is checked on every load, so a changed one is used at once', opts, async () => {
+  const r = await get('/sw.js')
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('cache-control'), 'no-cache')
 })

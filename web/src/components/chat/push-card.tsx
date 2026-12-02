@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react'
 import { BellOff, BellRing, X } from 'lucide-react'
 import { howToAllow, pushState, subscribe, turnOn, worker, type PushState } from '@/lib/push'
+import { canChat } from '@/lib/install'
+import { Row, Section } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 
 const LATER = 'impulse:push-later'
 
@@ -60,5 +63,23 @@ export function PushCard() {
         <X className="size-4" />
       </button>
     </div>
+  )
+}
+
+/** The Notifications row in Settings, wherever Chat is offered: turn them on, or how to allow them after a no. */
+export function NotificationsSection() {
+  const [state, setState] = useState<PushState>(() => pushState())
+  const [busy, setBusy] = useState(false)
+  if (!canChat() || state === 'unsupported') return null
+  return (
+    <Section title="Notifications">
+      <Row icon={<BellRing />} title="Chat notifications" detail={state === 'granted' ? 'On. You get a notification when Impulse writes and Chat is not open.' : state === 'denied' ? `Off. ${howToAllow()}` : 'Get a notification when Impulse writes and Chat is not open.'}>
+        {state === 'default' ? (
+          <Button size="sm" variant="outline" aria-busy={busy} onClick={async () => (setBusy(true), setState(await turnOn().catch(() => pushState())), setBusy(false))}>
+            {busy ? 'Turning on…' : 'Turn on'}
+          </Button>
+        ) : null}
+      </Row>
+    </Section>
   )
 }

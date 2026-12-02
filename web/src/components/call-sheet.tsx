@@ -64,12 +64,18 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       if (cancelled || !live.current) return end()
       setPhase('calling')
       // One sound context at the phone's rate: the browser converts the microphone and the speaker to it.
-      const ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
-      l.ctx = ctx
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
-      await ctx.audioWorklet.addModule(url)
-      URL.revokeObjectURL(url)
-      const node = new AudioWorkletNode(ctx, 'impulse-call', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+      let ctx: AudioContext
+      let node: AudioWorkletNode
+      try {
+        ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
+        l.ctx = ctx
+        const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
+        await ctx.audioWorklet.addModule(url)
+        URL.revokeObjectURL(url)
+        node = new AudioWorkletNode(ctx, 'impulse-call', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+      } catch {
+        return end("This device can't make the call's sound. Try calling from another browser.")
+      }
       ctx.createMediaStreamSource(l.stream).connect(node)
       // Played through an audio element, so the browser's echo cancelling knows what is being played.
       const out = ctx.createMediaStreamDestination()

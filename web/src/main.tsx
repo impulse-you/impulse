@@ -86,7 +86,9 @@ const chatOnly = () => {
 }
 const chat = createRoute({ getParentRoute: () => workspace, path: '/chat', beforeLoad: chatOnly, component: ImpulseChat })
 const groupChat = createRoute({ getParentRoute: () => workspace, path: '/chat/$id', beforeLoad: chatOnly, component: GroupChat })
-const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/join/$code', beforeLoad: chatOnly, component: JoinGroup })
+// A group's invite link is opened wherever the phone opens links (an iPhone never opens one in the Home Screen app),
+// so joining works in any browser; the page then says where the chat is.
+const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/join/$code', component: JoinGroup })
 // The list is a screen of its own on a phone; on a computer it is always beside the conversation.
 const chats = createRoute({ getParentRoute: () => workspace, path: '/chats', beforeLoad: () => { chatOnly(); if (matchMedia('(min-width: 640px)').matches) throw redirect({ to: '/chat', replace: true }) }, component: Chats })
 const settings = createRoute({ getParentRoute: () => workspace, path: '/settings', component: Settings })

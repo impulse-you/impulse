@@ -18,6 +18,8 @@ export interface Pending {
   failed?: boolean
   /** What to send again on a retry. */
   body: Record<string, unknown>
+  /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */
+  again?: () => void
 }
 
 export interface ThreadInfo { title: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
@@ -139,6 +141,7 @@ export function useChat(thread: string) {
     (cid: string) => {
       const p = pending.find((x) => x.cid === cid)
       if (!p) return
+      if (p.again) return p.again()
       setPending((all) => all.map((x) => (x.cid === cid ? { ...x, failed: false } : x)))
       void deliver({ ...p, failed: false })
     },

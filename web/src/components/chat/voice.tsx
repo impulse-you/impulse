@@ -136,10 +136,13 @@ export interface Recording { blob: Blob; mime: string; seconds: number }
 
 /**
  * The mic button and, while recording, the bar that replaces the composer. Hold to record and let go to
- * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons.
+ * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
+ * button stays the same element throughout a hold, so the finger lifting from it is heard.
  */
 export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'holding' | 'locked'>('idle')
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
   const [secs, setSecs] = useState(0)
   const [dx, setDx] = useState(0)
   const [dy, setDy] = useState(0)
@@ -150,12 +153,21 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
   useEffect(() => onState(phase !== 'idle'), [phase, onState])
   useEffect(() => () => stop(true), [])
 
-  async function start() {
+  async function start(): Promise<boolean> {
     setError(undefined)
     const type = recordingType()
-    if (!type || !navigator.mediaDevices?.getUserMedia) return setError("This browser can't record voice notes.")
+    if (!type || !navigator.mediaDevices?.getUserMedia) {
+      setError("This browser can't record voice notes.")
+      setPhase('idle')
+      return false
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      // Let go (or cancelled) before the microphone was ready: nothing to record.
+      if (phaseRef.current === 'idle') {
+        stream.getTracks().forEach((t) => t.stop())
+        return false
+      }
       const r = new MediaRecorder(stream, { mimeType: type })
       const chunks: Blob[] = []
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data)
@@ -164,7 +176,8 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
         window.clearInterval(s.timer)
         stream.getTracks().forEach((t) => t.stop())
         const seconds = (Date.now() - s.start) / 1000
-        if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: type.split(';')[0] }), mime: type.split(';')[0]!, seconds })
+        const mime = type.split(';')[0]!
+        if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: mime }), mime, seconds })
       }
       r.start(250)
       rec.current = s
@@ -189,15 +202,15 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
     setDy(0)
   }
 
-  if (phase === 'locked' || phase === 'holding') {
-    const cancelling = dx < -60
-    return (
-      <div className="flex w-full items-center gap-2">
+  const cancelling = dx < -60
+  return (
+    <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
+      {phase !== 'idle' ? (
         <div className="flex h-12 flex-1 items-center gap-3 rounded-full bg-white px-4 shadow-sm">
           <span className="size-2.5 animate-pulse rounded-full bg-[#ea0038]" aria-hidden />
           <span className="tabular-nums text-[15px]" aria-live="off">{clock(secs)}</span>
           {phase === 'holding' ? (
-            <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--wa-meta)] transition-transform', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
+            <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--wa-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
               <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
             </span>
           ) : (
@@ -206,62 +219,58 @@ export function Recorder({ onDone, onState, disabled }: { onDone: (r: Recording)
             </button>
           )}
         </div>
-        {phase === 'holding' ? (
-          <div className="relative">
-            <span className={cn('absolute -top-16 left-1/2 flex -translate-x-1/2 flex-col items-center rounded-full bg-white px-2 py-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
+      ) : null}
+      {phase === 'locked' ? (
+        <button key="send" type="button" onClick={() => stop(false)} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send voice note">
+          <SendHorizontal className="size-5" />
+        </button>
+      ) : (
+        <button
+          key="mic"
+          type="button"
+          disabled={disabled}
+          title={error ?? 'Hold to record, release to send'}
+          aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
+          className={cn('relative flex size-12 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--wa-green)] text-white transition-transform disabled:opacity-50', phase === 'holding' ? 'scale-125' : '')}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
+            phaseRef.current = 'holding'
+            setPhase('holding')
+            void start()
+          }}
+          onPointerMove={(e) => {
+            const o = origin.current
+            if (!o) return
+            setDx(e.clientX - o.x)
+            setDy(e.clientY - o.y)
+            if (e.clientX - o.x < -110) (origin.current = undefined, stop(true))
+            else if (e.clientY - o.y < -70) (origin.current = undefined, setPhase('locked'))
+          }}
+          onPointerUp={() => {
+            const o = origin.current
+            origin.current = undefined
+            if (!o) return
+            // A quick tap locks it, as on a computer: record until Send or Delete.
+            if (Date.now() - o.t < 350) setPhase('locked')
+            else stop(false)
+          }}
+          onPointerCancel={() => (origin.current = undefined, stop(true))}
+        >
+          {phase === 'holding' ? (
+            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-white p-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
               <Lock className="size-4" />
             </span>
-            <span className="flex size-14 scale-110 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-hidden>
-              <Mic className="size-6" />
-            </span>
-          </div>
-        ) : (
-          <button type="button" onClick={() => stop(false)} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send voice note">
-            <SendHorizontal className="size-5" />
-          </button>
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <>
-      {error ? <span role="alert" className="sr-only">{error}</span> : null}
-      <button
-        type="button"
-        disabled={disabled}
-        title={error ?? 'Hold to record, release to send'}
-        aria-label="Record voice note"
-        className="flex size-12 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[var(--wa-green)] text-white disabled:opacity-50"
-        onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={async (e) => {
-          const el = e.currentTarget
-          el.setPointerCapture(e.pointerId)
-          origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
-          setPhase('holding')
-          if (!(await start())) origin.current = undefined
-        }}
-        onPointerMove={(e) => {
-          const o = origin.current
-          if (!o) return
-          setDx(e.clientX - o.x)
-          setDy(e.clientY - o.y)
-          if (e.clientX - o.x < -110) (origin.current = undefined, stop(true))
-          else if (e.clientY - o.y < -70) (origin.current = undefined, setPhase('locked'))
-        }}
-        onPointerUp={() => {
-          const o = origin.current
-          origin.current = undefined
-          if (!o) return
-          // A quick tap locks it, as on a computer: record until Send or Delete.
-          if (Date.now() - o.t < 350) setPhase('locked')
-          else stop(false)
-        }}
-        onPointerCancel={() => (origin.current = undefined, stop(true))}
-      >
-        <Mic className="size-6" />
-      </button>
-      {error ? <span className="pointer-events-none absolute -top-8 right-0 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs text-paper">{error}</span> : null}
-    </>
+          ) : null}
+          <Mic className="size-6" />
+        </button>
+      )}
+      {error ? (
+        <span role="alert" className="pointer-events-none absolute -top-9 right-0 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs text-paper">
+          {error}
+        </span>
+      ) : null}
+    </div>
   )
 }

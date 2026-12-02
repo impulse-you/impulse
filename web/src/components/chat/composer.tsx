@@ -150,7 +150,7 @@ export function Composer(p: {
             )}
           </div>
         )}
-        <div className="relative flex">
+        <div className={cn('relative flex', recording ? 'flex-1' : '')}>
           {text.trim() && !recording ? (
             <button type="button" onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
               <SendHorizontal className="size-5" />

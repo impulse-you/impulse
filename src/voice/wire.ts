@@ -10,7 +10,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
 import { orm } from '../db/pool.ts'
 import { calls, featureAccess, messages as messagesTable } from '../db/schema.ts'
-import { and, eq, gt, inArray, sql } from 'drizzle-orm'
+import { and, eq, gt, or, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
@@ -70,8 +70,11 @@ route('POST', '/api/call', async (_req, res, ctx) => {
   if (u.status !== 'active') return json(res, 403, { error: 'Calls open when your spot on the waitlist does.' })
   const time = await callTime(u)
   if (time.over) return json(res, 429, { error: `You have used today's ${time.allowance} minutes of calls with Impulse. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message.` })
-  // One call in the app at a time. A call that never connected, or was left open, stops counting after its ceiling.
-  const [open] = await orm().select({ id: calls.id }).from(calls).where(and(eq(calls.userId, u.id), eq(calls.medium, 'app'), inArray(calls.status, ['ringing', 'connected']), gt(calls.startedAt, new Date(Date.now() - ceilings.callMinutes() * 60_000)))).limit(1)
+  // One call in the app at a time. A call that never connected stops counting after a minute (its socket claims
+  // it within a second or two); one left open, after the call ceiling.
+  const now = Date.now()
+  const [open] = await orm().select({ id: calls.id }).from(calls).where(and(eq(calls.userId, u.id), eq(calls.medium, 'app'),
+    or(and(eq(calls.status, 'ringing'), gt(calls.startedAt, new Date(now - 60_000))), and(eq(calls.status, 'connected'), gt(calls.startedAt, new Date(now - ceilings.callMinutes() * 60_000)))))).limit(1)
   if (open) return json(res, 409, { error: 'You are already on a call with Impulse.' })
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
   json(res, 200, { id: await ringing(u, u.id, true, 'app') })

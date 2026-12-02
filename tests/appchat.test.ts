@@ -283,6 +283,23 @@ test('a reaction from the app is kept on its message, a thumbs up on a question 
   assert.equal(items.find((i) => i.text === 'and for four?')!.reply!.text, 'Shall I book it?')
 })
 
+test('a voice note recorded in the app is transcribed, keeps its sound where it was uploaded, and shows as a player', { skip: hasDb && config.r2.accessKeyId ? false : 'needs the test database and R2' }, async () => {
+  const { u, cookie } = await person()
+  const { putObject } = await import('../src/storage/r2.ts')
+  const { handleInbound } = await import('../src/gateway/inbound.ts')
+  const key = `inbound/${u.id}/${uuid()}.webm`
+  await putObject(key, new Uint8Array(Buffer.from('made-up recording')), 'audio/webm')
+  await identities.upsert(u.id, 'app', u.id)
+  const app = new AppChannel()
+  await handleInbound({ id: `${u.id}:${uuid()}`, channel: 'app', from: u.id, threadId: u.id, at: new Date(), kind: 'voice_note', audio: { url: `r2:${key}`, mime: 'audio/webm' } }, { channel: () => app, transcribe: async (data) => (Buffer.from(data).toString() === 'made-up recording' ? 'remind me at six' : 'wrong sound') })
+  const items = (await api('/api/chat', cookie)).data.items as ChatItem[]
+  const note = items.find((i) => i.kind === 'voice')!
+  assert.equal(note.text, 'remind me at six')
+  assert.ok(note.audio!.url.includes(encodeURIComponent(u.id)) || note.audio!.url.includes(u.id), 'played from where it was uploaded, not copied again')
+  const [{ n }] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM events WHERE user_id = $1 AND kind = 'message'`, [u.id])
+  assert.equal(n, 1, 'Impulse has it to answer')
+})
+
 test('a shared location is stored and shown', opts, async () => {
   const { cookie } = await person()
   await api('/api/chat/send', cookie, { id: uuid(), location: { lat: 51.5, lon: -0.12 } })

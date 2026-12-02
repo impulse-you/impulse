@@ -19,6 +19,7 @@ import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
+import { NotificationsSection } from '@/components/chat/push-card'
 
 interface Connector {
   id: string
@@ -389,6 +390,7 @@ export function Settings() {
         </Row>
       </Section>
       {user.appInstalled ? <AddToHomeScreen /> : null}
+      <NotificationsSection />
 
       <Confirm
         open={!!disconnecting}
