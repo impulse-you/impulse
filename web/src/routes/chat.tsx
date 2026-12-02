@@ -22,7 +22,7 @@ import { Sheet } from '@/components/chat/sheet'
 import { LocationPicker, LocationView, type Place } from '@/components/chat/location'
 import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
-import { useBottomAnchor, useVisibleFrame, useFloatingDates } from '@/lib/frame'
+import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
 import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
@@ -73,6 +73,8 @@ export function Conversation({ thread }: { thread: string }) {
   const frame = useRef<HTMLDivElement>(null)
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
+  // The status bar takes the colour at the top of the chat: its wallpaper's.
+  useTopColour(frame, '--wa-bg')
   const composer = useRef<{ focus(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()
