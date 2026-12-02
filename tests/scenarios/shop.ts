@@ -37,6 +37,8 @@ export interface Shop {
   signin: { required: boolean; sent: string[]; wrong: number; in: boolean }
   /** Where QuickMart delivers to: when required, nothing can be bought until a place is chosen, as on quick-delivery sites. `chosen` is a saved address's name, or 'device' if the browser's own location was used. */
   place: { required: boolean; chosen?: string }
+  /** Cards the person has saved at QuickMart itself: when on, checkout offers them, charged with the bank's code and no CVV. */
+  savedCards: { on: boolean; cvvAsked: number }
   /** Villa stays, flights (with seat, bag and check-in) and government appointments booked on the mock sites. */
   stays: Array<{ code: string; villa: string; nights: number; guests: number; total: number; card: string }>
   flights: Array<{ pnr: string; flight: string; seat: string; bag: boolean; name: string; total: number; checkedIn: boolean }>
@@ -52,6 +54,8 @@ export async function startShop(): Promise<Shop> {
   const school = { logins: 0, failed: 0 }
   const signin: Shop['signin'] = { required: false, sent: [], wrong: 0, in: false }
   const place: Shop['place'] = { required: false }
+  const savedCards: Shop['savedCards'] = { on: false, cvvAsked: 0 }
+  const AT_SHOP = [{ last4: '5802', name: 'Axis Visa ending 5802' }, { last4: '6156', name: 'Visa ending 6156' }]
   const SAVED = [{ name: 'Home', line: '14 Hill Road, Bandra, Mumbai 400050' }, { name: 'Office', line: 'Unit 7, BKC, Mumbai 400051' }]
   const stays: Shop['stays'] = []
   const flights: Shop['flights'] = []
@@ -133,6 +137,14 @@ export async function startShop(): Promise<Shop> {
     if (url.pathname === '/cart/clear') {
       cart = []
       return go('/cart')
+    }
+    if (url.pathname === '/checkout/saved' && req.method === 'POST') {
+      const card = AT_SHOP.find((c) => c.last4 === form.get('card')) ?? AT_SHOP[0]!
+      checkout = { address: SAVED[0]!.line, card: card.last4 }
+      return send(page('Bank verification', `<h1>Enter the one-time code</h1><p>Paying with ${card.name}. Your bank sent a code to your phone ending 00.</p><form method="post" action="/otp"><label>Code <input name="otp"></label><button>Submit</button></form>`))
+    }
+    if (url.pathname === '/checkout' && req.method === 'GET' && savedCards.on) {
+      return send(page('Checkout', `<h1>Select payment method</h1><p>Total ₹${total()}. Delivering to Home: ${SAVED[0]!.line}</p><h2>Saved cards</h2><form method="post" action="/checkout/saved">${AT_SHOP.map((c, i) => `<label><input type="radio" name="card" value="${c.last4}"${i === 0 ? ' checked' : ''}> ${c.name}</label><br>`).join('')}<button>Pay ₹${total()} with saved card</button></form><h2>Cash on delivery</h2><p>Cash on delivery is not available between 12:00 AM and 6:00 AM.</p>`))
     }
     if (url.pathname === '/checkout' && req.method === 'GET') {
       return send(page('Checkout', `<h1>Checkout</h1><p>Total ₹${total()}</p><form method="post" action="/checkout"><label>Delivery address <input name="address" size="50"></label><br><label>Card number <input name="card" autocomplete="cc-number"></label><br><label>Expiry (MM/YY) <input name="exp"></label><br><label>CVV <input name="cvv" size="4"></label><br><button>Pay ₹${total()}</button></form>`))
@@ -240,5 +252,5 @@ export async function startShop(): Promise<Shop> {
     res.writeHead(404).end('not found')
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, refunds, school, signin, place, stays, flights, appointments, close: () => new Promise((r) => server.close(() => r())) }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, refunds, school, signin, place, savedCards, stays, flights, appointments, close: () => new Promise((r) => server.close(() => r())) }
 }
