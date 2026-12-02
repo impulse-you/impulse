@@ -449,7 +449,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_voice_note',
-      description: 'Reply with a voice note (when they sent one, or asked for voice). Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
+      description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
         // Unless a style is given, a voice note sounds the way people around them speak.

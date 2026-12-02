@@ -169,7 +169,7 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
   const inSpan = (col: typeof t.messages.createdAt | typeof t.calls.startedAt) => and(from ? gte(col, from) : undefined, o.before ? lt(col, o.before) : undefined)
   const ids = rows.map((r) => r.providerId).filter((p): p is string => !!p)
   const [reactions, calls] = await Promise.all([
-    // Reactions on these messages, and reactions stored before their target was kept (shown as a line).
+    // Reactions on these messages, and reactions stored without their target (put on the message they answered).
     orm().select().from(t.messages).where(and(scope, eq(t.messages.kind, 'reaction'),
       sql`(${t.messages.meta}->>'target' in (${ids.length ? sql.join(ids.map((i) => sql`${i}`), sql`, `) : sql`NULL`}) or (${t.messages.meta}->>'target' is null and ${inSpan(t.messages.createdAt) ?? sql`true`}))`)).orderBy(asc(t.messages.createdAt)) as Promise<Row[]>,
     o.group ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose }).from(t.calls)
@@ -197,7 +197,20 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     }
     items.push(item)
   }
-  for (const x of reactions) if (!(x.meta as Record<string, unknown> | null)?.target) items.push(itemOf(x, viewer))
+  // A reaction stored without the message it was on (some come that way from WhatsApp) is never a line of its
+  // own, which WhatsApp never shows: it goes on the message it answered, the latest one from the other side
+  // sent before it.
+  for (const x of reactions) {
+    if ((x.meta as Record<string, unknown> | null)?.target) continue
+    const who = itemOf(x, viewer).from
+    const at = x.createdAt.toISOString()
+    const on = [...items].reverse().find((i) => i.at <= at && i.from !== who && i.kind !== 'note' && i.kind !== 'call')
+    // A placement worked out this way never replaces a reaction known to be on that message.
+    if (!on || on.reactions?.some((r) => r.from === who)) continue
+    const others = on.reactions ?? []
+    on.reactions = x.body ? [...others, { emoji: x.body, from: who }] : others
+    if (!on.reactions.length) delete on.reactions
+  }
   // What this person deleted from their own view is left out; what they starred is marked.
   const mine = await messageStates(userId, items.map((i) => i.id))
   const kept = items.filter((i) => !mine.get(i.id)?.hidden)

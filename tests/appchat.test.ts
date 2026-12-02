@@ -151,7 +151,8 @@ test('the chat holds the whole conversation, from every app, in time order, and 
   assert.equal(by('Hello! See https://example.com/menu').link, 'https://example.com/menu')
   assert.equal(by('from my iPhone').channel, 'messages')
   assert.equal(by('by text').channel, 'messages', 'iMessage, RCS and SMS are one label')
-  assert.ok(items.some((i) => i.kind === 'note' && /❤️/.test(i.text)), 'a reaction stored without its target is a line')
+  assert.ok(!items.some((i) => i.kind === 'note' && /reacted/.test(i.text)), 'a reaction stored without its target is never a line (WhatsApp shows none)')
+  assert.deepEqual(by('Hello! See https://example.com/menu').reactions, [{ emoji: '👍', from: 'me' }], 'nor does it replace a reaction known to be there')
   const email = items.find((i) => i.kind === 'email')!
   assert.equal(email.email!.subject, 'Flight')
   assert.equal(email.text, 'My flight is at 9.')
@@ -329,6 +330,17 @@ test('a shared location is stored and shown', opts, async () => {
 })
 
 // ---- How a person keeps their chats and messages (issue #197) ------------------------------------------------
+
+test('a reaction stored without its message sits on the message it answered, never as a line', opts, async () => {
+  const { u, cookie } = await person()
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'in', body: 'please hurry', minutesAgo: 5 })
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'out', kind: 'reaction', body: '✅', minutesAgo: 4 })
+  await row({ userId: u.id, channel: 'whatsapp', direction: 'out', body: 'On it.', minutesAgo: 3 })
+  const items = (await api('/api/chat', cookie)).data.items as ChatItem[]
+  assert.ok(!items.some((i) => i.kind === 'note' && /reacted/.test(i.text)), 'no "Impulse reacted" line')
+  assert.deepEqual(items.find((i) => i.text === 'please hurry')!.reactions, [{ emoji: '✅', from: 'impulse' }])
+  assert.equal(items.find((i) => i.text === 'On it.')!.reactions, undefined)
+})
 
 test('unread counts only what alerts in the app, a muted chat stays quiet, and reading clears it', opts, async () => {
   const { u, cookie } = await person()
