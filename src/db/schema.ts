@@ -544,3 +544,21 @@ export const capacity = pgTable("capacity", {
 	note: text(),
 	readAt: timestamp("read_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
+
+/**
+ * Where to send a person's notifications from the Impulse app (issue #172): one row per device that turned
+ * them on. Tied to the session that made it, so signing out on that device ends its notifications (and with
+ * them any preview on its lock screen); deleting the account removes them all.
+ */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+	endpoint: text().notNull(),
+	p256dh: text().notNull(),
+	auth: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	uniqueIndex("push_subscriptions_endpoint_key").on(table.endpoint),
+	index("push_subscriptions_user_id_idx").on(table.userId),
+]);

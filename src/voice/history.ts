@@ -21,7 +21,7 @@ export async function recentCalls(userId: string, limit = 3, days = 14, now = ne
     .where(and(eq(calls.userId, userId), eq(calls.status, 'ended'), isNotNull(calls.summary), gte(calls.startedAt, new Date(now.getTime() - days * 86400_000))))
     .orderBy(desc(calls.startedAt))
     .limit(limit)
-  return rows.filter((r) => (r.summary ?? '').trim()).map((r) => ({ at: r.at, medium: r.medium === 'whatsapp' ? 'WhatsApp' : 'phone', theyCalled: r.direction === 'in', transcript: (r.summary ?? '').trim() }))
+  return rows.filter((r) => (r.summary ?? '').trim()).map((r) => ({ at: r.at, medium: r.medium === 'whatsapp' ? 'WhatsApp' : r.medium === 'app' ? 'Impulse app' : 'phone', theyCalled: r.direction === 'in', transcript: (r.summary ?? '').trim() }))
 }
 
 /** A call as text for a prompt: when, who rang whom, and what was said, cut to `max` characters from the end. */

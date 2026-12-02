@@ -41,7 +41,7 @@ export class AppChannel implements Channel {
   readonly capabilities = CAPABILITIES.app
 
   /**
-   * "Sends" into a person's chat (thread = their user id) or an app group (thread = `group:<id>`). The row is
+   * "Sends" into a person's chat (thread = their user id) or an app group (thread = its "g_" code). The row is
    * stored by the caller. A text or a voice note alerts whoever is not looking; a reaction never alerts.
    */
   async send(threadId: string, message: Outbound): Promise<{ messageId: string }> {
@@ -50,11 +50,12 @@ export class AppChannel implements Channel {
     if (text) {
       const { notify } = await import('../../web/push.ts')
       const { groupAudience } = await import('../../groups/app.ts')
-      const people = threadId.startsWith('group:') ? await groupAudience(threadId.slice(6)) : [{ userId: threadId, title: 'Impulse' }]
+      const group = threadId.startsWith('g_')
+      const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat' }]
       for (const p of people) {
         // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
         if (await appOpen(p.userId)) continue
-        await notify(p.userId, { title: p.title, body: text, tag: threadId }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
+        await notify(p.userId, { title: p.title, body: group ? `Impulse: ${text}` : text, tag: threadId, url: p.url }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
       }
     }
     return { messageId }

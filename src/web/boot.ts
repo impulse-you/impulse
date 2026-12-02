@@ -22,7 +22,7 @@ export async function meData(u: User) {
 }
 
 /** The pages of the signed-in workspace. */
-export const WORKSPACE = /^\/(chat|settings|vault|connections|admin)\/?$/
+export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings|vault|connections|admin)\/?$/
 /** Every address the app itself answers (the rest are not found). */
 /** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
 export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/

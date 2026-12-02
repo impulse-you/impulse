@@ -16,6 +16,7 @@ import { PushCard } from '@/components/chat/push-card'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
+import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
 
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
@@ -102,6 +103,15 @@ export function Conversation({ thread }: { thread: string }) {
   const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}) }))
   const all = useMemo(() => merge(chat.items, shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
   const days = useMemo(() => placeAll(all), [all])
+  // The card under a link is made once on the server, the first time its message is shown; the next poll brings it.
+  const askedPreview = useRef(new Set<string>())
+  useEffect(() => {
+    for (const i of chat.items.slice(-30)) {
+      if (!i.link || i.preview !== undefined || askedPreview.current.has(i.id)) continue
+      askedPreview.current.add(i.id)
+      void api('/chat/preview', { id: i.id }).catch(() => {})
+    }
+  }, [chat.items])
   const lastImpulse = useMemo(() => [...chat.items].reverse().find((i) => i.from !== 'me' && i.kind !== 'call' && i.kind !== 'note')?.at ?? '', [chat.items])
   const statusOf = (i: ChatItem): Status | undefined => {
     if (i.from !== 'me') return undefined

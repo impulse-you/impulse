@@ -30,13 +30,15 @@ export async function groupByExternal(channel: string, externalId: string) {
   return (await orm().select().from(t.groups).where(and(eq(t.groups.channel, channel), eq(t.groups.externalId, externalId))))[0]
 }
 
-async function memberUser(handle: string): Promise<User | undefined> {
+async function memberUser(handle: string, channel = 'imessage'): Promise<User | undefined> {
+  // In an app group a member is the account itself.
+  if (channel === 'app') return users.byId(handle)
   const id = await identities.find('imessage', handle)
   return id ? users.byId(id.userId) : handle.startsWith('+') ? users.byPhone(handle) : undefined
 }
 
-async function addMember(groupId: string, handle: string) {
-  const u = await memberUser(handle)
+async function addMember(groupId: string, handle: string, channel = 'imessage') {
+  const u = await memberUser(handle, channel)
   await orm().insert(t.groupMembers).values({ groupId, externalId: handle, userId: u?.id ?? null }).onConflictDoNothing()
 }
 
@@ -60,12 +62,14 @@ export async function handleGroupEvent(e: Inbound) {
   const isNew = !g
   if (!g) [g] = await orm().insert(t.groups).values({ channel: e.channel, externalId: e.groupId }).returning()
   if (e.kind === 'member_joined') {
-    await addMember(g!.id, e.member)
+    await addMember(g!.id, e.member, e.channel)
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g!.id))
-  } else if (e.from) await addMember(g!.id, e.from)
+  } else if (e.from) await addMember(g!.id, e.from, e.channel)
   if (e.kind === 'text' || e.kind === 'voice_note' || e.kind === 'reaction' || e.kind === 'location') {
     const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]` : '[voice note]'
-    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from }, replyTo: e.kind === 'text' ? (e.replyTo ?? null) : null })
+    // Files and voice notes put in an app group are kept with the message, so the chat can show them.
+    const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon } : e.kind === 'reaction' ? { target: e.target } : {}
+    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   await wakeGroup(g!.id)
@@ -94,7 +98,9 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       description: 'React to a message in the group.',
       input_schema: { type: 'object', properties: { message_id: { type: 'string' }, emoji: { type: 'string' } }, required: ['message_id', 'emoji'], additionalProperties: false },
       async run(i) {
-        await deliver(ch(), g.externalId, { kind: 'reaction', emoji: String(i.emoji), target: String(i.message_id) })
+        const { messageId } = await deliver(ch(), g.externalId, { kind: 'reaction', emoji: String(i.emoji), target: String(i.message_id) })
+        // The app's chat shows a reaction from the stored row.
+        if (g.channel === 'app') await orm().insert(t.messages).values({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'reaction', body: String(i.emoji), meta: { target: String(i.message_id) } })
         return 'Reacted.'
       },
     },
@@ -170,8 +176,10 @@ export async function readPublicPage(url: string): Promise<string> {
   if (!/^https?:$/.test(u.protocol)) throw new Error('Only web pages.')
   const privateHost = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|0\.)/i.test(u.hostname) || u.hostname.endsWith('.internal')
   if (privateHost && process.env.IMPULSE_ALLOW_PRIVATE_FETCH !== '1') throw new Error('That address is not public.')
-  const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })
-  const html = (await r.text()).slice(0, 400_000)
+  // Every address on the way, redirects included, is checked as the link previews' are (web/preview.ts).
+  const html = privateHost
+    ? (await (await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })).text()).slice(0, 400_000)
+    : (await (await import('../web/preview.ts')).safeFetch(url, { limit: 2 * 1024 * 1024, accept: 'text/html,*/*', ms: 15_000 })).data.toString('utf8').slice(0, 400_000)
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<a [^>]*href="([^"]+)"[^>]*>/gi, ' [$1] ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
   return `<page url="${url}">\n${text.slice(0, 12_000)}\n</page>`
 }
@@ -179,10 +187,14 @@ export async function readPublicPage(url: string): Promise<string> {
 export async function groupContext(g: Group): Promise<string> {
   const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id))
   const recent = (await orm().select().from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(60)).reverse()
+  // In an app group members are accounts: they are called by their first names, not their ids.
+  const names = new Map<string, string>()
+  if (g.channel === 'app') for (const m of members) if (m.userId) names.set(m.externalId, (await users.byId(m.userId))?.name?.split(' ')[0] ?? 'A member')
+  const who = (id: string | undefined) => (id ? (names.get(id) ?? id) : '?')
   return [
-    `## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${m.externalId}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
+    `## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${who(m.externalId)}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
     `\n## Your notes\n${g.notes ?? '(none)'}`,
-    `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${(m.meta as { from?: string })?.from}'s Impulse` : (m.meta as { from?: string })?.from ?? '?'} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
+    `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${who((m.meta as { from?: string })?.from)}'s Impulse` : who((m.meta as { from?: string })?.from)} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
   ].join('\n')
 }
 

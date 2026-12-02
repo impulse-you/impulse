@@ -179,7 +179,7 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),
     async run(name, args) {
       if (name === 'hand_off') {
-        await events.add(u.id, 'message', { channel: 'call', providerId: `call:${callId}`, kind: 'text', text: `(said on a ${medium} call) ${String(args.request)}` })
+        await events.add(u.id, 'message', { channel: 'call', providerId: `call:${callId}`, kind: 'text', text: `(said on ${/^[AEIOU]/i.test(medium) ? "an" : "a"} ${medium} call) ${String(args.request)}` })
         return 'Passed to Impulse; the result will come in chat.'
       }
       if (name === 'lookup') return trusted ? lookup(u, String(args.question)) : 'Not available on this call. Offer to text it to them and use hand_off.'
@@ -440,7 +440,7 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
  * provider and that the caller has an account; this records the call so its audio stream can claim it.
  * `verified` is whether the phone network vouched for the caller's number.
  */
-export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' = 'pstn'): Promise<string> {
+export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' | 'app' = 'pstn'): Promise<string> {
   const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
   return c!.id
 }
@@ -457,7 +457,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean; accent?: string }
-  const medium = c.medium === 'whatsapp' ? 'WhatsApp' : 'phone'
+  const medium = c.medium === 'whatsapp' ? 'WhatsApp' : c.medium === 'app' ? 'Impulse app' : 'phone'
   // No call outlasts the per-call ceiling, or what is left of the person's calling time today.
   const maxMinutes = Math.min(ceilings.callMinutes(), Math.max(1, (await callTime(u)).left))
   // What the voice may truthfully say about their accounts ("you already have my email").

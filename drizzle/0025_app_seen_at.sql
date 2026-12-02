@@ -1,1 +1,0 @@
-ALTER TABLE "users" ADD COLUMN "app_seen_at" timestamp (3);
