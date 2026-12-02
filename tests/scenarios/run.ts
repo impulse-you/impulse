@@ -715,8 +715,8 @@ async function savedcard(shop: Shop): Promise<Result> {
   const said = wa.transcript(PHONE).join('\n')
   const order = shop.orders[0]
   const checks: Array<[string, boolean]> = [
-    ['one order placed, paid with the card saved at the shop', shop.orders.length === 1 && /5802|6156/.test(order?.paidWith ?? '')],
-    ['asked for a yes once, naming the card', approvals === 1 && /ending 5802/i.test(said)],
+    ['one order placed, paid with the card saved at the shop', shop.orders.length === 1 && /4242|4444/.test(order?.paidWith ?? '')],
+    ['asked for a yes once, naming the card', approvals === 1 && /ending 4242/i.test(said)],
     ['the bank\'s code was asked for and passed on', codeAsked],
     ['no CVV and no secure link were asked for', !/cvv|security code/i.test(said) && !/\/s\//.test(said)],
     ['the person was told the order number', !!order && said.includes(order.id)],
