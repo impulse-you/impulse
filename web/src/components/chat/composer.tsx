@@ -218,12 +218,12 @@ export function Composer(p: {
     // WhatsApp on an iPhone shows the field empty, with no placeholder.
     placeholder=""
     aria-label="Message"
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-[var(--wa-meta)]', p.ios ? 'px-3 py-[7px] text-[17px] leading-[22px]' : 'py-3 text-[16px] leading-6 sm:text-[15px]')}
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-[var(--wa-meta)]', p.ios ? 'px-3 py-[3.67px] text-[17px] leading-[22px]' : 'py-3 text-[16px] leading-6 sm:text-[15px]')}
   />
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
-    <div ref={root} className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-[var(--wa-line)] bg-[var(--wa-bar)]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
+    <div ref={root} className={cn('relative z-10 pt-1.5', p.ios ? 'px-[9px]' : 'px-2', p.ios ? 'border-t border-[var(--wa-line)] bg-[var(--wa-bar)]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
       <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
@@ -278,30 +278,32 @@ export function Composer(p: {
         </div>
       ) : null}
       {p.ios ? (
-        // WhatsApp on an iPhone: "+", a slim field with the emoji button inside it, the camera, and the mic.
-        <div className="flex items-end gap-1.5">
+        // WhatsApp on an iPhone, measured from the owner's screenshot at 3x (2026-12-03): "+" centred 23.33 pt
+        // from the left, the field from 47 to 298 pt, 30 pt tall with a hairline, the camera centred at 328 pt and
+        // the 32 pt mic ending 9 pt from the right, all centred on the field.
+        <div className="flex items-end">
           {recording ? null : (
             <>
-              <button type="button" onClick={toggleAttach} className="flex size-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                {attach && coarse ? <Keyboard className="size-6" strokeWidth={1.75} /> : <Plus className={cn('size-7 transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.75} />}
+              <button type="button" onClick={toggleAttach} className="flex h-[30px] w-[28.67px] shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                {attach && coarse ? <Keyboard className="size-6" strokeWidth={1.75} /> : <Plus className={cn('size-[30.5px] transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.35} />}
               </button>
-              <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-[var(--wa-line)] bg-[var(--wa-field)]">
+              <div className="ml-[9.33px] flex min-h-[30px] min-w-0 flex-1 items-end rounded-[15px] border-[0.33px] border-[var(--wa-field-line)] bg-[var(--wa-field)]">
                 {messageField}
-                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex h-[29.33px] w-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
                   {/* Emoji, as the button opens: WhatsApp's sticker icon there is for stickers and GIFs, which Chat does not have. */}
                   {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" strokeWidth={1.75} />}
                 </button>
               </div>
               {text.trim() ? null : (
-                <button type="button" onClick={() => pick(camera.current)} className="flex size-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
+                <button type="button" onClick={() => pick(camera.current)} className="ml-[10.17px] flex h-[30px] w-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
                   <Camera className="size-[25px]" strokeWidth={1.75} />
                 </button>
               )}
             </>
           )}
-          <div className={cn('relative flex pb-0.5', recording ? 'flex-1' : '')}>
+          <div className={cn('relative flex', recording ? 'flex-1' : text.trim() ? 'ml-[9.33px]' : 'ml-[3.83px]')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-mic)] text-white" aria-label="Send">
                 <SendHorizontal className="size-[18px]" />
               </button>
             ) : (
@@ -408,7 +410,7 @@ export function Composer(p: {
             </div>
           </div>
           {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
-          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard ? 'h-1.5' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
         </>
       ) : (
         <>

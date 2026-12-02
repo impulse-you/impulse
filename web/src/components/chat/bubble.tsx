@@ -83,7 +83,7 @@ const Starred = createContext(false)
 function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
   const starred = useContext(Starred)
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2' : 'ml-auto pl-2', over ? '' : status ? 'text-[var(--wa-meta-out)]' : 'text-[var(--wa-meta)]')}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--wa-time)] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? (look() === 'ios' ? 'absolute bottom-[5.67px] right-[12.67px]' : 'absolute bottom-1.5 right-2') : 'ml-auto pl-2', over ? '' : status ? 'text-[var(--wa-meta-out)]' : 'text-[var(--wa-meta-in)]')}>
       {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
       {status ? <Ticks status={status} /> : null}
@@ -93,7 +93,7 @@ function Meta({ at, status, over, corner }: { at: string; status?: Status; over?
 /** Room at the end of the text for the time pinned in the corner, so the last line never runs under it. */
 const Room = ({ ticks }: { ticks: boolean }) => {
   const starred = useContext(Starred)
-  return <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? (starred ? 'w-[5.5rem]' : 'w-[4.6rem]') : starred ? 'w-[4.2rem]' : 'w-[3.3rem]')} />
+  return <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? (starred ? 'w-[5.8rem]' : 'w-[4.9rem]') : starred ? 'w-[4.5rem]' : 'w-[3.6rem]')} />
 }
 
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
@@ -257,9 +257,9 @@ function LinkCard({ p, mine, bleed, ios }: { p: NonNullable<ChatItem['preview']>
             lines' capitals: panel 13.3 pt above the title, 22.7 to the description, 19 a line, 31.7 to the site,
             13.3 below it. */}
         <span className={cn('block px-2.5 pb-[9.5px] pt-[9.5px]', mine ? 'bg-[var(--wa-card-panel-out,rgb(0_0_0/0.035))]' : 'bg-black/[0.04]')}>
-          <span className={cn('line-clamp-2 block text-[13.5px] font-semibold leading-[18px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>{p.title}</span>
-          {p.description ? <span className={cn('mt-[4.2px] line-clamp-4 block text-[13.3px] leading-[19px]', mine ? 'text-[var(--wa-card-meta-out,var(--wa-meta-out))]' : 'text-[var(--wa-meta)]')}>{p.description}</span> : null}
-          <span className={cn('mt-[13.6px] flex items-center gap-2 truncate text-[12.9px] leading-[17px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>
+          <span className={cn('line-clamp-2 block font-semibold leading-[18px]', ios ? 'text-[13px]' : 'text-[13.5px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>{p.title}</span>
+          {p.description ? <span className={cn('mt-[4.2px] line-clamp-4 block leading-[19px]', ios ? 'text-[13px]' : 'text-[13.3px]', mine ? 'text-[var(--wa-card-meta-out,var(--wa-meta-out))]' : 'text-[var(--wa-meta)]')}>{p.description}</span> : null}
+          <span className={cn('mt-[13.6px] flex items-center gap-2 truncate leading-[17px]', ios ? 'text-[13px]' : 'text-[12.9px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>
             <LinkIcon className="size-[11px] shrink-0" strokeWidth={2.4} aria-hidden /> {hostOf(p.url)}
           </span>
         </span>
@@ -277,6 +277,15 @@ function LinkCard({ p, mine, bleed, ios }: { p: NonNullable<ChatItem['preview']>
         </span>
       </span>
     </a>
+  )
+}
+
+/** The share shortcut's arrow on an iPhone: a filled arrow turning up and to the right, as WhatsApp's. */
+function ShareArrow() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden className="fill-current">
+      <path d="M13.2 4.6c-.5-.4-1.2 0-1.2.6v3.3C6.6 9 3.6 12.9 3 18.6c0 .5.6.8 1 .4 2.1-2.7 4.6-3.9 8-4v3.5c0 .6.7 1 1.2.6l7.4-6.4c.4-.3.4-.9 0-1.2z" />
+    </svg>
   )
 }
 
@@ -443,7 +452,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.preview ? <LinkCard p={item.preview} mine={mine} ios={ios} bleed={!name && !item.reply && !media.length && !docs.length && !(p.group && !mine && first)} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
         {item.text && !(item.preview?.image && item.text.trim() === item.preview.url) ? (
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)] leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)]', ios ? 'leading-[22px]' : 'leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>
             <RichText text={item.text} find={p.find} />
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
@@ -455,13 +464,14 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('flex items-center gap-2 px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-[26px]' : '')}>
-      <div data-bubble className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
+    <div className={cn('flex items-center gap-2', ios ? 'px-[16.33px]' : 'px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-[26px]' : '')}>
+      {/* A text bubble on an iPhone is at most WhatsApp's 276.7 pt (70.4% of the screen); a picture's is wider. */}
+      <div data-bubble className={cn('relative', ios && item.kind === 'text' && !item.files?.length && !item.preview?.image ? 'max-w-[70.4vw]' : 'max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           body
         ) : (
-          <div className={cn('relative px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', ios ? 'rounded-[18px] px-3' : 'rounded-lg', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]', tail ? (ios ? (mine ? 'rounded-br-[5px]' : 'rounded-bl-[5px]') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
+          <div className={cn('relative px-2 pb-1.5 pt-1.5', ios ? 'rounded-[19.33px] px-[12.33px] pt-[6.5px] shadow-[0_0.67px_0_rgb(0_0_0/0.052)]' : 'rounded-lg shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--wa-out)]' : 'bg-[var(--wa-in)]', tail ? (ios ? (mine ? 'rounded-br-[5px]' : 'rounded-bl-[5px]') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
             {tail ? <Tail mine={mine} /> : null}
             {body}
           </div>
@@ -479,8 +489,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       </div>
       {/* WhatsApp's shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}
       {p.onShare && (media.length || item.preview) && status !== 'sending' && status !== 'failed' ? (
-        <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-black/25 text-white" aria-label="Share">
-          <Forward className="size-[18px]" />
+        <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-share)] text-[var(--wa-share-ink)]" aria-label="Share">
+          {ios ? <ShareArrow /> : <Forward className="size-[18px]" />}
         </button>
       ) : null}
     </div>
