@@ -139,9 +139,12 @@ export function Settings() {
       {user.appInstalled ? null : <AddToHomeScreen />}
 
       <Section title="Contact">
-        <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
-          {numbers.imessage ? <><CopyButton value={numbers.imessage} what="Messages number" /><Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages"><Opens /></a></Button></> : null}
-        </Row>
+        {/* Shown only when texting that number would reach Impulse (see numbersFor on the server). */}
+        {numbers.imessage ? (
+          <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
+            {numbers.imessage ? <><CopyButton value={numbers.imessage} what="Messages number" /><Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages"><Opens /></a></Button></> : null}
+          </Row>
+        ) : null}
         {wa && numbers.whatsapp ? (
           <Row icon={<BrandIcon id="whatsapp" />} title="WhatsApp" detail={fmt(numbers.whatsapp)}>
             <CopyButton value={numbers.whatsapp} what="WhatsApp number" />

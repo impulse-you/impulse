@@ -166,6 +166,36 @@ test('an address the app does not have is answered as not found; a missing file 
   for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
 })
 
+test('on a shared Messages line, a person is told that number only once a text of theirs has arrived on it', opts, async () => {
+  const { numbersFor } = await import('../src/gateway/numbers.ts')
+  const { messages } = await import('../src/db/repo.ts')
+  const all = { whatsapp: '+15551560517', imessage: '+12052611117', call: '+16592157624' }
+  delete process.env.LINQ_SHARED_LINE
+  assert.deepEqual(numbersFor(all, false), all, 'a line of Impulse\'s own is shown to everyone')
+  process.env.LINQ_SHARED_LINE = '1'
+  try {
+    assert.deepEqual(numbersFor(all, false), { whatsapp: '+15551560517', call: '+16592157624' }, 'texting it would reach nobody, so it is not offered')
+    assert.deepEqual(numbersFor(all, true), all)
+    // As the page gets it: withheld for someone new, there for someone whose text has come through.
+    forgetNumbers()
+    const real = { ...providers }
+    Object.assign(providers, { whatsapp: async () => all.whatsapp, telegram: async () => undefined, imessage: async () => all.imessage })
+    try {
+      const { u, cookie } = await person()
+      const mine = async () => (await (await fetch(base + '/api/me', { headers: { cookie } })).json() as { numbers: Record<string, string> }).numbers
+      assert.equal((await mine()).imessage, undefined)
+      assert.equal((await mine()).whatsapp, all.whatsapp)
+      await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'Hello', meta: {}, taskId: null })
+      assert.equal((await mine()).imessage, all.imessage)
+    } finally {
+      Object.assign(providers, real)
+      forgetNumbers()
+    }
+  } finally {
+    delete process.env.LINQ_SHARED_LINE
+  }
+})
+
 test('a link made to be pasted into a chat gets a card that says what it is', opts, async () => {
   const { u } = await person({ name: 'Asha Rao' })
   const { connectLink } = await import('../src/people/people.ts')
