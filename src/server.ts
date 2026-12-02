@@ -571,7 +571,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'x-frame-options': 'DENY',
   'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
   'referrer-policy': 'strict-origin-when-cross-origin',
-  'permissions-policy': 'camera=(), microphone=(self), geolocation=(self)',
+  'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self)',
 }
 
 /** A request slower than this is written to the log, so a slow page can be traced to its cause. */
