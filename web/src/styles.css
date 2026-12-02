@@ -178,6 +178,16 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-field-line: var(--wa-line);
   --wa-share: rgb(0 0 0 / 0.25);
   --wa-share-ink: #ffffff;
+  /* Round things floating on the chat (jump to latest, a message's reactions), the mic's icon, the press menu. */
+  --wa-float: var(--wa-surface);
+  --wa-mic-ink: #ffffff;
+  --wa-menu: var(--wa-surface);
+  --wa-menu-bar: var(--wa-surface);
+  --wa-menu-line: var(--wa-line);
+  --wa-menu-red: #ea0038;
+  --wa-menu-plus: var(--wa-press);
+  --wa-menu-plus-ink: var(--wa-ink-soft);
+  --wa-menu-dim: rgb(0 0 0 / 0.25);
   /* Ticks on one's own message: delivered, and read. */
   --wa-tick: var(--wa-meta-out);
   --wa-tick-read: var(--wa-blue);
@@ -207,6 +217,15 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-field-line: #b2b2b2;
   --wa-share: #bdbdbd;
   --wa-share-ink: #f2f2f2;
+  --wa-float: #ffffff;
+  /* The press menu (screenshots at 3x): frosted glass the colour WhatsApp's reads (#dfdfd7, the reactions #d4d4d0) over a 30% dim, Delete #a82435, the hairline #c3c3c2. */
+  --wa-menu: rgb(223 223 215 / 0.92);
+  --wa-menu-bar: rgb(212 212 208 / 0.92);
+  --wa-menu-line: #c3c3c2;
+  --wa-menu-red: #a82435;
+  --wa-menu-plus: #e6e5de;
+  --wa-menu-plus-ink: #6a6c6c;
+  --wa-menu-dim: rgb(0 0 0 / 0.3);
   --wa-text: 17px;
   /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
   --wa-bg: #f4f1eb;
@@ -271,7 +290,7 @@ h1[tabindex="-1"]:focus { outline: none; }
     --wa-in: #242626;
     --wa-out: #144d37;
     --wa-meta: #a7a8a8;
-    --wa-note: #242626;
+    --wa-note: #161717;
     --wa-head: #131313;
     --wa-head-ink: #fafafa;
     --wa-ink: #fafafa;
@@ -279,20 +298,31 @@ h1[tabindex="-1"]:focus { outline: none; }
     --wa-surface: #1c1c1e;
     --wa-list: #000000;
     --wa-sheet: #000000;
-    --wa-bar: #101010;
+    --wa-bar: #141414;
     --wa-panel: #1c1c1e;
     --wa-search: #1c1c1e;
-    --wa-field: #282828;
+    --wa-field: #2d2d2d;
     --wa-line: #2c2c2e;
     --wa-glass: rgb(50 51 51 / 0.86);
     --wa-chip: #1c1c1e;
     --wa-chip-on: #103529;
     --wa-meta-out: #a1b8af;
     --wa-tick: #a1b8af;
-    --wa-card-panel-out: #10402e;
+    /* Measured from the owner's dark-mode screenshots of WhatsApp at 3x (2026-12-03). */
+    --wa-card-panel-out: #103d2c;
     --wa-meta-in: var(--wa-meta);
     --wa-field-line: var(--wa-line);
-    --wa-share: rgb(255 255 255 / 0.2);
+    --wa-share: #757778;
+    --wa-share-ink: #e3e3e4;
+    --wa-float: #242626;
+    --wa-mic-ink: #0a0a0a;
+    --wa-menu: rgb(37 42 40 / 0.92);
+    --wa-menu-bar: rgb(44 46 46 / 0.92);
+    --wa-menu-line: #3f4040;
+    --wa-menu-red: #fb7583;
+    --wa-menu-plus: #595c56;
+    --wa-menu-plus-ink: #959393;
+    --wa-menu-dim: rgb(0 0 0 / 0.5);
     --wa-card-ink-out: var(--wa-ink);
     --wa-card-meta-out: var(--wa-meta-out);
   }

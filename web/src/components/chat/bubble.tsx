@@ -482,7 +482,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </button>
         ) : null}
         {reactions.length ? (
-          <span className={cn('absolute -bottom-[22px] z-[1] flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-[var(--wa-surface)] px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+          <span className={cn('absolute -bottom-[22px] z-[1] flex items-center gap-0.5 rounded-full border border-[var(--wa-bg)] bg-[var(--wa-float)] px-1.5 py-0.5 text-sm shadow-sm', mine ? 'right-2' : 'left-2')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
             {reactions.map((r, i) => <span key={i}>{r.emoji}</span>)}
           </span>
         ) : null}

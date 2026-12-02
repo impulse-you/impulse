@@ -303,7 +303,7 @@ export function Composer(p: {
           )}
           <div className={cn('relative flex', recording ? 'flex-1' : text.trim() ? 'ml-[9.33px]' : 'ml-[3.83px]')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-mic)] text-white" aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-mic)] text-[var(--wa-mic-ink)]" aria-label="Send">
                 <SendHorizontal className="size-[18px]" />
               </button>
             ) : (

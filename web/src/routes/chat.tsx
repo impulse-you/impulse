@@ -647,7 +647,7 @@ export function Conversation({ thread }: { thread: string }) {
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--wa-surface)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--wa-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--wa-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--wa-float)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--wa-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--wa-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
           <ChevronDown className={ios ? 'size-[21px]' : 'size-6'} strokeWidth={ios ? 2.25 : 2} />
           {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wa-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
         </button>

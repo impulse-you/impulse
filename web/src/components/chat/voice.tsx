@@ -375,7 +375,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           disabled={disabled}
           title={error ?? 'Hold to record, release to send'}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full text-white transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--wa-mic)]' : 'size-12 bg-[var(--wa-green)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--wa-mic)] text-[var(--wa-mic-ink)]' : 'size-12 bg-[var(--wa-green)] text-white', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
