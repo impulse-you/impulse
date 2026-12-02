@@ -10,6 +10,7 @@ import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
 import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
+import { prefetch } from '@/lib/chat-cache'
 
 export interface ChatRow {
   id: string
@@ -133,6 +134,7 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
       {side(acts.left, true)}
       <div ref={face} className="wa-row relative touch-pan-y bg-[var(--wa-list)]" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
         <Link
+          onPointerDown={() => prefetch(c.id)}
           to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
           params={c.id === 'impulse' ? undefined : { id: c.id }}
           onClick={(e) => {

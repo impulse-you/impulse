@@ -13,6 +13,7 @@ import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
 import { look } from '@/lib/look'
+import { clearCaches } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
@@ -214,6 +215,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   void attempt(async () => {
                     await api('/auth/signout', {})
                     qc.clear()
+                    clearCaches()
                     // A full load, so nothing of the signed-in page is left in memory.
                     window.location.assign('/signin')
                   })

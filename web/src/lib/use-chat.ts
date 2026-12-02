@@ -2,6 +2,7 @@
 // and costs almost nothing), older pages on scrolling up, and messages written here shown at once and replaced
 // by the stored copy when it arrives. The server learns the chat is open from the asking itself, and that it
 // was put away from /api/chat/away, so a message then needs a notification.
+import { readCache, writeCache } from '@/lib/chat-cache'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '@/lib/api'
 import { merge, newId, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -31,14 +32,18 @@ export interface ThreadInfo { title: string; members?: Array<{ id: string; name:
 const POLL_MS = 2500
 
 export function useChat(thread: string) {
-  const [items, setItems] = useState<ChatItem[]>([])
-  const [more, setMore] = useState(false)
+  // What the phone already holds of this chat is shown at once; the server's answer follows behind it (lib/chat-cache.ts).
+  const [cached] = useState(() => readCache(thread))
+  const [items, setItems] = useState<ChatItem[]>(() => cached?.items ?? [])
+  const [more, setMore] = useState(() => cached?.more ?? false)
   const [busy, setBusy] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(() => !!cached)
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState<Pending[]>([])
-  const [info, setInfo] = useState<ThreadInfo>()
+  const [info, setInfo] = useState<ThreadInfo | undefined>(() => cached?.info)
   const etag = useRef<string | undefined>(undefined)
+  const moreRef = useRef(more)
+  moreRef.current = more
   const loadingOlder = useRef(false)
   const first = useRef(true)
   const q = thread === 'impulse' ? '' : `thread=${encodeURIComponent(thread)}`
@@ -58,7 +63,9 @@ export function useChat(thread: string) {
         // The newest page replaces what was there from its oldest item on; older pages already loaded stay.
         const from = got[0]?.at
         const kept = from && old.length ? old.filter((x) => x.at < from) : got.length ? [] : old
-        return merge(kept, got)
+        const all = merge(kept, got)
+        writeCache(thread, { items: all, more: first.current ? !!data.more : moreRef.current, ...(data.info ? { info: data.info } : {}) })
+        return all
       })
       setPending((p) => p.filter((x) => !got.some((g) => g.cid === x.cid)))
       setBusy(!!data.busy)
@@ -70,7 +77,7 @@ export function useChat(thread: string) {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Can't reach Impulse. Check your connection.")
     }
-  }, [q])
+  }, [q, thread])
 
   // Ask now, then every few seconds while the screen is visible; say so when it is put away.
   useEffect(() => {

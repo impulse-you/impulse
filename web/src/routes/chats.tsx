@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, LogOut, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
+import { prefetch } from '@/lib/chat-cache'
 import { toast } from '@/components/ui/toast'
 import { dayLabel } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -37,6 +38,13 @@ export function ChatList({ active }: { active?: string }) {
   const qc = useQueryClient()
   const ios = look() === 'ios'
   const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000 })
+  // The chats on the list are fetched ahead, so a tap opens a chat already drawn, as WhatsApp's do.
+  const ids = (list.data?.chats ?? []).slice(0, 8).map((c) => c.id).join(',')
+  useEffect(() => {
+    if (!ids) return
+    const t = window.setTimeout(() => ids.split(',').forEach(prefetch), 300)
+    return () => window.clearTimeout(t)
+  }, [ids])
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all')
@@ -184,7 +192,7 @@ export function ChatList({ active }: { active?: string }) {
         {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--wa-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
-            <h2 className="bg-[#f6f6f6] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--wa-meta)]">Messages</h2>
+            <h2 className="bg-[var(--wa-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--wa-meta)]">Messages</h2>
             {found.data?.items.length ? (
               found.data.items.map((f) => (
                 <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--wa-line)] px-4 py-2.5 text-left active:bg-[var(--wa-sheet)]">
