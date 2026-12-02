@@ -449,7 +449,7 @@ test('a group is made, joined by its link, written in, and alerts the members wh
 
 // ---- Link cards ---------------------------------------------------------------------------------------------
 
-test('a link card never reaches a private address, and is asked for by message, never by address', opts, async () => {
+test('a link card never reaches a private address, for a message or for a link being typed', opts, async () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '0.0.0.0']) assert.ok(privateAddress(ip), ip)
   for (const ip of ['8.8.8.8', '2606:4700::1111']) assert.ok(!privateAddress(ip), ip)
   setResolver(async (h) => (h === 'inside.example' ? ['10.0.0.5'] : ['93.184.216.34']))
@@ -468,6 +468,15 @@ test('a link card never reaches a private address, and is asked for by message, 
   assert.equal(r.data.preview, null, 'a private address gets no card')
   const [m] = await q<{ meta: { preview: string } }>(`SELECT meta FROM messages WHERE id = $1`, [id])
   assert.equal(m!.meta.preview, 'none', 'and is not tried again')
+  // A link being typed: signed-in people only, never a private address, a bad address refused.
+  assert.equal((await fetch(base + '/api/chat/card', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://public.example/x' }) })).status, 401)
+  assert.equal((await api('/api/chat/card', a.cookie, { url: 'no link here' })).status, 400)
+  assert.equal((await api('/api/chat/card', a.cookie, { url: `https://inside.example/${uuid()}` })).data.preview, null, 'a private address gets no card while typing either')
+  // ✕ over the card: the message is stored with none, and the card under it is never made.
+  const cid = uuid()
+  await api('/api/chat/send', a.cookie, { id: cid, text: 'look https://public.example/page', noCard: true })
+  const [sent] = await q<{ meta: { preview?: string } }>(`SELECT meta FROM messages WHERE provider_id = $1`, [`${a.u.id}:${cid}`])
+  assert.equal(sent!.meta.preview, 'none')
 })
 
 // ---- Calling Impulse from the app --------------------------------------------------------------------------

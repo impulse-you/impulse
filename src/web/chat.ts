@@ -347,7 +347,7 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown }
+  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
   const text = typeof b.text === 'string' ? b.text.trim().slice(0, 4000) : ''
@@ -376,6 +376,8 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
       : { ...base, kind: 'text', text, ...(files.length ? { attachments: files as Attachment[] } : {}), ...(replyTo ? { replyTo } : {}) }
   await markSeen(u.id, new Date())
   const r = await handleInbound(e)
+  // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
+  if (b.noCard === true && text) await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, base.id))
   if (g && r.action === 'group') await alertGroup(g, u.id, voice ? 'Voice note' : location ? 'Location' : text || (files.length > 1 ? `${files.length} files` : /^image\//.test(files[0]?.mime ?? '') ? 'Photo' : 'File'))
   json(res, 200, { ok: true, action: r.action })
 })

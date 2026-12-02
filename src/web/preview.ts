@@ -8,13 +8,13 @@
 // most 3), and the page and picture held to a size and a time while they stream in.
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { route, json } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { putObject } from '../storage/r2.ts'
+import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
@@ -167,10 +167,43 @@ export async function makePreview(link: string, userId: string): Promise<Preview
   return { url: link, title: tags.title, site: tags.site ?? new URL(page.url).hostname.replace(/^www\./, ''), ...(image ? { image } : {}), ...(tags.description ? { description: tags.description } : {}) }
 }
 
+/**
+ * The card for an address, kept a day by address, so the card shown while typing and the card under the sent
+ * message are made by one fetch. "none" is kept too: a page with no card is not fetched again within the day.
+ */
+export async function cardFor(link: string, userId: string): Promise<Preview | undefined> {
+  const key = `cards/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
+  const kept = await getObject(key).catch(() => undefined)
+  if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < 86_400_000) {
+    const v = JSON.parse(Buffer.from(kept.data).toString('utf8')) as Preview | 'none'
+    return v === 'none' ? undefined : v
+  }
+  const p = await makePreview(link, userId).catch(() => undefined)
+  await putObject(key, JSON.stringify(p ?? 'none'), 'application/json', { fetched: String(Date.now()) }).catch(() => {})
+  return p
+}
+
 /** A saved card as the screen loads it: a picture in our storage becomes a signed link. */
 export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.startsWith('r2:') ? { image: mediaUrl(p.image.slice(3)) } : {}) })
 
 const firstLink = (text: string) => text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?.replace(/[.,;:!?]+$/, '')
+
+/**
+ * The card for a link being typed, as WhatsApp shows one above the field before sending. The address is one
+ * the person typed; the page is fetched by our server under the same strict rules as every card (never a
+ * private or local address, every redirect checked, size and time limits), never by the phone. Signed-in
+ * people only, within the same daily allowance as cards under messages.
+ */
+route('POST', '/api/chat/card', async (_req, res, ctx) => {
+  const u = ctx.user
+  if (!u) throw new AuthError('Please sign in.', 401)
+  const b = JSON.parse(ctx.raw || '{}') as { url?: unknown }
+  const link = typeof b.url === 'string' ? firstLink(b.url.slice(0, 2000)) : undefined
+  if (!link) throw new AuthError('Bad request.')
+  if (!(await allow(`preview:${u.id}`, 200, windows.DAY))) return json(res, 200, { preview: null })
+  const p = await cardFor(link, u.id)
+  json(res, 200, { preview: p ? shownPreview(p) : null })
+})
 
 /**
  * The screen asks for the card of a message it shows with a link. The message is named, never an address,
@@ -191,7 +224,7 @@ route('POST', '/api/chat/preview', async (_req, res, ctx) => {
   const link = firstLink(m.body ?? '')
   if (!link) return json(res, 200, { preview: null })
   if (!(await allow(`preview:${u.id}`, 200, windows.DAY))) return json(res, 200, { preview: null })
-  const p = await makePreview(link, u.id).catch(() => undefined)
+  const p = await cardFor(link, u.id)
   await orm().update(t.messages).set({ meta: { ...meta, preview: p ?? 'none' } }).where(and(eq(t.messages.id, m.id), m.groupId ? eq(t.messages.groupId, m.groupId) : isNull(t.messages.groupId)))
   json(res, 200, { preview: p ? shownPreview(p) : null })
 })

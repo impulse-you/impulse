@@ -158,8 +158,10 @@ export function Conversation({ thread }: { thread: string }) {
   )
 
   // Messages written here and not stored yet, drawn like the rest.
-  const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}) }))
-  const all = useMemo(() => merge(chat.items, shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}), ...(p.preview ? { preview: p.preview } : {}) }))
+  // A card that was shown while typing stays on the message once it is stored, until the stored one's own card (the same, made once) arrives.
+  const typedCards = useRef(new Map<string, NonNullable<ChatItem['preview']>>())
+  const all = useMemo(() => merge(chat.items.map((i) => (i.preview === undefined && i.cid && typedCards.current.has(i.cid) ? { ...i, preview: typedCards.current.get(i.cid)! } : i)), shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
   // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
   tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
   const days = useMemo(() => placeAll(all), [all])
@@ -298,8 +300,10 @@ export function Conversation({ thread }: { thread: string }) {
   }
 
   const replyBody = reply ? { replyTo: reply.id } : {}
-  const sendText = (text: string) => {
-    chat.send({ kind: 'text', text, ...(reply ? { replyTo: reply } : {}), body: { text, ...replyBody } })
+  const sendText = (text: string, card?: { preview?: NonNullable<ChatItem['preview']>; off?: boolean }) => {
+    const cid = newId()
+    if (card?.preview) typedCards.current.set(cid, card.preview)
+    chat.send({ cid, kind: 'text', text, ...(reply ? { replyTo: reply } : {}), ...(card?.preview ? { preview: card.preview } : {}), body: { text, ...replyBody, ...(card?.off ? { noCard: true } : {}) } })
     setReply(undefined)
     setAtBottom(true)
   }
