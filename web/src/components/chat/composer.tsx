@@ -72,7 +72,7 @@ export function Composer(p: {
   const [card, setCard] = useState<{ url: string; preview?: TypedCard; off?: boolean }>()
   useEffect(() => {
     setSettled(false)
-    const t = window.setTimeout(() => setSettled(true), 800)
+    const t = window.setTimeout(() => setSettled(true), 500)
     return () => window.clearTimeout(t)
   }, [text])
   const link = typedLink(text, settled)
@@ -83,6 +83,19 @@ export function Composer(p: {
     if (!typing) setDismissed(false)
   }, [typing])
   const shown = card?.preview && card.url === link ? card.preview : undefined
+  // When the card arrives no key was pressed, and an iPhone can leave the field's cursor drawn where it was
+  // before the screen changed. Putting the cursor back where it is makes the phone draw it afresh.
+  const strip = typing && !dismissed ? (shown ? 'card' : 'link') : ''
+  useEffect(() => {
+    const t = field.current
+    if (!t || document.activeElement !== t) return
+    const id = requestAnimationFrame(() => {
+      if (document.activeElement !== t) return
+      const [a, b, d] = [t.selectionStart, t.selectionEnd, t.selectionDirection ?? 'none']
+      t.setSelectionRange(a, b, d)
+    })
+    return () => cancelAnimationFrame(id)
+  }, [strip, shown?.image])
   useEffect(() => {
     if (!link) return void setCard(undefined)
     if (card?.url === link) return
@@ -231,21 +244,20 @@ export function Composer(p: {
       {typing && !dismissed ? (
         // WhatsApp's strip over the field for a link being typed: at once, with a link icon and the address as it
         // is typed; once the page's card is found, its picture, title, description and address. ✕ sends without it.
-        <div className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2.5 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+        // One height from the first letter to the found card, as WhatsApp's, so nothing over the field moves when
+        // the card arrives (on an iPhone a move under a focused field leaves its cursor drawn in the old place).
+        <div className="-mx-2 -mt-1.5 mb-1.5 flex h-[58px] items-center gap-2.5 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--wa-press)]">
+            {shown?.image ? <img src={shown.image} alt="" className="size-full object-cover" /> : <Link2 className="size-5 text-[var(--wa-meta)]" aria-hidden />}
+          </span>
           {shown ? (
-            <>
-              {shown.image ? <img src={shown.image} alt="" className="size-14 shrink-0 rounded-md object-cover" /> : null}
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-1 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{shown.title}</span>
-                {shown.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{shown.description}</span> : null}
-                <span className="block truncate text-[12px] text-[var(--wa-meta)]">{hostOf(shown.url)}</span>
-              </span>
-            </>
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-1 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{shown.title}</span>
+              {shown.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{shown.description}</span> : null}
+              <span className="block truncate text-[12px] leading-snug text-[var(--wa-meta)]">{hostOf(shown.url)}</span>
+            </span>
           ) : (
-            <>
-              <Link2 className="size-5 shrink-0 text-[var(--wa-meta)]" aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--wa-meta)]">{typing.replace(/^https?:\/\/(www\.)?/i, '')}</span>
-            </>
+            <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--wa-meta)]">{typing}</span>
           )}
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Remove link preview">
             <X className="size-3" strokeWidth={3} />
