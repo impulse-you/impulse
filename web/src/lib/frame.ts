@@ -7,6 +7,26 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 
 const PHONE = '(max-width: 639px)'
+/** The iPhone keyboard's own pace, near enough: about a third of a second, fast at first and settling. */
+const GLIDE = 'height 300ms cubic-bezier(0.22, 0.8, 0.26, 1)'
+const KB = 'impulse:keyboard-height'
+/** The keyboard's height last measured on this phone (between 150 and 600 px), or nothing. */
+function recalled(): number | undefined {
+  try {
+    const n = Number(localStorage.getItem(KB))
+    return n >= 150 && n <= 600 ? n : undefined
+  } catch {
+    return undefined
+  }
+}
+function remember(h: number): void {
+  if (h < 150 || h > 600) return
+  try {
+    if (Number(localStorage.getItem(KB)) !== Math.round(h)) localStorage.setItem(KB, String(Math.round(h)))
+  } catch {
+    /* measured again next time */
+  }
+}
 
 /** Pins `frame` to the visible area on a phone. Answers whether the keyboard is open. */
 export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
@@ -27,27 +47,72 @@ export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
     body.style.width = '100%'
     let full = Math.max(window.innerHeight, vv.height)
     let open = false
+    // Nothing set yet: the first size is set at once, so later changes have a height to glide from.
+    let shown = -1
+    /**
+     * The frame's height, gliding when it changes by a keyboard's worth. Measured on the owner's iPhone
+     * (2026-12-02): iOS reports the keyboard once, about 0.18 s after the field is tapped, already at its full
+     * height, and reports it gone about 0.04 s after the field lets go, with nothing in between. Followed as
+     * reported, the bar jumps; gliding at the keyboard's own pace, it rides with the keyboard as WhatsApp's does.
+     */
+    const size = (h: number) => {
+      if (Math.abs(h - shown) < 1) return
+      const big = shown >= 0 && Math.abs(h - shown) > 80
+      el.style.transition = big ? GLIDE : 'none'
+      el.style.height = `${h}px`
+      shown = h
+    }
+    const setOpen = (now: boolean) => {
+      if (now === open) return
+      open = now
+      setKeyboard(now)
+    }
     const place = () => {
       // The tallest the visible area has been is the screen without a keyboard.
       if (vv.height > full) full = vv.height
-      el.style.height = `${vv.height}px`
+      size(vv.height)
       el.style.transform = vv.offsetTop ? `translate3d(0, ${vv.offsetTop}px, 0)` : ''
       const now = vv.height < full - 120
-      if (now !== open) {
-        open = now
-        setKeyboard(now)
-      }
+      // The keyboard's height, remembered so the next opening can start moving at once.
+      if (now) remember(full - vv.height)
+      setOpen(now)
+    }
+    // A field tapped: start moving at once by the keyboard's height measured last time, instead of waiting for
+    // the phone's report. The report then only confirms it (or corrects it, as for a hardware keyboard).
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && el.contains(t) && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|range)$/.test((t as HTMLInputElement).type)))
+    const coarse = window.matchMedia('(pointer: coarse)').matches
+    const focusIn = (e: FocusEvent) => {
+      const kb = recalled()
+      if (!coarse || !kb || !typing(e.target) || open) return
+      size(full - kb)
+      setOpen(true)
+    }
+    // The field let go: glide back down with the keyboard, unless the cursor went straight to another field.
+    let away: number | undefined
+    const focusOut = (e: FocusEvent) => {
+      if (!coarse || !typing(e.target)) return
+      window.clearTimeout(away)
+      away = window.setTimeout(() => {
+        if (typing(document.activeElement)) return
+        size(full)
+        setOpen(false)
+      }, 30)
     }
     Object.assign(el.style, { position: 'fixed', top: '0', left: '0', right: '0' })
     place()
     vv.addEventListener('resize', place)
     vv.addEventListener('scroll', place)
     window.addEventListener('orientationchange', place)
+    document.addEventListener('focusin', focusIn)
+    document.addEventListener('focusout', focusOut)
     return () => {
+      window.clearTimeout(away)
+      document.removeEventListener('focusin', focusIn)
+      document.removeEventListener('focusout', focusOut)
       vv.removeEventListener('resize', place)
       vv.removeEventListener('scroll', place)
       window.removeEventListener('orientationchange', place)
-      Object.assign(el.style, { position: '', top: '', left: '', right: '', height: '', transform: '' })
+      Object.assign(el.style, { position: '', top: '', left: '', right: '', height: '', transform: '', transition: '' })
       root.style.overflow = before.rootOverflow
       root.style.overscrollBehavior = before.overscroll
       body.style.overflow = before.bodyOverflow
