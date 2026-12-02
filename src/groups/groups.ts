@@ -232,7 +232,7 @@ export async function answerGroup(owner: User, groupId: string, askedAt: string,
 /** The groups a person is in, for the Connections page (R11.4). */
 export async function groupsOf(userId: string) {
   return orm()
-    .select({ id: t.groups.id, name: t.groups.name, trusted: t.groupMembers.trusted })
+    .select({ id: t.groups.id, name: t.groups.name, trusted: t.groupMembers.trusted, channel: t.groups.channel })
     .from(t.groupMembers)
     .innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId))
     .where(eq(t.groupMembers.userId, userId))

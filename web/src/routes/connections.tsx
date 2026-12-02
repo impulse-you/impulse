@@ -2,6 +2,8 @@
 // trusted people with what each may see, blocked people, and the switch that
 // pauses agent-to-agent messages for the whole account.
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { canChat } from '@/lib/install'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -24,7 +26,7 @@ interface Contact {
   connectionId: string
 }
 interface Data { link: string; contacts: Contact[]; connectionsOn: boolean }
-interface Groups { groups: Array<{ id: string; name: string | null; trusted: boolean }> }
+interface Groups { groups: Array<{ id: string; name: string | null; trusted: boolean; channel?: string }> }
 
 export function Connections() {
   useTitle('Connections')
@@ -136,7 +138,11 @@ export function Connections() {
         {groups.data ? (
           groups.data.groups.length ? (
             groups.data.groups.map((g) => (
-              <Row key={g.id} title={g.name ?? 'Unnamed group'} detail={g.trusted ? 'Can reach your Impulse' : 'Can’t reach your Impulse'}>
+              <Row
+                key={g.id}
+                title={g.channel === 'app' && canChat() ? <Link to="/chat/$id" params={{ id: g.id }} className="underline-offset-2 hover:underline">{g.name ?? 'Unnamed group'}</Link> : (g.name ?? 'Unnamed group')}
+                detail={`${g.channel === 'app' ? 'In Chat' : g.channel === 'imessage' ? 'On iMessage' : ''}${g.channel === 'app' || g.channel === 'imessage' ? ' · ' : ''}${g.trusted ? 'Can reach your Impulse' : 'Can’t reach your Impulse'}`}
+              >
                 <Switch
                   checked={g.trusted}
                   aria-label={`Allow ${g.name ?? 'unnamed group'}`}
@@ -150,7 +156,16 @@ export function Connections() {
               </Row>
             ))
           ) : (
-            <Empty>No group chats yet. Add Impulse to an iMessage group to plan together.</Empty>
+            // Group chats now live in Chat too (issue #172): say where to start one, wherever this page is open.
+            <Empty>
+              {canChat() ? (
+                <>
+                  No group chats yet. <Link to="/chats" className="underline">Start one in Chat</Link>, or add Impulse to an iMessage group, to plan together.
+                </>
+              ) : (
+                'No group chats yet. Start one in the Impulse app (add it to your Home Screen from Settings), or add Impulse to an iMessage group, to plan together.'
+              )}
+            </Empty>
           )
         ) : groups.isError ? (
           <div className="p-3"><LoadError what="your group chats" retry={() => void groups.refetch()} busy={groups.isFetching} /></div>
