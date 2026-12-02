@@ -2,7 +2,7 @@
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useState, type ReactNode } from 'react'
-import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
+import { Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -33,10 +33,28 @@ function Tail({ mine }: { mine: boolean }) {
   )
 }
 
+/**
+ * WhatsApp's ticks, drawn as WhatsApp draws them on a phone: two checks of the same size with tall, steep long
+ * strokes, the second tucked against the first. A clock while sending; two grey once Impulse has it (Impulse is
+ * the recipient, so stored is delivered); two blue once read.
+ */
+export function TickMark({ read, className }: { read?: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 18 12" width="18" height="12" fill="none" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn('shrink-0', read ? 'text-[var(--wa-tick-read)]' : 'text-[var(--wa-tick)]', className)}>
+      <path d="M1.2 6.7 4.5 10.2 11 1.4" />
+      <path d="M7.3 8.9 8.6 10.2 15.1 1.4" />
+    </svg>
+  )
+}
+
 export function Ticks({ status }: { status: Status }) {
   if (status === 'sending') return <Clock className="size-3.5 text-[var(--wa-meta)]" aria-label="Sending" />
   if (status === 'failed') return <RotateCcw className="size-3.5 text-bad" aria-label="Not sent" />
-  return <CheckCheck className={cn('size-4', status === 'read' ? 'text-[var(--wa-blue)]' : 'text-[var(--wa-meta-out)]')} aria-label={status === 'read' ? 'Read' : 'Delivered'} />
+  return (
+    <span role="img" aria-label={status === 'read' ? 'Read' : 'Delivered'} className="inline-flex">
+      <TickMark read={status === 'read'} />
+    </span>
+  )
 }
 
 /**

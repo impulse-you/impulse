@@ -171,6 +171,9 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-doodles: url('/brand/chat-wallpaper.svg');
   --wa-chip: #f0f2f5;
   --wa-meta-out: var(--wa-meta);
+  /* Ticks on one's own message: delivered, and read. */
+  --wa-tick: var(--wa-meta-out);
+  --wa-tick-read: var(--wa-blue);
   --wa-chip-on: #d9fdd3;
   --wa-chip-on-ink: #008069;
   --wa-avatar: #dfe5e7;
@@ -190,6 +193,10 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-bg: #f4f1eb;
   --wa-bar: #f3f0eb;
   --wa-out: #dcf7c5;
+  /* WhatsApp's ticks and time on his own bubble on his iPhone (screenshots, 2026-12-03): dark grey, the ticks iOS blue once read. */
+  --wa-meta-out: #5a6456;
+  --wa-tick: #5a6456;
+  --wa-tick-read: #3579f3;
 }
 @media (max-width: 639px) {
   .wa { --wa-head: #ffffff; }
@@ -257,6 +264,7 @@ h1[tabindex="-1"]:focus { outline: none; }
     --wa-chip: #1c1c1e;
     --wa-chip-on: #103529;
     --wa-meta-out: #a1b8af;
+    --wa-tick: #a1b8af;
   }
 }
 .wa-wallpaper {

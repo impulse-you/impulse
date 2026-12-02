@@ -5,11 +5,12 @@
 // same as a list.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Archive, ArchiveRestore, BellOff, Bell, Camera, CheckCheck, FileText, LogOut, MailOpen, MapPin, MessageSquareDot, Mic, Pin, PinOff, Users, Video, VolumeX } from 'lucide-react'
+import { Archive, ArchiveRestore, BellOff, Bell, Camera, FileText, LogOut, MailOpen, MapPin, MessageSquareDot, Mic, Pin, PinOff, Users, Video, VolumeX } from 'lucide-react'
 import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
 import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
+import { TickMark } from '@/components/chat/bubble'
 import { prefetch } from '@/lib/chat-cache'
 
 export interface ChatRow {
@@ -121,7 +122,7 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
   else if (c.last)
     line = (
       <span className="flex min-w-0 items-center gap-1">
-        {c.last.from === 'me' && c.last.kind !== 'note' ? <CheckCheck className="size-4 shrink-0 text-[#8696a0]" aria-label="Sent" /> : null}
+        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} className={c.typing ? '' : 'text-[var(--wa-meta)]'} /></span> : null}
         {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
         <span className="truncate">{c.last.text}</span>
       </span>
