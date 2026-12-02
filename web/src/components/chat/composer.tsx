@@ -13,7 +13,7 @@ import { api } from '@/lib/api'
 import { typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, Sticker, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
 
@@ -194,26 +194,27 @@ export function Composer(p: {
         p.onFiles(files)
       }
     }}
-    placeholder="Message"
+    // WhatsApp on an iPhone shows the field empty, with no placeholder.
+    placeholder=""
     aria-label="Message"
     className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-[var(--wa-meta)]', p.ios ? 'px-3 py-[7px] text-[17px] leading-[22px]' : 'py-3 text-[16px] leading-6 sm:text-[15px]')}
   />
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
-    <div ref={root} className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-[var(--wa-line)] bg-[var(--wa-bar)]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
       <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       {choosingDoc ? (
         <Sheet title="Choose document" onClose={() => setChoosingDoc(false)}>
           <p className="-mt-1 px-6 pb-3 text-center text-[13px] text-[#8e8e93]">Send original files up to 64 MB in size.</p>
-          <div className="mx-4 mb-2 divide-y divide-[#e5e5ea] overflow-hidden rounded-xl bg-[#f2f2f7]">
-            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
-              <FileText className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose from files
+          <div className="mx-4 mb-2 divide-y divide-[var(--wa-line)] overflow-hidden rounded-xl bg-[var(--wa-sheet)]">
+            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]">
+              <FileText className="size-5 text-[var(--wa-ink)]" strokeWidth={1.75} aria-hidden /> Choose from files
             </button>
-            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-black/5">
-              <ImageIcon className="size-5 text-[#111b21]" strokeWidth={1.75} aria-hidden /> Choose photo or video
+            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]">
+              <ImageIcon className="size-5 text-[var(--wa-ink)]" strokeWidth={1.75} aria-hidden /> Choose photo or video
             </button>
           </div>
         </Sheet>
@@ -221,27 +222,27 @@ export function Composer(p: {
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {card?.preview && !card.off ? (
         // The link's card, as WhatsApp shows it over the field while typing; ✕ sends the message without it.
-        <div key={card.url} className="-mx-2 -mt-1.5 mb-1.5 flex items-stretch gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+        <div key={card.url} className="-mx-2 -mt-1.5 mb-1.5 flex items-stretch gap-2 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
           {card.preview.image ? <img src={card.preview.image} alt="" className="size-14 shrink-0 rounded-md object-cover" /> : <span className="w-[3px] shrink-0 self-stretch rounded-full bg-[var(--wa-green)]" />}
           <span className="min-w-0 flex-1 self-center">
-            <span className="line-clamp-2 block text-[13.5px] font-semibold leading-tight text-[#111b21]">{card.preview.title}</span>
+            <span className="line-clamp-2 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{card.preview.title}</span>
             {card.preview.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{card.preview.description}</span> : null}
             <span className="block truncate text-[12px] text-[var(--wa-meta)]">{card.preview.site}</span>
           </span>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCard((c) => c && { ...c, off: true })} className="flex size-[22px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] border-[#54656f] text-[#54656f]" aria-label="Remove link preview">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCard((c) => c && { ...c, off: true })} className="flex size-[22px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Remove link preview">
             <X className="size-3" strokeWidth={3} />
           </button>
         </div>
       ) : null}
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
-        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-black/5 bg-[#f6f5f3] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
           <span className={cn('w-[3px] shrink-0 self-stretch rounded-full', p.reply.from === 'me' ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} />
           <span className="min-w-0 flex-1">
             <span className={cn('block truncate text-[13.5px] font-semibold leading-tight', p.reply.from === 'me' ? 'text-[#1c7ed6]' : 'text-[#b9722a]')}>{p.names(p.reply.from)}</span>
             <span className="block truncate text-[13.5px] leading-snug text-[var(--wa-meta)]">{p.reply.text}</span>
           </span>
-          <button type="button" onClick={p.onCancelReply} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#54656f] text-[#54656f]" aria-label="Cancel reply">
+          <button type="button" onClick={p.onCancelReply} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Cancel reply">
             <X className="size-3" strokeWidth={3} />
           </button>
         </div>
@@ -251,17 +252,17 @@ export function Composer(p: {
         <div className="flex items-end gap-1.5">
           {recording ? null : (
             <>
-              <button type="button" onClick={toggleAttach} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+              <button type="button" onClick={toggleAttach} className="flex size-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
                 {attach && coarse ? <Keyboard className="size-6" strokeWidth={1.75} /> : <Plus className={cn('size-7 transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.75} />}
               </button>
-              <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-black/10 bg-white">
+              <div className="flex min-h-9 min-w-0 flex-1 items-end rounded-[1.15rem] border border-[var(--wa-line)] bg-[var(--wa-field)]">
                 {messageField}
-                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-9 shrink-0 items-center justify-center text-[#111b21]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-                  {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" />}
+                <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+                  {emoji ? <Keyboard className="size-[22px]" /> : <Sticker className="size-[21px]" strokeWidth={1.75} />}
                 </button>
               </div>
               {text.trim() ? null : (
-                <button type="button" onClick={() => pick(camera.current)} className="flex size-10 shrink-0 items-center justify-center text-[#111b21]" aria-label="Camera">
+                <button type="button" onClick={() => pick(camera.current)} className="flex size-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
                   <Camera className="size-[25px]" strokeWidth={1.75} />
                 </button>
               )}
@@ -280,7 +281,7 @@ export function Composer(p: {
       ) : (
       <div className="flex items-end gap-1.5">
           {recording ? null : (
-            <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-white shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+            <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-[var(--wa-field)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
               <button type="button" onClick={() => (setEmoji((e) => !e), setAttach(false))} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
                 {emoji ? <Keyboard className="size-6" /> : <Smile className="size-6" />}
               </button>
@@ -330,14 +331,14 @@ export function Composer(p: {
         </div>
       )}
       {emoji ? (
-        <div className="mt-2 grid max-h-56 grid-cols-8 gap-1 overflow-y-auto rounded-xl bg-white p-2 sm:grid-cols-12" role="listbox" aria-label="Emoji">
+        <div className="mt-2 grid max-h-56 grid-cols-8 gap-1 overflow-y-auto rounded-xl bg-[var(--wa-surface)] p-2 sm:grid-cols-12" role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (
             <button
               key={e}
               type="button"
               role="option"
               aria-selected={false}
-              className="flex aspect-square items-center justify-center rounded-lg text-2xl hover:bg-black/5"
+              className="flex aspect-square items-center justify-center rounded-lg text-2xl hover:bg-[var(--wa-press)]"
               onClick={() => {
                 const f = field.current
                 const at = f?.selectionStart ?? text.length
@@ -354,13 +355,13 @@ export function Composer(p: {
           {/* The panel takes the keyboard's place: it grows under the bar, and the conversation moves up with it. */}
           <div className={cn('-mx-2 grid transition-[grid-template-rows] duration-[280ms] ease-[cubic-bezier(0.33,1,0.68,1)]', attach ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')} aria-hidden={!attach} inert={!attach}>
             <div className="min-h-0 overflow-hidden">
-              <div ref={panel} role="menu" aria-label="Attach" className={cn('mt-1.5 touch-none rounded-t-[26px] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2', p.ios ? 'bg-[#ebecee]' : 'bg-white shadow-[0_-1px_0_rgb(0_0_0/0.06)]')}>
+              <div ref={panel} role="menu" aria-label="Attach" className={cn('mt-1.5 touch-none rounded-t-[26px] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2', p.ios ? 'bg-[var(--wa-panel)]' : 'bg-[var(--wa-surface)] shadow-[0_-1px_0_rgb(0_0_0/0.06)]')}>
                 <div className="mx-auto mb-3 h-[5px] w-9 rounded-full bg-black/20" aria-hidden />
                 <div className="grid grid-cols-4 gap-y-4">
                   {OPTIONS.map((a) => (
-                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[12px] text-[#111b21] active:opacity-60">
+                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[12px] text-[var(--wa-ink)] active:opacity-60">
                       {p.ios ? (
-                        <span className={cn('flex size-[54px] items-center justify-center rounded-[16px] bg-white shadow-[0_0.5px_1px_rgb(0_0_0/0.08)]', a.ink)}>
+                        <span className={cn('flex size-[54px] items-center justify-center rounded-[16px] bg-[var(--wa-surface)] shadow-[0_0.5px_1px_rgb(0_0_0/0.08)]', a.ink)}>
                           <a.icon className="size-[27px]" strokeWidth={1.9} aria-hidden />
                         </span>
                       ) : (
@@ -381,9 +382,9 @@ export function Composer(p: {
       ) : (
         <>
           {attach ? (
-            <div role="menu" aria-label="Attach" className="absolute bottom-full left-2 mb-2 w-56 overflow-hidden rounded-2xl bg-white py-1.5 shadow-xl ring-1 ring-black/5" style={{ animation: 'wa-grow 160ms ease-out both', transformOrigin: 'bottom left' }}>
+            <div role="menu" aria-label="Attach" className="absolute bottom-full left-2 mb-2 w-56 overflow-hidden rounded-2xl bg-[var(--wa-surface)] py-1.5 shadow-xl ring-1 ring-black/5" style={{ animation: 'wa-grow 160ms ease-out both', transformOrigin: 'bottom left' }}>
               {OPTIONS.filter((a) => a.label !== 'Camera').map((a) => (
-                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] hover:bg-black/5">
+                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] hover:bg-[var(--wa-press)]">
                   <a.icon className={cn('size-5', a.ink)} aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}
                 </button>
               ))}

@@ -34,8 +34,8 @@ export function PushCard() {
     setLater(true)
   }
   return (
-    <div className="z-10 flex items-center gap-3 border-b border-black/5 bg-[#fff8d6] px-3 py-2 text-[13.5px] text-[#3b3b2f]">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/70">{state === 'denied' ? <BellOff className="size-[18px]" aria-hidden /> : <BellRing className="size-[18px]" aria-hidden />}</span>
+    <div className="z-10 flex items-center gap-3 border-b border-[var(--wa-line)] bg-[#fff8d6] px-3 py-2 text-[13.5px] text-[#3b3b2f]">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-surface)]/70">{state === 'denied' ? <BellOff className="size-[18px]" aria-hidden /> : <BellRing className="size-[18px]" aria-hidden />}</span>
       <div className="min-w-0 flex-1">
         {state === 'denied' ? (
           <>
@@ -60,7 +60,7 @@ export function PushCard() {
           </>
         )}
       </div>
-      <button type="button" onClick={hide} className="flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-black/5" aria-label="Not now">
+      <button type="button" onClick={hide} className="flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Not now">
         <X className="size-4" />
       </button>
     </div>

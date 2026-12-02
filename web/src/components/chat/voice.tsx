@@ -2,7 +2,7 @@
 // switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
+import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2, User } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { hapticTap, tick } from '@/lib/haptics'
@@ -30,7 +30,7 @@ function bars(seed: string, n = 36): number[] {
  * A note recorded elsewhere (on WhatsApp, or Impulse's own spoken reply) has its real shape worked out on the
  * phone the first time it comes into view (lib/real-shape.ts); a made-up one is shown until then.
  */
-export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string }) {
+export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, who }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string; /** Whose picture the bubble shows: Impulse's, or a person's. */ who?: 'impulse' | 'person' }) {
   const p = useVoicePlayer()
   const note: Note = { id: id ?? src, thread: thread ?? '', src, from: from ?? '', ...(seconds ? { seconds } : {}) }
   const current = p.note?.id === note.id
@@ -51,6 +51,23 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">This voice note can't be played on this device.</div>
   return (
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
+      {/* WhatsApp's left of a voice note: the sender's picture with a small mic, which becomes the speed while it is the note playing. */}
+      {current && (on || p.rate !== 1) ? (
+        <button type="button" onClick={nextRate} className="flex h-7 w-11 shrink-0 items-center justify-center rounded-full bg-black/25 text-[13px] font-semibold text-white" aria-label={`Playback speed ${p.rate} times`}>
+          {p.rate}x
+        </button>
+      ) : (
+        <span className="relative size-11 shrink-0" aria-hidden>
+          {who === 'impulse' ? (
+            <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full rounded-full bg-ink" />
+          ) : (
+            <span className="flex size-full items-center justify-center overflow-hidden rounded-full bg-[var(--wa-avatar)] text-[var(--wa-avatar-ink)]">
+              <User className="mt-2 size-9 fill-current" strokeWidth={0} />
+            </span>
+          )}
+          <Mic className={cn('absolute -bottom-0.5 -right-1 size-4', played || mine ? 'text-[#34b7f1]' : 'text-[var(--wa-green)]')} strokeWidth={2.5} />
+        </span>
+      )}
       <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
@@ -93,13 +110,8 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
         </div>
         <div className="flex items-center gap-1 text-[11px] text-[var(--wa-meta)]">
           <span className="tabular-nums">{clock(on || at ? at : len)}</span>
-          {/* As WhatsApp marks a note: a small mic, green until it has been listened to, blue after. */}
-          <Mic className={cn('size-3', played || mine ? 'text-[#34b7f1]' : 'text-[var(--wa-green)]')} aria-hidden />
         </div>
       </div>
-      <button type="button" onClick={nextRate} className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', on || p.rate !== 1 ? 'bg-black/30 text-white' : 'hidden')} aria-label={`Playback speed ${p.rate} times`}>
-        {p.rate}×
-      </button>
     </div>
   )
 }
@@ -125,7 +137,7 @@ export interface Recording { blob: Blob; mime: string; seconds: number; /** Its 
  * button stays the same element throughout a hold, so the finger lifting from it is heard.
  */
 export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
-  const [phase, setPhase] = useState<'idle' | 'holding' | 'locked'>('idle')
+  const [phase, setPhase] = useState<'idle' | 'holding' | 'locked' | 'trash'>('idle')
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   const [secs, setSecs] = useState(0)
@@ -138,6 +150,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const [paused, setPaused] = useState(false)
   const [preview, setPreview] = useState<string>()
   const [previewOn, setPreviewOn] = useState(false)
+  const [previewAt, setPreviewAt] = useState(0)
   const [atMax, setAtMax] = useState(false)
   const player = useRef<HTMLAudioElement>(null)
   /** How long has been recorded, pauses left out. */
@@ -255,6 +268,13 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     setPreviewOn(false)
     setPreview((u) => (u && URL.revokeObjectURL(u), undefined))
   }
+  /** Slid to cancel: thrown away, and the mic drops into the bin before the bar comes back. */
+  function binIt() {
+    stop(true)
+    tick(20)
+    setPhase('trash')
+    window.setTimeout(() => setPhase((ph) => (ph === 'trash' ? 'idle' : ph)), 900)
+  }
   /** Pauses a locked recording and makes what there is so far playable. */
   function pause() {
     const s = rec.current
@@ -285,11 +305,11 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const cancelling = dx < -60
   return (
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
-      {preview ? <audio ref={player} src={preview} onPlay={() => (claimSound(player.current ?? undefined), setPreviewOn(true))} onPause={() => setPreviewOn(false)} onEnded={() => setPreviewOn(false)} /> : null}
+      {preview ? <audio ref={player} src={preview} onPlay={() => (claimSound(player.current ?? undefined), setPreviewOn(true))} onPause={() => setPreviewOn(false)} onEnded={() => (setPreviewOn(false), setPreviewAt(0))} onTimeUpdate={(e) => setPreviewAt(e.currentTarget.currentTime)} /> : null}
       {phase === 'holding' ? (
         // Holding: WhatsApp's one row, the time and "Slide to cancel" moving with the finger.
-        <div className="flex h-12 flex-1 items-center gap-3 rounded-full bg-white px-4 shadow-sm">
-          <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-[#ea0038]" aria-hidden />
+        <div className="flex h-12 flex-1 items-center gap-3 px-2">
+          <Mic className="size-5 shrink-0 animate-pulse text-[#ea0038]" aria-hidden />
           <span className="tabular-nums text-[15px]" aria-live="off">{clock(secs)}</span>
           <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--wa-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
             <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
@@ -299,24 +319,33 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // Locked: WhatsApp's two rows. Above, the time and the sound (paused: a player for what is recorded so
         // far); below, delete, pause or carry on, and send.
         <div className="flex w-full flex-col gap-1.5">
-          <div className="flex h-9 items-center gap-3 px-1">
-            {paused ? (
-              <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="-ml-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[#54656f] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
-                {previewOn ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
+          {paused ? (
+            // Paused, as WhatsApp shows it: a small player for what is recorded so far, in a pill.
+            <div className="flex h-9 items-center gap-3 rounded-full bg-[var(--wa-field)] px-3">
+              <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="flex size-6 shrink-0 items-center justify-center text-[var(--wa-ink)] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
+                {previewOn ? <Pause className="size-[18px] fill-current" /> : <Play className="size-[18px] fill-current" />}
               </button>
-            ) : null}
-            <span className="tabular-nums text-[17px] text-[#111b21]" aria-live="off">{clock(secs)}</span>
-            {/* The sound as it is being recorded, newest at the right, as WhatsApp draws it. */}
-            <span className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
-              {live.map((v, i) => <span key={i} className={cn('w-[3px] shrink-0 rounded-full', paused ? 'bg-[#c4cdd3]' : 'bg-[#8696a0]')} style={{ height: `${Math.max(12, Math.round(v * 100))}%` }} />)}
-            </span>
-          </div>
+              <span className="relative h-[2px] flex-1 rounded-full bg-[var(--wa-meta)]/40" aria-hidden>
+                <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--wa-green)]" style={{ width: `${secs ? Math.min(100, (previewAt / secs) * 100) : 0}%` }} />
+                <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--wa-green)]" style={{ left: `${secs ? Math.min(100, (previewAt / secs) * 100) : 0}%` }} />
+              </span>
+              <span className="tabular-nums text-[15px] text-[var(--wa-ink)]" aria-live="off">{clock(previewOn || previewAt ? previewAt : secs)}</span>
+            </div>
+          ) : (
+            <div className="flex h-9 items-center gap-3 px-1">
+              <span className="tabular-nums text-[17px] text-[var(--wa-ink)]" aria-live="off">{clock(secs)}</span>
+              {/* The sound as it is being recorded, newest at the right, as WhatsApp draws it. */}
+              <span className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
+                {live.map((v, i) => <span key={i} className="w-[3px] shrink-0 rounded-full bg-[var(--wa-meta)]" style={{ height: `${Math.max(12, Math.round(v * 100))}%` }} />)}
+              </span>
+            </div>
+          )}
           {atMax ? <div className="px-1 text-[12.5px] text-[var(--wa-meta)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <div className="flex items-center justify-between px-1">
-            <button ref={hapticTap} type="button" onClick={() => stop(true)} className="flex size-11 items-center justify-center rounded-full text-[#54656f] active:bg-black/5" aria-label="Delete recording">
+            <button ref={hapticTap} type="button" onClick={() => stop(true)} className="flex size-11 items-center justify-center rounded-full text-[var(--wa-ink-soft)] active:bg-[var(--wa-press)]" aria-label="Delete recording">
               <Trash2 className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-[#ea0038] active:bg-black/5 disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
+            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-[#ea0038] active:bg-[var(--wa-press)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
             <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
@@ -324,8 +353,19 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             </button>
           </div>
         </div>
+      ) : phase === 'trash' ? (
+        // Slid away, as WhatsApp shows it: the red mic jumps, turns over and drops into a bin that rises to take
+        // it and then goes away.
+        <div className="relative flex h-12 flex-1 items-center px-2" aria-label="Recording cancelled" role="status">
+          <span className="absolute left-2 top-1/2 -mt-2.5 text-[#ea0038]" style={{ animation: 'wa-mic-drop 760ms cubic-bezier(0.3, 0.7, 0.4, 1) both' }} aria-hidden>
+            <Mic className="size-5" />
+          </span>
+          <span className="absolute left-2 top-1/2 -mt-3 text-[var(--wa-ink-soft)]" style={{ animation: 'wa-bin 900ms ease-in-out both' }} aria-hidden>
+            <Trash2 className="size-6" strokeWidth={1.75} />
+          </span>
+        </div>
       ) : null}
-      {phase === 'locked' ? null : (
+      {phase === 'locked' || phase === 'trash' ? null : (
         <button
           key="mic"
           // A tap (to lock) or the lift that sends a held note ticks on an iPhone; a tick at the start of a hold
@@ -349,7 +389,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             if (!o) return
             setDx(e.clientX - o.x)
             setDy(e.clientY - o.y)
-            if (e.clientX - o.x < -110) (origin.current = undefined, stop(true))
+            if (e.clientX - o.x < -110) (origin.current = undefined, binIt())
             else if (e.clientY - o.y < -70) (origin.current = undefined, setPhase('locked'))
           }}
           onPointerUp={() => {
@@ -370,7 +410,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           }}
         >
           {phase === 'holding' ? (
-            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-white p-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
+            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-[var(--wa-surface)] p-2 text-[var(--wa-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
               <Lock className="size-4" />
             </span>
           ) : null}

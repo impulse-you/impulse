@@ -128,10 +128,10 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
   else line = <span>{c.isGroup ? 'Group chat' : 'Your assistant'}</span>
 
   return (
-    <li data-id={c.id} className="relative overflow-hidden bg-white">
+    <li data-id={c.id} className="relative overflow-hidden bg-[var(--wa-list)]">
       {side(acts.right, false)}
       {side(acts.left, true)}
-      <div ref={face} className="wa-row relative touch-pan-y bg-white" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
+      <div ref={face} className="wa-row relative touch-pan-y bg-[var(--wa-list)]" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
         <Link
           to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
           params={c.id === 'impulse' ? undefined : { id: c.id }}
@@ -139,25 +139,25 @@ export function ChatListRow({ c, active, onAction, onHold }: { c: ChatRow; activ
             // A row that is slid open closes on a tap, and opens nothing.
             if (tx.current) (e.preventDefault(), close())
           }}
-          className={cn('flex items-center gap-3 pl-4 pr-0 active:bg-[#f0f2f5]', active ? 'bg-[#f0f2f5]' : '')}
+          className={cn('flex items-center gap-3 pl-4 pr-0 active:bg-[var(--wa-sheet)]', active ? 'bg-[var(--wa-sheet)]' : '')}
           draggable={false}
         >
           <span className="size-[52px] shrink-0 overflow-hidden rounded-full bg-ink">
             {c.isGroup ? (
-              <span className="flex size-full items-center justify-center bg-[#dfe5e7] text-[#8696a0]">
+              <span className="flex size-full items-center justify-center bg-[var(--wa-avatar)] text-[var(--wa-avatar-ink)]">
                 <Users className="size-6" aria-hidden />
               </span>
             ) : (
               <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" draggable={false} />
             )}
           </span>
-          <span className="min-w-0 flex-1 border-b border-[#e9edef] py-3 pr-4">
+          <span className="min-w-0 flex-1 border-b border-[var(--wa-line)] py-3 pr-4">
             <span className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[17px] font-medium text-[#111b21]">{c.name}</span>
-              {c.last ? <span className={cn('shrink-0 text-[13px]', c.unread ? 'font-medium text-[var(--wa-green)]' : 'text-[#667781]')}>{when(c.last.at)}</span> : null}
+              <span className="truncate text-[17px] font-medium text-[var(--wa-ink)]">{c.name}</span>
+              {c.last ? <span className={cn('shrink-0 text-[13px]', c.unread ? 'font-medium text-[var(--wa-green)]' : 'text-[var(--wa-meta)]')}>{when(c.last.at)}</span> : null}
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[#667781]">{line}</span>
+              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--wa-meta)]">{line}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-[#8696a0]">
                 {c.muted ? <VolumeX className="size-4" aria-label="Muted" /> : null}
                 {c.pinned ? <Pin className="size-4 rotate-45" aria-label="Pinned" /> : null}

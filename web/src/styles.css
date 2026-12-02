@@ -154,9 +154,31 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-green-dark: #008069;
   --wa-head: #f0f2f5;
   --wa-head-ink: #111b21;
+  /* Surfaces and inks, so Chat can follow the phone into dark mode (below) as WhatsApp does. */
+  --wa-ink: #111b21;
+  --wa-ink-soft: #54656f;
+  --wa-surface: #ffffff;
+  --wa-list: #ffffff;
+  --wa-sheet: #f0f2f5;
+  --wa-bar: #f6f5f3;
+  --wa-panel: #ebecee;
+  --wa-search: #e3e3e8;
+  --wa-field: #ffffff;
+  --wa-line: #e9edef;
+  --wa-press: rgb(0 0 0 / 0.05);
+  --wa-press-strong: rgb(0 0 0 / 0.1);
+  --wa-glass: rgb(255 255 255 / 0.72);
+  --wa-doodles: url('/brand/chat-wallpaper.svg');
+  --wa-chip: #f0f2f5;
+  --wa-meta-out: var(--wa-meta);
+  --wa-chip-on: #d9fdd3;
+  --wa-chip-on-ink: #008069;
+  --wa-avatar: #dfe5e7;
+  --wa-avatar-ink: #8696a0;
+  --wa-switch-off: #d1d7db;
   /* The size of message text: WhatsApp Web's on a computer, its Android size on a phone. */
   --wa-text: 14.5px;
-  color: #111b21;
+  color: var(--wa-ink);
 }
 @media (pointer: coarse) {
   .wa { --wa-text: 16px; }
@@ -170,10 +192,75 @@ h1[tabindex="-1"]:focus { outline: none; }
 @media (max-width: 639px) {
   .wa { --wa-head: #ffffff; }
 }
+/*
+ * Dark mode, as WhatsApp has it, when the phone is set to dark. The iPhone's values are measured from the owner's
+ * recording of WhatsApp on his iPhone (2026-12-02); the Android ones are WhatsApp's own dark colours. Colours that
+ * mean something (the red of Delete, the green of Send) stay as they are.
+ */
+@media (prefers-color-scheme: dark) {
+  .wa {
+    color-scheme: dark;
+    --wa-bg: #0b141a;
+    --wa-in: #202c33;
+    --wa-out: #005c4b;
+    --wa-meta: #8696a0;
+    --wa-note: #182229;
+    --wa-link: #53bdeb;
+    --wa-green: #21c063;
+    --wa-green-dark: #00a884;
+    --wa-head: #1f2c34;
+    --wa-head-ink: #e9edef;
+    --wa-ink: #e9edef;
+    --wa-ink-soft: #aebac1;
+    --wa-surface: #233138;
+    --wa-list: #111b21;
+    --wa-sheet: #0b141a;
+    --wa-bar: #1f2c34;
+    --wa-panel: #1f2c34;
+    --wa-search: #202c33;
+    --wa-field: #2a3942;
+    --wa-line: #222d34;
+    --wa-press: rgb(255 255 255 / 0.06);
+    --wa-press-strong: rgb(255 255 255 / 0.12);
+    --wa-glass: rgb(31 44 52 / 0.78);
+    --wa-doodles: url('/brand/chat-wallpaper-dark.svg');
+    --wa-chip: #202c33;
+    --wa-meta-out: #8fb2a8;
+    --wa-chip-on: #103529;
+    --wa-chip-on-ink: #d9fdd3;
+    --wa-avatar: #6a7175;
+    --wa-avatar-ink: #cfd4d6;
+    --wa-switch-off: #39393d;
+  }
+  .wa[data-look='ios'] {
+    /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
+    --wa-bg: #0a0a0a;
+    --wa-in: #242626;
+    --wa-out: #144d37;
+    --wa-meta: #a7a8a8;
+    --wa-note: #242626;
+    --wa-head: #131313;
+    --wa-head-ink: #fafafa;
+    --wa-ink: #fafafa;
+    --wa-ink-soft: #a7a8a8;
+    --wa-surface: #1c1c1e;
+    --wa-list: #000000;
+    --wa-sheet: #000000;
+    --wa-bar: #101010;
+    --wa-panel: #1c1c1e;
+    --wa-search: #1c1c1e;
+    --wa-field: #282828;
+    --wa-line: #2c2c2e;
+    --wa-glass: rgb(50 51 51 / 0.86);
+    --wa-chip: #1c1c1e;
+    --wa-chip-on: #103529;
+    --wa-meta-out: #a1b8af;
+  }
+}
 .wa-wallpaper {
   /* Small line drawings of what Impulse does, scattered as on a messenger's wallpaper (brand/chat-wallpaper.svg). */
   background-color: var(--wa-bg);
-  background-image: url('/brand/chat-wallpaper.svg');
+  background-image: var(--wa-doodles);
   background-size: 420px 420px;
 }
 @keyframes wa-flash {
@@ -182,7 +269,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 /* WhatsApp's floating buttons on an iPhone: frosted, round, with a soft edge. */
 .wa-glass {
-  background: rgb(255 255 255 / 0.72);
+  background: var(--wa-glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.08);
@@ -245,3 +332,17 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
 .wa [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
 
 @keyframes wa-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+
+/* A recording slid away: the mic jumps, turns over and drops into a bin that rises and then sinks (WhatsApp). */
+@keyframes wa-mic-drop {
+  0% { transform: translate3d(0, 0, 0) rotate(0); opacity: 1; }
+  40% { transform: translate3d(0, -48px, 0) rotate(-180deg); opacity: 1; }
+  78% { transform: translate3d(0, 2px, 0) rotate(-360deg) scale(0.75); opacity: 1; }
+  100% { transform: translate3d(0, 10px, 0) rotate(-360deg) scale(0.5); opacity: 0; }
+}
+@keyframes wa-bin {
+  0% { transform: translate3d(0, 34px, 0); opacity: 0; }
+  35% { transform: translate3d(0, 0, 0); opacity: 1; }
+  80% { transform: translate3d(0, 0, 0) rotate(-6deg); opacity: 1; }
+  100% { transform: translate3d(0, 34px, 0); opacity: 0; }
+}

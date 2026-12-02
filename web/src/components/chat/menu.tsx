@@ -78,7 +78,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     }
     onClose()
   }
-  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-black/5'
+  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]'
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
@@ -87,7 +87,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
       {place ? (
         <>
           <div
-            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-white px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-[var(--wa-surface)] px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
             style={{ bottom: `calc(100% - ${place.top - 8}px)`, animation: 'wa-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -97,7 +97,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 ref={hapticTap}
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
-                className={cn('flex size-10 items-center justify-center rounded-full text-[26px] transition-transform active:scale-125', current === e ? 'bg-black/10' : '')}
+                className={cn('flex size-10 items-center justify-center rounded-full text-[26px] transition-transform active:scale-125', current === e ? 'bg-[var(--wa-press-strong)]' : '')}
                 style={{ animation: `wa-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
@@ -105,7 +105,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
               </button>
             ))}
             {more ? null : (
-              <button type="button" onClick={() => setMore(true)} className="flex size-9 items-center justify-center rounded-full bg-black/5 text-[#54656f]" aria-label="More reactions">
+              <button type="button" onClick={() => setMore(true)} className="flex size-9 items-center justify-center rounded-full bg-[var(--wa-press)] text-[var(--wa-ink-soft)]" aria-label="More reactions">
                 <Plus className="size-5" />
               </button>
             )}
@@ -113,37 +113,37 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-black/10 overflow-hidden rounded-2xl bg-white shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
+            className={cn('absolute w-60 divide-y divide-[var(--wa-line)] overflow-hidden rounded-2xl bg-[var(--wa-surface)] shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
             style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'wa-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             <button type="button" className={row} onClick={onReply}>
-              Reply <Reply className="size-5 text-[#54656f]" aria-hidden />
+              Reply <Reply className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
             </button>
             <button type="button" className={row} onClick={onForward}>
-              Forward <Forward className="size-5 text-[#54656f]" aria-hidden />
+              Forward <Forward className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
             </button>
             {item.text ? (
               <button type="button" className={row} onClick={() => void navigator.clipboard?.writeText(item.text).finally(onClose)}>
-                Copy <Copy className="size-5 text-[#54656f]" aria-hidden />
+                Copy <Copy className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             <button type="button" className={row} onClick={() => onStar(!item.starred)}>
-              {item.starred ? 'Unstar' : 'Star'} {item.starred ? <StarOff className="size-5 text-[#54656f]" aria-hidden /> : <Star className="size-5 text-[#54656f]" aria-hidden />}
+              {item.starred ? 'Unstar' : 'Star'} {item.starred ? <StarOff className="size-5 text-[var(--wa-ink-soft)]" aria-hidden /> : <Star className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />}
             </button>
             {file ? (
               <a className={row} href={file.url} download={file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-                Save <Download className="size-5 text-[#54656f]" aria-hidden />
+                Save <Download className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
               </a>
             ) : null}
             {typeof navigator.share === 'function' ? (
               <button type="button" className={row} onClick={() => void share()}>
-                Share <Share2 className="size-5 text-[#54656f]" aria-hidden />
+                Share <Share2 className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             {mine ? (
               <button type="button" className={row} onClick={onInfo}>
-                Info <Info className="size-5 text-[#54656f]" aria-hidden />
+                Info <Info className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             <button type="button" className={cn(row, 'text-[#ea0038]')} onClick={onDelete}>

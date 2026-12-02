@@ -12,6 +12,7 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
+import { look } from '@/lib/look'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
@@ -76,12 +77,13 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * Phones: the sections as a tab bar along the bottom, within thumb reach. Its height is fixed (60px, plus the
  * phone's home-indicator inset), because the page leaves exactly that much room for it: see the main area.
  */
-function TabBar() {
-  const tab = 'flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
+function TabBar({ chat }: { chat?: boolean }) {
+  // Under the Chats list it takes Chat's colours, so it turns dark with the phone as WhatsApp's tab bar does.
+  const tab = cn('flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px]', chat ? 'text-[var(--wa-ink-soft)]' : 'text-ink-soft')
   return (
-    <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden" aria-label="Sections">
+    <nav data-bottom-nav {...(chat ? { 'data-look': look() } : {})} className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', chat ? 'wa border-[var(--wa-line)] bg-[var(--wa-list)]/95' : 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
-        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
+        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: chat ? '!text-[var(--wa-ink)] font-semibold' : '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
           {n.label}
         </Link>
@@ -253,7 +255,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <PageSkeleton />
         )}
       </main>
-      {talking ? null : <TabBar />}
+      {talking ? null : <TabBar chat={listing} />}
     </div>
   )
 }
