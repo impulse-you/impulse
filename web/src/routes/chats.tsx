@@ -5,8 +5,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
+import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, LogOut, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
+import { toast } from '@/components/ui/toast'
 import { dayLabel } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -215,6 +216,22 @@ export function ChatList({ active }: { active?: string }) {
               </button>
             )
           })}
+          {held.isGroup ? (
+            <button
+              type="button"
+              onClick={() => {
+                const g = held
+                setHeld(undefined)
+                if (!window.confirm(`Exit "${g.name}"? You stop getting its messages, and the others see that you left.`)) return
+                void api('/chat/leave', { thread: g.id })
+                  .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+                  .catch(() => toast('That did not work. Try again.', 'bad'))
+              }}
+              className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] text-[#ea0038] active:bg-black/5"
+            >
+              <LogOut className="size-5" aria-hidden /> Exit group
+            </button>
+          ) : null}
         </Sheet>
       ) : null}
       {starred ? <StarredPanel onClose={() => setStarred(false)} /> : null}

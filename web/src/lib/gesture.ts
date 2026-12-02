@@ -162,16 +162,20 @@ export function longPress(fire: (el: HTMLElement) => void, ms = 450) {
     window.clearTimeout(timer)
     timer = undefined
   }
-  // The finger that held still then lifts: that lift must not also count as a tap (it would open the chat that
-  // was held, or close the menu that just opened). The next click is swallowed, for a moment.
+  // The finger that held still then lifts, a moment later or many seconds later: that lift must not also count
+  // as a tap. What opened is now on top of what was held (a menu's row may sit right under the finger), so the
+  // tap would fall on that. So the click that follows the lift is swallowed, wherever it lands.
   const held = (el: HTMLElement) => {
     const swallow = (ev: Event) => {
       ev.preventDefault()
       ev.stopPropagation()
     }
-    // Wherever it lands: what opened is now on top of what was held, so the lift's tap would fall on that.
-    window.addEventListener('click', swallow, { capture: true, once: true })
-    window.setTimeout(() => window.removeEventListener('click', swallow, true), 700)
+    const lifted = () => {
+      for (const n of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) window.removeEventListener(n, lifted, true)
+      window.addEventListener('click', swallow, { capture: true, once: true })
+      window.setTimeout(() => window.removeEventListener('click', swallow, true), 400)
+    }
+    for (const n of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) window.addEventListener(n, lifted, true)
     fire(el)
   }
   return {

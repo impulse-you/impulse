@@ -168,5 +168,10 @@ export function useChat(thread: string) {
     [q, thread],
   )
 
-  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, refresh: poll }
+  /** Changes a message as shown here at once (a star), ahead of the poll. */
+  const patch = useCallback((id: string, change: Partial<ChatItem>) => setItems((all) => all.map((x) => (x.id === id ? { ...x, ...change } : x))), [])
+  /** Takes messages out of what is shown (deleted from this person's Chat). */
+  const remove = useCallback((ids: string[]) => setItems((all) => all.filter((x) => !ids.includes(x.id))), [])
+
+  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, patch, remove, refresh: poll }
 }

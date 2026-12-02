@@ -2,7 +2,10 @@
 // Reply, Copy, Save, Share, Info), the sheet that shows picked files before they are sent with a caption, a
 // call's details with what was said, and "Media, links and docs".
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Users, X } from 'lucide-react'
+import { ArrowLeft, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
+import { Sheet } from '@/components/chat/sheet'
 import { Link } from '@tanstack/react-router'
 import { toast } from '@/components/ui/toast'
 import { callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -197,9 +200,29 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
   )
 }
 
-/** "Contact info" (or "Group info"), as WhatsApp opens on a tap of the name: the picture, call and search, and the rest of the app. */
-export function AboutPanel(p: { title: string; subtitle: string; isGroup: boolean; invite?: string; onClose: () => void; onCall?: () => void; onSearch: () => void; onMedia: () => void }) {
-  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-[16px]'
+/**
+ * "Contact info" (or "Group info"), as WhatsApp opens on a tap of the name: the picture, call and search; media,
+ * starred messages and mute; in a group the people in it, the invite link and Exit group; and the rest of the app.
+ */
+export function AboutPanel(p: { thread: string; title: string; subtitle: string; isGroup: boolean; invite?: string; members?: Array<{ id: string; name: string }>; onClose: () => void; onCall?: () => void; onSearch: () => void; onMedia: () => void; onStarred: () => void; onLeft: () => void }) {
+  const qc = useQueryClient()
+  const chats = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ id: string; muted: boolean }> }>('/chats') })
+  const stored = !!chats.data?.chats.find((c) => c.id === p.thread)?.muted
+  const [muted, setMuted] = useState<boolean>()
+  const isMuted = muted ?? stored
+  const [leaving, setLeaving] = useState(false)
+  const mute = () => {
+    const on = !isMuted
+    setMuted(on)
+    void api('/chat/state', { thread: p.thread, mute: on })
+      .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+      .catch(() => (setMuted(!on), toast('That did not save. Try again.', 'bad')))
+  }
+  const leave = () =>
+    void api('/chat/leave', { thread: p.thread })
+      .then(() => (void qc.invalidateQueries({ queryKey: ['chats'] }), p.onLeft()))
+      .catch(() => toast('That did not work. Try again.', 'bad'))
+  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-[16px] active:bg-black/5'
   return (
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
       <div className="flex flex-col items-center bg-white px-4 pb-5 pt-6">
@@ -207,7 +230,7 @@ export function AboutPanel(p: { title: string; subtitle: string; isGroup: boolea
           {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
         </span>
         <div className="mt-3 text-[22px] font-semibold">{p.title}</div>
-        <div className="text-[14px] text-[var(--wa-meta)]">{p.subtitle}</div>
+        <div className="text-center text-[14px] text-[var(--wa-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
         <div className="mt-4 flex gap-3">
           {p.onCall ? (
             <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[#f0f2f5] py-2.5 text-[13px] text-[var(--wa-green-dark)]">
@@ -223,12 +246,44 @@ export function AboutPanel(p: { title: string; subtitle: string; isGroup: boolea
         <button type="button" onClick={p.onMedia} className={row}>
           <ImageIcon className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Media, links and docs</span> <ChevronRight className="size-4 text-[var(--wa-meta)]" aria-hidden />
         </button>
-        {p.isGroup && p.invite ? (
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(p.invite!).then(() => toast('Invite link copied'))} className={row}>
-            <Link2 className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Copy invite link</span>
-          </button>
-        ) : null}
+        <button type="button" onClick={p.onStarred} className={row}>
+          <Star className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Starred messages</span> <ChevronRight className="size-4 text-[var(--wa-meta)]" aria-hidden />
+        </button>
+        <button type="button" role="switch" aria-checked={isMuted} onClick={mute} className={row}>
+          <BellOff className="size-5 text-[var(--wa-meta)]" aria-hidden /> <span className="flex-1">Mute notifications</span>
+          <span className={cn('relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors', isMuted ? 'bg-[var(--wa-green)]' : 'bg-[#d1d7db]')}>
+            <span className={cn('absolute top-[3px] size-5 rounded-full bg-white shadow transition-[left]', isMuted ? 'left-[23px]' : 'left-[3px]')} />
+          </span>
+        </button>
       </div>
+      {p.isGroup ? (
+        <div className="mt-2 bg-white">
+          <div className="px-4 pb-1 pt-3 text-[14px] text-[var(--wa-meta)]">{(p.members?.length ?? 0) + 1} members</div>
+          <ul className="divide-y divide-line">
+            {[...(p.members ?? []).map((m) => ({ ...m, note: '' })), { id: 'impulse', name: 'Impulse', note: 'Assistant' }].map((m) => (
+              <li key={m.id} className="flex items-center gap-3.5 px-4 py-2.5">
+                <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-[15px] font-medium text-paper">
+                  {m.id === 'impulse' ? <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" /> : m.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[16px]">{m.name}</span>
+                {m.note ? <span className="text-[13px] text-[var(--wa-meta)]">{m.note}</span> : null}
+              </li>
+            ))}
+          </ul>
+          {p.invite ? (
+            <button type="button" onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title: p.title, url: p.invite! }).catch(() => {}) : navigator.clipboard?.writeText(p.invite!).then(() => toast('Invite link copied')))} className={cn(row, 'border-t border-line text-[var(--wa-green-dark)]')}>
+              <Link2 className="size-5" aria-hidden /> <span className="flex-1">Invite to group via link</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {p.isGroup ? (
+        <div className="mt-2 bg-white">
+          <button type="button" onClick={() => setLeaving(true)} className={cn(row, 'text-[#ea0038]')}>
+            <LogOut className="size-5" aria-hidden /> Exit group
+          </button>
+        </div>
+      ) : null}
       <div className="mt-2 divide-y divide-line bg-white">
         {[
           { to: '/connections', label: 'Connections', icon: Users },
@@ -240,6 +295,17 @@ export function AboutPanel(p: { title: string; subtitle: string; isGroup: boolea
           </Link>
         ))}
       </div>
+      {leaving ? (
+        <Sheet title={`Exit "${p.title}"?`} onClose={() => setLeaving(false)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5">
+            Exit group
+          </button>
+          <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+            Cancel
+          </button>
+        </Sheet>
+      ) : null}
     </Panel>
   )
 }

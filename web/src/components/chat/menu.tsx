@@ -1,8 +1,8 @@
 // Press and hold on a message, as WhatsApp answers it on a phone: everything else dims and blurs, the message
-// itself lifts and stays sharp, a pill of reactions pops in above it and a menu opens below (Reply, Copy,
-// Save, Share, Info). A tap anywhere else puts it all back.
+// itself lifts and stays sharp, a pill of reactions pops in above it and a menu opens below (Reply, Forward,
+// Copy, Star, Save, Share, Info, Delete). A tap anywhere else puts it all back.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Copy, Download, Info, Plus, Reply, Share2 } from 'lucide-react'
+import { Copy, Download, Forward, Info, Plus, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react'
 import type { ChatItem } from '@/lib/chat'
 import { hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ export interface MenuTarget {
   el: HTMLElement
 }
 
-export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }: { target: MenuTarget; mine: boolean; onReact: (emoji: string) => void; onReply: () => void; onInfo: () => void; onClose: () => void }) {
+export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar, onDelete, onInfo, onClose }: { target: MenuTarget; mine: boolean; onReact: (emoji: string) => void; onReply: () => void; onForward: () => void; onStar: (on: boolean) => void; onDelete: () => void; onInfo: () => void; onClose: () => void }) {
   const { item, el } = target
   const holder = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -34,12 +34,12 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
     const top0 = (window.visualViewport?.offsetTop ?? 0) + 8
     // Room above for the reactions pill, clear of the status bar where the app has the whole screen.
     const above = 60 + (window.matchMedia('(display-mode: standalone)').matches ? 54 : 12)
-    const menuH = (menu.current?.offsetHeight ?? 220) + (item.reactions?.length ? 26 : 10)
+    const menuH = (menu.current?.offsetHeight ?? 330) + (item.reactions?.length ? 26 : 10)
     const room = vh - above - menuH - 12
     // A message taller than the room left is shown smaller, as WhatsApp shrinks a long one.
     const scale = r.height > room ? Math.max(0.35, room / r.height) : 1
     const height = r.height * scale
-    const top = Math.max(top0 + above, Math.min(r.top, vh - menuH - height - 12))
+    const top = Math.max(top0 + above, Math.min(r.top, vh - menuH - height - 16))
     setPlace({ top, left: r.left, width: r.width, height, scale })
   }, [el, more])
   // Once its place is known, the copy goes in and the original steps out of sight until the menu closes.
@@ -120,11 +120,17 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
             <button type="button" className={row} onClick={onReply}>
               Reply <Reply className="size-5 text-[#54656f]" aria-hidden />
             </button>
+            <button type="button" className={row} onClick={onForward}>
+              Forward <Forward className="size-5 text-[#54656f]" aria-hidden />
+            </button>
             {item.text ? (
               <button type="button" className={row} onClick={() => void navigator.clipboard?.writeText(item.text).finally(onClose)}>
                 Copy <Copy className="size-5 text-[#54656f]" aria-hidden />
               </button>
             ) : null}
+            <button type="button" className={row} onClick={() => onStar(!item.starred)}>
+              {item.starred ? 'Unstar' : 'Star'} {item.starred ? <StarOff className="size-5 text-[#54656f]" aria-hidden /> : <Star className="size-5 text-[#54656f]" aria-hidden />}
+            </button>
             {file ? (
               <a className={row} href={file.url} download={file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={onClose}>
                 Save <Download className="size-5 text-[#54656f]" aria-hidden />
@@ -140,16 +146,19 @@ export function MessageMenu({ target, mine, onReact, onReply, onInfo, onClose }:
                 Info <Info className="size-5 text-[#54656f]" aria-hidden />
               </button>
             ) : null}
+            <button type="button" className={cn(row, 'text-[#ea0038]')} onClick={onDelete}>
+              Delete <Trash2 className="size-5" aria-hidden />
+            </button>
           </div>
         </>
       ) : (
         // Measured once before it is placed.
         <div ref={menu} className="invisible absolute w-60">
-          <div className="h-[46px]" />
-          {item.text ? <div className="h-[46px]" /> : null}
-          {file ? <div className="h-[46px]" /> : null}
-          {typeof navigator.share === 'function' ? <div className="h-[46px]" /> : null}
-          {mine ? <div className="h-[46px]" /> : null}
+          <div className="h-[196px]" />
+          {item.text ? <div className="h-[49px]" /> : null}
+          {file ? <div className="h-[49px]" /> : null}
+          {typeof navigator.share === 'function' ? <div className="h-[49px]" /> : null}
+          {mine ? <div className="h-[49px]" /> : null}
         </div>
       )}
     </div>

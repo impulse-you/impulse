@@ -634,6 +634,18 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
   json(res, 200, { id: g.id, name: g.name ?? 'Group' })
 })
 
+/** Leaves an app group: the person is no longer a member, the others see that they left, and it is gone from their list. */
+route('POST', '/api/chat/leave', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const g = await threadOf(u, b.thread)
+  if (!g) throw new AuthError('Not found.', 404)
+  await orm().delete(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id)))
+  await orm().delete(t.chatState).where(and(eq(t.chatState.userId, u.id), eq(t.chatState.thread, g.id)))
+  await orm().insert(t.messages).values({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
+  json(res, 200, { ok: true })
+})
+
 /** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
 const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
 /** A kept tile is checked against the map again after this long (OpenStreetMap asks for at least seven days). */

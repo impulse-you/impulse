@@ -1,8 +1,8 @@
 // One thing in the conversation, drawn as WhatsApp draws it: bubbles with a tail on the first of a run, the
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
-import { memo, useState, type ReactNode } from 'react'
-import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
+import { createContext, memo, useContext, useState, type ReactNode } from 'react'
+import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
 import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -37,16 +37,23 @@ export function Ticks({ status }: { status: Status }) {
  * bubble's corner (the text leaves room for it with a spacer), `over` sits it on a picture, and otherwise it
  * is a row of its own.
  */
+/** Whether the message being drawn is starred: its time then carries a small star, as in WhatsApp. */
+const Starred = createContext(false)
 function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
+  const starred = useContext(Starred)
   return (
     <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2 text-[var(--wa-meta)]' : 'ml-auto pl-2 text-[var(--wa-meta)]')}>
+      {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
       {status ? <Ticks status={status} /> : null}
     </span>
   )
 }
 /** Room at the end of the text for the time pinned in the corner, so the last line never runs under it. */
-const Room = ({ ticks }: { ticks: boolean }) => <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? 'w-[4.6rem]' : 'w-[3.3rem]')} />
+const Room = ({ ticks }: { ticks: boolean }) => {
+  const starred = useContext(Starred)
+  return <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? (starred ? 'w-[5.5rem]' : 'w-[4.6rem]') : starred ? 'w-[4.2rem]' : 'w-[3.3rem]')} />
+}
 
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
 export function RichText({ text, find }: { text: string; find?: string }) {
@@ -264,7 +271,18 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const reactions = item.reactions ?? []
   const meta = <Meta at={item.at} status={mine ? status : undefined} over={!item.text && media.length > 0 && !docs.length} />
   const row = <div className="mt-0.5 flex justify-end"><Meta at={item.at} status={mine ? status : undefined} /></div>
-  const name = p.group && !mine && first ? <span className="mb-0.5 block text-[12.5px] font-medium text-[#3a97c9]">{p.names(item.from)}</span> : null
+  const who = p.group && !mine && first ? <span className="mb-0.5 block text-[12.5px] font-medium text-[#3a97c9]">{p.names(item.from)}</span> : null
+  // A message passed on from another chat says so above it, as WhatsApp marks one.
+  const name = item.forwarded ? (
+    <>
+      {who}
+      <span className="mb-0.5 flex items-center gap-1 text-[12px] italic text-[var(--wa-meta)]">
+        <Forward className="size-3" aria-hidden /> Forwarded
+      </span>
+    </>
+  ) : (
+    who
+  )
 
   let body: ReactNode
   if (emojiOnly) {
@@ -340,6 +358,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   }
 
   return (
+    <Starred.Provider value={!!item.starred}>
     <div className={cn('flex items-center gap-2 px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-4' : '')}>
       <div data-bubble className={cn('relative max-w-[85%] sm:max-w-[65%]', p.highlighted ? 'animate-[wa-flash_1.2s_ease-out]' : '')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11px] font-medium', mine ? 'text-right' : '', CHANNEL_COLOUR[label] ?? 'text-[var(--wa-meta)]')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
@@ -369,6 +388,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         </button>
       ) : null}
     </div>
+    </Starred.Provider>
   )
 })
 

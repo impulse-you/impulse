@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
+import { longPress } from '@/lib/gesture'
 import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -13,6 +14,9 @@ import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
+import { ForwardPicker } from '@/components/chat/forward'
+import { StarredPanel } from '@/components/chat/starred'
+import { Sheet } from '@/components/chat/sheet'
 import { LocationPicker, LocationView, type Place } from '@/components/chat/location'
 import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
@@ -92,8 +96,24 @@ export function Conversation({ thread }: { thread: string }) {
   const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
   // Sends that are still going up, so their ring's cross can stop them.
   const going = useRef(new Map<string, AbortController>())
-  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
+  const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
+  // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
+  const [forwarding, setForwarding] = useState<string>()
+  const [deleting, setDeleting] = useState<string>()
+  const star = (id: string, on: boolean) => {
+    chat.patch(id, { starred: on })
+    void api('/chat/star', { id, on })
+      .then(() => qc.invalidateQueries({ queryKey: ['starred'] }))
+      .catch(() => (chat.patch(id, { starred: !on }), toast('That did not save. Try again.', 'bad')))
+  }
+  const deleteNow = (id: string) => {
+    setDeleting(undefined)
+    setViewer(undefined)
+    void api('/chat/delete', { ids: [id] })
+      .then(() => (chat.remove([id]), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
+      .catch(() => toast('That did not delete. Try again.', 'bad'))
+  }
   // The phone's Back closes whatever is open over the chat before it leaves the chat.
   useBackClose(!!action, () => setAction(undefined))
   useBackClose(!!viewer, () => setViewer(undefined))
@@ -361,37 +381,20 @@ export function Conversation({ thread }: { thread: string }) {
     setReply(quoteOf(i))
     composer.current?.focus()
   })
-  // Press and hold (or right-click) a message for its reactions and actions.
-  const hold = useRef<{ t: number; x: number; y: number } | undefined>(undefined)
-  const openMenu = (i: ChatItem, row: HTMLElement) => {
-    const el = row.querySelector<HTMLElement>('[data-bubble]')
-    if (!el) return
-    tick(15)
-    setAction({ item: i, el })
-  }
-  const letGo = () => {
-    if (hold.current) window.clearTimeout(hold.current.t)
-    hold.current = undefined
-  }
-  const gestures = (i: ChatItem) =>
-    actable(i)
-      ? {
-          'data-swipe': i.id,
-          onContextMenu: (e: React.MouseEvent<HTMLElement>) => (e.preventDefault(), letGo(), openMenu(i, e.currentTarget)),
-          onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-            if (e.pointerType === 'mouse') return
-            const row = e.currentTarget
-            letGo()
-            hold.current = { t: window.setTimeout(() => (hold.current = undefined, openMenu(i, row)), 420), x: e.clientX, y: e.clientY }
-          },
-          onPointerMove: (e: React.PointerEvent) => {
-            const h = hold.current
-            if (h && (Math.abs(e.clientX - h.x) > 8 || Math.abs(e.clientY - h.y) > 8)) letGo()
-          },
-          onPointerUp: letGo,
-          onPointerCancel: letGo,
-        }
-      : {}
+  // Press and hold (or right-click) a message for its reactions and actions. One set of handlers for the whole
+  // conversation, so a redraw in the middle of a hold cannot lose its timer; the lift is never a tap (lib/gesture.ts).
+  const press = useMemo(
+    () =>
+      longPress((row) => {
+        const i = allRef.current.find((x) => x.id === row.dataset.swipe)
+        const el = row.querySelector<HTMLElement>('[data-bubble]')
+        if (!i || !el) return
+        tick(15)
+        setAction({ item: i, el })
+      }, 420),
+    [],
+  )
+  const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
 
   return (
     <div ref={frame} data-look={ios ? 'ios' : 'android'} className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full">
@@ -587,14 +590,43 @@ export function Conversation({ thread }: { thread: string }) {
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
           onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
           onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
+          onForward={() => (setForwarding(action.item.id), setAction(undefined))}
+          onStar={(on) => (star(action.item.id, on), setAction(undefined))}
+          onDelete={() => (setDeleting(action.item.id), setAction(undefined))}
         />
       ) : null}
       {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}
-      {viewer ? <Viewer all={viewer.all} start={viewer.start} names={names} onClose={() => setViewer(undefined)} /> : null}
+      {viewer ? (
+        <Viewer
+          all={viewer.all}
+          start={viewer.start}
+          names={names}
+          onClose={() => setViewer(undefined)}
+          onForward={(s) => s.id && setForwarding(s.id)}
+          onStar={(s, on) => s.id && (star(s.id, on), setViewer((v) => v && { ...v, all: v.all.map((x) => (x.id === s.id ? { ...x, starred: on } : x)) }))}
+          onDelete={(s) => s.id && setDeleting(s.id)}
+        />
+      ) : null}
+      {forwarding ? <ForwardPicker id={forwarding} onClose={() => setForwarding(undefined)} onSent={() => void chat.refresh()} /> : null}
+      {deleting ? (
+        <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[#667781]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-black/5">
+            Delete for me
+          </button>
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[#e9edef] px-5 py-3.5 text-[16px] active:bg-black/5">
+            Cancel
+          </button>
+        </Sheet>
+      ) : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
       {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'about' ? (
         <AboutPanel
+          thread={thread}
+          members={chat.info?.members}
+          onStarred={() => setPanel({ kind: 'starred' })}
+          onLeft={() => void navigate({ to: '/chats', replace: true })}
           title={title}
           isGroup={isGroup}
           subtitle={isGroup ? (chat.info?.members?.map((m) => m.name).join(', ') ?? '') : 'Your assistant'}
@@ -605,6 +637,7 @@ export function Conversation({ thread }: { thread: string }) {
           onMedia={() => setPanel({ kind: 'media' })}
         />
       ) : null}
+      {panel?.kind === 'starred' ? <StarredPanel onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
       {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
       {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}

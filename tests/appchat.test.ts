@@ -419,6 +419,14 @@ test('a group is made, joined by its link, written in, and alerts the members wh
   assert.equal(job!.n, 1, "the group's Impulse is woken")
   const list = await api('/api/chats', b.cookie)
   assert.deepEqual(list.data.chats.map((x: { name: string }) => x.name), ['Impulse', 'Goa trip'])
+  // Leaving: gone from the leaver's list and closed to them; the others see it; someone outside cannot leave it.
+  assert.equal((await api('/api/chat/leave', c.cookie, { thread: g.data.id })).status, 404, 'a non-member has nothing to leave')
+  assert.equal((await api('/api/chat/leave', b.cookie, { thread: g.data.id })).status, 200)
+  assert.deepEqual((await api('/api/chats', b.cookie)).data.chats.map((x: { name: string }) => x.name), ['Impulse'])
+  assert.equal((await api(`/api/chat?thread=${g.data.id}`, b.cookie)).status, 404, 'closed to the one who left')
+  const after = await api(`/api/chat?thread=${g.data.id}`, a.cookie)
+  assert.ok((after.data.items as ChatItem[]).some((i) => i.kind === 'note' && /Ben left/.test(i.text)), 'the others see that they left')
+  assert.deepEqual(after.data.info.members.map((m: { name: string }) => m.name), ['Asha'])
 })
 
 // ---- Link cards ---------------------------------------------------------------------------------------------
