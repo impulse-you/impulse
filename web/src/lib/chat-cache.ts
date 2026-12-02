@@ -3,6 +3,7 @@
 // for this visit and on the device for the next one (the last 60 messages of each chat), and wiped on sign out.
 // The chats on the list are fetched in the background so even the first tap opens a drawn chat.
 import type { ChatItem } from '@/lib/chat'
+import { warmItems } from '@/lib/warm'
 
 export interface ThreadInfoLike { title: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
 export interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfoLike; at: number }
@@ -21,6 +22,7 @@ export function readCache(thread: string): Cached | undefined {
     const c = JSON.parse(raw) as Cached
     if (!Array.isArray(c.items)) return undefined
     mem.set(thread, c)
+    warmItems(c.items)
     return c
   } catch {
     return undefined
@@ -32,6 +34,7 @@ export function writeCache(thread: string, c: Omit<Cached, 'at'>): void {
   const items = c.items.filter((i) => !i.id.startsWith('p:'))
   const kept: Cached = { ...c, items, at: Date.now() }
   mem.set(thread, kept)
+  warmItems(items)
   try {
     // The device keeps the newest messages only; older pages load from the server as the chat is scrolled up.
     localStorage.setItem(PREFIX + thread, JSON.stringify({ ...kept, items: items.slice(-KEEP), more: c.more || items.length > KEEP }))

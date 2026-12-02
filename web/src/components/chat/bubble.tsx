@@ -8,6 +8,13 @@ import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
 import { look } from '@/lib/look'
+import { isWarm } from '@/lib/warm'
+
+/**
+ * How a picture in a bubble is loaded. One already decoded (lib/warm.ts) is drawn in the same frame as the bubble,
+ * as WhatsApp draws it; any other loads when it nears the screen and is decoded off the main thread.
+ */
+const drawn = (url: string) => (isWarm(url) ? ({ loading: 'eager', decoding: 'sync' } as const) : ({ loading: 'lazy', decoding: 'async' } as const))
 
 export type Status = 'sending' | 'failed' | 'sent' | 'read'
 
@@ -141,14 +148,14 @@ function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: 
           {isVideo(f) ? (
             <>
               {/* Its first frame as a picture; a video sent before that was kept is drawn by the phone itself. */}
-              {f.poster ? <img src={f.poster} alt="" loading="lazy" decoding="async" draggable={false} className="relative size-full object-cover" /> : <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />}
+              {f.poster ? <img src={f.poster} alt="" {...drawn(f.poster)} draggable={false} className="relative size-full object-cover" /> : <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />}
               <span className="absolute inset-0 m-auto flex size-12 items-center justify-center rounded-full bg-black/45 text-white">
                 <Play className="size-6 fill-current" aria-hidden />
               </span>
               {f.seconds ? <span className="absolute bottom-1.5 left-2 rounded bg-black/40 px-1 text-[11px] text-white">{Math.floor(f.seconds / 60)}:{String(f.seconds % 60).padStart(2, '0')}</span> : null}
             </>
           ) : (
-            <img src={f.url} alt={f.name ?? 'Photo'} loading="lazy" decoding="async" draggable={false} className="relative size-full object-cover" />
+            <img src={f.url} alt={f.name ?? 'Photo'} {...drawn(f.url)} draggable={false} className="relative size-full object-cover" />
           )}
           {i === 3 && extra > 0 ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-medium text-white">+{extra}</span> : null}
         </button>
@@ -207,7 +214,7 @@ function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: React
 function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
   return (
     <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 block overflow-hidden rounded-[8px]', mine ? 'bg-black/[0.08]' : 'bg-[var(--wa-sheet)]')}>
-      {p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" draggable={false} className="block aspect-[1.91/1] w-full bg-black/10 object-cover" /> : null}
+      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-black/10 object-cover" /> : null}
       <span className="block px-2.5 pb-2 pt-1.5">
         <span className="line-clamp-2 block text-[14px] font-semibold leading-snug">{p.title}</span>
         {p.description ? <span className="mt-0.5 line-clamp-3 block text-[13px] leading-snug text-[var(--wa-meta)]">{p.description}</span> : null}
