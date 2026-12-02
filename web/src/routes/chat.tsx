@@ -14,6 +14,9 @@ import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
 import { tick } from '@/lib/haptics'
+import { playSound, readySounds } from '@/lib/sounds'
+import { traceKeyboard } from '@/lib/trace'
+import { useMe } from '@/components/shell'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
 import { PushAsk } from '@/components/chat/push-card'
@@ -58,6 +61,10 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   const composer = useRef<{ focus(): void }>(null)
+  useEffect(() => readySounds(), [])
+  // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
+  const admin = !!useMe().data?.admin
+  useEffect(() => (admin ? traceKeyboard() : undefined), [admin])
   const ios = look() === 'ios'
   // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
   // on it, without the room kept for the home indicator.
@@ -138,7 +145,14 @@ export function Conversation({ thread }: { thread: string }) {
 
   useEffect(() => {
     if (!chat.loaded) return
+    const first = !born.current
     const seen = (born.current ??= new Set())
+    // WhatsApp's two small sounds in an open chat: one as a message of yours leaves, one as another arrives.
+    if (!first) {
+      const news = all.slice(-6).filter((i) => !seen.has(i.cid ?? i.id) && i.kind !== 'note' && i.kind !== 'call')
+      if (news.some((i) => i.from === 'me' && i.id.startsWith('p:'))) playSound('sent')
+      else if (news.some((i) => i.from !== 'me')) playSound('received')
+    }
     // Given a moment to play before they count as old.
     const t = window.setTimeout(() => all.forEach((i) => seen.add(i.cid ?? i.id)), born.current.size ? 400 : 0)
     return () => window.clearTimeout(t)
@@ -225,14 +239,14 @@ export function Conversation({ thread }: { thread: string }) {
     const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
     const url = URL.createObjectURL(r.blob)
-    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
     try {
       const ext = r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'
       const up = await upload(r.blob, `voice-note.${ext}`)
-      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds) }, ...replyBody } })
+      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...replyBody } })
     } catch (e) {
       chat.hold({ ...p, failed: true })
       toast(e instanceof Error ? e.message : "That voice note didn't go through.", 'bad')
@@ -406,9 +420,10 @@ export function Conversation({ thread }: { thread: string }) {
       <div
         ref={scroller}
         onScroll={onScroll}
-        // As in WhatsApp, the keyboard stays up when the conversation is tapped, and goes away on a drag downwards.
+        // The keyboard stays up when the conversation is tapped (Android and laptops), and goes away on a drag downwards.
         onMouseDown={(e) => {
-          if (keyboard && !(e.target as HTMLElement).closest('a, button, input, textarea, video, audio, [role=slider]')) e.preventDefault()
+          // Not on an iPhone: cancelling this there breaks taps (Telegram's own helper skips iOS for the same reason), so a tap on the conversation is left to iOS.
+          if (!ios && keyboard && !(e.target as HTMLElement).closest('a, button, input, textarea, video, audio, [role=slider]')) e.preventDefault()
         }}
         onTouchStart={(e) => (dragFrom.current = e.touches[0]?.clientY)}
         onTouchMove={(e) => {

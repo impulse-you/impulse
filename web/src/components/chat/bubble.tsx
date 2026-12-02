@@ -2,9 +2,10 @@
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { memo, useState, type ReactNode } from 'react'
-import { CheckCheck, Clock, Download, Forward, Link2, Mail, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
+import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw } from 'lucide-react'
 import { bigEmoji, callLabel, fileType, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
+import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
 import { look } from '@/lib/look'
 
@@ -85,7 +86,7 @@ export function RichText({ text, find }: { text: string; find?: string }) {
 }
 
 /** Pictures and videos: one fills the bubble; two to four make a grid; more show "+3" on the fourth. */
-function Gallery({ files, onOpen, meta }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode }) {
+function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode; sending?: ReactNode }) {
   const shown = files.slice(0, 4)
   const extra = files.length - 4
   const one = files.length === 1
@@ -106,24 +107,48 @@ function Gallery({ files, onOpen, meta }: { files: ChatFile[]; onOpen: (f: ChatF
           {i === 3 && extra > 0 ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-medium text-white">+{extra}</span> : null}
         </button>
       ))}
+      {/* While it goes up: the ring over the middle, with a cross to stop it. */}
+      {sending ? <span className="absolute inset-0 flex items-center justify-center bg-black/10">{sending}</span> : null}
       {meta}
     </div>
   )
 }
 
-/** A document: an icon, its name, type and size; tapping opens it. */
-function Doc({ f, mine }: { f: ChatFile; mine: boolean }) {
+/** The colour WhatsApp gives a document's icon, by what kind it is. */
+const DOC_COLOUR: Record<string, string> = { PDF: '#e5534b', DOC: '#2b7cd3', DOCX: '#2b7cd3', XLS: '#1f9d55', XLSX: '#1f9d55', CSV: '#1f9d55', PPT: '#e0762f', PPTX: '#e0762f', ZIP: '#8a6d3b', TXT: '#6b7280', MP3: '#8b5cf6', M4A: '#8b5cf6', WAV: '#8b5cf6' }
+
+/** A ring that fills as a file goes up, with a cross to stop it. */
+export function Sending({ progress, onCancel, dark }: { progress?: number; onCancel?: () => void; dark?: boolean }) {
+  const p = Math.max(0.04, Math.min(1, progress ?? 0.04))
+  const c = 2 * Math.PI * 18
   return (
-    <a href={f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('flex min-w-56 items-center gap-3 rounded-md p-2.5', mine ? 'bg-[#cfe9c7]' : 'bg-[#f5f6f6]')}>
-      <span className="flex h-10 w-8 shrink-0 items-center justify-center rounded bg-[#e5534b] text-[9px] font-bold text-white">{fileType(f)}</span>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onCancel?.())} className={cn('relative flex size-11 shrink-0 items-center justify-center rounded-full', dark ? 'bg-black/45 text-white' : 'bg-black/10 text-[#54656f]')} aria-label="Cancel sending">
+      <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+        <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: 'stroke-dashoffset 200ms linear' }} />
+      </svg>
+      <X className="size-4" aria-hidden />
+    </button>
+  )
+}
+
+/** A document: an icon in its kind's colour, its name, type and size; tapping opens it. */
+function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: ReactNode }) {
+  const kind = fileType(f)
+  return (
+    <a href={sending ? undefined : f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('flex min-w-56 items-center gap-3 rounded-[10px] p-2.5', mine ? 'bg-black/[0.07]' : 'bg-[#f5f6f6]')}>
+      <span className="relative flex h-11 w-9 shrink-0 items-end justify-center rounded-[5px] pb-1 text-[9px] font-bold text-white" style={{ background: DOC_COLOUR[kind] ?? '#7b8a97' }}>
+        <span className="absolute right-0 top-0 size-2.5 rounded-bl-[4px] bg-white/45" aria-hidden />
+        {kind}
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14.5px]">{f.name ?? 'Document'}</span>
+        <span className="line-clamp-2 block break-all text-[15px] leading-snug">{f.name ?? 'Document'}</span>
         <span className="block text-xs text-[var(--wa-meta)]">
-          {fileType(f)}
+          {kind}
           {f.size ? ` · ${size(f.size)}` : ''}
         </span>
       </span>
-      <Download className="size-5 shrink-0 text-[var(--wa-meta)]" aria-label="Download" />
+      {sending ?? <Download className="size-5 shrink-0 text-[var(--wa-meta)]" aria-label="Download" />}
     </a>
   )
 }
@@ -173,6 +198,9 @@ export interface BubbleProps {
   onRetry?: () => void
   onOpenCall?: (item: ChatItem) => void
   onOpenEmail?: (item: ChatItem) => void
+  /** How far a file being sent has got (0 to 1), and how to stop it. */
+  progress?: number
+  onCancel?: () => void
   /** Offered where the device has a share sheet. */
   onShare?: (item: ChatItem) => void
   highlighted?: boolean
@@ -236,7 +264,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[min(18rem,72vw)]">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
-        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-black/5 pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
         {row}
       </div>
@@ -246,9 +274,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     body = (
       <div className="w-64">
         {name}
-        <a href={l ? mapLink(l.lat, l.lon, /iPhone|iPad|Mac/.test(navigator.userAgent)) : undefined} target="_blank" rel="noopener noreferrer" className="relative block h-36 overflow-hidden rounded-md bg-[#dfe7d5] [background-image:linear-gradient(#ffffff80_1px,transparent_1px),linear-gradient(90deg,#ffffff80_1px,transparent_1px)] [background-size:22px_22px]">
-          <MapPin className="absolute inset-0 m-auto size-9 fill-[#ea4335] text-[#a5281d]" aria-hidden />
-          <span className="sr-only">Open location in maps</span>
+        <a href={l ? mapLink(l.lat, l.lon, /iPhone|iPad|Mac/.test(navigator.userAgent)) : undefined} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-[10px]" aria-label="Open location in maps">
+          {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={144} /> : <div className="h-36 bg-[#dfe7d5]" />}
         </a>
         <div className="mt-1 flex items-end text-[13px] text-[var(--wa-meta)]">
           <span>Location{l ? ` · ${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}` : ''}</span>
@@ -279,8 +306,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : 'max-w-full')}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
-        {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} /> : null}
-        {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} /></div>)}
+        {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
+        {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} /> : null}
         {item.text ? (
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)] leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>

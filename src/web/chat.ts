@@ -11,7 +11,8 @@ import { identities, users, type User } from '../db/repo.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
 import { mediaUrl } from '../storage/media.ts'
-import { putObject } from '../storage/r2.ts'
+import { getObject, putObject } from '../storage/r2.ts'
+import { isAdmin } from '../admins.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { config } from '../config.ts'
 
@@ -26,7 +27,7 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number }
+export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
 /** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -80,7 +81,10 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
   const base = { id: m.id, at: m.createdAt.toISOString(), from, channel: channelLabel(m.channel), ...(cid ? { cid } : {}) }
   const body = m.body ?? ''
   if (m.kind === 'voice_note') {
-    const audio = meta.audio ? fileLink(meta.audio as Record<string, unknown>) : undefined
+    const kept = (meta.audio ?? {}) as { waveform?: unknown; seconds?: unknown }
+    const link = meta.audio ? fileLink(meta.audio as Record<string, unknown>) : undefined
+    const waveform = Array.isArray(kept.waveform) && kept.waveform.every((n) => typeof n === 'number') ? (kept.waveform as number[]).slice(0, 64) : undefined
+    const audio = link ? { ...link, ...(waveform?.length ? { waveform } : {}), ...(typeof kept.seconds === 'number' ? { seconds: kept.seconds } : {}) } : undefined
     return { ...base, kind: 'voice', text: body.replace(/^\[voice note\]\s*/, ''), ...(audio ? { audio } : {}) }
   }
   if (m.kind === 'location') {
@@ -319,6 +323,12 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   if (files.some((f) => !f)) throw new AuthError('That file could not be found. Try attaching it again.')
   const voice = b.voice ? ownFile(u.id, b.voice) : undefined
   if (b.voice && !voice) throw new AuthError('That voice note could not be found. Record it again.')
+  // The note's shape and length, measured on the device while it was recorded, so its bubble draws the real waveform.
+  if (voice) {
+    const v = b.voice as { waveform?: unknown; seconds?: unknown }
+    const bars = Array.isArray(v.waveform) ? v.waveform.slice(0, 64).map((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))) : []
+    Object.assign(voice, bars.length ? { waveform: bars } : {}, typeof v.seconds === 'number' && Number.isFinite(v.seconds) ? { seconds: Math.max(0, Math.min(3600, Math.round(v.seconds))) } : {})
+  }
   const loc = b.location as { lat?: unknown; lon?: unknown } | undefined
   const location = loc && typeof loc.lat === 'number' && typeof loc.lon === 'number' && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180 ? { lat: loc.lat, lon: loc.lon } : undefined
   if (!text && !files.length && !voice && !location) throw new AuthError('Write something first.')
@@ -426,4 +436,37 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
   json(res, 200, { id: g.id, name: g.name ?? 'Group' })
 })
 
+/**
+ * A map tile for a location bubble. The server fetches it from OpenStreetMap once and keeps it, so a phone
+ * showing a shared location never contacts the map provider itself (which would tell it where the person
+ * is looking). Only the two zoom levels the chat draws are served.
+ */
+route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]
+  if ((z !== 15 && z !== 16) || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
+  const key = `tiles/${z}/${x}/${y}.png`
+  const headers = { 'cache-control': 'private, max-age=2592000, immutable' }
+  const kept = await getObject(key).catch(() => undefined)
+  if (kept) return void res.writeHead(200, { 'content-type': 'image/png', ...headers }).end(Buffer.from(kept.data))
+  if (!(await allow(`tiles:${u.id}`, 400, windows.DAY))) throw new AuthError('Too many maps today.', 429)
+  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': 'Impulse/1.0 (+https://impulse.you)' }, signal: AbortSignal.timeout(8000) })
+  if (!r.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) throw new AuthError('The map is not available right now.', 502)
+  const data = Buffer.from(await r.arrayBuffer())
+  if (data.length > 512 * 1024) throw new AuthError('The map is not available right now.', 502)
+  await putObject(key, data, 'image/png').catch(() => {})
+  res.writeHead(200, { 'content-type': 'image/png', ...headers }).end(data)
+})
 
+/**
+ * What the owner's own phone reports while the keyboard opens and closes in Chat (the visible area's height
+ * and pan, over time), written to the log. No two phones animate the keyboard alike and none can be watched
+ * from here; this is how its handling is tuned. Owners only; nothing about the conversation is in it.
+ */
+route('POST', '/api/chat/diag', async (req, res, ctx) => {
+  const u = me(ctx)
+  if (!isAdmin(u.phone)) throw new AuthError('Not found.', 404)
+  const b = JSON.parse(ctx.raw.slice(0, 20_000) || '{}') as Record<string, unknown>
+  console.log(`[chat-diag] ${JSON.stringify({ ua: String(req.headers['user-agent'] ?? '').slice(0, 160), ...b }).slice(0, 8000)}`)
+  json(res, 200, { ok: true })
+})

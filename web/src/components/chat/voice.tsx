@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
+import { level, toBars } from '@/lib/waveform'
+import { tick } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 
 /** Only one sound plays at a time: starting one stops the one before. */
@@ -23,20 +25,23 @@ function bars(seed: string, n = 36): number[] {
   })
 }
 
-export function VoicePlayer({ src, mine }: { src: string; mine: boolean }) {
+export function VoicePlayer({ src, mine, waveform, seconds }: { src: string; mine: boolean; waveform?: number[]; seconds?: number }) {
   const ref = useRef<HTMLAudioElement>(null)
   const [on, setOn] = useState(false)
   const [at, setAt] = useState(0)
-  const [len, setLen] = useState(0)
+  // A note recorded in the app comes with its length: some recordings do not say theirs until they have played.
+  const [len, setLen] = useState(seconds ?? 0)
+  const [played, setPlayed] = useState(false)
   const [rate, setRate] = useState(1)
   const [broken, setBroken] = useState(false)
-  const shape = useRef(bars(src)).current
+  // The note's real shape when it was measured as it was recorded; a steady made-up one otherwise.
+  const shape = useRef(waveform?.length ? waveform.map((v) => Math.max(0.12, v / 100)) : bars(src)).current
   useEffect(() => {
     const a = ref.current
     if (!a) return
     const t = () => setAt(a.currentTime)
     const m = () => Number.isFinite(a.duration) && setLen(a.duration)
-    const end = () => (setOn(false), setAt(0))
+    const end = () => (setOn(false), setAt(0), setPlayed(true))
     const play = () => setOn(true)
     const pause = () => setOn(false)
     const err = () => setBroken(true)
@@ -114,8 +119,10 @@ export function VoicePlayer({ src, mine }: { src: string; mine: boolean }) {
           ))}
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full', mine ? 'bg-[#4fb6a1]' : 'bg-[#34b7f1]')} style={{ left: `${done * 100}%` }} />
         </div>
-        <div className="flex justify-between text-[11px] text-[var(--wa-meta)]">
-          <span>{clock(on || at ? at : len)}</span>
+        <div className="flex items-center gap-1 text-[11px] text-[var(--wa-meta)]">
+          <span className="tabular-nums">{clock(on || at ? at : len)}</span>
+          {/* As WhatsApp marks a note: a small mic, green until it has been listened to, blue after. */}
+          <Mic className={cn('size-3', played || mine ? 'text-[#34b7f1]' : 'text-[var(--wa-green)]')} aria-hidden />
         </div>
       </div>
       <button type="button" onClick={nextRate} className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', on || rate !== 1 ? 'bg-black/30 text-white' : 'hidden')} aria-label={`Playback speed ${rate} times`}>
@@ -132,7 +139,7 @@ export function recordingType(): string {
   return ''
 }
 
-export interface Recording { blob: Blob; mime: string; seconds: number }
+export interface Recording { blob: Blob; mime: string; seconds: number; /** Its shape, measured while it was recorded. */ waveform?: number[] }
 
 /**
  * The mic button and, while recording, the bar that replaces the composer. Hold to record and let go to
@@ -147,7 +154,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const [dx, setDx] = useState(0)
   const [dy, setDy] = useState(0)
   const [error, setError] = useState<string>()
-  const rec = useRef<{ r: MediaRecorder; chunks: Blob[]; start: number; stream: MediaStream; cancel: boolean; timer: number } | undefined>(undefined)
+  const rec = useRef<{ r: MediaRecorder; chunks: Blob[]; start: number; stream: MediaStream; cancel: boolean; timer: number; levels: number[]; meter?: AudioContext } | undefined>(undefined)
+  const [live, setLive] = useState<number[]>([])
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
 
   useEffect(() => onState(phase !== 'idle'), [phase, onState])
@@ -171,18 +179,40 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       const r = new MediaRecorder(stream, { mimeType: type })
       const chunks: Blob[] = []
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-      const s = { r, chunks, start: Date.now(), stream, cancel: false, timer: window.setInterval(() => setSecs((Date.now() - s.start) / 1000), 200) }
+      // The microphone's level, sampled ten times a second: drawn live while recording, and kept as the note's shape.
+      const levels: number[] = []
+      let meter: AudioContext | undefined
+      let read: (() => number) | undefined
+      try {
+        meter = new (window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
+        const an = meter.createAnalyser()
+        an.fftSize = 512
+        meter.createMediaStreamSource(stream).connect(an)
+        const buf = new Uint8Array(an.fftSize)
+        read = () => (an.getByteTimeDomainData(buf), level(buf))
+      } catch {
+        /* recorded without a shape */
+      }
+      const s = { r, chunks, start: Date.now(), stream, cancel: false, levels, meter, timer: window.setInterval(() => {
+        setSecs((Date.now() - s.start) / 1000)
+        if (read) {
+          levels.push(read())
+          setLive(levels.slice(-30))
+        }
+      }, 100) }
       r.onstop = () => {
         window.clearInterval(s.timer)
         stream.getTracks().forEach((t) => t.stop())
         const seconds = (Date.now() - s.start) / 1000
         const mime = type.split(';')[0]!
-        if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: mime }), mime, seconds })
+        void meter?.close().catch(() => {})
+        if (!s.cancel && seconds >= 0.8 && chunks.length) onDone({ blob: new Blob(chunks, { type: mime }), mime, seconds, ...(levels.length ? { waveform: toBars(levels) } : {}) })
       }
       r.start(250)
       rec.current = s
       setSecs(0)
-      navigator.vibrate?.(30)
+      setLive([])
+      tick(20)
       return true
     } catch {
       setError('Allow the microphone to record a voice note.')
@@ -214,9 +244,15 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
             </span>
           ) : (
-            <button type="button" onClick={() => stop(true)} className="ml-auto flex size-9 items-center justify-center rounded-full text-[var(--wa-meta)] hover:bg-black/5" aria-label="Delete recording">
-              <Trash2 className="size-5" />
-            </button>
+            <>
+              {/* Locked: the sound as it is being recorded, newest at the right, as WhatsApp draws it. */}
+              <span className="flex h-6 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
+                {live.map((v, i) => <span key={i} className="w-[3px] shrink-0 rounded-full bg-[#8696a0]" style={{ height: `${Math.max(12, Math.round(v * 100))}%` }} />)}
+              </span>
+              <button type="button" onClick={() => stop(true)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[#ea0038] hover:bg-black/5" aria-label="Delete recording">
+                <Trash2 className="size-5" />
+              </button>
+            </>
           )}
         </div>
       ) : null}
