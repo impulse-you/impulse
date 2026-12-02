@@ -116,9 +116,13 @@ export const isAudio = (f: Pick<ChatFile, 'mime'>) => /^audio\//.test(f.mime)
 
 export type Piece = { text: string } | { link: string }
 /** Text cut into plain words and links, so links can be tapped. */
+/** Endings a bare address is recognised by (WhatsApp links autonomiclabs.io but not impulse.you). */
+const BARE_ENDINGS = 'com|net|org|io|co|in|ai|app|dev|me|info|biz|xyz|gg|tv|ly|us|uk|de|fr|es|it|nl|eu|ca|au|edu|gov|so|sh|to|cc|page|site|store|shop|tech|online|link|live|news|blog|cloud|design|club'
 export function linkify(text: string): Piece[] {
   const out: Piece[] = []
-  const re = /\bhttps?:\/\/[^\s<>"')\]]+|\bwww\.[^\s<>"')\]]+\.[a-z]{2,}[^\s<>"')\]]*/gi
+  // As WhatsApp finds them: full addresses, www. ones, and bare ones that end in a well-known ending
+  // (autonomiclabs.io); a less common ending such as .you is left as words, as WhatsApp leaves it.
+  const re = new RegExp(`\\bhttps?:\\/\\/[^\\s<>"')\\]]+|\\bwww\\.[^\\s<>"')\\]]+\\.[a-z]{2,}[^\\s<>"')\\]]*|(?<![@\\w.\\/-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${BARE_ENDINGS})\\b(?:\\/[^\\s<>"')\\]]*)?`, 'gi')
   let last = 0
   for (const m of text.matchAll(re)) {
     let link = m[0]
@@ -230,4 +234,28 @@ export function hostOf(url: string): string {
   } catch {
     return url
   }
+}
+
+/**
+ * A message's lines, with WhatsApp's lists picked out: a line starting "1. " (or "1) ") is numbered, one starting
+ * "- ", "* " or "• " is a bullet. Those are drawn with a hanging indent, so a wrapped line lines up under the
+ * words, not under the number. Other lines stay together as written.
+ */
+export type Block = { text: string } | { marker: string; text: string }
+export function blocksOf(text: string): Block[] {
+  const out: Block[] = []
+  let plain: string[] = []
+  const flush = () => {
+    if (plain.length) out.push({ text: plain.join('\n') })
+    plain = []
+  }
+  for (const line of text.split('\n')) {
+    const m = /^\s{0,3}(\d{1,3}[.)]|[-*•])\s+(\S.*)$/.exec(line)
+    if (m) {
+      flush()
+      out.push({ marker: /^\d/.test(m[1]!) ? m[1]! : '•', text: m[2]! })
+    } else plain.push(line)
+  }
+  flush()
+  return out
 }

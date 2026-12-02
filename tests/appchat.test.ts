@@ -19,7 +19,7 @@ import { checkAddress, privateAddress, readTags, setResolver } from '../src/web/
 import { ulawToPcm } from '../src/voice/gemini.ts'
 import { claimCall } from '../src/voice/calls.ts'
 import { decode, encode, fromUlaw, toUlaw } from '../web/src/lib/call.ts'
-import { bigEmoji, callLabel, linkify, merge, placeAll, styled, typedLink, type ChatItem } from '../web/src/lib/chat.ts'
+import { bigEmoji, blocksOf, callLabel, linkify, merge, placeAll, styled, typedLink, type ChatItem } from '../web/src/lib/chat.ts'
 import { nextAfter, setOrder } from '../web/src/lib/voice-player.ts'
 import { shapeOf } from '../web/src/lib/real-shape.ts'
 import { canChat } from '../web/src/lib/install.ts'
@@ -553,6 +553,14 @@ test('the screen draws the conversation as a messenger does', () => {
   assert.equal(follow(ARM + 30), ARM + 10)
   assert.ok(follow(2000) <= 96)
   assert.deepEqual(linkify('see https://a.example/x, then www.b.example.'), [{ text: 'see ' }, { link: 'https://a.example/x' }, { text: ', then ' }, { link: 'www.b.example' }, { text: '.' }])
+  // Bare addresses with a well-known ending are links, as WhatsApp makes them; others, and e-mail addresses, are not.
+  const links = (t: string) => linkify(t).filter((x) => 'link' in x).map((x) => (x as { link: string }).link)
+  assert.deepEqual(links('autonomiclabs.io, top fixes:'), ['autonomiclabs.io'])
+  assert.deepEqual(links('a copy of impulse.you. Say'), [])
+  assert.deepEqual(links('mail sam@example.com now'), [])
+  assert.deepEqual(links('balance 6.15 USD'), [])
+  // Lists are picked out for their hanging indent; other lines stay together as written.
+  assert.deepEqual(blocksOf('Top fixes:\n1. One\n2. Two\n\n- a bullet\nplain'), [{ text: 'Top fixes:' }, { marker: '1.', text: 'One' }, { marker: '2.', text: 'Two' }, { text: '' }, { marker: '•', text: 'a bullet' }, { text: 'plain' }])
   assert.deepEqual(styled('a *bold* and _soft_ word'), [{ text: 'a ' }, { text: 'bold', b: true }, { text: ' and ' }, { text: 'soft', i: true }, { text: ' word' }])
   assert.ok(bigEmoji('👍'))
   assert.ok(bigEmoji('😂😂😂'))

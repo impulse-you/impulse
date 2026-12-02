@@ -3,7 +3,7 @@
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useState, type ReactNode } from 'react'
 import { CheckCheck, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
-import { bigEmoji, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
@@ -56,7 +56,7 @@ const Room = ({ ticks }: { ticks: boolean }) => {
 }
 
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
-export function RichText({ text, find }: { text: string; find?: string }) {
+function Inline({ text, find }: { text: string; find?: string }) {
   const mark = (s: string, key: string): ReactNode => {
     if (!find) return s
     const at = s.toLowerCase().indexOf(find.toLowerCase())
@@ -86,6 +86,31 @@ export function RichText({ text, find }: { text: string; find?: string }) {
             if (s.s) return <s key={k}>{body}</s>
             return <span key={k}>{body}</span>
           })
+        ),
+      )}
+    </>
+  )
+}
+
+/**
+ * Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, links that can be tapped, and lists ("1. ", "- ")
+ * with a hanging indent, so a wrapped line lines up under the words, not under the number.
+ */
+export function RichText({ text, find }: { text: string; find?: string }) {
+  return (
+    <>
+      {blocksOf(text).map((b, i) =>
+        'marker' in b ? (
+          <span key={i} className="flex">
+            <span className="min-w-[1.5em] shrink-0 pr-1 tabular-nums">{b.marker}</span>
+            <span className="min-w-0 flex-1">
+              <Inline text={b.text} find={find} />
+            </span>
+          </span>
+        ) : b.text === '' ? (
+          <span key={i} className="block h-[1.3em]" aria-hidden />
+        ) : (
+          <Inline key={i} text={b.text} find={find} />
         ),
       )}
     </>
