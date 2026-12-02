@@ -51,6 +51,8 @@ export function Composer(p: {
   ios?: boolean
   /** The keyboard is open. */
   keyboard?: boolean
+  /** The owner's trial of the hack that may keep iOS's bar above the keyboard away (see the field's onFocus). */
+  trialBar?: boolean
   /** Lets the screen put the cursor in the field. */
   handle?: Ref<{ focus(): void }>
 }) {
@@ -187,7 +189,17 @@ export function Composer(p: {
     value={text}
     rows={1}
     onChange={(e) => setText(e.target.value)}
-    onFocus={() => coarse && (setEmoji(false), setAttach(false))}
+    onFocus={(e) => {
+      if (coarse) (setEmoji(false), setAttach(false))
+      // Owner-only trial (2026-12-02): iOS shows its ⌃ ⌄ ✓ bar above the keyboard for every web field and gives
+      // pages no setting to hide it. A known, fragile hack: say the field has no keyboard as it is focused, then
+      // the usual one a moment later, which on some iOS versions keeps the bar away. Only for the owner to try.
+      if (p.trialBar) {
+        const el = e.currentTarget
+        el.setAttribute('inputmode', 'none')
+        window.setTimeout(() => el.setAttribute('inputmode', 'text'), 100)
+      }
+    }}
     onKeyDown={(e) => {
       // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
       if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {

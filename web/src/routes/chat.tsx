@@ -661,6 +661,7 @@ export function Conversation({ thread }: { thread: string }) {
         onVoice={(r) => void sendVoice(r)}
         ios={ios}
         keyboard={keyboard}
+        trialBar={admin && ios}
         handle={composer}
       />
 
