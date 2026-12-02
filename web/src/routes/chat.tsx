@@ -347,9 +347,9 @@ export function Conversation({ thread }: { thread: string }) {
         )}
       </header>
 
+      <PushCard />
       {/* The conversation */}
       <div ref={scroller} onScroll={onScroll} className="wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2" role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
-        <PushCard />
         {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">

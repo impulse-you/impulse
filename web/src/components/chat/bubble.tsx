@@ -24,15 +24,21 @@ export function Ticks({ status }: { status: Status }) {
   return <CheckCheck className={cn('size-4', status === 'read' ? 'text-[var(--wa-blue)]' : 'text-[var(--wa-meta)]')} aria-label={status === 'read' ? 'Read' : 'Delivered'} />
 }
 
-/** The time (and ticks) in the bottom corner of a bubble. `over` sits it on a picture. */
-function Meta({ at, status, over }: { at: string; status?: Status; over?: boolean }) {
+/**
+ * The time (and ticks) in the bottom corner of a bubble, as WhatsApp places it: `corner` pins it to the
+ * bubble's corner (the text leaves room for it with a spacer), `over` sits it on a picture, and otherwise it
+ * is a row of its own.
+ */
+function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
   return (
-    <span className={cn('ml-2 inline-flex translate-y-1 items-center gap-1 whitespace-nowrap align-bottom text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : 'float-right mt-1 text-[var(--wa-meta)]')}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/35 px-1.5 py-1 text-white' : corner ? 'absolute bottom-1.5 right-2 text-[var(--wa-meta)]' : 'ml-auto pl-2 text-[var(--wa-meta)]')}>
       {timeLabel(at)}
       {status ? <Ticks status={status} /> : null}
     </span>
   )
 }
+/** Room at the end of the text for the time pinned in the corner, so the last line never runs under it. */
+const Room = ({ ticks }: { ticks: boolean }) => <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? 'w-[4.6rem]' : 'w-[3.3rem]')} />
 
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
 export function RichText({ text, find }: { text: string; find?: string }) {
@@ -201,6 +207,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const emojiOnly = item.kind === 'text' && !files.length && !item.reply && bigEmoji(item.text)
   const reactions = item.reactions ?? []
   const meta = <Meta at={item.at} status={mine ? status : undefined} over={!item.text && media.length > 0 && !docs.length} />
+  const row = <div className="mt-0.5 flex justify-end"><Meta at={item.at} status={mine ? status : undefined} /></div>
   const name = p.group && !mine && first ? <span className="mb-0.5 block text-[12.5px] font-medium text-[#3a97c9]">{p.names(item.from)}</span> : null
 
   let body: ReactNode
@@ -208,7 +215,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     body = (
       <div className="px-1">
         <span className="text-5xl leading-tight">{item.text}</span>
-        <span className="mt-0.5 flex justify-end"><span className="rounded-full bg-[var(--wa-note)] px-1.5 py-0.5"><Meta at={item.at} status={mine ? status : undefined} /></span></span>
+        <span className="mt-0.5 flex justify-end"><span className="flex rounded-full bg-[var(--wa-note)] px-1.5 py-1"><Meta at={item.at} status={mine ? status : undefined} /></span></span>
       </div>
     )
   } else if (item.kind === 'voice') {
@@ -218,7 +225,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
         {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-black/5 pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
-        <div className="clear-both flex justify-end">{meta}</div>
+        {row}
       </div>
     )
   } else if (item.kind === 'location') {
@@ -230,9 +237,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           <MapPin className="absolute inset-0 m-auto size-9 fill-[#ea4335] text-[#a5281d]" aria-hidden />
           <span className="sr-only">Open location in maps</span>
         </a>
-        <div className="mt-1 text-[13px] text-[var(--wa-meta)]">
-          Location{l ? ` · ${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}` : ''}
-          {meta}
+        <div className="mt-1 flex items-end text-[13px] text-[var(--wa-meta)]">
+          <span>Location{l ? ` · ${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}` : ''}</span>
+          <Meta at={item.at} status={mine ? status : undefined} />
         </div>
       </div>
     )
@@ -251,7 +258,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
             {open ? 'Show less' : 'Read more'}
           </button>
         ) : null}
-        {meta}
+        {row}
       </div>
     )
   } else {
@@ -265,9 +272,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.text ? (
           <p className={cn('whitespace-pre-wrap break-words text-[14.5px] leading-[1.35]', media.length ? 'px-1 pt-1' : '')}>
             <RichText text={item.text} find={p.find} />
-            {meta}
+            <Room ticks={mine} />
+            <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>
-        ) : docs.length ? <div className="flex justify-end">{meta}</div> : null}
+        ) : docs.length ? row : null}
       </div>
     )
   }

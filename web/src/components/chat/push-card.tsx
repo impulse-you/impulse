@@ -30,8 +30,8 @@ export function PushCard() {
     setLater(true)
   }
   return (
-    <div className="sticky top-0 z-20 mx-2 mt-2 flex items-start gap-3 rounded-lg bg-[#fff8d6] p-3 text-[13.5px] text-[#3b3b2f] shadow-sm">
-      {state === 'denied' ? <BellOff className="mt-0.5 size-5 shrink-0" aria-hidden /> : <BellRing className="mt-0.5 size-5 shrink-0" aria-hidden />}
+    <div className="z-10 flex items-center gap-3 border-b border-black/5 bg-[#fff8d6] px-3 py-2 text-[13.5px] text-[#3b3b2f]">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/70">{state === 'denied' ? <BellOff className="size-[18px]" aria-hidden /> : <BellRing className="size-[18px]" aria-hidden />}</span>
       <div className="min-w-0 flex-1">
         {state === 'denied' ? (
           <>
@@ -40,7 +40,7 @@ export function PushCard() {
           </>
         ) : (
           <>
-            <div className="font-medium">Get a notification when Impulse writes</div>
+            <div className="font-medium leading-snug">Know when Impulse writes</div>
             <button
               type="button"
               disabled={busy}
@@ -49,7 +49,7 @@ export function PushCard() {
                 setState(await turnOn().catch(() => pushState()))
                 setBusy(false)
               }}
-              className="mt-1.5 rounded-full bg-[var(--wa-green)] px-3.5 py-1.5 text-[13px] font-medium text-white disabled:opacity-60"
+              className="mt-0.5 text-[13px] font-semibold text-[var(--wa-green-dark)] underline-offset-2 hover:underline disabled:opacity-60"
             >
               {busy ? 'Turning on…' : 'Turn on notifications'}
             </button>

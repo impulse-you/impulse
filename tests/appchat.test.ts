@@ -60,7 +60,7 @@ async function person(phone = '+12025550811', name = 'Sam Rao') {
   return { u, cookie: `imp_s=${token}`, token }
 }
 const api = async (path: string, cookie: string | undefined, body?: unknown, headers: Record<string, string> = {}) => {
-  const r = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(body === undefined || body instanceof Uint8Array ? {} : { 'content-type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) })
+  const r = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(body === undefined || body instanceof Uint8Array ? {} : { 'content-type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: (body instanceof Uint8Array ? body : JSON.stringify(body)) as BodyInit }) })
   return { status: r.status, etag: r.headers.get('etag'), data: (await r.json().catch(() => ({}))) as Record<string, any> }
 }
 const uuid = () => crypto.randomUUID()
@@ -206,7 +206,7 @@ test('one message alerts once: a push only when it goes to the app and nobody is
   const endpoint = await subscribe(cookie)
   const me = async () => (await users.byId(u.id))!
   // Closed, notifications on: one push, nothing on WhatsApp.
-  const sent = await sendToUser(await me(), { kind: 'text', text: 'Your table is booked' }, { origin: 'followup' })
+  const sent = await sendToUser(await me(), { kind: 'text', text: 'Your table is booked' }, { origin: 'task' })
   assert.equal(sent.channel, 'app')
   assert.equal(pushed.length, 1)
   assert.equal(pushed[0]!.endpoint, endpoint)
@@ -214,7 +214,7 @@ test('one message alerts once: a push only when it goes to the app and nobody is
   assert.equal(wa.sent.length, 0)
   // Open: it just appears, no push.
   await api('/api/chat', cookie)
-  await sendToUser(await me(), { kind: 'text', text: 'See you there' }, { origin: 'followup' })
+  await sendToUser(await me(), { kind: 'text', text: 'See you there' }, { origin: 'task' })
   assert.equal(pushed.length, 1)
   // A message on WhatsApp never pushes, and shows in the app with its label.
   await sendToUser(await me(), { kind: 'text', text: 'On WhatsApp' }, { origin: 'reply', channel: 'whatsapp' })
@@ -235,7 +235,7 @@ test('a device the push service says is gone stops counting; signing out ends no
   await identities.upsert(u.id, 'app', u.id)
   await subscribe(cookie)
   pushStatus = 410
-  await sendToUser((await users.byId(u.id))!, { kind: 'text', text: 'hello' }, { origin: 'followup', channel: 'app' })
+  await sendToUser((await users.byId(u.id))!, { kind: 'text', text: 'hello' }, { origin: 'task', channel: 'app' })
   assert.equal((await q(`SELECT 1 FROM push_subscriptions`)).length, 0, 'a gone subscription is removed')
   pushStatus = 201
   await subscribe(cookie)
