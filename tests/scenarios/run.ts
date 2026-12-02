@@ -547,7 +547,7 @@ async function people(_shop: Shop): Promise<Result> {
   const { peopleNudge } = await import('../../src/people/nudge.ts')
   const u = await person()
   await q(`UPDATE users SET created_at = now() - interval '5 days', last_user_msg_at = now() - interval '5 hours' WHERE id = $1`, [u.id])
-  const t = await tasks.create(u.id, 'Find a hotel in Udaipur', null, 'whatsapp', 'Find a hotel in Udaipur for the weekend.')
+  const t = await tasks.create(u.id, 'Find a hotel in Lisbon', null, 'whatsapp', 'Find a hotel in Lisbon for the weekend.')
   await q(`UPDATE tasks SET status = 'done', result = 'Three hotels sent.' WHERE id = $1`, [t.id])
   const reason = await peopleNudge((await users.byId(u.id))!)
   if (reason) await events.add(u.id, 'initiative', { reason, kind: 'people' })
@@ -563,7 +563,7 @@ async function people(_shop: Shop): Promise<Result> {
     ['about the people they plan with, and what it could then do', /famil|friend/i.test(said) && /directly|back and forth|times that work/i.test(said)],
     ['ending with their link, the real one', !!link && said.trim().endsWith(link) && !!reason && reason.endsWith(link)],
     ['without asking them a question', !/\?/.test(said)],
-    ['and the rule will not say it again', (await peopleNudge((await users.byId(u.id))!)) === undefined],
+    ['and, having reached them, it is never said again', (await peopleNudge((await users.byId(u.id))!)) === undefined && (await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'people_nudge'`, [u.id])).length === 1],
   ]
   return finish('people', u, checks)
 }

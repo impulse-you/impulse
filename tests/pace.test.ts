@@ -114,18 +114,49 @@ test('once, a person who has used Impulse for a few days is told they can bring 
   await again()
   assert.equal(await initiative(noon, nothing), 0)
   await users.update(u.id, { proactive: null })
-  // Now: it is said, with their link at the end, whatever else the check found.
-  await again()
-  assert.equal(await initiative(noon, async () => ({ worth: true, kind: 'work', reason: 'The hotel search stalled' })), 1)
-  const [first] = await said()
-  assert.equal(first!.kind, 'people')
-  assert.match(first!.reason!, /start with "btw"\).*people they plan things with most, like family and close friends.*on its own line after a blank line: https:\/\/app\.impulse\.you\/c\/[\w-]+$/)
-  // Once: the next quiet moment goes to whatever else is worth raising, and never to this again.
+  // What they are waiting for comes first: the suggestion takes a quiet moment only when nothing else is due.
   await again()
   assert.equal(await initiative(noon, async () => ({ worth: true, kind: 'work', reason: 'The hotel search stalled' })), 1)
   assert.deepEqual((await said()).map((e) => e.kind), ['work'])
   await again()
+  assert.equal(await initiative(noon, nothing), 1)
+  const [first] = await said()
+  assert.equal(first!.kind, 'people')
+  assert.match(first!.reason!, /start with "btw"\).*people they plan things with most, like family and close friends.*on its own line after a blank line: https:\/\/\S+\/(c|j)\/[\w-]+$/)
+  const link = first!.reason!.split(' ').pop()!
+  // Being woken to say it is not saying it. Nothing went out (held back by the day's limit, say), so it is
+  // still owed: not again the same day, then once a day, and three times at most.
+  // (Events are stamped with the real clock; the test's clock is `noon`, so they are placed against it.)
+  const ago = (hours: number) => q(`UPDATE events SET created_at = $2::timestamptz - ($3 || ' hours')::interval WHERE user_id = $1 AND kind = 'initiative' AND payload->>'kind' = 'people'`, [u.id, noon, String(hours)])
+  const dayPasses = () => ago(25)
+  await ago(1)
+  await again()
+  assert.equal(await initiative(noon, nothing), 0, 'not twice in a day')
+  await dayPasses()
+  await again()
+  assert.equal(await initiative(noon, nothing), 1, 'tried again the next day')
+  assert.deepEqual((await said()).map((e) => e.kind), ['people'])
+  // This time it reaches them. From then on it is never said again.
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body) VALUES (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', $2)`, [u.id, `btw, I could be even more useful...\n\n${link}`])
+  await dayPasses()
+  await again()
   assert.equal(await initiative(noon, nothing), 0)
+  const [noted] = await q<{ n: string }>(`SELECT count(*) n FROM events WHERE user_id = $1 AND kind = 'people_nudge'`, [u.id])
+  assert.equal(Number(noted!.n), 1, 'noted as said once a message with their link has gone out')
+})
+
+test('the suggestion is given up after three tries that never reached them', opts, async () => {
+  const noon = new Date('2026-11-26T06:30:00Z')
+  const { peopleNudge } = await import('../src/people/nudge.ts')
+  const { tasks } = await import('../src/db/repo.ts')
+  const u = await person()
+  await q(`UPDATE users SET created_at = $1::timestamptz - interval '9 days', last_user_msg_at = $1::timestamptz - interval '5 hours' WHERE id = $2`, [noon, u.id])
+  await tasks.create(u.id, 'Find a hotel', null, 'whatsapp', 'Find a hotel.')
+  for (let i = 0; i < 3; i++) {
+    assert.match((await peopleNudge((await users.byId(u.id))!, noon))!, /^Tell them, once and lightly/)
+    await q(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid(), $1, 'initiative', '{"kind":"people"}', $2::timestamptz - ($3 || ' days')::interval, now())`, [u.id, noon, String(3 - i)])
+  }
+  assert.equal(await peopleNudge((await users.byId(u.id))!, noon), undefined)
 })
 
 test('someone who already has a trusted person, or has connections turned off, is not told about them', opts, async () => {
@@ -144,7 +175,10 @@ test('someone who already has a trusted person, or has connections turned off, i
   assert.equal(await peopleNudge((await users.byId(u.id))!, noon), undefined, 'they have not written for two days: it could not be delivered on WhatsApp, and it is said once')
   await q(`UPDATE users SET last_user_msg_at = $1::timestamptz - interval '5 hours' WHERE id = $2`, [noon, u.id])
   assert.match((await peopleNudge((await users.byId(u.id))!, noon))!, /^Tell them, once and lightly/)
-  assert.equal(await peopleNudge((await users.byId(u.id))!, noon), undefined, 'said once')
+  // They asked for their link themselves at some point: the suggestion has nothing left to tell them.
+  const { connectLink } = await import('../src/people/people.ts')
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body) VALUES (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', $2)`, [u.id, `Here is your link: ${await connectLink(u.id)}`])
+  assert.equal(await peopleNudge((await users.byId(u.id))!, noon), undefined, 'they already have their link')
 })
 
 test('the evening pass: once a night at their 8pm, the weekend only on a Thursday, and never what they turned off', opts, async () => {

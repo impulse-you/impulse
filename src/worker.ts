@@ -185,15 +185,6 @@ export async function initiative(now = new Date(), check: (userId: string, now: 
     while (next < batch.length) {
       const u = batch[next++]!
       try {
-        // Once ever, and by a fixed rule, not the model's judgement: the suggestion to bring the people they
-        // plan with. It takes this quiet moment; anything else worth raising waits for the next one.
-        const who = await users.byId(u.id)
-        const people = who && mayRaise('people', prefsOf(who)) ? await peopleNudge(who, now) : undefined
-        if (people) {
-          await events.add(u.id, 'initiative', { reason: people, kind: 'people' })
-          woke++
-          continue
-        }
         const verdict = await check(u.id, now)
         // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
         const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(u.id)))
@@ -201,7 +192,16 @@ export async function initiative(now = new Date(), check: (userId: string, now: 
           await events.add(u.id, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
           woke++
         } else {
-          await events.note(u.id, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
+          // Nothing of theirs is waiting, so this quiet moment can carry the suggestion to bring the people
+          // they plan with: by a fixed rule, not the model's judgement, and only until it has reached them.
+          const who = await users.byId(u.id)
+          const people = who && mayRaise('people', prefsOf(who)) ? await peopleNudge(who, now) : undefined
+          if (people) {
+            await events.add(u.id, 'initiative', { reason: people, kind: 'people' })
+            woke++
+          } else {
+            await events.note(u.id, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
+          }
         }
       } catch (err) {
         console.error('[initiative]', u.id, String(err).slice(0, 160))
