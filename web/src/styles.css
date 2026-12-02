@@ -137,6 +137,12 @@ h1[tabindex="-1"]:focus { outline: none; }
  * white bubbles from Impulse, pale green ones from the person, grey times and blue ticks.
  */
 .wa {
+  /*
+   * Where Chat's headers start. iOS 26 and later draw a frosted band under the status bar of a Home Screen app
+   * that reaches about 20px below it (WebKit 301994); pages cannot turn it off. Starting the header that much
+   * lower keeps the name and picture sharp. Where there is no status bar the inset is 0, so nothing changes.
+   */
+  --status-clear: calc(env(safe-area-inset-top) + min(1.25rem, env(safe-area-inset-top)));
   --wa-bg: #efeae2;
   --wa-in: #ffffff;
   --wa-out: #d9fdd3;
