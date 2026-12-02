@@ -58,6 +58,16 @@ function pinPage(): () => void {
   }
 }
 
+/** The keyboard's height last measured on this phone, for a panel that takes its place (the emoji). */
+export const keyboardRoom = (): number | undefined => recalled()
+
+/**
+ * The emoji panel and the keyboard swapping places, as WhatsApp's do: the frame takes its new height in one step
+ * (no glide), with the panel the keyboard's height, so the field stays where it is. Set by the chat's frame.
+ */
+let swap: ((keyboard: boolean) => void) | undefined
+export const keyboardSwap = (keyboard: boolean): void => swap?.(keyboard)
+
 export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
   const [keyboard, setKeyboard] = useState(false)
   useEffect(() => {
@@ -76,9 +86,10 @@ export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
      * height, and reports it gone about 0.04 s after the field lets go, with nothing in between. Followed as
      * reported, the bar jumps; gliding at the keyboard's own pace, it rides with the keyboard as WhatsApp's does.
      */
+    let still = 0
     const size = (h: number) => {
       if (Math.abs(h - shown) < 1) return
-      const big = shown >= 0 && Math.abs(h - shown) > 80
+      const big = shown >= 0 && Math.abs(h - shown) > 80 && Date.now() > still
       el.style.transition = big ? GLIDE : 'none'
       el.style.height = `${h}px`
       shown = h
@@ -102,6 +113,13 @@ export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
     // the phone's report. The report then only confirms it (or corrects it, as for a hardware keyboard).
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && el.contains(t) && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|range)$/.test((t as HTMLInputElement).type)))
     const coarse = window.matchMedia('(pointer: coarse)').matches
+    swap = (keyboard) => {
+      const kb = recalled()
+      if (!coarse || !kb) return
+      still = Date.now() + 700
+      size(keyboard ? full - kb : full)
+      setOpen(keyboard)
+    }
     const focusIn = (e: FocusEvent) => {
       const kb = recalled()
       if (!coarse || !kb || !typing(e.target) || open) return
@@ -128,6 +146,7 @@ export function useVisibleFrame(frame: RefObject<HTMLElement | null>): boolean {
     document.addEventListener('focusout', focusOut)
     return () => {
       window.clearTimeout(away)
+      swap = undefined
       document.removeEventListener('focusin', focusIn)
       document.removeEventListener('focusout', focusOut)
       vv.removeEventListener('resize', place)
@@ -161,7 +180,12 @@ export function useBottomAnchor(scroller: RefObject<HTMLElement | null>): void {
     const ro = new ResizeObserver(() => {
       if (s.clientHeight === height) return
       height = s.clientHeight
-      s.scrollTop = s.scrollHeight - s.clientHeight - fromBottom.current
+      // At the bottom (within a few pixels) means at the bottom: kept there as the field grows line by line,
+      // and again once the phone has finished moving things (an iPhone adjusts after a field grows).
+      if (fromBottom.current < 8) fromBottom.current = 0
+      const keep = () => (s.scrollTop = s.scrollHeight - s.clientHeight - fromBottom.current)
+      keep()
+      requestAnimationFrame(keep)
     })
     ro.observe(s)
     return () => {

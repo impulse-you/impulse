@@ -11,6 +11,7 @@ import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
 import { CameraGlyph, MaterialAttach, MaterialCamera } from '@/components/chat/wa-icons'
+import { keyboardRoom, keyboardSwap } from '@/lib/frame'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
@@ -137,12 +138,18 @@ export function Composer(p: {
 
   // The emoji button, or the keyboard button while the emoji are open: that one brings the keyboard back in the
   // same tap (a phone raises it only for a focus made during a tap). It used to close the emoji and leave neither.
+  // The two swap places in one step, the panel the keyboard's height, so nothing else on screen moves.
   const emojiOrKeyboard = () => {
     setAttach(false)
     if (emoji) {
+      keyboardSwap(true)
       setEmoji(false)
-      field.current?.focus()
-    } else setEmoji(true)
+      field.current?.focus({ preventScroll: true })
+    } else {
+      keyboardSwap(false)
+      setEmoji(true)
+      if (coarse) field.current?.blur()
+    }
   }
   const send = () => {
     const t = text.trim()
@@ -376,7 +383,7 @@ export function Composer(p: {
         </div>
       )}
       {emoji ? (
-        <div className="mt-2 grid max-h-56 grid-cols-8 gap-1 overflow-y-auto rounded-xl bg-[var(--wa-surface)] p-2 sm:grid-cols-12" role="listbox" aria-label="Emoji">
+        <div className={cn('mt-2 grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-xl bg-[var(--wa-surface)] p-2 sm:grid-cols-12', coarse && keyboardRoom() ? '' : 'max-h-56')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (
             <button
               key={e}
@@ -422,7 +429,7 @@ export function Composer(p: {
             </div>
           </div>
           {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
-          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
         </>
       ) : (
         <>
