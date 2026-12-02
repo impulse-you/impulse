@@ -3,6 +3,7 @@
 // empty and Send once something is written. A reply shows above it as a quoted strip.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
+import { Sheet } from '@/components/chat/sheet'
 import { Camera, FileText, Image as ImageIcon, Keyboard, MapPin, Paperclip, Plus, SendHorizontal, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
@@ -17,7 +18,8 @@ export function Composer(p: {
   names: (from: string) => string
   onCancelReply: () => void
   onSend: (text: string) => void
-  onFiles: (files: File[], camera?: boolean) => void
+  /** Files chosen to send. `document` is true when they came through Document: they go as they are, as files. */
+  onFiles: (files: File[], document?: boolean) => void
   onLocation: () => void
   onVoice: (r: Recording) => void
   draftKey: string
@@ -79,10 +81,10 @@ export function Composer(p: {
     setAttach(false)
     input?.click()
   }
-  const chosen = (e: React.ChangeEvent<HTMLInputElement>, cam?: boolean) => {
+  const chosen = (e: React.ChangeEvent<HTMLInputElement>, document?: boolean) => {
     const files = [...(e.target.files ?? [])]
     e.target.value = ''
-    if (files.length) p.onFiles(files, cam)
+    if (files.length) p.onFiles(files, document)
   }
 
   const messageField = (
@@ -114,25 +116,28 @@ export function Composer(p: {
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
     <div className={cn('relative z-10 px-2 pt-1.5', p.ios ? 'border-t border-black/5 bg-[#f6f5f3]/95 backdrop-blur' : 'bg-[var(--wa-bg)]', p.keyboard ? 'pb-1.5' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]')}>
-      <input ref={docs} type="file" multiple hidden onChange={chosen} aria-hidden tabIndex={-1} />
-      <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={chosen} aria-hidden tabIndex={-1} />
-      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {attach ? (
-        <div className="absolute bottom-full left-2 mb-2 grid grid-cols-3 gap-4 rounded-2xl bg-white p-4 shadow-lg sm:left-12" role="menu" aria-label="Attach">
-          {[
-            { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', on: () => pick(docs.current) },
-            { label: 'Photos & videos', icon: ImageIcon, bg: 'bg-[#007bfc]', on: () => pick(media.current) },
-            { label: 'Camera', icon: Camera, bg: 'bg-[#ff2e74]', on: () => pick(camera.current) },
-            { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
-          ].map((a) => (
-            <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-20 flex-col items-center gap-1.5 text-xs text-ink-soft">
-              <span className={cn('flex size-13 items-center justify-center rounded-full text-white', a.bg)}>
-                <a.icon className="size-6" aria-hidden />
-              </span>
-              {a.label}
-            </button>
-          ))}
-        </div>
+        // WhatsApp's attach sheet: round coloured buttons rising from the bottom.
+        <Sheet title="Send" onClose={() => setAttach(false)}>
+          <div className="grid grid-cols-4 gap-y-4 px-3 pb-3 pt-2" role="menu" aria-label="Attach">
+            {[
+              { label: 'Photos', icon: ImageIcon, bg: 'bg-[#007bfc]', on: () => pick(media.current) },
+              { label: 'Camera', icon: Camera, bg: 'bg-[#4b5563]', on: () => pick(camera.current) },
+              { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
+              { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', on: () => pick(docs.current) },
+            ].map((a) => (
+              <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[13px] text-[#3b4a54] active:opacity-60">
+                <span className={cn('flex size-14 items-center justify-center rounded-full text-white', a.bg)}>
+                  <a.icon className="size-6" aria-hidden />
+                </span>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </Sheet>
       ) : null}
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.

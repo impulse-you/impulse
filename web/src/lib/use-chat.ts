@@ -16,6 +16,8 @@ export interface Pending {
   location?: { lat: number; lon: number }
   audio?: ChatFile
   failed?: boolean
+  /** How far its files have gone up, 0 to 1. */
+  progress?: number
   /** What to send again on a retry. */
   body: Record<string, unknown>
   /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */

@@ -28,7 +28,7 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
+export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
 /** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -76,7 +76,9 @@ export function fileLink(a: { url?: unknown; mime?: unknown; name?: unknown }): 
   const x = a as { w?: unknown; h?: unknown; thumb?: unknown }
   const shape = typeof x.w === 'number' && typeof x.h === 'number' && x.w > 0 && x.h > 0 ? { w: x.w, h: x.h } : {}
   const thumb = typeof x.thumb === 'string' && THUMB.test(x.thumb) ? { thumb: x.thumb } : {}
-  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb } : undefined
+  const doc = (a as { doc?: unknown }).doc === true ? { doc: true } : {}
+  const seconds = typeof (a as { seconds?: unknown }).seconds === 'number' ? { seconds: (a as { seconds: number }).seconds } : {}
+  return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds } : undefined
 }
 
 /** The first web link in a text, for its card. */
@@ -331,7 +333,8 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
   const px = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 20000 ? Math.round(n) : undefined)
   const shape = px(y.w) && px(y.h) ? { w: px(y.w), h: px(y.h) } : {}
   const thumb = typeof y.thumb === 'string' && THUMB.test(y.thumb) ? { thumb: y.thumb } : {}
-  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb } as Attachment
+  const doc = (f as { doc?: unknown }).doc === true ? { doc: true } : {}
+  return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc } as Attachment
 }
 
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */

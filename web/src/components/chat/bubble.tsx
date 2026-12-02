@@ -90,19 +90,32 @@ function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: 
   const shown = files.slice(0, 4)
   const extra = files.length - 4
   const one = files.length === 1
+  // One picture keeps its own shape, within what a bubble allows (WhatsApp shows nothing taller than 4:5 or wider than 16:9 whole).
+  const ratio = one && files[0]!.w && files[0]!.h ? Math.max(0.8, Math.min(1.78, files[0]!.w / files[0]!.h)) : undefined
   return (
-    <div className={cn('relative overflow-hidden rounded-md', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative overflow-hidden rounded-[10px]', one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
-        <button key={f.url} type="button" onClick={(e) => (e.stopPropagation(), onOpen(f))} className={cn('relative block overflow-hidden bg-black/10', one ? 'aspect-[4/5] max-h-80 w-full sm:w-72' : 'aspect-square w-full', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')} aria-label={isVideo(f) ? 'Play video' : 'Open photo'}>
+        <button
+          key={f.url}
+          type="button"
+          data-media={f.url}
+          onClick={(e) => (e.stopPropagation(), onOpen(f))}
+          className={cn('relative block overflow-hidden bg-black/10 bg-cover bg-center', one ? 'w-full sm:w-72' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5] max-h-80' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
+          style={{ ...(one && ratio ? { aspectRatio: String(ratio) } : {}), ...(f.thumb ? { backgroundImage: `url(${f.thumb})` } : {}) }}
+          aria-label={isVideo(f) ? 'Play video' : 'Open photo'}
+        >
+          {/* The tiny preview, blurred, holds the place until the picture itself is here. */}
+          {f.thumb ? <span className="absolute inset-0 backdrop-blur-md" aria-hidden /> : null}
           {isVideo(f) ? (
             <>
-              <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="size-full object-cover" />
+              <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />
               <span className="absolute inset-0 m-auto flex size-12 items-center justify-center rounded-full bg-black/45 text-white">
                 <Play className="size-6 fill-current" aria-hidden />
               </span>
+              {f.seconds ? <span className="absolute bottom-1.5 left-2 rounded bg-black/40 px-1 text-[11px] text-white">{Math.floor(f.seconds / 60)}:{String(f.seconds % 60).padStart(2, '0')}</span> : null}
             </>
           ) : (
-            <img src={f.url} alt={f.name ?? 'Photo'} loading="lazy" decoding="async" className="size-full object-cover" />
+            <img src={f.url} alt={f.name ?? 'Photo'} loading="lazy" decoding="async" draggable={false} className="relative size-full object-cover" />
           )}
           {i === 3 && extra > 0 ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-medium text-white">+{extra}</span> : null}
         </button>
@@ -243,8 +256,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   const mine = item.from === 'me'
   const files = item.files ?? []
-  const media = files.filter((f) => isImage(f) || isVideo(f))
-  const docs = files.filter((f) => !isImage(f) && !isVideo(f))
+  // What came through Document is a file, even when it is a picture.
+  const media = files.filter((f) => !f.doc && (isImage(f) || isVideo(f)))
+  const docs = files.filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const emojiOnly = item.kind === 'text' && !files.length && !item.reply && bigEmoji(item.text)
   const reactions = item.reactions ?? []
   const meta = <Meta at={item.at} status={mine ? status : undefined} over={!item.text && media.length > 0 && !docs.length} />

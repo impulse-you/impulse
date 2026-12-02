@@ -11,7 +11,9 @@ import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, MediaPanel, MessageInfo, SendFiles } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
+import { SendMedia } from '@/components/chat/send-media'
+import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
@@ -30,14 +32,16 @@ import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
 
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
-export function upload(file: Blob, name: string, onProgress?: (f: number) => void): Promise<{ key: string; url: string }> {
+export function upload(file: Blob, name: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<{ key: string; url: string }> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest()
     x.open('POST', '/api/chat/upload')
     x.withCredentials = true
     x.setRequestHeader('content-type', file.type || 'application/octet-stream')
     x.setRequestHeader('x-file-name', encodeURIComponent(name))
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
+    x.upload.onprogress = (e) => onProgress?.(e.loaded)
+    signal?.addEventListener('abort', () => x.abort())
+    x.onabort = () => reject(new DOMException('Stopped', 'AbortError'))
     x.onload = () => {
       const data = (() => {
         try {
@@ -84,7 +88,9 @@ export function Conversation({ thread }: { thread: string }) {
   const [reply, setReply] = useState<ReplyTo>()
   const [action, setAction] = useState<MenuTarget>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
-  const [picked, setPicked] = useState<File[]>()
+  const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
+  // Sends that are still going up, so their ring's cross can stop them.
+  const going = useRef(new Map<string, AbortController>())
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
   // The phone's Back closes whatever is open over the chat before it leaves the chat.
@@ -249,21 +255,45 @@ export function Conversation({ thread }: { thread: string }) {
     setAtBottom(true)
   }
 
-  /** Files go up first, shown at once with their own pictures; the message is sent once all are stored. */
-  const sendFiles = async (caption: string, files: File[], quote = reply) => {
+  /**
+   * Photos, videos and documents: each is made ready (a picture made smaller, with its size and a tiny preview),
+   * shown at once in the conversation with a ring that fills as it goes up, and the message is sent once all
+   * are stored. The ring's cross stops it; a failure can be tried again from the start.
+   */
+  const sendFiles = async (caption: string, files: File[], asDocument = false, quote = reply) => {
     setPicked(undefined)
+    setReply(undefined)
     const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
-    const local: ChatFile[] = files.map((f) => ({ url: URL.createObjectURL(f), mime: f.type || 'application/octet-stream', name: f.name, size: f.size }))
-    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, quote)) }
+    const ready: Prepared[] = await Promise.all(files.map((f) => (asDocument ? Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }) : /^image\//.test(f.type) ? prepareImage(f) : /^video\//.test(f.type) ? prepareVideo(f) : Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }))))
+    const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(asDocument ? { doc: true } : {}) })
+    const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n) }))
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote)) }
     chat.hold(p)
-    setReply(undefined)
     setAtBottom(true)
+    const stop = new AbortController()
+    going.current.set(cid, stop)
+    const total = ready.reduce((n, x) => n + x.blob.size, 0) || 1
+    const done = ready.map(() => 0)
+    let shown = 0
     try {
-      const keys = await Promise.all(files.map(async (f) => ({ ...(await upload(f, f.name)), mime: f.type || 'application/octet-stream', name: f.name, size: f.size })))
-      const body = { id: cid, text: caption, files: keys.map(({ key, mime, name, size }) => ({ key, mime, name, size })), ...replyBody }
-      await chat.deliver({ ...p, body })
+      const keys = await Promise.all(
+        ready.map(async (x, n) => ({
+          ...(await upload(x.blob, x.name, (loaded) => {
+            done[n] = loaded
+            const now = Math.min(0.99, done.reduce((a, b) => a + b, 0) / total)
+            // The ring moves in steps worth drawing, not on every packet.
+            if (now - shown >= 0.02) chat.hold({ ...p, progress: (shown = now) })
+          }, stop.signal)),
+          ...describe(x, n),
+        })),
+      )
+      going.current.delete(cid)
+      const body = { id: cid, text: caption, files: keys.map(({ url: _u, ...k }) => k), ...replyBody }
+      await chat.deliver({ ...p, progress: 1, body })
     } catch (e) {
+      going.current.delete(cid)
+      if (e instanceof DOMException && e.name === 'AbortError') return
       chat.hold({ ...p, failed: true, body: {} })
       toast(e instanceof Error ? e.message : "That didn't go through.", 'bad')
     }
@@ -301,7 +331,7 @@ export function Conversation({ thread }: { thread: string }) {
   }
 
   const openMedia = (f: ChatFile) => {
-    const shown: Shown[] = all.flatMap((i) => (i.files ?? []).filter((x) => /^(image|video)\//.test(x.mime)).map((file) => ({ file, at: i.at, from: i.from })))
+    const shown: Shown[] = all.flatMap((i) => (i.files ?? []).filter((x) => !x.doc && /^(image|video)\//.test(x.mime)).map((file) => ({ file, at: i.at, from: i.from, ...(i.id.startsWith('p:') ? {} : { id: i.id }), ...(i.text ? { caption: i.text } : {}), ...(i.starred ? { starred: true } : {}) })))
     setViewer({ all: shown, start: Math.max(0, shown.findIndex((s) => s.file.url === f.url)) })
   }
 
@@ -507,6 +537,8 @@ export function Conversation({ thread }: { thread: string }) {
                     onOpenMedia={openMedia}
                     onJump={jump}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
+                    progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
+                    onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
                     onShare={canShare ? shareItem : undefined}
                   />
@@ -540,7 +572,7 @@ export function Conversation({ thread }: { thread: string }) {
         draftKey={`impulse:draft:${thread}`}
         onCancelReply={() => setReply(undefined)}
         onSend={sendText}
-        onFiles={(files) => setPicked(files)}
+        onFiles={(files, document) => setPicked({ files, document })}
         onLocation={sendLocation}
         onVoice={(r) => void sendVoice(r)}
         ios={ios}
@@ -558,7 +590,7 @@ export function Conversation({ thread }: { thread: string }) {
           onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
         />
       ) : null}
-      {picked ? <SendFiles files={picked} onClose={() => setPicked(undefined)} onSend={(c, f) => void sendFiles(c, f)} /> : null}
+      {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}
       {viewer ? <Viewer all={viewer.all} start={viewer.start} names={names} onClose={() => setViewer(undefined)} /> : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
       {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}

@@ -10,6 +10,8 @@ export interface ChatFile {
   w?: number
   h?: number
   thumb?: string
+  /** Sent through Document: shown as a file, even when it is a picture. */
+  doc?: boolean
   /** A voice note's shape (bars, 0 to 100) and length in seconds, when it was recorded in the app. */
   waveform?: number[]
   seconds?: number
