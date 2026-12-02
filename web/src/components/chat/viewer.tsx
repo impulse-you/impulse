@@ -48,7 +48,7 @@ export function Viewer({ all, start, onClose, names }: { all: Shown[]; start: nu
   }
   return (
     <div role="dialog" aria-modal="true" aria-label="Photo viewer" className="fixed inset-0 z-[60] flex flex-col bg-black text-white" style={{ opacity: 1 - Math.min(0.6, Math.abs(drag.y) / 400) }}>
-      <div className="flex items-center gap-3 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="flex items-center gap-3 px-2 pb-2 pt-[max(0.5rem,var(--status-clear))]">
         <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">
           <ArrowLeft className="size-6" />
         </button>

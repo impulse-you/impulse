@@ -293,7 +293,7 @@ export function Conversation({ thread }: { thread: string }) {
   return (
     <div className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full" style={height ? { height: `${height}px` } : undefined}>
       {/* Header */}
-      <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
+      <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
         {find !== undefined ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-black/5" aria-label="Close search">

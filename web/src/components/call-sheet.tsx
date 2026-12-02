@@ -149,13 +149,13 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   if (small && (phase === 'calling' || phase === 'connected'))
     return (
-      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--wa-green)] pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-sm font-medium text-white">
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--wa-green)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-white">
         Tap to return to call · {status}
       </button>
     )
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-[#0b141a] to-[#1f2c34] px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-white">
+    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-[#0b141a] to-[#1f2c34] px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />

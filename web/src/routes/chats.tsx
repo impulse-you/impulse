@@ -28,7 +28,7 @@ export function ChatList({ active }: { active?: string }) {
   const chats = list.data?.chats ?? [{ id: 'impulse', name: 'Impulse', isGroup: false }]
   return (
     <div className="wa flex h-full flex-col bg-white">
-      <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,var(--status-clear))]">
         <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[22px] sm:text-[#111b21]">Chats</h1>
         <button type="button" onClick={() => setCreating(true)} className="flex size-10 items-center justify-center rounded-full text-[#54656f] hover:bg-black/5" aria-label="New group">
           <MessageSquarePlus className="size-[22px]" />

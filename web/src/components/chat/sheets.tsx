@@ -86,7 +86,7 @@ export function SendFiles({ files, onSend, onClose }: { files: File[]; onSend: (
   const big = list.filter((x) => x.size > 25 * 1024 * 1024)
   return (
     <div role="dialog" aria-modal="true" aria-label="Send files" className="fixed inset-0 z-[60] flex flex-col bg-[#0b141a] text-white">
-      <div className="flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,var(--status-clear))]">
         <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Cancel">
           <X className="size-6" />
         </button>
@@ -141,7 +141,7 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose])
   return (
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-[#f0f2f5] sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-line sm:shadow-xl">
-      <div className="flex items-center gap-4 bg-[var(--wa-head)] px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-[var(--wa-head-ink)]">
+      <div className="flex items-center gap-4 bg-[var(--wa-head)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
         <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-black/5" aria-label="Back">
           <ArrowLeft className="size-6" />
         </button>
