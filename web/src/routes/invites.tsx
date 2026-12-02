@@ -1,29 +1,25 @@
-// The Invites popup (R1.7): skip the waitlist; used and left with a progress
-// bar; copy the link.
+// The Invites popup (R1.7): the person's link, which any number of friends can
+// use, how many have joined with it, and a button to copy it.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Copy } from 'lucide-react'
 import { api } from '@/lib/api'
 import { DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { LoadError, Progress } from '@/components/ui/misc'
+import { LoadError } from '@/components/ui/misc'
 import { attempt } from '@/components/ui/toast'
 
 export function InvitesDialog() {
-  const q = useQuery({ queryKey: ['invites'], queryFn: () => api<{ link: string; used: number; total: number; open?: boolean }>('/invites') })
+  const q = useQuery({ queryKey: ['invites'], queryFn: () => api<{ link: string; used: number; open?: boolean }>('/invites') })
   const [copied, setCopied] = useState(false)
   const d = q.data
   return (
     <DialogContent title="Invite friends" description={d?.open === false ? 'Friends who open your link skip the waitlist and get in right away.' : 'Anyone can sign up for Impulse. If you like it, share your link with friends.'}>
       {d ? (
         <div className="space-y-5">
-          <div>
-            <div className="mb-2 flex justify-between text-sm">
-              <span>{d.used} used</span>
-              <span className="text-ink-soft">{d.total - d.used} left</span>
-            </div>
-            <Progress value={d.total ? (d.used / d.total) * 100 : 0} label={`Invites used: ${d.used} of ${d.total}`} />
-          </div>
+          <p className="text-sm text-ink-soft">
+            Share it with as many people as you like.{d.used ? ` ${d.used} ${d.used === 1 ? 'friend has' : 'friends have'} joined with your link.` : ''}
+          </p>
           <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-1.5 pl-3">
             <span className="flex-1 truncate text-sm">{d.link}</span>
             <Button
@@ -45,7 +41,7 @@ export function InvitesDialog() {
       ) : (
         <div role="status" aria-busy="true" className="space-y-4">
           <span className="sr-only">Loading</span>
-          <div className="skeleton h-2 w-full" />
+          <div className="skeleton h-4 w-3/4" />
           <div className="skeleton h-11 w-full rounded-xl" />
         </div>
       )}

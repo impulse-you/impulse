@@ -36,17 +36,19 @@ route('POST', '/api/me', async (_req, res, ctx) => {
   json(res, 200, { ok: true })
 })
 
-export const INVITES_PER_USER = 10
-
-/** The person's invite link (made on first ask): friends who open it skip the waitlist (R1.7). */
-export async function inviteFor(userId: string): Promise<{ link: string; used: number; total: number; open: boolean }> {
-  let [row] = await orm().select({ code: invites.code, used: invites.used, capacity: invites.capacity }).from(invites).where(and(eq(invites.ownerId, userId), eq(invites.kind, 'user')))
+/**
+ * The person's invite link (made on first ask): friends who open it skip the waitlist (R1.7). It takes any
+ * number of people. Sign-up is open, so an invite is a way to share Impulse, not a scarce place in it; only a
+ * campaign link has a cap. `used` is how many people have joined with it.
+ */
+export async function inviteFor(userId: string): Promise<{ link: string; used: number; open: boolean }> {
+  let [row] = await orm().select({ code: invites.code, used: invites.used }).from(invites).where(and(eq(invites.ownerId, userId), eq(invites.kind, 'user')))
   if (!row) {
     const code = newMailbox() + newMailbox()
-    await orm().insert(invites).values({ code, kind: 'user', ownerId: userId, capacity: INVITES_PER_USER })
-    row = { code, used: 0, capacity: INVITES_PER_USER }
+    await orm().insert(invites).values({ code, kind: 'user', ownerId: userId })
+    row = { code, used: 0 }
   }
-  return { link: appLink(`/invite/${row.code}`), used: row.used, total: row.capacity, open: signupOpen() }
+  return { link: appLink(`/invite/${row.code}`), used: row.used, open: signupOpen() }
 }
 
 route('GET', '/api/invites', async (_req, res, ctx) => {
@@ -61,7 +63,8 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
     .leftJoin(users, eq(users.id, invites.ownerId))
     .where(eq(invites.code, ctx.params.code!))
   if (!row) return json(res, 404, { error: 'This invite link is not valid.' })
-  const state = row.used >= row.capacity ? (row.kind === 'user' ? 'used_up' : 'referral_limit') : (await room()) <= 0 ? 'at_capacity' : 'open'
+  // A person's own link never runs out; a campaign link stops at its cap.
+  const state = row.kind !== 'user' && row.used >= row.capacity ? 'referral_limit' : (await room()) <= 0 ? 'at_capacity' : 'open'
   // signup: whether someone can get in without this invite (sign-up is open and there is room).
   json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })
 })

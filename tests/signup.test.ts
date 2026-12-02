@@ -57,6 +57,17 @@ test('an invite is optional: it records who shared Impulse, and is not needed to
   assert.equal(stranger.invitedBy, null)
 })
 
+test("a person's own invite link takes any number of people; a campaign link stops at its cap", opts, async () => {
+  const owner = (await signIn('+12025550150')).user
+  const code = await inviteCode(owner.id)
+  for (let i = 0; i < 12; i++) assert.equal((await signIn(`+120255502${String(i).padStart(2, '0')}`, code)).user.invitedBy, owner.id, `friend ${i + 1}`)
+  assert.equal((await inviteFor(owner.id)).used, 12)
+  const { useInvite } = await import('../src/web/auth.ts')
+  assert.ok(await useInvite(code), 'still open after twelve')
+  await q(`INSERT INTO invites (code, kind, capacity, used) VALUES ('campaign1', 'campaign', 2, 2)`)
+  assert.equal(await useInvite('campaign1'), undefined, 'a campaign link at its cap takes nobody more')
+})
+
 test('with the waitlist switched on, only an invite gets someone in', opts, async () => {
   const owner = (await signIn('+12025550165')).user
   process.env.IMPULSE_OPEN_SIGNUP = '0'
