@@ -464,11 +464,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'get_invite_link',
-      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. Also says how many invites are left.',
+      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const inv = await inviteFor(user.id)
-        return `${inv.link} (${inv.total - inv.used} of ${inv.total} invites left)`
+        return `${inv.link} (it has no limit; ${inv.used} ${inv.used === 1 ? 'person has' : 'people have'} joined with it)`
       },
     },
     {

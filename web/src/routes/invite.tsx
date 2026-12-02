@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button'
 import { AuthShell, AuthSkeleton } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 
-// What the page says when the invite itself can't be used. `open` is whether anyone can sign up without one.
+// What the page says when the invite itself can't be used (a person's own link never runs out; a campaign
+// link can). `open` is whether anyone can sign up without one.
 const STATES: Record<string, { title: string; body: (open: boolean) => string }> = {
-  used_up: { title: 'This invite is used up', body: (open) => (open ? 'Everyone this link could bring in has joined. You can still sign up without it.' : 'Everyone this link could bring in has joined. Ask for a new invite, or join the waitlist.') },
   referral_limit: { title: 'Referral limit reached', body: (open) => (open ? 'This link has reached its limit. You can still sign up without it.' : 'This link has reached its limit. You can still join the waitlist.') },
   at_capacity: { title: "We're at capacity", body: () => "We're letting people in a few at a time. Sign up and you'll get a text when a spot opens." },
 }
