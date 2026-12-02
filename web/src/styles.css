@@ -222,6 +222,15 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-menu-dim: rgb(0 0 0 / 0.25);
   /* A selected row on Android's list (WhatsApp's, measured), and the More sheet on an iPhone. */
   --wa-selected: #d8fdd2;
+  /* A group member's colour, for their name and picture, as WhatsApp gives each sender one. */
+  --wa-sender-0: #1f7a4c;
+  --wa-sender-1: #b8610c;
+  --wa-sender-2: #0b7a8a;
+  --wa-sender-3: #9c3fa0;
+  --wa-sender-4: #2f6fd1;
+  --wa-sender-5: #c23b31;
+  --wa-sender-6: #6f7c0a;
+  --wa-sender-7: #5a55c9;
   --wa-more-bg: #f4f4f4;
   --wa-more-card: #ffffff;
   --wa-more-red: #d62e3f;
@@ -305,6 +314,14 @@ html[data-theme='dark'] {
     --wa-list: #111b21;
     --wa-sheet: #0b141a;
     --wa-selected: #103529;
+    --wa-sender-0: #4fc17c;
+    --wa-sender-1: #e5a23f;
+    --wa-sender-2: #45c4d6;
+    --wa-sender-3: #e17fda;
+    --wa-sender-4: #7fa8ff;
+    --wa-sender-5: #ff7f73;
+    --wa-sender-6: #c3d047;
+    --wa-sender-7: #9d9bff;
     --wa-bar: #1f2c34;
     --wa-panel: #1f2c34;
     --wa-search: #202c33;
