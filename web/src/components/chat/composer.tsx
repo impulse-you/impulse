@@ -240,7 +240,9 @@ export function Composer(p: {
           </div>
         </Sheet>
       ) : null}
-      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      {/* The camera itself, as WhatsApp's button opens it. Android shows a chooser when a capture input takes photos and
+          videos both, so there it asks for a photo; an iPhone's camera offers both. */}
+      <input ref={camera} type="file" accept={p.ios ? 'image/*,video/*' : 'image/*'} capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {typing && !dismissed ? (
         // WhatsApp's strip over the field for a link being typed: at once, with a link icon and the address as it
         // is typed; once the page's card is found, its picture, title, description and address. ✕ sends without it.

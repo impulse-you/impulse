@@ -136,6 +136,19 @@ export interface Recording { blob: Blob; mime: string; seconds: number; /** Its 
  * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
  * button stays the same element throughout a hold, so the finger lifting from it is heard.
  */
+/** An iPhone or iPad (iPadOS reports itself as a Mac with touch). */
+const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+/** What to tell the person when the microphone could not be opened: where to turn it on, on their phone. */
+function micProblem(e: unknown): string {
+  const name = (e as { name?: string })?.name
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    if (apple()) return 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.'
+    return 'The microphone is blocked for Impulse. Allow it in Impulse’s app info (Permissions › Microphone), then hold to record.'
+  }
+  return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. Try again.'
+}
+
 export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'holding' | 'locked' | 'trash'>('idle')
   const phaseRef = useRef(phase)
@@ -178,6 +191,24 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       setError("This browser can't record voice notes.")
       setPhase('idle')
       return false
+    }
+    // Not yet asked (Android, a computer): this press only asks, as WhatsApp asks before its first recording. Asked
+    // during a hold, Android's prompt comes up under the finger and is easily dismissed, and after a few dismissals
+    // Chrome blocks the microphone for the site without asking again. An iPhone asks during the hold and records.
+    if (!apple()) {
+      const state = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then((s) => s.state).catch(() => undefined)
+      if (state === 'prompt') {
+        setPhase('idle')
+        try {
+          const ask = await navigator.mediaDevices.getUserMedia({ audio: true })
+          ask.getTracks().forEach((t) => t.stop())
+          setError('The microphone is on. Hold the button to record.')
+        } catch (e) {
+          setError(micProblem(e))
+        }
+        window.setTimeout(() => setError(undefined), 4500)
+        return false
+      }
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
@@ -245,8 +276,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       return true
     } catch (e) {
       // Told apart, as Sendbird does: a microphone turned off for the app, and none at all.
-      const name = (e as { name?: string })?.name
-      setError(name === 'NotAllowedError' || name === 'SecurityError' ? 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. Try again.')
+      setError(micProblem(e))
       window.setTimeout(() => setError(undefined), 4500)
       setPhase('idle')
       return false
