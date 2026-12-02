@@ -28,7 +28,10 @@ export interface ChatItem {
   text: string
   files?: ChatFile[]
   audio?: ChatFile
-  location?: { lat: number; lon: number }
+  location?: { lat: number; lon: number; label?: string; address?: string }
+  /** This person starred it; it was passed on from another chat. */
+  starred?: boolean
+  forwarded?: boolean
   reply?: { id: string; text: string; from: string }
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }

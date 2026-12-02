@@ -8,6 +8,7 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
+import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
 import { Toaster } from './components/ui/toast'
 import { Button } from './components/ui/button'
 import { WorkspaceShell } from './components/shell'
@@ -75,7 +76,21 @@ const workspace = createRoute({
   ),
 })
 // One rule: opened from its own icon, the app starts on Chat; opened in a browser, on Settings.
-const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true ? '/chat' : '/settings', replace: true }) } })
+// The app opens on the chat, with the chat list put under it first, so Back (the arrow, Android's button, iOS's
+// edge swipe) goes from the chat to the list exactly as when the chat was opened from the list.
+let launching = false
+const index = createRoute({
+  getParentRoute: () => root,
+  path: '/',
+  beforeLoad: () => {
+    const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+    if (app && matchMedia('(max-width: 639px)').matches) {
+      launching = true
+      throw redirect({ to: '/chats', replace: true })
+    }
+    throw redirect({ to: app ? '/chat' : '/settings', replace: true })
+  },
+})
 // Chat only where it can alert the person (lib/install.ts): elsewhere it is Settings, which offers the install.
 const chatOnly = () => {
   if (!canChat()) {
@@ -111,7 +126,8 @@ function Broken({ reset }: { reset: () => void }) {
   )
 }
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken })
+export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
+watchEdgeSwipes()
 
 // After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
 // once, rather than fail.
@@ -125,6 +141,11 @@ window.addEventListener('vite:preloadError', () => {
 pageChanged(location.pathname)
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
   pageChanged(toLocation.pathname)
+  noteNav(fromLocation?.pathname, toLocation.pathname)
+  if (launching && toLocation.pathname === '/chats') {
+    launching = false
+    void router.navigate({ to: '/chat', viewTransition: false })
+  }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
   if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading()
 })

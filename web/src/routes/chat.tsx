@@ -3,7 +3,9 @@
 // menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
 // above the phone's keyboard.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { listBeneath, useBackClose } from '@/lib/back'
 import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -61,6 +63,11 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   const composer = useRef<{ focus(): void }>(null)
+  const qc = useQueryClient()
+  const router = useRouter()
+  const readSent = useRef<string | undefined>(undefined)
+  // Back to the list: over the entry under this chat when there is one (so the phone's own Back matches), else to it.
+  const goBack = () => (listBeneath() ? router.history.back() : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
   useEffect(() => readySounds(), [])
   // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
   const admin = !!useMe().data?.admin
@@ -80,6 +87,11 @@ export function Conversation({ thread }: { thread: string }) {
   const [picked, setPicked] = useState<File[]>()
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about'; item?: ChatItem }>()
   const [calling, setCalling] = useState(false)
+  // The phone's Back closes whatever is open over the chat before it leaves the chat.
+  useBackClose(!!action, () => setAction(undefined))
+  useBackClose(!!viewer, () => setViewer(undefined))
+  useBackClose(!!picked, () => setPicked(undefined))
+  useBackClose(!!panel, () => setPanel(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
   const [flash, setFlash] = useState<string>()
@@ -186,9 +198,31 @@ export function Conversation({ thread }: { thread: string }) {
     } catch {
       /* nothing to keep it in */
     }
-    // The badge on the icon is cleared once the chat has been looked at.
-    ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
-  }, [atBottom, all, thread])
+    // Read up to here, for everyone to agree on: the chat list's count and the number on the app's icon.
+    const newest = all.at(-1)!.id
+    if (readSent.current !== newest && !newest.startsWith('p:')) {
+      readSent.current = newest
+      void api('/chat/read', thread === 'impulse' ? {} : { thread })
+        .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+        .catch(() => (readSent.current = undefined))
+      ;(navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {})
+    }
+  }, [atBottom, all, thread]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened from a search result or a starred message: go to that message, with the search open on what was typed.
+  const sought = useRef(false)
+  useEffect(() => {
+    if (!chat.loaded || sought.current) return
+    sought.current = true
+    try {
+      const f = JSON.parse(sessionStorage.getItem('impulse:find') ?? 'null') as { thread?: string; q?: string; id?: string } | null
+      if (!f || f.thread !== thread) return
+      sessionStorage.removeItem('impulse:find')
+      if (f.q) setFind(f.q)
+      if (f.id) window.setTimeout(() => jump(f.id!), 350)
+    } catch {
+      /* nothing to go to */
+    }
+  }, [chat.loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const jump = (id: string) => {
     const el = document.getElementById(`m-${id}`)
@@ -336,9 +370,9 @@ export function Conversation({ thread }: { thread: string }) {
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-3 pb-3 pt-[max(0.5rem,var(--status-clear))] text-[var(--wa-head-ink)]">
-          <Link to="/chats" className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+          <button type="button" onClick={goBack} className="wa-glass flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
-          </Link>
+          </button>
           <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-12 min-w-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left">
             <span className="size-10 shrink-0 overflow-hidden rounded-full bg-ink">
               {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}
@@ -375,9 +409,9 @@ export function Conversation({ thread }: { thread: string }) {
           </>
         ) : (
           <>
-            <Link to="/chats" className="flex h-10 items-center rounded-full pl-1 hover:bg-black/5 sm:hidden" aria-label="Back to chats">
+            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-black/5 sm:hidden" aria-label="Back to chats">
               <ArrowLeft className="size-6" />
-            </Link>
+            </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
                 {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />}

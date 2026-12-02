@@ -468,6 +468,26 @@ route('GET', '/api/chats', async (_req, res, ctx) => {
   json(res, 200, { chats })
 })
 
+/** Messages that contain what was typed in the list's search, across the person's chats, newest first. */
+route('GET', '/api/chat/search', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const text = (ctx.url.searchParams.get('q') ?? '').trim().slice(0, 80)
+  if (text.length < 2) return json(res, 200, { items: [] })
+  const like = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  const groups = await orm().select({ g: t.groups }).from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(and(eq(t.groupMembers.userId, u.id), eq(t.groups.channel, 'app')))
+  const names = new Map(groups.map(({ g }) => [g.id, g.name ?? 'Group']))
+  const scope = names.size
+    ? sql`((${t.messages.userId} = ${u.id} and ${t.messages.groupId} is null) or ${t.messages.groupId} in (${sql.join([...names.keys()].map((id) => sql`${id}`), sql`, `)}))`
+    : sql`(${t.messages.userId} = ${u.id} and ${t.messages.groupId} is null)`
+  const rows = (await orm().select().from(t.messages).where(and(scope, sql`${t.messages.body} ilike ${like}`, notInArray(t.messages.kind, ['contact_card', 'reaction', 'member_joined']))).orderBy(desc(t.messages.createdAt)).limit(40)) as Row[]
+  const hidden = await messageStates(u.id, rows.map((r) => r.id))
+  const items = rows.filter((r) => !hidden.get(r.id)?.hidden).map((r) => {
+    const i = itemOf(r, r.groupId ? u.id : undefined)
+    return { id: i.id, at: i.at, from: i.from, text: i.kind === 'email' ? `${i.email?.subject ?? ''} ${i.text}`.trim() : i.text, thread: r.groupId ?? IMPULSE, chat: r.groupId ? names.get(r.groupId)! : 'Impulse' }
+  })
+  json(res, 200, { items })
+})
+
 /** The newest message of a chat is on the person's screen: all of it is read. */
 route('POST', '/api/chat/read', async (_req, res, ctx) => {
   const u = me(ctx)

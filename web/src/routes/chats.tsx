@@ -1,67 +1,223 @@
-// The list of chats, as WhatsApp's Chats tab: Impulse first, then group chats, each with its last message and
-// time, and a button for a new group. On a phone it is its own screen; on a computer it is the left pane
-// beside the open conversation, as WhatsApp Web lays them out.
-import { useEffect, useState, type ReactNode } from 'react'
+// The list of chats, as WhatsApp's Chats tab: a large title, search, the All / Unread / Groups filters, an
+// Archived row when anything is archived, then the chats: Impulse first, pinned ones next, the rest by their
+// newest message. On a phone it is its own screen; on a computer it is the left pane beside the open
+// conversation, as WhatsApp Web lays them out.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquarePlus, Users } from 'lucide-react'
+import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
-import { timeLabel, dayLabel, dayKey } from '@/lib/chat'
+import { dayLabel } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { Conversation } from '@/routes/chat'
+import { ACTION, actionsFor, ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
+import { Sheet } from '@/components/chat/sheet'
+import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
 import { look } from '@/lib/look'
 
-export interface ChatRow { id: string; name: string; isGroup: boolean; last?: { text: string; at: string; from: string }; unread?: number }
+export type { ChatRow }
 
-const when = (at: string) => (dayKey(at) === dayKey(new Date()) ? timeLabel(at) : dayLabel(at))
+interface Found { id: string; at: string; from: string; text: string; thread: string; chat: string }
+/** Where a search result is kept for the chat it opens, so that chat can show it. */
+export const FIND_KEY = 'impulse:find'
+
+/** What a row's action sends to the server. */
+const PATCH: Record<Exclude<RowAction, 'leave'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
 
 export function ChatList({ active }: { active?: string }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 5000 })
+  const ios = look() === 'ios'
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000 })
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
-  const chats = list.data?.chats ?? [{ id: 'impulse', name: 'Impulse', isGroup: false }]
+  const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all')
+  const [archived, setArchived] = useState(false)
+  const [held, setHeld] = useState<ChatRow>()
+  const [starred, setStarred] = useState(false)
+  const [q, setQ] = useState('')
+  const [searching, setSearching] = useState(false)
+  const all = list.data?.chats ?? [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0, pinned: false, muted: false, archived: false, typing: false }]
+  const term = q.trim().toLowerCase()
+  const found = useQuery({ queryKey: ['chat-search', term], queryFn: () => api<{ items: Found[] }>(`/chat/search?q=${encodeURIComponent(term)}`), enabled: term.length > 1, staleTime: 30_000 })
+  const shown = useMemo(
+    () =>
+      all.filter((c) => {
+        if (term) return c.name.toLowerCase().includes(term)
+        if (archived) return c.archived
+        if (c.archived) return false
+        return filter === 'unread' ? c.unread > 0 : filter === 'groups' ? c.isGroup : true
+      }),
+    [all, term, archived, filter],
+  )
+  const archivedCount = all.filter((c) => c.archived).length
+
+  // A chat that moves up or down the list glides to its new place (first position, last position, play).
+  const rows = useRef<HTMLUListElement>(null)
+  const tops = useRef(new Map<string, number>())
+  useLayoutEffect(() => {
+    const ul = rows.current
+    if (!ul) return
+    const now = new Map<string, number>()
+    for (const li of ul.children as HTMLCollectionOf<HTMLElement>) {
+      const id = li.dataset.id
+      if (!id) continue
+      const top = li.offsetTop
+      now.set(id, top)
+      const was = tops.current.get(id)
+      if (was !== undefined && was !== top) li.animate([{ transform: `translateY(${was - top}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' })
+    }
+    tops.current = now
+  }, [shown.map((c) => c.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = (c: ChatRow, a: RowAction) => {
+    setHeld(undefined)
+    if (a === 'leave') return
+    // Shown at once; the server's answer follows.
+    qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== c.id ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
+    void attempt(async () => {
+      await api('/chat/state', { ...(c.id === 'impulse' ? {} : { thread: c.id }), ...PATCH[a] })
+      await qc.invalidateQueries({ queryKey: ['chats'] })
+    })
+  }
+  const openFound = (f: Found) => {
+    try {
+      sessionStorage.setItem(FIND_KEY, JSON.stringify({ thread: f.thread, q: q.trim(), id: f.id }))
+    } catch {
+      /* opens the chat without the search */
+    }
+    void navigate(f.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: f.thread } })
+  }
+  const round = 'flex size-9 items-center justify-center rounded-full'
+  const menu = (
+    <MenuRoot>
+      <MenuTrigger className={cn(round, ios ? 'bg-black/5 text-[#111b21]' : 'text-[#54656f] hover:bg-black/5')} aria-label="More options">
+        {ios ? <Ellipsis className="size-5" /> : <EllipsisVertical className="size-[22px]" />}
+      </MenuTrigger>
+      <MenuContent>
+        <MenuItem onSelect={() => setCreating(true)}>New group</MenuItem>
+        <MenuItem onSelect={() => setStarred(true)}>Starred messages</MenuItem>
+        <MenuItem onSelect={() => void navigate({ to: '/settings' })}>Settings</MenuItem>
+      </MenuContent>
+    </MenuRoot>
+  )
   return (
-    <div className="wa flex h-full flex-col bg-white">
-      <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,var(--status-clear))]">
-        <h1 className={cn('font-semibold', look() === 'ios' ? 'text-[32px] font-bold tracking-tight text-[#111b21]' : 'text-[22px] text-[var(--wa-green-dark)] sm:text-[#111b21]')}>Chats</h1>
-        <button type="button" onClick={() => setCreating(true)} className="flex size-10 items-center justify-center rounded-full text-[#54656f] hover:bg-black/5" aria-label="New group">
-          <MessageSquarePlus className="size-[22px]" />
-        </button>
+    <div data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-white">
+      <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
+        {archived ? (
+          <div className="flex h-11 items-center gap-3">
+            <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
+              <ArrowLeft className="size-6" />
+            </button>
+            <h1 className="text-[20px] font-semibold text-[#111b21]">Archived</h1>
+          </div>
+        ) : ios ? (
+          <>
+            <div className="flex h-11 items-center justify-between">
+              {menu}
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--wa-green)] text-white')} aria-label="New group">
+                <Plus className="size-5" strokeWidth={2.5} />
+              </button>
+            </div>
+            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[#111b21]">Chats</h1>
+          </>
+        ) : (
+          <div className="flex h-12 items-center justify-between">
+            <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[#111b21]">Chats</h1>
+            <div className="flex items-center">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[#54656f] hover:bg-black/5 sm:flex')} aria-label="New group">
+                <MessageSquarePlus className="size-[22px]" />
+              </button>
+              {menu}
+            </div>
+          </div>
+        )}
+        {archived ? null : (
+          <>
+            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[#667781]', ios ? 'rounded-[10px] bg-[#eeeef0]' : 'rounded-full bg-[#f0f2f5]')}>
+              <Search className="size-[18px] shrink-0" aria-hidden />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[#111b21] outline-none placeholder:text-[#667781]" />
+              {q ? (
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[#8696a0] text-white">
+                  <X className="size-3" strokeWidth={3} />
+                </button>
+              ) : null}
+            </label>
+            {term || searching ? null : (
+              <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
+                {(['all', 'unread', 'groups'] as const).map((f) => (
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[#d9fdd3] text-[#008069]' : 'bg-[#f0f2f5] text-[#54656f]')}>
+                    {f}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
-      <ul className="flex-1 overflow-y-auto" aria-label="Chats">
-        {chats.map((c) => (
-          <li key={c.id}>
-            <Link to={c.id === 'impulse' ? '/chat' : '/chat/$id'} params={c.id === 'impulse' ? undefined : { id: c.id }} className={cn('flex items-center gap-3 px-3 py-2.5 hover:bg-[#f5f6f6]', active === c.id ? 'bg-[#f0f2f5]' : '')}>
-              <span className="size-12 shrink-0 overflow-hidden rounded-full bg-ink">
-                {c.isGroup ? (
-                  <span className="flex size-full items-center justify-center bg-[#dfe5e7] text-[#8696a0]">
-                    <Users className="size-6" aria-hidden />
+      <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
+        {!term && !archived && archivedCount ? (
+          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[#f0f2f5]">
+            <span className="flex w-[52px] justify-center text-[#54656f]">
+              <Archive className="size-5" aria-hidden />
+            </span>
+            <span className="flex-1 text-[16px] font-medium text-[#111b21]">Archived</span>
+            <span className="text-[13px] text-[#667781]">{archivedCount}</span>
+          </button>
+        ) : null}
+        <ul ref={rows} aria-label="Chats">
+          {shown.map((c) => (
+            <ChatListRow key={c.id} c={c} active={active === c.id} onAction={(a) => act(c, a)} onHold={() => setHeld(c)} />
+          ))}
+        </ul>
+        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[#667781]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {term.length > 1 ? (
+          <div>
+            <h2 className="bg-[#f6f6f6] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[#667781]">Messages</h2>
+            {found.data?.items.length ? (
+              found.data.items.map((f) => (
+                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[#e9edef] px-4 py-2.5 text-left active:bg-[#f0f2f5]">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate text-[16px] font-medium text-[#111b21]">{f.chat}</span>
+                    <span className="shrink-0 text-[12px] text-[#667781]">{dayLabel(f.at)}</span>
                   </span>
-                ) : (
-                  <img src="/brand/impulse-icon-dark.svg" alt="" className="size-full" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 border-b border-[#e9edef] pb-2.5 pt-0.5">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[16.5px] text-[#111b21]">{c.name}</span>
-                  {c.last ? <span className={cn('shrink-0 text-xs', c.unread ? 'font-medium text-[var(--wa-green)]' : 'text-[#667781]')}>{when(c.last.at)}</span> : null}
-                </span>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[14px] text-[#667781]">{c.last ? `${c.last.from === 'me' ? 'You: ' : ''}${c.last.text}` : c.isGroup ? 'Group chat' : 'Your assistant'}</span>
-                  {c.unread ? <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] px-1.5 text-[11px] font-semibold text-white">{c.unread}</span> : null}
-                </span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[#667781]">
+                    {f.from === 'me' ? 'You: ' : ''}
+                    <Marked text={f.text} find={term} />
+                  </span>
+                </button>
+              ))
+            ) : (
+              <p className="px-4 py-6 text-center text-[15px] text-[#667781]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
+            )}
+          </div>
+        ) : null}
+      </div>
+      {/* Android's round button for a new chat, where WhatsApp has it. */}
+      {!ios && !archived ? (
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-2xl bg-[var(--wa-green)] text-white shadow-lg sm:hidden" aria-label="New group">
+          <MessageSquarePlus className="size-6" />
+        </button>
+      ) : null}
+      {held ? (
+        <Sheet title={held.name} onClose={() => setHeld(undefined)}>
+          {[...actionsFor(held).right, ...actionsFor(held).left].map((a) => {
+            const A = ACTION[a]
+            return (
+              <button key={a} type="button" onClick={() => act(held, a)} className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-black/5">
+                <A.icon className="size-5 text-[#54656f]" aria-hidden /> {A.label === 'Unread' ? 'Mark as unread' : A.label === 'Read' ? 'Mark as read' : A.label}
+              </button>
+            )
+          })}
+        </Sheet>
+      ) : null}
+      {starred ? <StarredPanel onClose={() => setStarred(false)} /> : null}
       <Dialog open={creating} onOpenChange={(o) => (setCreating(o), setName(''))}>
         <DialogContent title="New group" description="A group chat with friends and Impulse. Impulse reads along and helps with plans, bookings and splitting costs. Anyone you invite needs Impulse on their phone.">
           <form
@@ -86,6 +242,21 @@ export function ChatList({ active }: { active?: string }) {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** A line of a found message with what was searched for in bold, around where it appears. */
+function Marked({ text, find }: { text: string; find: string }) {
+  const at = text.toLowerCase().indexOf(find)
+  if (at < 0) return <>{text.slice(0, 140)}</>
+  const from = Math.max(0, at - 40)
+  return (
+    <>
+      {from ? '…' : ''}
+      {text.slice(from, at)}
+      <strong className="font-semibold text-[#111b21]">{text.slice(at, at + find.length)}</strong>
+      {text.slice(at + find.length, at + find.length + 100)}
+    </>
   )
 }
 
