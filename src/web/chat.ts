@@ -703,7 +703,10 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
   const street = [a.house_number, a.road ?? a.pedestrian ?? a.neighbourhood].filter(Boolean).join(' ')
   const town = a.city ?? a.town ?? a.village ?? a.suburb ?? a.county ?? ''
   const address = [street, a.suburb && a.suburb !== town ? a.suburb : '', town, a.state].filter(Boolean).filter((v, n, all) => all.indexOf(v) === n).join(', ').slice(0, 200) || (d.display_name ?? '').slice(0, 200)
-  const out = { label: (d.name || street || town || '').slice(0, 80), address }
+  const label = (d.name || street || town || '').slice(0, 80)
+  // The name is not said twice: an address that begins with it carries on from after it.
+  const rest = address.startsWith(`${label}, `) ? address.slice(label.length + 2) : address === label ? '' : address
+  const out = { label, address: rest }
   await putObject(key, JSON.stringify(out), 'application/json').catch(() => {})
   json(res, 200, out)
 })

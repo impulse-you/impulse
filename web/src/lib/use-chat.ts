@@ -13,7 +13,7 @@ export interface Pending {
   replyTo?: { id: string; text: string; from: string }
   files?: ChatFile[]
   kind: ChatItem['kind']
-  location?: { lat: number; lon: number }
+  location?: { lat: number; lon: number; label?: string; address?: string }
   audio?: ChatFile
   failed?: boolean
   /** How far its files have gone up, 0 to 1. */

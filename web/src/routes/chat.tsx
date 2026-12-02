@@ -8,11 +8,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
 import { ArrowLeft, ChevronDown, ChevronLeft, EllipsisVertical, Phone, Search } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
-import { dayLabel, merge, newId, placeAll, presence, type ChatFile, type ChatItem } from '@/lib/chat'
+import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
+import { LocationPicker, LocationView, type Place } from '@/components/chat/location'
 import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame } from '@/lib/frame'
@@ -317,17 +318,14 @@ export function Conversation({ thread }: { thread: string }) {
     }
   }
 
-  const sendLocation = () => {
-    if (!navigator.geolocation) return toast("This device can't share its location.", 'bad')
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const location = { lat: Number(pos.coords.latitude.toFixed(6)), lon: Number(pos.coords.longitude.toFixed(6)) }
-        chat.send({ kind: 'location', text: '', location, body: { location, ...replyBody } })
-        setReply(undefined)
-      },
-      () => toast('Allow location for Impulse to share where you are.', 'bad'),
-      { enableHighAccuracy: true, timeout: 15_000 },
-    )
+  // Location opens WhatsApp's send screen: the map, where you are, or a pin anywhere (components/chat/location.tsx).
+  const [locating, setLocating] = useState(false)
+  const [placeOf, setPlaceOf] = useState<ChatItem>()
+  const sendPlace = (place: Place) => {
+    setLocating(false)
+    chat.send({ kind: 'location', text: '', location: place, ...(reply ? { replyTo: reply } : {}), body: { location: place, ...replyBody } })
+    setReply(undefined)
+    setAtBottom(true)
   }
 
   const openMedia = (f: ChatFile) => {
@@ -540,6 +538,7 @@ export function Conversation({ thread }: { thread: string }) {
                     progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
                     onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
+                    onOpenLocation={setPlaceOf}
                     onShare={canShare ? shareItem : undefined}
                   />
                 </div>
@@ -573,7 +572,7 @@ export function Conversation({ thread }: { thread: string }) {
         onCancelReply={() => setReply(undefined)}
         onSend={sendText}
         onFiles={(files, document) => setPicked({ files, document })}
-        onLocation={sendLocation}
+        onLocation={() => setLocating(true)}
         onVoice={(r) => void sendVoice(r)}
         ios={ios}
         keyboard={keyboard}
@@ -607,6 +606,8 @@ export function Conversation({ thread }: { thread: string }) {
         />
       ) : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
+      {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
+      {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}
       {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
       {find !== undefined && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">

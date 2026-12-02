@@ -7,9 +7,59 @@
 import { useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
 
+interface Entry { close: () => void; popped: boolean; pushed: boolean; cancelled: boolean }
+/** What is open over the chat, the newest last: Back closes the last one. */
+const stack: Entry[] = []
+/** Back steps we took ourselves (to tidy away the entry of something closed another way): not the person's. */
+let ours = 0
+const waiting: Array<() => void> = []
+let listening = false
+function onPop() {
+  if (ours > 0) {
+    ours--
+    return void waiting.shift()?.()
+  }
+  const top = stack.pop()
+  if (top) {
+    top.popped = true
+    top.close()
+  }
+}
+/**
+ * History steps happen one after another, never together. A browser works out a step back from where it was
+ * asked, not from where it is by the time it acts: one thing closing (a step back) while another opens (a new
+ * entry) in the same moment would leave the new one without an entry of its own, and its close would then
+ * step out of the chat.
+ */
+let queue: Promise<void> = Promise.resolve()
+const stepBack = (back: () => void) =>
+  (queue = queue.then(
+    () =>
+      new Promise<void>((done) => {
+        let over = false
+        const fin = () => {
+          if (over) return
+          over = true
+          done()
+        }
+        ours++
+        waiting.push(fin)
+        back()
+        // Should the browser never report the step, nothing waits for ever and no later Back is swallowed.
+        window.setTimeout(() => {
+          if (over) return
+          ours = Math.max(0, ours - 1)
+          const at = waiting.indexOf(fin)
+          if (at >= 0) waiting.splice(at, 1)
+          fin()
+        }, 500)
+      }),
+  ))
+
 /**
  * While `open`, Back closes it (calls `onClose`) and goes no further. Closing it any other way takes its
- * entry back out of the history, so Back never has to be pressed twice.
+ * entry back out of the history, so Back never has to be pressed twice. Several can be open at once (a sheet
+ * over a screen over the chat): Back closes the newest, and one closing never closes another.
  */
 export function useBackClose(open: boolean, onClose: () => void): void {
   const router = useRouter()
@@ -17,17 +67,25 @@ export function useBackClose(open: boolean, onClose: () => void): void {
   close.current = onClose
   useEffect(() => {
     if (!open) return
-    let popped = false
-    const here = router.history.location
-    router.history.push(here.href, { ...here.state, overlay: true } as never)
-    const onPop = () => {
-      popped = true
-      close.current()
+    if (!listening) {
+      listening = true
+      window.addEventListener('popstate', onPop)
     }
-    window.addEventListener('popstate', onPop)
+    const entry: Entry = { close: () => close.current(), popped: false, pushed: false, cancelled: false }
+    stack.push(entry)
+    queue = queue.then(() => {
+      if (entry.cancelled) return
+      const here = router.history.location
+      router.history.push(here.href, { ...here.state, overlay: true } as never)
+      entry.pushed = true
+    })
     return () => {
-      window.removeEventListener('popstate', onPop)
-      if (!popped) router.history.back()
+      const at = stack.indexOf(entry)
+      if (at >= 0) stack.splice(at, 1)
+      if (entry.popped) return
+      // Closed before its entry was even made: there is nothing to take back.
+      if (!entry.pushed) return void (entry.cancelled = true)
+      stepBack(() => router.history.back())
     }
   }, [open, router])
 }

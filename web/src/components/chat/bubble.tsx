@@ -211,6 +211,7 @@ export interface BubbleProps {
   onRetry?: () => void
   onOpenCall?: (item: ChatItem) => void
   onOpenEmail?: (item: ChatItem) => void
+  onOpenLocation?: (item: ChatItem) => void
   /** How far a file being sent has got (0 to 1), and how to stop it. */
   progress?: number
   onCancel?: () => void
@@ -288,11 +289,15 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     body = (
       <div className="w-64">
         {name}
-        <a href={l ? mapLink(l.lat, l.lon, /iPhone|iPad|Mac/.test(navigator.userAgent)) : undefined} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-[10px]" aria-label="Open location in maps">
+        {/* The map, then the place by name as WhatsApp writes it; a tap opens it full screen. */}
+        <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="block w-full overflow-hidden rounded-[10px] text-left" aria-label="Open location">
           {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={144} /> : <div className="h-36 bg-[#dfe7d5]" />}
-        </a>
-        <div className="mt-1 flex items-end text-[13px] text-[var(--wa-meta)]">
-          <span>Location{l ? ` · ${l.lat.toFixed(4)}, ${l.lon.toFixed(4)}` : ''}</span>
+        </button>
+        <div className="mt-1 flex items-end gap-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-medium">{l?.label ?? 'Location'}</span>
+            {l?.address ? <span className="line-clamp-2 block text-[13px] leading-snug text-[var(--wa-meta)]">{l.address}</span> : null}
+          </span>
           <Meta at={item.at} status={mine ? status : undefined} />
         </div>
       </div>
