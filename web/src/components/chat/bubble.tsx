@@ -2,7 +2,7 @@
 // time and ticks inside, pictures in a grid, documents as rows, voice notes as a player, calls and notes as
 // centred rows. Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useState, type ReactNode } from 'react'
-import { Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
+import { Clock, Download, Forward, Link as LinkIcon, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -245,7 +245,27 @@ function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: React
  * A link's card, as WhatsApp draws it in a message: the page's picture large across the top, then the title, a
  * few lines of its description, and its address with a link icon.
  */
-function LinkCard({ p, mine }: { p: NonNullable<ChatItem['preview']>; mine: boolean }) {
+function LinkCard({ p, mine, bleed, ios }: { p: NonNullable<ChatItem['preview']>; mine: boolean; bleed?: boolean; ios?: boolean }) {
+  if (bleed && p.image) {
+    // A pictured card as WhatsApp draws it (the owner's screenshot at 3x, 2026-12-03): edge to edge in the bubble,
+    // the picture taking the bubble's own top corners, then a panel a shade darker than the bubble across its
+    // whole width, with the title, up to four lines of description and the site under a link mark.
+    return (
+      <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('-mt-1.5 block overflow-hidden', ios ? '-mx-3 rounded-t-[18px]' : '-mx-2 rounded-t-lg')}>
+        <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-black/10 object-cover" />
+        {/* Sizes set so each line holds what WhatsApp's holds; spacing measured from the title's and the
+            lines' capitals: panel 13.3 pt above the title, 22.7 to the description, 19 a line, 31.7 to the site,
+            13.3 below it. */}
+        <span className={cn('block px-2.5 pb-[9.5px] pt-[9.5px]', mine ? 'bg-[var(--wa-card-panel-out,rgb(0_0_0/0.035))]' : 'bg-black/[0.04]')}>
+          <span className={cn('line-clamp-2 block text-[13.5px] font-semibold leading-[18px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>{p.title}</span>
+          {p.description ? <span className={cn('mt-[4.2px] line-clamp-4 block text-[13.3px] leading-[19px]', mine ? 'text-[var(--wa-card-meta-out,var(--wa-meta-out))]' : 'text-[var(--wa-meta)]')}>{p.description}</span> : null}
+          <span className={cn('mt-[13.6px] flex items-center gap-2 truncate text-[12.9px] leading-[17px]', mine ? 'text-[var(--wa-card-ink-out,var(--wa-ink))]' : 'text-[var(--wa-ink)]')}>
+            <LinkIcon className="size-[11px] shrink-0" strokeWidth={2.4} aria-hidden /> {hostOf(p.url)}
+          </span>
+        </span>
+      </a>
+    )
+  }
   return (
     <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('mb-1 block overflow-hidden rounded-[8px]', mine ? 'bg-black/[0.08]' : 'bg-[var(--wa-sheet)]')}>
       {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-black/10 object-cover" /> : null}
@@ -414,12 +434,13 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   } else {
     body = (
-      <div className={cn(media.length || item.preview?.image ? 'w-[min(18rem,72vw)]' : 'max-w-full')}>
+      // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge.
+      <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : item.preview?.image ? (ios ? 'w-[min(265px,calc(73.5vw-24px))]' : 'w-[min(273px,calc(73.5vw-16px))]') : 'max-w-full')}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
         {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
-        {item.preview ? <LinkCard p={item.preview} mine={mine} /> : null}
+        {item.preview ? <LinkCard p={item.preview} mine={mine} ios={ios} bleed={!name && !item.reply && !media.length && !docs.length && !(p.group && !mine && first)} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
         {item.text && !(item.preview?.image && item.text.trim() === item.preview.url) ? (
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--wa-text)] leading-[1.3]', media.length ? 'px-1 pt-1' : '')}>
@@ -427,7 +448,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>
-        ) : docs.length || item.preview ? row : null}
+        ) : item.preview?.image && !docs.length ? <div className="mt-[10px] flex justify-end"><Meta at={item.at} status={mine ? status : undefined} /></div> : docs.length || item.preview ? row : null}
       </div>
     )
   }

@@ -192,7 +192,12 @@ h1[tabindex="-1"]:focus { outline: none; }
   /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
   --wa-bg: #f4f1eb;
   --wa-bar: #f3f0eb;
-  --wa-out: #dcf7c5;
+  /* His own bubble, re-measured from three screenshots of 2026-12-03 (the earlier #dcf7c5 was off). */
+  --wa-out: #dffbd6;
+  /* A link card's panel and text on his own bubble (screenshot, 2026-12-03). */
+  --wa-card-panel-out: #dbf2d2;
+  --wa-card-ink-out: #343832;
+  --wa-card-meta-out: #727e6e;
   /* WhatsApp's ticks and time on his own bubble on his iPhone (screenshots, 2026-12-03): dark grey, the ticks iOS blue once read. */
   --wa-meta-out: #5a6456;
   --wa-tick: #5a6456;
@@ -265,6 +270,9 @@ h1[tabindex="-1"]:focus { outline: none; }
     --wa-chip-on: #103529;
     --wa-meta-out: #a1b8af;
     --wa-tick: #a1b8af;
+    --wa-card-panel-out: #10402e;
+    --wa-card-ink-out: var(--wa-ink);
+    --wa-card-meta-out: var(--wa-meta-out);
   }
 }
 .wa-wallpaper {
