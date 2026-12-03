@@ -57,6 +57,20 @@ const r = await p.evaluate(async () => {
     lt('touchstart'); lt('touchend')
     document.removeEventListener('click', onLink, true)
   }
+  // A tap on a voice note's play icon (a drawn shape, on a message with no switch) presses its play button, once.
+  const play = document.querySelector('button[aria-label="Play voice note"]')
+  let playClicks = 0
+  if (play) {
+    play.scrollIntoView({ block: 'center' })
+    await new Promise((res) => setTimeout(res, 100))
+    const icon = play.querySelector('svg'), ir = icon.getBoundingClientRect()
+    const count = (ev) => { if (play.contains(ev.target)) { playClicks++; ev.stopPropagation(); ev.preventDefault() } }
+    document.addEventListener('click', count, true)
+    const pt = (type) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: ir.left + ir.width / 2, clientY: ir.top + ir.height / 2, identifier: 6, target: icon }] }); icon.dispatchEvent(e) }
+    pt('touchstart'); pt('touchend')
+    document.removeEventListener('click', count, true)
+  }
+  const playOk = !play || playClicks === 1
   // A swipe right: the switch is only moved out of reach once WebKit follows it (200 ms), else it never turns on.
   touch('touchstart', x0 - 40, y0)
   let uncancelled = true
@@ -77,13 +91,14 @@ const r = await p.evaluate(async () => {
   touch('touchend', x0, y0)
   const heldStays = past && fingerBefore && !el.disabled
   await new Promise((res) => setTimeout(res, 600))
-  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, playOk, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
 })
 console.log('a switch fits every message but voice notes:', r.fits && r.voiceFree && r.textHas)
 console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
 console.log(`a drag down 80 px from a message scrolls the conversation ${r.followed} px:`, r.followed === 80)
 console.log('a tap is passed on to what is under the finger, and the switch is made anew:', r.aside && r.back)
 console.log('a tap on a link in a message reaches the link:', r.linkClicked)
+console.log('a tap on a voice note\'s play icon presses play once:', r.playOk)
 console.log('a swipe: the switch stays in reach until WebKit follows it, then goes out of reach:', r.early && r.late)
 console.log('a swipe on the switch never stops its moves (the switch sees them, and buzzes):', r.uncancelled)
 console.log('a hold that opened the menu: the switch is moved past its middle under the finger (the buzz):', r.heldStays)

@@ -55,13 +55,8 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">This voice note can't be played on this device.</div>
   return (
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      {/* No picture inside the note: the sender's picture is already beside their messages. While it is the note
-          playing, the speed sits before the play button, as on WhatsApp. */}
-      {current && (on || p.rate !== 1) ? (
-        <button type="button" onClick={nextRate} className="flex h-7 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[13px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
-          {p.rate}x
-        </button>
-      ) : null}
+      {/* No picture inside the note: the sender's picture is already beside their messages. The play button never
+          moves: the speed, shown while it is the note playing, sits at the end of the line under the shape. */}
       <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
@@ -102,10 +97,15 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
           ))}
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current')} style={{ left: `${done * 100}%` }} />
         </div>
-        <div className="flex items-center gap-1 text-[11px] text-[var(--chat-meta)]">
+        <div className="flex h-6 items-center gap-1 text-[11px] text-[var(--chat-meta)]">
           {/* The mic turns blue once the note has been listened to (WhatsApp's mark, moved here from the picture). */}
           <Mic className={cn('size-3', played || mine ? 'text-[var(--chat-tick-read)]' : '')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
           <span className="tabular-nums">{clock(on || at ? at : len)}</span>
+          {current && (on || p.rate !== 1) ? (
+            <button type="button" onClick={nextRate} className="ml-auto flex h-6 min-w-10 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[12px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
+              {p.rate}x
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

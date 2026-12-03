@@ -40,6 +40,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let inRow = false
     let moved = false
     let menu = false
+    let passedAt = -1e9
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
@@ -103,8 +104,13 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       // On a switch every lift is ours: left to WebKit, the switch would count a tap of its own and buzz.
       if (lifted && e.cancelable && (w || tap)) e.preventDefault()
       if (tap && e.defaultPrevented) {
-        const under = document.elementsFromPoint(x0, y0).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))
-        if (under instanceof HTMLElement) under.click()
+        // An icon is a drawn shape with no click of its own: its nearest ordinary element is clicked.
+        let under: Element | null | undefined = document.elementsFromPoint(x0, y0).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))
+        while (under && !(under instanceof HTMLElement)) under = under.parentElement
+        if (under) {
+          passedAt = performance.now()
+          under.click()
+        }
       }
       if (!w) return
       const anew = () => {
@@ -142,8 +148,12 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       sw.style.left = `${left - ARM - 40}px`
     }
     s.addEventListener('holdstart', onHold)
-    // The switch's own click at the end of a swipe goes no further.
-    const swallow = (e: Event) => (e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]') && e.stopPropagation()
+    // The switch's own click at the end of a swipe goes no further. Nor does a click of the phone's own that comes
+    // through after a tap was passed on: it would press the same thing twice (play, and at once pause).
+    const swallow = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')) return e.stopPropagation()
+      if (e.isTrusted && performance.now() - passedAt < 500) (e.stopPropagation(), e.preventDefault())
+    }
     s.addEventListener('click', swallow, true)
     s.addEventListener('touchstart', stop, { passive: true, capture: true })
     s.addEventListener('touchstart', start, { passive: true })
