@@ -185,6 +185,28 @@ export function RichText({ text, find }: { text: string; find?: string }) {
  * from very wide to as tall as a phone's screenshot; a wide one the bubble's full width (288), a tall one up to 360
  * high and as narrow as that makes it. Several make a square grid 288 wide.
  */
+/**
+ * The size of a picture sent without one, read once it has loaded and kept for the visit: without it a tall
+ * screenshot showed in a wide frame, cut off, where WhatsApp shows it whole (the owner's screenshots, 2026-12-04).
+ */
+const measured = new Map<string, { w: number; h: number }>()
+function useMeasuredShape(f: ChatFile | undefined): { url: string; w: number; h: number } | undefined {
+  const need = !!f && !f.doc && isImage(f) && !(f.w && f.h)
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!need || !f || measured.has(f.url)) return
+    const img = new Image()
+    img.onload = () => {
+      if (!img.naturalWidth || !img.naturalHeight) return
+      measured.set(f.url, { w: img.naturalWidth, h: img.naturalHeight })
+      redraw((n) => n + 1)
+    }
+    img.src = f.url
+  }, [need, f])
+  const m = need && f ? measured.get(f.url) : undefined
+  return m && f ? { url: f.url, ...m } : undefined
+}
+
 export function pictureSize(files: ChatFile[]): { width: number; ratio?: number } {
   const f = files[0]
   if (files.length !== 1 || !f?.w || !f?.h) return { width: 288 }
@@ -492,6 +514,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const ios = habits() === 'ios'
   const slotOf = p.slot ?? senderSlot
   const [open, setOpen] = useState(false)
+  const shapeOf = useMeasuredShape(item.files?.length === 1 ? item.files[0] : undefined)
   if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} first={first} group={p.group} />
   if (item.kind === 'note')
     return (
@@ -504,7 +527,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const mine = item.from === 'me'
   const files = item.files ?? []
   // What came through Document is a file, even when it is a picture.
-  const media = files.filter((f) => !f.doc && (isImage(f) || isVideo(f)))
+  // A single picture sent without its size takes the size it turns out to have, so it shows whole (pictureSize).
+  const media = files.filter((f) => !f.doc && (isImage(f) || isVideo(f))).map((f) => (shapeOf && f.url === shapeOf.url ? { ...f, w: shapeOf.w, h: shapeOf.h } : f))
   const docs = files.filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const emojiOnly = item.kind === 'text' && !files.length && !item.reply && bigEmoji(item.text)
   const reactions = item.reactions ?? []
@@ -711,7 +735,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       {react}
       {/* The shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}
       {p.onShare && (media.length || item.preview) && status !== 'sending' && status !== 'failed' ? (
-        <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="chat-hover-ring flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]" aria-label="Share">
+        <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="chat-hover-ring flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--chat-share)] text-[var(--chat-share-ink)]" aria-label="Share">
           {ios ? <ShareArrow /> : <Forward className="size-[17px]" />}
         </button>
       ) : null}

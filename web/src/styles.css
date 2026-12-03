@@ -246,6 +246,9 @@ h1[tabindex="-1"]:focus { outline: none; }
   /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
   --chat-mic: #50a768;
   --chat-mic-ink: #ffffff;
+  /* The forward shortcut beside a picture or link: WhatsApp's grey circle and light arrow. */
+  --chat-share: #bdbdbd;
+  --chat-share-ink: #f2f2f2;
   /* Presses, floating things and menus. */
   --chat-press: color-mix(in srgb, var(--color-ink) 6%, transparent);
   --chat-press-strong: color-mix(in srgb, var(--color-ink) 12%, transparent);
@@ -319,6 +322,8 @@ html[data-theme='dark'] .chat {
   --chat-field-line: transparent;
   --chat-mic: #21c063;
   --chat-mic-ink: #0a0a0a;
+  --chat-share: #757778;
+  --chat-share-ink: #e3e3e4;
   --chat-card-panel-out: #103d2c;
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
