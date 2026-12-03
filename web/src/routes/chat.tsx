@@ -716,7 +716,7 @@ export function Conversation({ thread }: { thread: string }) {
                   role={selecting && actable(item) ? 'checkbox' : undefined}
                   aria-checked={selecting && actable(item) ? selecting.includes(item.id) : undefined}
                   aria-label={selecting && actable(item) ? `${names(item.from)}: ${item.text || item.kind}` : undefined}
-                  className={cn('chat-row touch-pan-y select-none sm:select-text', selecting ? 'flex cursor-pointer items-center' : '', selecting?.includes(item.id) ? 'bg-[var(--chat-selected)]' : '')}
+                  className={cn('chat-row touch-pan-y select-none sm:select-text', selecting ? 'flex cursor-pointer items-center' : '')}
                 >
                   {selecting && actable(item) ? (
                     <span className={cn('ml-3 flex size-[22px] shrink-0 items-center justify-center rounded-full border-2', selecting.includes(item.id) ? 'border-[var(--chat-ink)] bg-[var(--chat-ink)] text-[var(--chat-bg)]' : 'border-[var(--color-field)]')} aria-hidden>

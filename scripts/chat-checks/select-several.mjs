@@ -22,6 +22,8 @@ const b = await chromium.launch()
   await p.getByRole('button', { name: 'Select messages' }).click(); await p.waitForTimeout(300)
   await p.getByRole('checkbox').nth(-2).click(); await p.waitForTimeout(200)
   console.log('computer:', await p.getByRole('toolbar').getAttribute('aria-label'), '| checked:', await p.locator('[role=checkbox][aria-checked=true]').count())
+  // A picked message shows only its tick, as WhatsApp's: the row itself is not tinted (the owner, 2026-12-04).
+  console.log('computer: picked messages are not tinted, only ticked:', await p.evaluate(() => [...document.querySelectorAll('[role=checkbox][aria-checked=true]')].every((r) => getComputedStyle(r).backgroundColor === 'rgba(0, 0, 0, 0)')))
   await p.getByRole('toolbar').getByRole('button', { name: 'Forward' }).click(); await p.waitForTimeout(400)
   console.log('computer: forward picker for both:', await p.getByRole('dialog').count() > 0)
   await p.keyboard.press('Escape'); await p.waitForTimeout(300)
