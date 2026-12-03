@@ -1,6 +1,7 @@
 // Voice notes, as WhatsApp has them: a player with play, a bar to drag to any point, the length and a speed
 // switch (1×, 1.5×, 2×); and a recorder that records while the mic is held, cancels on a slide left, and
 // locks on a slide up (or a tap) so it can be finished hands-free.
+import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MaterialMic, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
@@ -140,14 +141,14 @@ export interface Recording { blob: Blob; mime: string; seconds: number; /** Its 
  * button stays the same element throughout a hold, so the finger lifting from it is heard.
  */
 /** An iPhone or iPad (iPadOS reports itself as a Mac with touch). */
-const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const apple = () => habits() === 'ios'
 
 /** What to tell the person when the microphone could not be opened: where to turn it on, on their phone. */
 function micProblem(e: unknown): string {
   const name = (e as { name?: string })?.name
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     if (apple()) return 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.'
-    return 'The microphone is blocked for Impulse. Allow it in Impulse’s app info (Permissions › Microphone), then hold to record.'
+    return 'The microphone is blocked for Impulse. Allow it in Impulse’s app info (Permissions › Microphone), then record again.'
   }
   return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. Try again.'
 }
@@ -439,7 +440,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           ref={hapticTap}
           type="button"
           disabled={disabled}
-          title={error ?? 'Hold to record, release to send'}
+          // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
+          title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
           className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
