@@ -169,10 +169,14 @@ router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
     const to = launchTo
     launchTo = undefined
     // Once its chats are drawn (at once from the phone's copy; the first time, when the server answers, at most
-    // a second), and two frames on so they are on the screen and in the iPhone's picture, the chat goes over it.
+    // a second), the chat goes over it. The iPhone's picture of the list, shown under a swipe back, is taken as
+    // the chat opens, of what has reached the screen by then: at a cold start two frames were sometimes too few
+    // and the picture came out blank (owner, 2026-12-03). So: its fonts in, two frames, and a tenth of a second.
     const since = performance.now()
     const go = () => void router.navigate({ href: to, viewTransition: false })
-    const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? requestAnimationFrame(() => requestAnimationFrame(go)) : requestAnimationFrame(wait))
+    const settled = () => requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(go, 100)))
+    const drawn = () => void Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => window.setTimeout(r, 300))]).then(settled)
+    const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? drawn() : requestAnimationFrame(wait))
     wait()
   }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
