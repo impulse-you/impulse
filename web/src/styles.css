@@ -267,27 +267,27 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0.2em 1.6em -0.8em rgb(0 0 0 / 0.2), 0 0.4em 2.4em -1em rgb(0 0 0 / 0.3), 0 0.4em 0.8em -1.2em rgb(0 0 0 / 0.4), 0 0.8em 1.2em -1.6em rgb(0 0 0 / 0.5), 0 1.2em 1.6em -2em rgb(0 0 0 / 0.6);
   /* Each person's name colour in a group (owner's screenshots, #235, #239): the name, and their letter picture. */
   /* Each person's colour in a group (names, quote bars, letter pictures): warm, muted earth tones that sit with
-     Impulse's own neutrals, never a navy or teal (the owner, 2026-12-04). Impulse is slot 2, in its own ink, as its
-     black picture. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */
-  --chat-sender-0: #2f7547;
+     Impulse's own neutrals, never a navy or teal, and never plain black or white (the owner, 2026-12-04). Impulse is
+     slot 2, moss green. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */
+  --chat-sender-0: #8c5534;
   --chat-sender-1: #8a6224;
-  --chat-sender-2: #16171a;
+  --chat-sender-2: #2f7547;
   --chat-sender-3: #8a4a7d;
   --chat-sender-4: #a3472f;
   --chat-sender-5: #a83c64;
   --chat-sender-6: #5c6b1f;
   --chat-sender-7: #6550a8;
-  --chat-sender-bg-0: #cfeed8;
+  --chat-sender-bg-0: #f4dcc9;
   --chat-sender-bg-1: #f6e3bd;
-  --chat-sender-bg-2: #e6e6e4;
+  --chat-sender-bg-2: #cfeed8;
   --chat-sender-bg-3: #f1d6ea;
   --chat-sender-bg-4: #f8d6cc;
   --chat-sender-bg-5: #f6d3df;
   --chat-sender-bg-6: #e3ebc2;
   --chat-sender-bg-7: #e1daf6;
-  --chat-sender-ink-0: #1f5c34;
+  --chat-sender-ink-0: #6b3c1f;
   --chat-sender-ink-1: #6b4a17;
-  --chat-sender-ink-2: #16171a;
+  --chat-sender-ink-2: #1f5c34;
   --chat-sender-ink-3: #6a3460;
   --chat-sender-ink-4: #7d3322;
   --chat-sender-ink-5: #82304e;
@@ -306,25 +306,25 @@ html[data-theme='dark'] .chat {
   --chat-out: #3b3e44;
   --chat-out-ink: var(--color-ink);
   --chat-menu-dim: rgb(0 0 0 / 0.5);
-  --chat-sender-0: #7fd39a;
+  --chat-sender-0: #e3a882;
   --chat-sender-1: #e0b56a;
-  --chat-sender-2: #ededee;
+  --chat-sender-2: #7fd39a;
   --chat-sender-3: #e3a3d3;
   --chat-sender-4: #f09a83;
   --chat-sender-5: #f39ab8;
   --chat-sender-6: #bccb6e;
   --chat-sender-7: #b9a8f0;
-  --chat-sender-bg-0: #24563a;
+  --chat-sender-bg-0: #5e3c26;
   --chat-sender-bg-1: #5e4623;
-  --chat-sender-bg-2: #3b3e44;
+  --chat-sender-bg-2: #24563a;
   --chat-sender-bg-3: #5a3452;
   --chat-sender-bg-4: #6a3427;
   --chat-sender-bg-5: #64293f;
   --chat-sender-bg-6: #48521f;
   --chat-sender-bg-7: #423767;
-  --chat-sender-ink-0: #a9e9bd;
+  --chat-sender-ink-0: #f5cfb4;
   --chat-sender-ink-1: #f5d9a3;
-  --chat-sender-ink-2: #ededee;
+  --chat-sender-ink-2: #a9e9bd;
   --chat-sender-ink-3: #f1c7e6;
   --chat-sender-ink-4: #f8c3b4;
   --chat-sender-ink-5: #f6bfd2;
