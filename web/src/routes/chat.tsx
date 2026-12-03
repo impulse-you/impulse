@@ -211,7 +211,13 @@ export function Conversation({ thread }: { thread: string }) {
   const all = useMemo(() => merge(chat.items.map((i) => (i.preview === undefined && i.cid && typedCards.current.has(i.cid) ? { ...i, preview: typedCards.current.get(i.cid)! } : i)), shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
   // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
   tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
-  const days = useMemo(() => placeAll(all), [all])
+  // At most the newest 300 messages are drawn while the person sits at the newest, so a long session stays light
+  // (Campfire keeps 300 in its page, 37signals, MIT; models/message_paginator.js). Scrolling up, or going to an
+  // older message, draws them all again, keeping the place on screen.
+  const CAP = 300
+  const capped = atBottom && all.length > CAP + 20
+  const shown = useMemo(() => (capped ? all.slice(-CAP) : all), [all, capped])
+  const days = useMemo(() => placeAll(shown), [shown])
   // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
   // the chat is closed (lib/voice-player.ts).
   useEffect(() => {
@@ -274,7 +280,7 @@ export function Conversation({ thread }: { thread: string }) {
   }, [all, chat.loaded])
   // Older pages load on reaching the top, without moving what is on screen.
   const keep = useRef<{ h: number; top: number } | undefined>(undefined)
-  const firstId = all[0]?.id
+  const firstId = shown[0]?.id
   useLayoutEffect(() => {
     const s = scroller.current
     if (s && keep.current) {
@@ -290,6 +296,8 @@ export function Conversation({ thread }: { thread: string }) {
     const s = scroller.current
     if (!s) return
     const bottom = s.scrollHeight - s.scrollTop - s.clientHeight < 80
+    // Leaving the newest with only the newest 300 drawn: the rest come back above without moving what is seen.
+    if (!bottom && capped) keep.current = { h: s.scrollHeight, top: s.scrollTop }
     setAtBottom(bottom)
     if (bottom) setNewCount(0)
     if (s.scrollTop < 300 && chat.more) {
@@ -339,6 +347,13 @@ export function Conversation({ thread }: { thread: string }) {
 
   const jump = (id: string) => {
     const el = document.getElementById(`m-${id}`)
+    // An older message not drawn while the newest 300 were: draw them all, then go to it.
+    if (!el && capped && all.some((i) => i.id === id)) {
+      const s = scroller.current
+      if (s) keep.current = { h: s.scrollHeight, top: s.scrollTop }
+      setAtBottom(false)
+      return void requestAnimationFrame(() => requestAnimationFrame(() => jump(id)))
+    }
     if (!el) return toast('That message is further back. Scroll up to load it.')
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     setFlash(id)
