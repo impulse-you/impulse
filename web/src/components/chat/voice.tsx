@@ -203,6 +203,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const elapsed = (x: NonNullable<typeof rec.current>) => (Date.now() - x.start - x.pausedMs - (x.pausedAt ? Date.now() - x.pausedAt : 0)) / 1000
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
   // The see-through switch over the mic on an iPhone (below): laid out from the finger as it lands, put back after.
+  const micSize = !small ? 44 : habits() === 'ios' ? 32 : 36
   const micSwitch = useCallback((sw: HTMLInputElement | null) => {
     if (!sw) return
     sw.setAttribute('switch', '')
@@ -528,7 +529,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-9 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-11 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]') : 'size-11 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}
@@ -543,7 +544,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             </span>
           ) : null}
           {/* The iPhone keeps the outlined mic: the owner preferred it to a solid one (2026-12-03). */}
-          {small ? <Mic className="size-5" /> : <MaterialMic className="size-6" />}
+          {small ? <Mic className={habits() === 'ios' ? 'size-[18px]' : 'size-5'} /> : <MaterialMic className="size-6" />}
         </button>
       )}
       {apple() && !disabled ? (
@@ -558,7 +559,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           tabIndex={-1}
           aria-hidden
           className="absolute right-0 m-0 touch-none select-none rounded-full opacity-[0.02]"
-          style={{ width: small ? 36 : 44, height: small ? 36 : 44, top: `calc(50% - ${small ? 18 : 22}px)`, pointerEvents: phase === 'idle' || phase === 'holding' ? 'auto' : 'none' }}
+          // The mic's own size: 32 on an iPhone (WhatsApp's), 36 on a Mac, 44 on Android.
+          style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)`, pointerEvents: phase === 'idle' || phase === 'holding' ? 'auto' : 'none' }}
           onPointerDown={micDown}
           onPointerMove={micMove}
           onPointerUp={micUp}

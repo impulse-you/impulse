@@ -204,7 +204,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-panel: var(--color-surface);
   --chat-search: var(--color-mist);
   --chat-field: #ffffff;
-  --chat-field-line: #dedad3;
+  --chat-field-line: #b2b2b2;
   --chat-line: var(--color-line);
   --chat-chip: var(--color-mist);
   --chat-chip-on: var(--color-ink);

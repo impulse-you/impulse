@@ -707,10 +707,12 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            {/* The day as WhatsApp shows it (the owner's screenshots, 2026-12-04): a small chip in the messages' own
-                colour, "Today", floating at the top while the conversation scrolls. */}
-            <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center justify-center px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
-              <span className="rounded-[8px] bg-[var(--chat-in)] px-2.5 py-[5px] text-[13px] font-medium leading-none text-[var(--chat-ink-soft)] shadow-[0_1px_1px_rgb(0_0_0/0.08)]">{dayLabel(d.at)}</span>
+            {/* The day on a hairline (Campfire's day separator), floating at the top while the conversation scrolls. Kept
+                Impulse's own: the owner did not want WhatsApp's chip here (2026-12-04). */}
+            <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center gap-3 px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
+              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
             </div>
             {d.rows.map(({ item, first, last, label }) => (
               <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
