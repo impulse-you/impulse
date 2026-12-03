@@ -301,9 +301,9 @@ html[data-theme='dark'] .chat {
   --chat-link: #53bdeb;
   --chat-link-out: #6cc8f0;
   --chat-in: #26282c;
-  /* Mine grey, not green: green would make Impulse look like WhatsApp, and it keeps its own look (the owner,
-     2026-12-04, after trying a moss tint). */
-  --chat-out: #3b3e44;
+  /* Mine with a faint tint of Impulse's moss green: grey on grey was too close to tell apart. The owner chose it of
+     five, tried grey again and came back to it (2026-12-04). Text 10.2, time 5.0, links 6.4, ticks 5.6. */
+  --chat-out: #2b3a31;
   --chat-out-ink: var(--color-ink);
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
