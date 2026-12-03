@@ -4,7 +4,7 @@
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star } from 'lucide-react'
+import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -316,6 +316,14 @@ function senderSlot(from: string): number {
 }
 
 /** A group sender's round picture: Impulse's, or their first letter, dark on a pastel of their colour as WhatsApp draws it. */
+/** The person's own picture in their voice notes: the app keeps no photo, so a figure, as WhatsApp shows without one. */
+function MyFace() {
+  return (
+    <span className="flex size-full items-end justify-center overflow-hidden rounded-full bg-[var(--chat-avatar)] text-[var(--chat-avatar-ink)]">
+      <User className="-mb-1 size-9 fill-current" strokeWidth={0} />
+    </span>
+  )
+}
 function SenderPicture({ from, name, n }: { from: string; name: string; n: number }) {
   if (from === 'impulse') return <ImpulseAvatar className="size-full" />
   return (
@@ -468,7 +476,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[min(18rem,72vw)]">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
-        {item.audio ? <VoicePlayer meta={meta} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer meta={meta} face={mine ? <MyFace /> : <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} />} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
         {item.audio ? null : metaRow}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--chat-line)] pt-1 text-[13px] leading-snug text-[var(--chat-meta)]">{item.text}</p> : null}
       </div>
@@ -559,7 +567,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   // elsewhere. Mine have none.
   const picture = !mine ? (
     <span className={cn('shrink-0', ios ? 'size-[30px] self-end' : 'size-[28px] self-start')} aria-hidden>
-      {(ios ? p.last : first) ? <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} /> : null}
+      {/* A voice note shows its sender's picture inside it, as WhatsApp's does: not beside it as well. */}
+      {(ios ? p.last : first) && item.kind !== 'voice' ? <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} /> : null}
     </span>
   ) : null
 
