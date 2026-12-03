@@ -74,6 +74,8 @@ console.log('a vertical drag opens no reply:', await p.getByRole('button', { nam
     ptr('pointerdown', x0, y0); touch('touchstart', x0, y0)
     await new Promise((res) => setTimeout(res, 650))
     const menu = !!document.querySelector('[role=dialog][aria-label="Message actions"]')
+    // The message is hidden under the menu's lifted copy; its switch must stay visible to the phone for the buzz.
+    window.__switchVisible = getComputedStyle(el.querySelector('input[data-swipe-switch]')).visibility === 'visible' && getComputedStyle(el.querySelector('[data-bubble]')).visibility === 'hidden'
     for (let i = 1; i <= 15; i++) { ptr('pointermove', x0 + i * 7, y0); touch('touchmove', x0 + i * 7, y0); await new Promise((res) => setTimeout(res, 16)) }
     ptr('pointerup', x0 + 105, y0); touch('touchend', x0 + 105, y0)
     return menu
@@ -81,6 +83,7 @@ console.log('a vertical drag opens no reply:', await p.getByRole('button', { nam
   await p.waitForTimeout(450)
   const replied = await p.getByRole('button', { name: 'Cancel reply' }).count()
   console.log('held until the menu opened, then slid right: menu', opened, '| no reply as well:', opened && replied === 0)
+  console.log('under the open menu the held message is hidden but its switch is not:', await p.evaluate(() => window.__switchVisible))
   await p.keyboard.press('Escape').catch(() => {})
   await p.mouse.click(5, 300).catch(() => {})
   await p.waitForTimeout(400)
