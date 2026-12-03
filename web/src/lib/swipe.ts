@@ -35,6 +35,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
     const start = (e: TouchEvent) => {
       if (e.touches.length !== 1) return void end(true)
       const hit = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-swipe]')
+      // Held anywhere on a message, an iPhone buzzes (lib/haptics.ts), the voice note's bar and a video included.
+      if (hit && e.touches[0]!.clientX >= EDGE) holdBuzzArm(e.touches[0]!.clientX, e.touches[0]!.clientY)
       // A slider (the voice note's bar) keeps its own drag.
       if (!hit || (e.target as HTMLElement).closest('[role=slider], input, textarea, video')) return
       // A touch that starts at the left edge is the phone's own swipe back (iOS's edge swipe), never a reply.
@@ -42,8 +44,6 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       row = hit
       x0 = e.touches[0]!.clientX
       y0 = e.touches[0]!.clientY
-      // An iPhone buzzes for a held message through its own text selection (lib/haptics.ts).
-      holdBuzzArm(x0, y0)
       locked = false
       armed = false
       moved = 0

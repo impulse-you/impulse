@@ -64,9 +64,11 @@ export function holdBuzzArm(x: number, y: number): void {
   if (!isIos() || typeof document === 'undefined') return
   holdBuzzDisarm()
   bait = document.createElement('span')
-  bait.textContent = 'mmmm'
+  // Several lines of it, well beyond the finger, so the phone finds text wherever under the finger it looks.
+  bait.textContent = 'mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm'
   bait.setAttribute('aria-hidden', 'true')
-  Object.assign(bait.style, { position: 'fixed', left: `${x - 40}px`, top: `${y - 30}px`, width: '80px', height: '60px', fontSize: '40px', lineHeight: '60px', color: 'transparent', zIndex: '2147483647', overflow: 'hidden', whiteSpace: 'nowrap' })
+  bait.setAttribute('data-hold-buzz', '')
+  Object.assign(bait.style, { position: 'fixed', left: `${x - 70}px`, top: `${y - 60}px`, width: '140px', height: '120px', fontSize: '30px', lineHeight: '30px', color: 'transparent', zIndex: '2147483647', overflow: 'hidden', wordBreak: 'break-all' })
   bait.style.setProperty('-webkit-user-select', 'text')
   bait.style.setProperty('user-select', 'text')
   document.body.append(bait)
