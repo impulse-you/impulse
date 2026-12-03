@@ -77,7 +77,7 @@ const Dated = createContext<{ sent: Date; text: string } | null>(null)
 function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
   const starred = useContext(Starred)
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-1.5 right-[1.5ch]' : '')}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-1.5 right-[var(--bx)]' : '')}>
       {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
       {status ? <Ticks status={status} /> : null}
@@ -221,7 +221,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom }: { files: ChatFil
   const { ratio } = pictureSize(files)
   return (
     // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it.
-    <div className={cn('relative -mx-[calc(1.5ch-3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(0.66rem-3px)]' : '', bottom ? '-mb-[calc(0.66rem-3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--by)_-_3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -342,13 +342,13 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
   const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
   if (p.image && shape === 'wide' && bleed)
     return (
-      <a {...open} className="-mx-[1.5ch] -mt-[0.66rem] block overflow-hidden rounded-t-[0.66em]">
+      <a {...open} className="-mx-[var(--bx)] -mt-[var(--by)] block overflow-hidden rounded-t-[0.66em]">
         <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-[var(--chat-press)] object-cover" />
-        <span className={cn('block px-[1.5ch] py-3', panel)}>{words}</span>
+        <span className={cn('block px-[var(--bx)] py-3', panel)}>{words}</span>
       </a>
     )
   return (
-    <a {...open} className={cn('-mx-[calc(1.5ch-4px)] mb-1 flex overflow-hidden rounded-[7px]', bleed ? '-mt-[calc(0.66rem-4px)]' : 'mt-0.5', p.image && shape === 'wide' ? 'flex-col' : '', panel)}>
+    <a {...open} className={cn('-mx-[calc(var(--bx)_-_4px)] mb-1 flex overflow-hidden rounded-[7px]', bleed ? '-mt-[calc(var(--by)_-_4px)]' : 'mt-0.5', p.image && shape === 'wide' ? 'flex-col' : '', panel)}>
       {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className={cn('block shrink-0 bg-[var(--chat-press)] object-cover', shape === 'wide' ? 'aspect-[1.91/1] w-full' : 'w-[6.5rem] self-stretch')} /> : null}
       <span className="block min-w-0 flex-1 px-2.5 py-2">{words}</span>
     </a>
@@ -425,7 +425,7 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
   // group member's in theirs.
   const colour = me ? 'var(--chat-tick-read)' : `var(--chat-sender-${group ? slot(r.from) : 2})`
   return (
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(1.5ch-4px)] mb-1.5 flex w-[calc(100%+3ch-8px)] overflow-hidden rounded-[7px] text-left', top ? '-mt-[calc(0.66rem-4px)]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_4px)] mb-1.5 flex w-[calc(100%_+_2*var(--bx)_-_8px)] overflow-hidden rounded-[7px] text-left', top ? '-mt-[calc(var(--by)_-_4px)]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
       <span className="w-1 shrink-0" style={{ background: colour }} />
       <span className="min-w-0 px-2.5 py-1.5">
         <span className="block text-[13px] font-semibold leading-[1.35]" style={{ color: colour }}>{names(r.from)}</span>
@@ -487,7 +487,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
   const Icon = missed ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
-    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2', habits() === 'ios' ? 'px-4' : 'px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
       {mine || !group ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
@@ -629,7 +629,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge. Never past
       // the message: a message is at most 85% of its row, less with the forward button beside it, so a width taken
       // from the screen ran its card past the edge (the owner's screenshot, 2026-12-04).
-      <div className={cn('max-w-full', !media.length && item.preview ? 'w-[20rem]' : '')} style={media.length ? { width: `calc(${pictureSize(media).width}px - 3ch + 6px)` } : undefined}>
+      <div className={cn('max-w-full', !media.length && item.preview ? 'w-[20rem]' : '')} style={media.length ? { width: `calc(${pictureSize(media).width}px - 2 * var(--bx) + 6px)` } : undefined}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
         {media.length ? <Gallery files={media} top={!name && !item.reply} bottom={!text && !docs.length && !item.preview} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
@@ -637,7 +637,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.preview ? <LinkCard p={item.preview} mine={mine} bleed={!name && !item.reply && !media.length && !docs.length} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
         {text ? (
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)] leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[22px]' : 'leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
             {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
             <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
               <RichText text={item.text} find={p.find} />
@@ -696,7 +696,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
+    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2', ios ? 'px-4' : 'px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
       first ? 'mt-3' : 'mt-1', counted.length ? 'mb-[30px]' : '')}>
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
@@ -710,7 +710,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         ) : (
           <div
             className={cn(
-              'relative rounded-[0.66em] px-[1.5ch] py-[0.66rem]',
+              // The inner spacing, which pictures, cards and quotes reach out to: WhatsApp's on an iPhone, measured on
+              // the owner's screenshots (2026-12-04), 13 across and 8 at the top; elsewhere a little roomier.
+              'relative rounded-[0.66em] px-[var(--bx)] py-[var(--by)]',
+              ios ? '[--bx:13px] [--by:8px]' : '[--bx:1.5ch] [--by:0.66rem]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
               // On a computer a one-line bubble is a few pixels taller, so the hover arrow in its top corner never
               // touches the time in its bottom corner.
