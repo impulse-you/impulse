@@ -1,9 +1,9 @@
 // "Forward to…", as WhatsApp asks: the person's chats with a tick beside each chosen one, and Send. The
 // message arrives in each as their own, marked Forwarded.
-import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
+import { GroupFace, ImpulseAvatar, MaterialSend } from '@/components/chat/wa-icons'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, SendHorizontal } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
 import { toast } from '@/components/ui/toast'
@@ -56,7 +56,7 @@ export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose
         <div className="flex items-center gap-3 px-5 pb-1 pt-3">
           <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--chat-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
           <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] disabled:opacity-40" aria-label="Forward">
-            <SendHorizontal className="size-5" />
+            <MaterialSend className="size-6 translate-x-px" />
           </button>
         </div>
       ) : null}

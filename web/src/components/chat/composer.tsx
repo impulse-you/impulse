@@ -17,8 +17,9 @@ import { keyboardRoom, keyboardSwap } from '@/lib/frame'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { ArrowUp, Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
+import { MaterialSend } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 
 const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
@@ -362,7 +363,7 @@ export function Composer(p: {
           <div className={cn('relative flex', recording ? 'flex-1' : '')}>
             {text.trim() && !recording ? (
               <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-11' : 'size-9')} aria-label="Send">
-                <ArrowUp className={big ? 'size-5' : 'size-[18px]'} strokeWidth={2.25} />
+                <MaterialSend className={cn('translate-x-px', big ? 'size-6' : 'size-5')} />
               </button>
             ) : (
               <Recorder onDone={p.onVoice} onState={setRecording} small={!big} />

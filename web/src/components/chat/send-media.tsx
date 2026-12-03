@@ -1,8 +1,9 @@
 // The screen between choosing photos, videos or documents and sending them, as WhatsApp shows it: the item
 // full screen on black, a swipe sideways for the next one, a strip of all of them with add and remove, a
 // caption, and the round green Send. A file too big to send is said so here, before anything is uploaded.
+import { MaterialSend } from '@/components/chat/wa-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Plus, SendHorizontal, Trash2, X } from 'lucide-react'
+import { FileText, Plus, Trash2, X } from 'lucide-react'
 import { fileType, size } from '@/lib/chat'
 import { gesture } from '@/lib/gesture'
 import { hapticTap } from '@/lib/haptics'
@@ -115,7 +116,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
           <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Add a caption…" aria-label="Caption" enterKeyHint="send" className="h-12 w-full bg-transparent text-[16px] text-white outline-none placeholder:text-white/50" onKeyDown={(e) => e.key === 'Enter' && send()} />
         </div>
         <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white text-neutral-950 disabled:opacity-40" aria-label={`Send to ${to}`}>
-          <SendHorizontal className="size-5" />
+          <MaterialSend className="size-6 translate-x-px" />
         </button>
       </div>
       <div className="pb-1 text-center text-[12px] text-white/45">{to}</div>
