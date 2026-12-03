@@ -46,11 +46,11 @@
 <div class="box" id="h2"><b>6f. Hold, do not lift</b><span class="count">The same, but the drag carries on with an invisible picture. The box darkens when the drag starts. Starts caught: <span>0</span></span></div>
 
 
-<div class="box" style="padding-bottom:10px"><b>8. A chat: scroll it, tap a message, swipe one right, hold one</b><span class="count">Taps <span id="t8">0</span> · swipes armed <span id="s8">0</span> · holds caught <span id="h8">0</span></span>
+<div class="box" style="padding-bottom:10px"><b>8. A chat: scroll it, tap a message, rest your finger on one for a moment then swipe it right, hold one</b><span class="count">Taps <span id="t8">0</span> · swipes armed <span id="s8">0</span> · holds caught <span id="h8">0</span></span>
   <div id="list" style="margin-top:10px; height:300px; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#f6f6f5; border-radius:12px; padding:6px 8px"></div>
 </div>
 
-<div class="box" style="text-align:center"><b>9. A mic: tap it, hold it, hold and slide left (cancel), hold and slide up (lock)</b><span class="count">Taps <span id="t9">0</span> · <span id="w9">nothing yet</span></span>
+<div class="box" style="text-align:center"><b>9. A mic: tap it, hold it, hold a moment then slide left (cancel), hold a moment then slide up (lock)</b><span class="count">Taps <span id="t9">0</span> · <span id="w9">nothing yet</span></span>
   <div style="position:relative; height:220px"><button id="mic" type="button" style="position:absolute; right:24px; bottom:16px; width:56px; height:56px; border-radius:50%; border:0; background:#16171a; color:#fff; font:600 14px system-ui">Mic</button></div>
 </div>
 <div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
@@ -216,7 +216,7 @@
       bub.style.cssText = 'display:inline-block; max-width:80%; padding:9px 12px; background:#fff; border-radius:12px; will-change:transform'
       bub.addEventListener('click', () => { n('t8'); bub.style.background = '#dfe9ff'; setTimeout(() => (bub.style.background = '#fff'), 250) })
       const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
-      sw.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0'
+      sw.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0.02'
       row.append(bub, sw); list.append(row)
       let x0 = 0, y0 = 0, moved = false, bait, armed = false
       const unbait = () => { if (bait) { bait.remove(); bait = undefined } }
@@ -266,7 +266,7 @@
     const angle = Math.atan2(on.y, on.x) * 180 / Math.PI
     const W = 2 * D + 40, H = 120
     const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
-    const rest = 'position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; border-radius:50%'
+    const rest = 'position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0.02; border-radius:50%'
     sw.style.cssText = rest
     mic.append(sw)
     let x0 = 0, y0 = 0, moved = false, held, done = ''
@@ -274,7 +274,7 @@
       const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; moved = false; done = ''
       sw.checked = false
       const cx = x0 + D * on.x + 20 * on.x, cy = y0 + D * on.y + 20 * on.y
-      sw.style.cssText = 'position:fixed; margin:0; opacity:0; left:' + (cx - W / 2) + 'px; top:' + (cy - H / 2) + 'px; width:' + W + 'px; height:' + H + 'px; transform:rotate(' + angle + 'deg); z-index:2147483647'
+      sw.style.cssText = 'position:fixed; margin:0; opacity:0.02; left:' + (cx - W / 2) + 'px; top:' + (cy - H / 2) + 'px; width:' + W + 'px; height:' + H + 'px; transform:rotate(' + angle + 'deg); z-index:2147483647'
       held = setTimeout(() => (say.textContent = 'holding (recording)'), 250)
     }, { passive: true })
     sw.addEventListener('touchmove', (e) => {
