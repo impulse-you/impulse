@@ -44,37 +44,10 @@ export function tick(ms = 12): void {
 }
 
 /**
- * A press held still has just opened something (a menu): tick now on Android, and on an iPhone when the finger
- * lifts, through a see-through switch put right under it for that lift. The lift's tap lands on it and nothing
- * else; it is taken away afterwards.
+ * A press held still has just opened something (a menu): a tick on Android. An iPhone gives none here: tried on
+ * the owner's iPhone (2026-12-03), the lift after a hold is not a tap, so a switch put under the finger is never
+ * toggled.
  */
-export function tickAtLift(x: number, y: number, ms = 12): void {
+export function tickAtLift(_x: number, _y: number, ms = 12): void {
   tick(ms)
-  if (!isIos() || typeof document === 'undefined') return
-  const label = document.createElement('label')
-  label.setAttribute('data-haptic-lift', '')
-  label.setAttribute('aria-hidden', 'true')
-  Object.assign(label.style, { position: 'fixed', left: `${x - 40}px`, top: `${y - 40}px`, width: '80px', height: '80px', zIndex: '2147483647', touchAction: 'none', background: 'transparent' })
-  // Nothing under the held finger may be selected: iOS's own selection would buzz and take the lift's tap.
-  label.style.setProperty('-webkit-user-select', 'none')
-  label.style.setProperty('user-select', 'none')
-  label.style.setProperty('-webkit-touch-callout', 'none')
-  label.style.setProperty('-webkit-tap-highlight-color', 'transparent')
-  const sw = document.createElement('input')
-  sw.type = 'checkbox'
-  sw.setAttribute('switch', '')
-  sw.tabIndex = -1
-  Object.assign(sw.style, { position: 'absolute', width: '1px', height: '1px', margin: '0', visibility: 'hidden' })
-  sw.addEventListener('click', (e) => e.stopPropagation())
-  label.append(sw)
-  let gone = false
-  const remove = () => {
-    if (gone) return
-    gone = true
-    label.remove()
-  }
-  // The lift's tap toggles the switch (the tick), and goes no further.
-  label.addEventListener('click', (e) => (e.stopPropagation(), window.setTimeout(remove, 0)))
-  document.body.append(label)
-  window.setTimeout(remove, 1500)
 }
