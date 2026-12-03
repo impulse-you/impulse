@@ -33,6 +33,12 @@
 
 <div class="box" id="f"><b>6. Press and hold here, do not lift yet</b><span class="count">After half a second, invisible text is put under your finger for the iPhone to select (its own buzz), then the selection is cleared. Buzzes caught: <span>0</span></span></div>
 
+<div class="box" id="f1"><b>6a. Hold, do not lift</b><span class="count">As 6, and the whole page is made unselectable the moment it buzzes. Buzzes caught: <span>0</span></span></div>
+
+<div class="box" id="f2"><b>6b. Hold, do not lift</b><span class="count">The invisible text is picked as a whole (select all), then cleared. Buzzes caught: <span>0</span></span></div>
+
+<div class="box" id="f3"><b>6c. Hold, do not lift</b><span class="count">The invisible text is a single tiny dot, then cleared and the page made unselectable. Buzzes caught: <span>0</span></span></div>
+
 <div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
 
 <script>
@@ -103,6 +109,34 @@
     const s = getSelection()
     if (bait && s && s.rangeCount && bait.contains(s.anchorNode)) { s.removeAllRanges(); bump('f'); clear() }
   })
+  // Variants of 6 that try to keep the iPhone's magnifier away.
+  const variant = (id, o) => {
+    const box = document.getElementById(id)
+    let timer, bait
+    const clear = () => { clearTimeout(timer); if (bait) { bait.remove(); bait = undefined } box.style.background = '' }
+    box.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]
+      document.documentElement.style.webkitUserSelect = ''
+      timer = setTimeout(() => {
+        box.style.background = '#c9cbcf'
+        bait = document.createElement('span')
+        bait.textContent = o.text
+        Object.assign(bait.style, { position: 'fixed', left: t.clientX - o.w / 2 + 'px', top: t.clientY - o.h / 2 + 'px', width: o.w + 'px', height: o.h + 'px', fontSize: o.size + 'px', lineHeight: o.h + 'px', color: 'transparent', zIndex: '2147483647', webkitUserSelect: o.all ? 'all' : 'text', userSelect: o.all ? 'all' : 'text', overflow: 'hidden', whiteSpace: 'nowrap' })
+        document.body.append(bait)
+        setTimeout(clear, 1500)
+      }, 450)
+    }, { passive: true })
+    box.addEventListener('touchmove', () => clearTimeout(timer), { passive: true })
+    document.addEventListener('selectionchange', () => {
+      const s = getSelection()
+      if (!bait || !s || !s.rangeCount || !bait.contains(s.anchorNode)) return
+      if (o.lock) document.documentElement.style.webkitUserSelect = 'none'
+      s.removeAllRanges(); bump(id); clear()
+    })
+  }
+  variant('f1', { text: 'mmmm', w: 80, h: 60, size: 40, lock: true })
+  variant('f2', { text: 'mmmm', w: 80, h: 60, size: 40, all: true, lock: true })
+  variant('f3', { text: '.', w: 44, h: 44, size: 2, lock: true })
   swipe('c', false)
   swipe('d', true)
 </script>
