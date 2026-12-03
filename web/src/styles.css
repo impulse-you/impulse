@@ -301,7 +301,9 @@ html[data-theme='dark'] .chat {
   --chat-link: #53bdeb;
   --chat-link-out: #6cc8f0;
   --chat-in: #26282c;
-  --chat-out: #3b3e44;
+  /* Mine with a faint tint of Impulse's moss green, as WhatsApp sets the person's own apart in green: grey on grey was
+     too close to tell apart (the owner chose this of five, 2026-12-04). Text 10.2, time 5.0, links 6.4, ticks 5.6. */
+  --chat-out: #2b3a31;
   --chat-out-ink: var(--color-ink);
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
