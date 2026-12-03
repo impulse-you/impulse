@@ -239,7 +239,8 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-card-meta-out: var(--chat-meta-out);
   /* The read tick keeps WhatsApp's blue: people read it without thinking. */
   --chat-tick: #5a6456;
-  --chat-tick-read: #53bdeb;
+  /* WhatsApp's read blue, sampled from the owner's iPhone: deeper in light, its own lighter blue in dark (below). */
+  --chat-tick-read: #3579f3;
   --chat-blue: #53bdeb;
   /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
   --chat-mic: var(--color-ink);
@@ -311,6 +312,7 @@ html[data-theme='dark'] .chat {
   --chat-meta: #a7a8a8;
   --chat-meta-out: #a1b8af;
   --chat-tick: #a1b8af;
+  --chat-tick-read: #53bdeb;
   --chat-card-panel-out: #103d2c;
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;

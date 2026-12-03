@@ -4,7 +4,7 @@
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User } from 'lucide-react'
+import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User, Video } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -216,10 +216,17 @@ function Gallery({ files, onOpen, meta, sending, top, bottom }: { files: ChatFil
             <>
               {/* Its first frame as a picture; a video sent before that was kept is drawn by the phone itself. */}
               {f.poster ? <img src={f.poster} alt="" {...drawn(f.poster)} draggable={false} className="relative size-full object-cover" /> : <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />}
-              <span className="absolute inset-0 m-auto flex size-12 items-center justify-center rounded-full bg-black/45 text-white">
-                <Play className="size-6 fill-current" aria-hidden />
+              {/* WhatsApp's (the owner's screenshot, 2026-12-04): a large light circle with a dark triangle, and at the
+                  foot a camera and the length in white over a soft shade. */}
+              <span className="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-white/90 text-[#3b3b3b] shadow-[0_1px_6px_rgb(0_0_0/0.25)]">
+                <Play className="size-7 translate-x-0.5 fill-current" strokeWidth={0} aria-hidden />
               </span>
-              {f.seconds ? <span className="absolute bottom-1.5 left-2 rounded bg-black/40 px-1 text-[11px] text-white">{Math.floor(f.seconds / 60)}:{String(f.seconds % 60).padStart(2, '0')}</span> : null}
+              {f.seconds ? (
+                <span className="absolute inset-x-0 bottom-0 flex items-end bg-gradient-to-t from-black/45 to-transparent px-2 pb-1.5 pt-6 text-[12.5px] font-medium text-white">
+                  <Video className="mr-1 size-4 fill-current" strokeWidth={0} aria-hidden />
+                  {Math.floor(f.seconds / 60)}:{String(f.seconds % 60).padStart(2, '0')}
+                </span>
+              ) : null}
             </>
           ) : (
             <img src={f.url} alt={f.name ?? 'Photo'} {...drawn(f.url)} draggable={false} className="relative size-full object-cover" />
@@ -448,7 +455,7 @@ export interface BubbleProps {
 }
 
 /** A call with Impulse, or a line about the conversation: centred, as WhatsApp shows them. */
-function CallRow({ item, onOpen, first }: { item: ChatItem; onOpen?: (i: ChatItem) => void; first?: boolean }) {
+function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: ChatItem) => void; first?: boolean; group?: boolean }) {
   const c = item.call!
   const l = callLabel(c)
   const mine = c.theyCalled
@@ -459,8 +466,8 @@ function CallRow({ item, onOpen, first }: { item: ChatItem; onOpen?: (i: ChatIte
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
     <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
-      {/* Lined up with the messages around it: the room their picture takes. */}
-      {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
+      {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
+      {mine || !group ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[0.66em] p-1 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
@@ -485,7 +492,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const ios = habits() === 'ios'
   const slotOf = p.slot ?? senderSlot
   const [open, setOpen] = useState(false)
-  if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} first={first} />
+  if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} first={first} group={p.group} />
   if (item.kind === 'note')
     return (
       // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
