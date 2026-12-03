@@ -76,18 +76,31 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
       if (!sw) return
       if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+      // The swipe arms: far enough, and the phone following the switch by now (from 200 ms after the finger lands).
+      // Told to the swipe (lib/swipe.ts): on an iPhone the buzz and the reply are one and the same moment.
+      if (!on && axis === 'x' && dx >= ARM && performance.now() - t0 >= FOLLOWED) {
+        on = true
+        sw.dataset.swipeOn = '1'
+      }
       if (axis === 'y') {
         s.scrollTop = top0 - dy
         trail.push([t.clientY, performance.now()])
         if (trail.length > 5) trail.shift()
-      } else if (axis === 'x' && !on && dx >= ARM && performance.now() - t0 >= FOLLOWED) {
-        // On (the buzz, from WebKit as it handles this same move): moved far back so a wavering finger cannot turn
-        // it off and on again. Not before WebKit follows the switch: moved away then, it would never turn on.
-        on = true
-        // Told to the swipe (lib/swipe.ts): on an iPhone a reply is armed only by a swipe that buzzed.
-        sw.dataset.swipeOn = '1'
-        sw.style.left = `${left - 2000}px`
       }
+    }
+    /*
+     * The switch goes with the finger. Until the swipe arms, the finger stays short of the switch's middle, so the
+     * phone cannot turn it on (and buzz) by itself, early or on a scroll that drifts sideways. As it arms the
+     * switch is set so the finger is past its middle: WebKit, handling this same move after every listener, turns
+     * it on, with the buzz. From then on the finger stays past the middle, so there is no second buzz. This runs
+     * on the document, after the swipe (lib/swipe.ts) has slid the message, the switch inside it, along: the
+     * switch is placed from where the message now is.
+     */
+    const place = (e: TouchEvent) => {
+      const t = e.touches[0]
+      const b = (sw?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+      if (!sw || !t || !b) return
+      sw.style.left = `${t.clientX - (on ? WIDE / 2 + 40 : WIDE / 2 - ARM) - b.left}px`
     }
     /*
      * The lift. WebKit passes a tap on only when what is under the finger is the same at the lift as when it
@@ -189,6 +202,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     s.addEventListener('touchstart', stop, { passive: true, capture: true })
     s.addEventListener('touchstart', start, { passive: true })
     s.addEventListener('touchmove', move, { passive: true })
+    document.addEventListener('touchmove', place, { passive: true })
     s.addEventListener('touchend', end)
     s.addEventListener('touchcancel', end)
     return () => {
@@ -199,6 +213,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       s.removeEventListener('touchstart', stop, { capture: true })
       s.removeEventListener('touchstart', start)
       s.removeEventListener('touchmove', move)
+      document.removeEventListener('touchmove', place)
       s.removeEventListener('touchend', end)
       s.removeEventListener('touchcancel', end)
     }

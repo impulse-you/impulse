@@ -79,10 +79,16 @@ const r = await p.evaluate(async () => {
   touch('touchstart', x0 - 40, y0)
   let uncancelled = true
   for (let i = 1; i <= 6; i++) { uncancelled = touch('touchmove', x0 - 40 + i * 14, y0) && uncancelled; await new Promise((res) => setTimeout(res, 16)) }
-  const earlyLeft = parseFloat(el.style.left)
+  // Where the finger sits on the switch, as a share of its width: short of the middle until the swipe arms.
+  const sits = (x) => { const r = el.getBoundingClientRect(); return (x - r.left) / r.width }
+  const earlySits = sits(x0 - 40 + 84)
   await new Promise((res) => setTimeout(res, 250))
   touch('touchmove', x0 - 40 + 90, y0)
-  const lateLeft = parseFloat(el.style.left)
+  const lateSits = sits(x0 - 40 + 90)
+  // Drifting back after it armed: still past the middle (no second buzz), and still armed.
+  touch('touchmove', x0 - 40 + 30, y0)
+  const backSits = sits(x0 - 40 + 30)
+  const stillOn = el.dataset.swipeOn === '1'
   touch('touchend', x0 + 50, y0)
   await new Promise((res) => setTimeout(res, 600))
   // Held until the menu opened: the switch is moved under the still finger to past its middle, so the finger's next
@@ -95,7 +101,7 @@ const r = await p.evaluate(async () => {
   touch('touchend', x0, y0)
   const heldStays = past && fingerBefore && !el.disabled
   await new Promise((res) => setTimeout(res, 600))
-  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, playOk, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, playOk, early: earlySits < 0.4, late: lateSits > 0.6 && backSits > 0.6 && stillOn, heldStays, uncancelled }
 })
 console.log('a switch fits every message, with a voice note\'s play button and bar above it:', r.fits && r.voiceFree && r.textHas)
 console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
@@ -103,7 +109,7 @@ console.log(`a drag down 80 px from a message scrolls the conversation ${r.follo
 console.log('a tap is passed on to what is under the finger, and the switch is made anew:', r.aside && r.back)
 console.log('a tap on a link in a message reaches the link:', r.linkClicked)
 console.log('a tap on a voice note\'s play icon presses play once:', r.playOk)
-console.log('a swipe: the switch stays in reach until WebKit follows it, then goes out of reach:', r.early && r.late)
+console.log('a swipe: the finger stays short of the switch\'s middle until it arms, and past it from then on:', r.early && r.late)
 console.log('a swipe on the switch never stops its moves (the switch sees them, and buzzes):', r.uncancelled)
 console.log('a hold that opened the menu: the switch is moved past its middle under the finger (the buzz):', r.heldStays)
 await b.close()

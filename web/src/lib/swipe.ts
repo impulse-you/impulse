@@ -85,8 +85,9 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       }
       // On an iPhone's switch the reply is armed by the same thing as the buzz (lib/switch-scroll.ts): far enough,
       // and the phone following the switch. A quick flick that the phone would not buzz for does not reply either.
+      // Once it has buzzed the reply stays armed to the lift, wherever the finger drifts back to.
       const sw = e.target as HTMLElement | null
-      const now = moved >= ARM && (!sw?.matches?.('input[data-swipe-switch]') || sw.dataset.swipeOn === '1')
+      const now = sw?.matches?.('input[data-swipe-switch]') ? sw.dataset.swipeOn === '1' : moved >= ARM
       if (now && !armed) {
         // Android ticks as the reply arms, as WhatsApp does. An iPhone ticks only for a real tap on a switch, and a
         // swipe is no tap: tried on the owner's iPhone (2026-12-03), a switch flipped from code never ticks.
