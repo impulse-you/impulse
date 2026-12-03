@@ -26,7 +26,7 @@ const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 
 
 export interface ReplyTo { id: string; text: string; from: string }
 
-const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+const isIos = () => habits() === 'ios'
 let stepField: HTMLInputElement | undefined
 /** A field nobody sees, there only to be stepped onto and off again (16 px, so the phone does not zoom). */
 function capitalStep(): HTMLInputElement {

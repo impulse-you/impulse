@@ -1,6 +1,7 @@
 // The call screen, as WhatsApp's: full screen, Impulse's picture, "Calling…" then the time, and the round
 // buttons at the bottom (speaker where the browser can choose, mute, and the red End). The sound goes through
 // Impulse's own audio relay to the same voice every call uses.
+import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
@@ -12,7 +13,8 @@ import { cn } from '@/lib/utils'
 
 type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
 
-const ios = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+/** An iPhone's own habits for a call: the screen lock notice and staying awake (lib/habits.ts). */
+const ios = () => habits() === 'ios'
 
 export function CallSheet({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>('asking')

@@ -7,7 +7,9 @@
 // https://github.com/tijnjh/ios-haptics). `tick` toggles the same kind of switch from code for moments with
 // no tap of their own (mid-swipe); iOS honours that only on some versions, and does nothing on the rest.
 
-const isIos = () => typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+import { habits } from './habits.ts'
+
+const isIos = () => typeof navigator !== 'undefined' && habits() === 'ios'
 
 /** Makes a real tap on `el` tick on an iPhone. Safe to call again on the same element, and anywhere else. */
 export function hapticTap(el: HTMLElement | null | undefined): void {
