@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 
 interface Row { id: string; name: string; isGroup: boolean; picture?: string }
 
-export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: () => void; onSent?: () => void }) {
+export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose: () => void; onSent?: () => void }) {
   const q = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Row[] }>('/chats') })
   const [to, setTo] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -20,8 +20,9 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
     if (!to.length || busy) return
     setBusy(true)
     try {
-      await api('/chat/forward', { id, to })
-      toast(to.length === 1 ? 'Forwarded' : `Forwarded to ${to.length} chats`)
+      // Several messages go one after another, in the order they were written.
+      for (const id of ids) await api('/chat/forward', { id, to })
+      toast(ids.length > 1 ? `${ids.length} messages forwarded` : to.length === 1 ? 'Forwarded' : `Forwarded to ${to.length} chats`)
       onSent?.()
       onClose()
     } catch (e) {

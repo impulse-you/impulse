@@ -8,7 +8,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ArrowLeft, ChevronDown, ChevronLeft, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, memberSlots, type Status } from '@/components/chat/bubble'
@@ -136,19 +136,27 @@ export function Conversation({ thread }: { thread: string }) {
   const [calling, setCalling] = useState(false)
   const [dropping, setDropping] = useState(false)
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
-  const [forwarding, setForwarding] = useState<string>()
-  const [deleting, setDeleting] = useState<string>()
+  const [forwarding, setForwarding] = useState<string[]>()
+  const [deleting, setDeleting] = useState<string[]>()
+  // Several messages picked at once (WhatsApp's Select): their ids, in the order they were written.
+  const [selecting, setSelecting] = useState<string[]>()
+  const toggle = (id: string) => setSelecting((s) => {
+    if (!s) return s
+    const next = s.includes(id) ? s.filter((x) => x !== id) : [...s, id]
+    return next.length ? next : undefined
+  })
   const star = (id: string, on: boolean) => {
     chat.patch(id, { starred: on })
     void api('/chat/star', { id, on })
       .then(() => qc.invalidateQueries({ queryKey: ['starred'] }))
       .catch(() => (chat.patch(id, { starred: !on }), toast('That did not save. Try again.', 'bad')))
   }
-  const deleteNow = (id: string) => {
+  const deleteNow = (ids: string[]) => {
     setDeleting(undefined)
     setViewer(undefined)
-    void api('/chat/delete', { ids: [id] })
-      .then(() => (chat.remove([id]), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
+    setSelecting(undefined)
+    void api('/chat/delete', { ids })
+      .then(() => (chat.remove(ids), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
       .catch(() => toast('That did not delete. Try again.', 'bad'))
   }
   // The phone's Back closes whatever is open over the chat before it leaves the chat.
@@ -156,6 +164,7 @@ export function Conversation({ thread }: { thread: string }) {
   useBackClose(!!viewer, () => setViewer(undefined))
   useBackClose(!!picked, () => setPicked(undefined))
   useBackClose(!!panel, () => setPanel(undefined))
+  useBackClose(!!selecting, () => setSelecting(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
   // Back closes the search before leaving the chat (issue #242: it used to leave it).
@@ -506,15 +515,16 @@ export function Conversation({ thread }: { thread: string }) {
     if (!desk) return
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !panel && !action && !viewer) {
-        if (reply) (e.preventDefault(), setReply(undefined))
+        if (selecting) (e.preventDefault(), setSelecting(undefined))
+        else if (reply) (e.preventDefault(), setReply(undefined))
         else if (find !== undefined) (e.preventDefault(), setFind(undefined), setFindAt(0))
         return
       }
-      if (!panel && !action && !viewer && startsTyping(e)) composer.current?.focus()
+      if (!panel && !action && !viewer && !selecting && startsTyping(e)) composer.current?.focus()
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [desk, reply, find, panel, action, viewer])
+  }, [desk, reply, find, panel, action, viewer, selecting])
 
   return (
     <DockPanels.Provider value>
@@ -672,7 +682,21 @@ export function Conversation({ thread }: { thread: string }) {
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                   </div>
                 ) : null}
-                <div {...gestures(item)} className="chat-row touch-pan-y select-none sm:select-text">
+                <div
+                  {...(selecting ? {} : gestures(item))}
+                  // While selecting, a tap anywhere on a message picks it or puts it back (WhatsApp's Select).
+                  onClickCapture={selecting && actable(item) ? (e) => (e.preventDefault(), e.stopPropagation(), toggle(item.id)) : undefined}
+                  role={selecting && actable(item) ? 'checkbox' : undefined}
+                  aria-checked={selecting && actable(item) ? selecting.includes(item.id) : undefined}
+                  aria-label={selecting && actable(item) ? `${names(item.from)}: ${item.text || item.kind}` : undefined}
+                  className={cn('chat-row touch-pan-y select-none sm:select-text', selecting ? 'flex cursor-pointer items-center' : '', selecting?.includes(item.id) ? 'bg-[var(--chat-selected)]' : '')}
+                >
+                  {selecting && actable(item) ? (
+                    <span className={cn('ml-3 flex size-[22px] shrink-0 items-center justify-center rounded-full border-2', selecting.includes(item.id) ? 'border-[var(--chat-ink)] bg-[var(--chat-ink)] text-[var(--chat-bg)]' : 'border-[var(--color-field)]')} aria-hidden>
+                      {selecting.includes(item.id) ? <Check className="size-3.5" strokeWidth={3} /> : null}
+                    </span>
+                  ) : null}
+                  <div className="min-w-0 flex-1">
                   <Bubble
                     item={item}
                     first={first}
@@ -688,14 +712,15 @@ export function Conversation({ thread }: { thread: string }) {
                     onOpenMedia={openMedia}
                     onJump={jump}
                     onReact={(i, e) => void chat.react(i.id, e)}
-                    onMenu={(el, anchor, mode) => setAction({ item, el, anchor, mode })}
+                    onMenu={selecting ? undefined : (el, anchor, mode) => setAction({ item, el, anchor, mode })}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
                     progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
                     onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
                     onOpenLocation={setPlaceOf}
-                    onShare={canShare ? shareItem : undefined}
+                    onShare={canShare && !selecting ? shareItem : undefined}
                   />
+                  </div>
                 </div>
               </div>
             ))}
@@ -733,7 +758,37 @@ export function Conversation({ thread }: { thread: string }) {
         </button>
       ) : null}
 
-      <Composer
+      {selecting ? (
+        // WhatsApp's bar for picked messages, in place of the field: how many, then Star, Copy, Forward and Delete.
+        <div role="toolbar" aria-label={`${selecting.length} selected`} className="z-10 flex items-center gap-1 border-t border-[var(--chat-line)] bg-[var(--chat-bg)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
+          <button type="button" onClick={() => setSelecting(undefined)} className="chat-hover-ring flex size-11 items-center justify-center rounded-full" aria-label="Cancel selection">
+            <X className="size-5" />
+          </button>
+          <span className="flex-1 text-[15px] font-medium" aria-live="polite">{selecting.length} selected</span>
+          {(() => {
+            const picked = all.filter((i) => selecting.includes(i.id))
+            const allStarred = picked.every((i) => i.starred)
+            const btn = 'chat-hover-ring flex size-11 items-center justify-center rounded-full text-[var(--chat-ink)]'
+            return (
+              <>
+                <button type="button" onClick={() => (picked.forEach((i) => star(i.id, !allStarred)), setSelecting(undefined))} className={btn} aria-label={allStarred ? 'Unstar' : 'Star'}>
+                  {allStarred ? <StarOff className="size-5" /> : <Star className="size-5" />}
+                </button>
+                <button type="button" onClick={() => void navigator.clipboard?.writeText(picked.map((i) => i.text).filter(Boolean).join('\n\n')).then(() => (toast(picked.length > 1 ? `${picked.length} messages copied` : 'Copied'), setSelecting(undefined)))} className={btn} aria-label="Copy">
+                  <Copy className="size-5" />
+                </button>
+                <button type="button" onClick={() => setForwarding(selecting)} className={btn} aria-label="Forward">
+                  <Forward className="size-5" />
+                </button>
+                <button type="button" onClick={() => setDeleting(selecting)} className={cn(btn, 'text-[var(--color-danger)]')} aria-label="Delete">
+                  <Trash2 className="size-5" />
+                </button>
+              </>
+            )
+          })()}
+        </div>
+      ) : (
+        <Composer
         reply={reply}
         names={names}
         draftKey={`impulse:draft:${thread}`}
@@ -746,6 +801,7 @@ export function Conversation({ thread }: { thread: string }) {
         keyboard={keyboard}
         handle={composer}
       />
+      )}
 
       {action ? (
         <MessageMenu
@@ -755,9 +811,10 @@ export function Conversation({ thread }: { thread: string }) {
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
           onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
           onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
-          onForward={() => (setForwarding(action.item.id), setAction(undefined))}
+          onForward={() => (setForwarding([action.item.id]), setAction(undefined))}
+          onSelect={() => (setSelecting([action.item.id]), setAction(undefined))}
           onStar={(on) => (star(action.item.id, on), setAction(undefined))}
-          onDelete={() => (setDeleting(action.item.id), setAction(undefined))}
+          onDelete={() => (setDeleting([action.item.id]), setAction(undefined))}
         />
       ) : null}
       {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}
@@ -767,14 +824,14 @@ export function Conversation({ thread }: { thread: string }) {
           start={viewer.start}
           names={names}
           onClose={() => setViewer(undefined)}
-          onForward={(s) => s.id && setForwarding(s.id)}
+          onForward={(s) => s.id && setForwarding([s.id])}
           onStar={(s, on) => s.id && (star(s.id, on), setViewer((v) => v && { ...v, all: v.all.map((x) => (x.id === s.id ? { ...x, starred: on } : x)) }))}
-          onDelete={(s) => s.id && setDeleting(s.id)}
+          onDelete={(s) => s.id && setDeleting([s.id])}
         />
       ) : null}
-      {forwarding ? <ForwardPicker id={forwarding} onClose={() => setForwarding(undefined)} onSent={() => void chat.refresh()} /> : null}
+      {forwarding ? <ForwardPicker ids={forwarding} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
       {deleting ? (
-        <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
+        <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
           <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
           <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]">
             Delete for me

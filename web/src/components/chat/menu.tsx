@@ -4,7 +4,7 @@
 // upward near the bottom of the screen and closes on Esc or a click outside (Campfire's popup_controller.js).
 // Drawn in Impulse's look either way (issue #242).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CircleEllipsis, Copy, Download, Forward, Info, Plus, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react'
+import { CheckSquare, CircleEllipsis, Copy, Download, Forward, Info, Plus, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react'
 import { habits } from '@/lib/habits'
 import type { ChatItem } from '@/lib/chat'
 import { hapticTap } from '@/lib/haptics'
@@ -33,7 +33,7 @@ export interface MenuTarget {
   anchor?: DOMRect
 }
 
-export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar, onDelete, onInfo, onClose }: { target: MenuTarget; mine: boolean; onReact: (emoji: string) => void; onReply: () => void; onForward: () => void; onStar: (on: boolean) => void; onDelete: () => void; onInfo: () => void; onClose: () => void }) {
+export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar, onDelete, onInfo, onSelect, onClose }: { target: MenuTarget; mine: boolean; onReact: (emoji: string) => void; onReply: () => void; onForward: () => void; onStar: (on: boolean) => void; onDelete: () => void; onInfo: () => void; onSelect: () => void; onClose: () => void }) {
   const { item, el } = target
   const holder = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -54,7 +54,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     if (ios) {
       // As WhatsApp: reactions above, the menu below, the message enlarged and moved only as far as they need.
       const rows = 3 + (item.text ? 1 : 0) + (mine ? 1 : 0) + 1
-      const menuH = extra ? IOS.padTop + IOS.row * 3 + IOS.padBottom : IOS.padTop + rows * IOS.row + IOS.rule + IOS.row + IOS.padBottom
+      const menuH = extra ? IOS.padTop + IOS.row * 4 + IOS.padBottom : IOS.padTop + rows * IOS.row + IOS.rule + IOS.row + IOS.padBottom
       const top0 = (window.visualViewport?.offsetTop ?? 0) + IOS.above + IOS.barH + IOS.barGap
       const room = vh - top0 - IOS.menuGap - menuH - IOS.below
       const scale = r.height * IOS.grow > room ? Math.max(0.35, room / r.height) : IOS.grow
@@ -115,7 +115,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   }
   const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]'
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
-  if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onClose={onClose} />
+  if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onSelect={onSelect} onClose={onClose} />
   if (ios) {
     const edge = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
     const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[16px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
@@ -170,6 +170,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                       <span className={icon}><Share2 strokeWidth={1.6} aria-hidden /></span> Share
                     </button>
                   ) : null}
+                  <button type="button" className={line} onClick={onSelect}>
+                    <span className={icon}><CheckSquare strokeWidth={1.6} aria-hidden /></span> Select
+                  </button>
                   <button type="button" className={line} onClick={() => setExtra(false)}>
                     <span className={icon}><CircleEllipsis strokeWidth={1.6} aria-hidden /></span> Back
                   </button>
@@ -276,6 +279,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 Info <Info className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
+            <button type="button" className={row} onClick={onSelect}>
+              Select <CheckSquare className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
+            </button>
             <button type="button" className={cn(row, 'text-[var(--chat-menu-red)]')} onClick={onDelete}>
               Delete <Trash2 className="size-5" aria-hidden />
             </button>
@@ -289,6 +295,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           {file ? <div className="h-[49px]" /> : null}
           {typeof navigator.share === 'function' ? <div className="h-[49px]" /> : null}
           {mine ? <div className="h-[49px]" /> : null}
+          <div className="h-[49px]" />
         </div>
       )}
     </div>
@@ -314,6 +321,7 @@ function DeskCard(p: {
   onStar: (on: boolean) => void
   onDelete: () => void
   onInfo: () => void
+  onSelect: () => void
   onClose: () => void
 }) {
   const { target, mine } = p
@@ -364,6 +372,7 @@ function DeskCard(p: {
             <button type="button" className={row} onClick={() => p.onStar(!target.item.starred)}>{target.item.starred ? <StarOff className={icon} aria-hidden /> : <Star className={icon} aria-hidden />} {target.item.starred ? 'Unstar' : 'Star'}</button>
             {p.file ? <a className={row} href={p.file.url} download={p.file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={p.onClose}><Download className={icon} aria-hidden /> Download</a> : null}
             {mine ? <button type="button" className={row} onClick={p.onInfo}><Info className={icon} aria-hidden /> Info</button> : null}
+            <button type="button" className={row} onClick={p.onSelect}><CheckSquare className={icon} aria-hidden /> Select messages</button>
             <div className="mx-2 my-1 h-px bg-[var(--chat-line)]" />
             <button type="button" className={cn(row, 'text-[var(--chat-menu-red)]')} onClick={p.onDelete}><Trash2 className="size-[18px] shrink-0" aria-hidden /> Delete</button>
           </div>
