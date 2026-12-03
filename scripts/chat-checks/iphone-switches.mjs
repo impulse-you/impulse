@@ -37,10 +37,27 @@ const r = await p.evaluate(async () => {
   const aside = el.disabled && el.style.pointerEvents === 'none'
   await new Promise((res) => setTimeout(res, 600))
   const back = !el.disabled && el.style.pointerEvents === '' && el.style.width === ''
-  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back }
+  // A swipe right: the switch is only moved out of reach once WebKit follows it (200 ms), else it never turns on.
+  touch('touchstart', x0 - 40, y0)
+  for (let i = 1; i <= 6; i++) { touch('touchmove', x0 - 40 + i * 14, y0); await new Promise((res) => setTimeout(res, 16)) }
+  const earlyLeft = parseFloat(el.style.left)
+  await new Promise((res) => setTimeout(res, 250))
+  touch('touchmove', x0 - 40 + 90, y0)
+  const lateLeft = parseFloat(el.style.left)
+  touch('touchend', x0 + 50, y0)
+  await new Promise((res) => setTimeout(res, 600))
+  // Held until the menu opened, then lifted: the switch stays to take the lift as a tap (the hold's buzz).
+  touch('touchstart', x0, y0)
+  one.closest('[data-swipe]').dispatchEvent(new CustomEvent('holdstart', { bubbles: true }))
+  touch('touchend', x0, y0)
+  const heldStays = !el.disabled && el.style.pointerEvents === ''
+  await new Promise((res) => setTimeout(res, 600))
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, early: earlyLeft > -500, late: lateLeft < -1000, heldStays }
 })
 console.log('a switch fits every message but voice notes:', r.fits && r.voiceFree && r.textHas)
 console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
 console.log(`a drag down 80 px from a message scrolls the conversation ${r.followed} px:`, r.followed === 80)
 console.log('a tap: the switch stands aside, then comes back:', r.aside && r.back)
+console.log('a swipe: the switch stays in reach until WebKit follows it, then goes out of reach:', r.early && r.late)
+console.log('a hold that opened the menu: the switch stays for the lift (the buzz):', r.heldStays)
 await b.close()

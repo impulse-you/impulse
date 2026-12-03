@@ -17,6 +17,8 @@ import { ARM } from './swipe.ts'
 
 const WIDE = 2 * ARM + 40
 const TALL = 200
+/** WebKit follows a switch from 200 ms after the finger lands; it is only moved out of reach after that. */
+const FOLLOWED = 230
 
 export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
   useEffect(() => {
@@ -31,6 +33,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let left = 0
     let trail: Array<[number, number]> = []
     let glide = 0
+    let t0 = 0
+    let held = false
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
@@ -43,6 +47,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       top0 = s.scrollTop
       axis = ''
       on = false
+      held = false
+      t0 = performance.now()
       trail = [[t.clientY, performance.now()]]
       sw.checked = false
       // Laid out from the finger: it lands 20 px in from the off end and the switch turns on ARM px to the right.
@@ -61,9 +67,9 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
         s.scrollTop = top0 - dy
         trail.push([t.clientY, performance.now()])
         if (trail.length > 5) trail.shift()
-      } else if (axis === 'x' && !on && dx >= ARM) {
+      } else if (axis === 'x' && !on && dx >= ARM && performance.now() - t0 >= FOLLOWED) {
         // On (the buzz, from WebKit as it handles this same move): moved far back so a wavering finger cannot turn
-        // it off and on again.
+        // it off and on again. Not before WebKit follows the switch: moved away then, it would never turn on.
         on = true
         sw.style.left = `${left - 2000}px`
       }
@@ -72,8 +78,10 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       const w = sw
       sw = undefined
       if (!w) return
-      if (!on) {
+      if (!on && !(held && !axis)) {
         // Not a swipe that turned it on: no tap on the switch either (no buzz), and the tap goes to the message.
+        // A hold that opened the menu is let through: the switch takes the lift as a tap, which is the hold's buzz
+        // (the phone's own long press, the other way to a buzz, does not start on a switch).
         w.disabled = true
         w.style.pointerEvents = 'none'
         window.setTimeout(() => ((w.disabled = false), (w.style.pointerEvents = '')), 450)
@@ -95,6 +103,9 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     }
     // Any other touch on the conversation stops a glide, as the phone's own does.
     const stop = () => cancelAnimationFrame(glide)
+    // The message was held until its menu opened (lib/gesture.ts).
+    const onHold = () => sw && (held = true)
+    s.addEventListener('holdstart', onHold)
     // The switch's own click at the end of a swipe goes no further.
     const swallow = (e: Event) => (e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]') && e.stopPropagation()
     s.addEventListener('click', swallow, true)
@@ -106,6 +117,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     return () => {
       cancelAnimationFrame(glide)
       s.removeEventListener('click', swallow, true)
+      s.removeEventListener('holdstart', onHold)
       s.removeEventListener('touchstart', stop, { capture: true })
       s.removeEventListener('touchstart', start)
       s.removeEventListener('touchmove', move)
