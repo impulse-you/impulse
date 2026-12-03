@@ -346,6 +346,22 @@ html[data-theme='dark'] .chat {
   --chat-sender-ink-6: #dce7a8;
   --chat-sender-ink-7: #d9d0fb;
 }
+/* WhatsApp on Android differs a little from its iPhone colours, sampled from the owner's Android phone (2026-12-04). */
+.chat.chat-android {
+  --chat-out: #d8fdd2;
+  --chat-bar: #f5f2eb;
+  --chat-field-line: transparent;
+  --chat-mic: #1dab61;
+  --chat-mic-ink: #0a0a0a;
+  --chat-tick-read: #077bec;
+}
+html[data-theme='dark'] .chat.chat-android {
+  --chat-in: #1f272a;
+  --chat-out: #134d37;
+  --chat-bar: #0b1014;
+  --chat-field: #1f272a;
+  --chat-tick-read: #57bde5;
+}
 .chat-wallpaper {
   /* A plain colour of Impulse's, no wallpaper (the owner, 2026-12-04). */
   background-color: var(--chat-wall);

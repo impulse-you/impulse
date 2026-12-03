@@ -570,7 +570,7 @@ export function Conversation({ thread }: { thread: string }) {
       ref={frame}
       data-look={ios ? 'ios' : 'android'}
       // WhatsApp's message size on an iPhone, 17 (16 on Android, 15 with a mouse).
-      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', ios ? '[--chat-text:17px]' : '', docked ? 'sm:pr-[24rem]' : '')}
+      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', ios ? '[--chat-text:17px]' : '', habits() === 'android' ? 'chat-android' : '', docked ? 'sm:pr-[24rem]' : '')}
       // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
       onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
       onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
