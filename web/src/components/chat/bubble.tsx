@@ -3,7 +3,7 @@
 // and mine in ink, runs from one sender merged, reactions as pills inside. WhatsApp's habits stay: ticks by the
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
-import { createContext, memo, useContext, useState, type ReactNode } from 'react'
+import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
@@ -86,7 +86,7 @@ function Room({ ticks }: { ticks: boolean }) {
 }
 /** The time as a row of its own, at the bottom right of a block with no text to sit beside (WhatsApp's place). */
 const MetaRow = ({ at, status }: { at: string; status?: Status }) => (
-  <span className="mt-1 flex justify-end">
+  <span className="mt-2 flex justify-end">
     <Meta at={at} status={status} />
   </span>
 )
@@ -232,34 +232,58 @@ function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: React
   )
 }
 
+/** The shape of a link's picture, once known: a square one (a logo) makes the compact card, as WhatsApp's does. */
+const shapes = new Map<string, 'wide' | 'square'>()
+function useShape(src?: string): 'wide' | 'square' {
+  const [shape, setShape] = useState(() => (src ? shapes.get(src) : undefined))
+  useEffect(() => {
+    if (!src || shapes.has(src)) return
+    const i = new Image()
+    i.onload = () => {
+      const v = i.naturalWidth / Math.max(1, i.naturalHeight) < 1.35 ? 'square' : 'wide'
+      shapes.set(src, v)
+      setShape(v)
+    }
+    i.src = src
+  }, [src])
+  return shape ?? 'wide'
+}
+
 /**
- * A link's card as WhatsApp draws it (the owner's screenshots, 2026-12-03 and -04): no border. A link the message
- * opens with (`bleed`) and that has a picture takes the block's top: the picture edge to edge in its top corners,
- * then a panel a shade darker than the bubble across its whole width, with the title, a few lines of description
- * and the site under a link mark. Otherwise the same panel sits inside the block, with its corners rounded.
+ * A link's card as WhatsApp draws it (the owner's screenshots, 2026-12-04): no border, on a panel a shade darker than
+ * the bubble, with the title, a few lines of description, and the site under a link mark with the site's own icon at
+ * its right. A wide picture opening the message (`bleed`) takes the block's top edge to edge, the panel under it
+ * across the whole width; a square one (a logo) sits small at the left of the words. Without the top, or without a
+ * wide picture, the panel sits 4px in from the block's edges, its corners rounded.
  */
 function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; mine: boolean; bleed?: boolean }) {
+  const shape = useShape(p.image)
   const panel = mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]'
+  const host = hostOf(p.url)
   const words = (
     <>
       <span className="line-clamp-2 block text-[13.5px] font-semibold leading-[18px]">{p.title}</span>
       {p.description ? <span className={cn('mt-1 line-clamp-3 block text-[13px] leading-[18px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{p.description}</span> : null}
-      <span className={cn('mt-1.5 flex items-center gap-1.5 truncate text-[12.5px] leading-[17px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>
-        <Link2 className="size-3 shrink-0" strokeWidth={2.4} aria-hidden /> {hostOf(p.url)}
+      <span className={cn('mt-2.5 flex items-center gap-1.5 text-[12.5px] leading-[17px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>
+        <Link2 className="size-3 shrink-0" strokeWidth={2.4} aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{host}</span>
+        {/* The site's own icon, from the site, as the preview's picture is; gone if the site has none. */}
+        <img src={`https://${host}/favicon.ico`} alt="" loading="lazy" className="size-[18px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} />
       </span>
     </>
   )
-  if (bleed && p.image)
+  const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
+  if (p.image && shape === 'wide' && bleed)
     return (
-      <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="-mx-[1.5ch] -mt-[0.66rem] mb-1 block overflow-hidden rounded-t-[0.66em]">
+      <a {...open} className="-mx-[1.5ch] -mt-[0.66rem] block overflow-hidden rounded-t-[0.66em]">
         <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-[var(--chat-press)] object-cover" />
-        <span className={cn('block px-[1.5ch] py-2.5', panel)}>{words}</span>
+        <span className={cn('block px-[1.5ch] py-3', panel)}>{words}</span>
       </a>
     )
   return (
-    <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={cn('-mx-[calc(1.5ch-4px)] mb-1 mt-0.5 block overflow-hidden rounded-[7px]', panel)}>
-      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-[var(--chat-press)] object-cover" /> : null}
-      <span className="block px-2.5 pb-2 pt-1.5">{words}</span>
+    <a {...open} className={cn('-mx-[calc(1.5ch-4px)] mb-1 flex overflow-hidden rounded-[7px]', bleed ? '-mt-[calc(0.66rem-4px)]' : 'mt-0.5', p.image && shape === 'wide' ? 'flex-col' : '', panel)}>
+      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className={cn('block shrink-0 bg-[var(--chat-press)] object-cover', shape === 'wide' ? 'aspect-[1.91/1] w-full' : 'w-[6.5rem] self-stretch')} /> : null}
+      <span className="block min-w-0 flex-1 px-2.5 py-2">{words}</span>
     </a>
   )
 }
@@ -357,7 +381,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
   const mine = c.theyCalled
   return (
-    <div className={cn('mt-2 flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div className={cn('mt-3 flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes. */}
       {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
@@ -510,19 +534,19 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   }
 
-  // Reactions as WhatsApp shows them (the owner, 2026-12-04): one pill on the block's bottom edge, half in and half
-  // out, at the left, clear of the time in the right corner. Each emoji with its count; mine is ringed and a tap
-  // takes it back.
+  // Reactions as WhatsApp shows them (the owner's screenshots, 2026-12-04): one pill under the block, over its
+  // bottom edge by a few pixels, at the left of theirs and the right of mine. Each emoji with its count; a tap on
+  // mine takes it back.
   const counted = [...reactions.reduce((m, r) => m.set(r.emoji, { n: (m.get(r.emoji)?.n ?? 0) + 1, me: (m.get(r.emoji)?.me ?? false) || r.from === 'me' }), new Map<string, { n: number; me: boolean }>())]
   const pills = counted.length ? (
-    <span className={cn('absolute -bottom-3.5 z-[1] flex items-center gap-0.5 rounded-full bg-[var(--chat-surface)] p-0.5 shadow-[0_1px_3px_rgb(0_0_0/0.12)] ring-1 ring-[var(--chat-line)]', 'left-3')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+    <span className={cn('absolute top-[calc(100%-5px)] z-[1] flex items-center gap-0.5 rounded-full bg-[var(--chat-surface)] p-0.5 shadow-[0_1px_3px_rgb(0_0_0/0.14)] ring-1 ring-[var(--chat-line)]', mine ? 'right-2.5' : 'left-2.5')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
       {counted.map(([emoji, c]) => (
         <button
           key={emoji}
           type="button"
           disabled={!c.me || !p.onReact}
           onClick={(e) => (e.stopPropagation(), p.onReact?.(item, ''))}
-          className={cn('inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[14px] leading-none text-[var(--chat-ink)]', c.me ? 'bg-[var(--chat-press)]' : '')}
+          className="inline-flex h-[22px] items-center gap-1 rounded-full px-1 text-[16px] leading-none text-[var(--chat-ink)]"
           aria-label={c.me ? `${emoji}, yours: tap to remove` : `${emoji} ${c.n}`}
         >
           <span>{emoji}</span>
@@ -551,8 +575,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing: 2px within one sender's run, 8px where the sender changes.
-      first ? 'mt-2' : 'mt-0.5', counted.length ? 'mb-4' : '')}>
+    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
+      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-6' : '')}>
       {picture}
       <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
