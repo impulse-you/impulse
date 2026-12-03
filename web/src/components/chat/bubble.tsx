@@ -326,7 +326,9 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
   const mine = c.theyCalled
   return (
-    <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start')}>
+    <div className={cn('flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+      {/* Lined up with the messages around it: the room their picture takes. */}
+      {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
         <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)] text-[var(--chat-meta)]')}>
           {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}

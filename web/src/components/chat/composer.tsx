@@ -66,6 +66,20 @@ export function Composer(p: {
     }
   })
   const [emoji, setEmoji] = useState(false)
+  const emojiPanel = useRef<HTMLDivElement>(null)
+  const emojiToggle = useRef<HTMLButtonElement>(null)
+  // On a computer the emoji pop-up closes on a click elsewhere or Esc, as WhatsApp Web's.
+  useEffect(() => {
+    if (!emoji || coarseNow()) return
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!emojiPanel.current?.contains(t) && !emojiToggle.current?.contains(t)) setEmoji(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setEmoji(false))
+    document.addEventListener('mousedown', down)
+    window.addEventListener('keydown', key, true)
+    return () => (document.removeEventListener('mousedown', down), window.removeEventListener('keydown', key, true))
+  }, [emoji])
   const [attach, setAttach] = useState(false)
   // WhatsApp's "Choose document": from files, or a photo or video sent as it is.
   const [choosingDoc, setChoosingDoc] = useState(false)
@@ -306,8 +320,9 @@ export function Composer(p: {
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
         const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink-soft)] after:absolute after:-inset-1 after:content-[''] hover:text-[var(--chat-ink)]"
         const emojiButton = (
-          <button type="button" onClick={emojiOrKeyboard} className={icon} aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-            {emoji ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}
+          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+            {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
+            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}
           </button>
         )
         // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
@@ -378,28 +393,29 @@ export function Composer(p: {
               {action}
             </div>
           )
+        // A computer, as WhatsApp Web: one bar with "+" and emoji on the left and the mic or Send inside it on the right.
         return (
-          <div className="flex items-end gap-1">
+          <div className={cn(pill, 'items-end gap-0.5 px-1 py-0.5')}>
             {recording ? null : (
-              <div className={cn(pill, 'px-1 py-0.5')}>
+              <>
                 {plus}
                 {emojiButton}
                 {messageField}
-              </div>
+              </>
             )}
             {action}
           </div>
         )
       })()}
       {emoji ? (
-        <div className={cn('mt-2 grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-[14px] bg-[var(--chat-surface)] p-2 ring-1 ring-[var(--chat-line)] sm:grid-cols-12', coarse && keyboardRoom() ? '' : 'max-h-56')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
+        <div ref={emojiPanel} className={cn('grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-[14px] bg-[var(--chat-surface)] p-2 ring-1 ring-[var(--chat-line)]', coarse ? (keyboardRoom() ? 'mt-2' : 'mt-2 max-h-56 sm:grid-cols-12') : 'absolute bottom-full left-4 z-20 mb-2 max-h-80 w-[22.5rem] shadow-[var(--chat-shadow)]')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (
             <button
               key={e}
               type="button"
               role="option"
               aria-selected={false}
-              className="flex aspect-square items-center justify-center rounded-lg text-2xl hover:bg-[var(--chat-press)]"
+              className={cn('flex items-center justify-center rounded-lg hover:bg-[var(--chat-press)]', coarse ? 'aspect-square text-2xl' : 'size-10 text-[22px]')}
               onClick={() => {
                 const f = field.current
                 const at = f?.selectionStart ?? text.length
