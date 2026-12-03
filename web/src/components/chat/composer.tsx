@@ -355,7 +355,7 @@ export function Composer(p: {
         )
         const camera = text.trim() ? null : (
           <button type="button" onClick={() => pick(cameraInput.current)} className={icon} aria-label="Camera">
-            <Camera className="size-[21px]" strokeWidth={1.75} />
+            <Camera className="size-6" strokeWidth={1.75} />
           </button>
         )
         const big = where === 'android'
