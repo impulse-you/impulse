@@ -75,7 +75,7 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   // The status bar takes the colour at the top of the chat: its wallpaper's.
-  useTopColour(frame, '--wa-bg')
+  useTopColour(frame, '--chat-bg')
   const composer = useRef<{ focus(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()
@@ -481,7 +481,7 @@ export function Conversation({ thread }: { thread: string }) {
     <div
       ref={frame}
       data-look={ios ? 'ios' : 'android'}
-      className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full"
+      className="chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full"
       // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
       onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
       onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
@@ -495,43 +495,43 @@ export function Conversation({ thread }: { thread: string }) {
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--wa-green)] bg-[var(--wa-surface)]/85 text-[17px] font-medium text-[var(--wa-green-dark)]">Drop files here to send them</div>
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-green)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-green-dark)]">Drop files here to send them</div>
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
         // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(0px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--wa-head-ink)]">
-          <button type="button" onClick={goBack} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-bg)] via-[var(--chat-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(0px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
+          <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
           </button>
-          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
+          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="chat-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
             <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
               {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
+              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-green-dark)]' : 'text-[var(--chat-meta)]')}>
                 {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
               </span>
             </span>
           </button>
           <span className="flex-1" />
           {isGroup ? null : (
-            <button type="button" onClick={() => setCalling(true)} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
+            <button type="button" onClick={() => setCalling(true)} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
               <Phone className="size-[21px]" />
             </button>
           )}
         </header>
       ) : (
-      <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
+      <header className="z-20 flex items-center gap-1 bg-[var(--chat-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
         {find !== undefined ? (
           <>
-            <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Close search">
+            <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
               <MaterialBack className="size-6" />
             </button>
             <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
-            <span className="px-1 text-xs text-[var(--wa-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
+            <span className="px-1 text-xs text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
             <button type="button" disabled={findAt >= matches.length - 1} onClick={() => setFindAt((n) => n + 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Earlier match">
               <ChevronDown className="size-5 rotate-180" />
             </button>
@@ -541,7 +541,7 @@ export function Conversation({ thread }: { thread: string }) {
           </>
         ) : (
           <>
-            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--wa-press)] sm:hidden" aria-label="Back to chats">
+            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
               <MaterialBack className="size-6" />
             </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
@@ -550,21 +550,21 @@ export function Conversation({ thread }: { thread: string }) {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
-                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
+                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-green-dark)]' : 'text-[var(--chat-meta)]')}>
                   {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
                 </span>
               </span>
             </button>
             {isGroup ? null : (
-              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Voice call">
+              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
                 <MaterialCall className="size-6" />
               </button>
             )}
-            <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)] sm:flex" aria-label="Search">
+            <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
               <Search className="size-[22px]" />
             </button>
             <MenuRoot>
-              <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="More options">
+              <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="More options">
                 <MaterialMore className="size-[22px]" />
               </MenuTrigger>
               <MenuContent>
@@ -601,17 +601,17 @@ export function Conversation({ thread }: { thread: string }) {
             ;(document.activeElement as HTMLElement | null)?.blur?.()
           }
         }}
-        className={cn('wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
-        {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
+        className={cn('chat-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
+        {chat.more ? <div className="py-3 text-center text-xs text-[var(--chat-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">
             <span className="sr-only">Loading</span>
-            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-[var(--wa-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
+            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-[var(--chat-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
           </div>
         ) : null}
         {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
         {!isGroup && chat.loaded ? (
-          <div className="mx-auto my-3 max-w-sm rounded-lg bg-[var(--wa-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+          <div className="mx-auto my-3 max-w-sm rounded-lg bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
             Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
           </div>
         ) : null}
@@ -619,16 +619,16 @@ export function Conversation({ thread }: { thread: string }) {
           <section key={d.day} aria-label={dayLabel(d.at)}>
             <div data-day className={cn('pointer-events-none sticky z-10 flex justify-center', ios ? 'mb-[1.67px] mt-2' : 'my-2', ios && find === undefined ? 'top-1' : 'top-2')}>
               {/* WhatsApp's on an iPhone (screenshot at 3x): 18.67 pt tall, corners 8, 13 pt semibold near-black, a hairline shadow, 9.67 pt above the next bubble. */}
-              <span className={ios ? 'flex h-[18.67px] items-center rounded-[8px] bg-[var(--wa-note)] px-[9.67px] text-[13px] font-semibold text-[var(--wa-ink)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{dayLabel(d.at)}</span>
+              <span className={ios ? 'flex h-[18.67px] items-center rounded-[8px] bg-[var(--chat-note)] px-[9.67px] text-[13px] font-semibold text-[var(--chat-ink)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--chat-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--chat-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{dayLabel(d.at)}</span>
             </div>
             {d.rows.map(({ item, first, last, label }) => (
-              <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'wa-in-mine' : 'wa-in-theirs') : '')}>
+              <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
-                  <div id={`unread-${thread}`} className="my-2 bg-[var(--wa-surface)]/50 py-1 text-center">
-                    <span className="rounded-full bg-[var(--wa-surface)] px-3 py-1 text-xs font-medium uppercase text-[var(--wa-ink-soft)]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
+                  <div id={`unread-${thread}`} className="my-2 bg-[var(--chat-surface)]/50 py-1 text-center">
+                    <span className="rounded-full bg-[var(--chat-surface)] px-3 py-1 text-xs font-medium uppercase text-[var(--chat-ink-soft)]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
                   </div>
                 ) : null}
-                <div {...gestures(item)} className="wa-row touch-pan-y select-none sm:select-text">
+                <div {...gestures(item)} className="chat-row touch-pan-y select-none sm:select-text">
                   <Bubble
                     item={item}
                     first={first}
@@ -662,7 +662,7 @@ export function Conversation({ thread }: { thread: string }) {
             <button
               type="button"
               onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
-              className="flex items-center gap-2 rounded-full bg-[var(--wa-float)] px-4 py-2 text-[15px] font-medium text-[var(--wa-green-dark)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] active:opacity-70"
+              className="flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-[15px] font-medium text-[var(--chat-green-dark)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] active:opacity-70"
             >
               <UserPlus className="size-[18px]" aria-hidden /> Invite people
             </button>
@@ -670,8 +670,8 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {chat.busy ? (
           // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
-          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'wa-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
-            <div className="relative rounded-lg rounded-tl-none bg-[var(--wa-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
+            <div className="relative rounded-lg rounded-tl-none bg-[var(--chat-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
               <span className="flex gap-1">
                 {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}
               </span>
@@ -682,9 +682,9 @@ export function Conversation({ thread }: { thread: string }) {
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--wa-float)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--wa-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--wa-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--chat-float)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--chat-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--chat-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
           <ChevronDown className={ios ? 'size-[21px]' : 'size-6'} strokeWidth={ios ? 2.25 : 2} />
-          {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wa-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
+          {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
         </button>
       ) : null}
 
@@ -730,11 +730,11 @@ export function Conversation({ thread }: { thread: string }) {
       {forwarding ? <ForwardPicker id={forwarding} onClose={() => setForwarding(undefined)} onSent={() => void chat.refresh()} /> : null}
       {deleting ? (
         <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]">
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--chat-press)]">
             Delete for me
           </button>
-          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>
@@ -776,7 +776,7 @@ export function Conversation({ thread }: { thread: string }) {
 function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) => void }) {
   if (isGroup)
     return (
-      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--wa-note)] p-4 text-center text-sm text-[var(--wa-ink-soft)]">
+      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--chat-note)] p-4 text-center text-sm text-[var(--chat-ink-soft)]">
         Say hello. Impulse reads the group and joins in when it can help: plans, bookings, splitting costs.
       </div>
     )
@@ -785,10 +785,10 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
     <div className="mx-auto mt-8 flex max-w-sm flex-col items-center px-4 text-center">
       <ImpulseAvatar className="size-16" />
       <h1 className="mt-3 font-serif text-2xl">Hi, I'm Impulse</h1>
-      <p className="mt-1 text-sm text-[var(--wa-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
+      <p className="mt-1 text-sm text-[var(--chat-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
       <div className="mt-4 flex w-full flex-col gap-2">
         {ideas.map((t) => (
-          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--wa-surface)] px-4 py-2.5 text-sm shadow-sm hover:bg-[var(--wa-surface)]/80">
+          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-sm shadow-sm hover:bg-[var(--chat-surface)]/80">
             {t}
           </button>
         ))}

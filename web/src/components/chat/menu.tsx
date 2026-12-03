@@ -104,21 +104,21 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     }
     onClose()
   }
-  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]'
+  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]'
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
   if (ios) {
     const edge = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
-    const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[17px] text-[var(--wa-ink)] active:bg-black/5'
+    const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[17px] text-[var(--chat-ink)] active:bg-black/5'
     const icon = 'flex w-6 shrink-0 justify-center [&>svg]:size-[22px]'
     return (
       <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
         {/* WhatsApp dims the chat and leaves it sharp. */}
-        <div className="absolute inset-0 bg-[var(--wa-menu-dim)]" style={{ animation: 'wa-fade 180ms ease-out both' }} />
+        <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
         {place ? (
           <>
             <div
-              className={cn('absolute max-w-[calc(100vw-16px)] overflow-hidden rounded-full bg-[var(--wa-menu-bar)] backdrop-blur-[24px] backdrop-saturate-150', more ? 'flex flex-wrap rounded-[28px] p-1.5' : 'h-[54.67px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-              style={{ width: IOS.bar, bottom: `calc(100% - ${place.top - IOS.barGap}px)`, animation: 'wa-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
+              className={cn('absolute max-w-[calc(100vw-16px)] overflow-hidden rounded-full bg-[var(--chat-menu-bar)] backdrop-blur-[24px] backdrop-saturate-150', more ? 'flex flex-wrap rounded-[28px] p-1.5' : 'h-[54.67px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+              style={{ width: IOS.bar, bottom: `calc(100% - ${place.top - IOS.barGap}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className={cn('flex items-center', more ? 'flex-wrap' : 'h-full pl-[3.8px]')}>
@@ -129,7 +129,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
                     className={cn('flex h-[42.8px] w-[42.8px] shrink-0 items-center justify-center rounded-full text-[30px] leading-none transition-transform active:scale-125', current === e ? 'bg-black/10' : '')}
-                    style={{ animation: `wa-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
+                    style={{ animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
                     {e}
@@ -137,15 +137,15 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 ))}
               </div>
               {more ? null : (
-                <button type="button" onClick={() => setMore(true)} className="absolute right-[9.8px] top-1/2 flex size-[35.8px] -translate-y-1/2 items-center justify-center rounded-full bg-[var(--wa-menu-plus)] text-[var(--wa-menu-plus-ink)]" aria-label="More reactions">
+                <button type="button" onClick={() => setMore(true)} className="absolute right-[9.8px] top-1/2 flex size-[35.8px] -translate-y-1/2 items-center justify-center rounded-full bg-[var(--chat-menu-plus)] text-[var(--chat-menu-plus-ink)]" aria-label="More reactions">
                   <Plus className="size-[22px]" strokeWidth={1.5} />
                 </button>
               )}
             </div>
             <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
             <div
-              className={cn('absolute overflow-hidden rounded-[19px] bg-[var(--wa-menu)] pb-[9px] pt-[5.4px] backdrop-blur-[24px] backdrop-saturate-150', mine ? 'origin-top-right' : 'origin-top-left')}
-              style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'wa-grow 200ms ease-out both', ...edge }}
+              className={cn('absolute overflow-hidden rounded-[19px] bg-[var(--chat-menu)] pb-[9px] pt-[5.4px] backdrop-blur-[24px] backdrop-saturate-150', mine ? 'origin-top-right' : 'origin-top-left')}
+              style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'chat-grow 200ms ease-out both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
               {extra ? (
@@ -185,10 +185,10 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                   <button type="button" className={line} onClick={() => onStar(!item.starred)}>
                     <span className={icon}>{item.starred ? <StarOff strokeWidth={1.6} aria-hidden /> : <Star strokeWidth={1.6} aria-hidden />}</span> {item.starred ? 'Unstar' : 'Star'}
                   </button>
-                  <button type="button" className={cn(line, 'text-[var(--wa-menu-red)]')} onClick={onDelete}>
+                  <button type="button" className={cn(line, 'text-[var(--chat-menu-red)]')} onClick={onDelete}>
                     <span className={icon}><Trash2 strokeWidth={1.6} aria-hidden /></span> Delete
                   </button>
-                  <div className="mx-[22.2px] my-[9.6px] h-[0.33px] bg-[var(--wa-menu-line)]" />
+                  <div className="mx-[22.2px] my-[9.6px] h-[0.33px] bg-[var(--chat-menu-line)]" />
                   <button type="button" className={line} onClick={() => setExtra(true)}>
                     <span className={icon}><CircleEllipsis strokeWidth={1.6} aria-hidden /></span> More…
                   </button>
@@ -203,12 +203,12 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
       {/* Each part comes in with an animation of its own that starts the moment it exists: nothing waits on a callback. */}
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-md" style={{ animation: 'wa-fade 180ms ease-out both' }} />
+      <div className="absolute inset-0 bg-black/25 backdrop-blur-md" style={{ animation: 'chat-fade 180ms ease-out both' }} />
       {place ? (
         <>
           <div
-            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-[var(--wa-surface)] px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-            style={{ bottom: `calc(100% - ${place.top - 8}px)`, animation: 'wa-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
+            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-[var(--chat-surface)] px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            style={{ bottom: `calc(100% - ${place.top - 8}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             {(more ? [...QUICK, ...MORE] : QUICK).map((e, n) => (
@@ -217,15 +217,15 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 ref={hapticTap}
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
-                className={cn('flex size-10 items-center justify-center rounded-full text-[26px] transition-transform active:scale-125', current === e ? 'bg-[var(--wa-press-strong)]' : '')}
-                style={{ animation: `wa-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
+                className={cn('flex size-10 items-center justify-center rounded-full text-[26px] transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
+                style={{ animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
                 {e}
               </button>
             ))}
             {more ? null : (
-              <button type="button" onClick={() => setMore(true)} className="flex size-9 items-center justify-center rounded-full bg-[var(--wa-press)] text-[var(--wa-ink-soft)]" aria-label="More reactions">
+              <button type="button" onClick={() => setMore(true)} className="flex size-9 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink-soft)]" aria-label="More reactions">
                 <Plus className="size-5" />
               </button>
             )}
@@ -233,37 +233,37 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-[var(--wa-line)] overflow-hidden rounded-2xl bg-[var(--wa-surface)] shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
-            style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'wa-grow 200ms ease-out both', ...side }}
+            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-2xl bg-[var(--chat-surface)] shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
+            style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'chat-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             <button type="button" className={row} onClick={onReply}>
-              Reply <Reply className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+              Reply <Reply className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
             </button>
             <button type="button" className={row} onClick={onForward}>
-              Forward <Forward className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+              Forward <Forward className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
             </button>
             {item.text ? (
               <button type="button" className={row} onClick={() => void navigator.clipboard?.writeText(item.text).finally(onClose)}>
-                Copy <Copy className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+                Copy <Copy className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             <button type="button" className={row} onClick={() => onStar(!item.starred)}>
-              {item.starred ? 'Unstar' : 'Star'} {item.starred ? <StarOff className="size-5 text-[var(--wa-ink-soft)]" aria-hidden /> : <Star className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />}
+              {item.starred ? 'Unstar' : 'Star'} {item.starred ? <StarOff className="size-5 text-[var(--chat-ink-soft)]" aria-hidden /> : <Star className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />}
             </button>
             {file ? (
               <a className={row} href={file.url} download={file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-                Save <Download className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+                Save <Download className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </a>
             ) : null}
             {typeof navigator.share === 'function' ? (
               <button type="button" className={row} onClick={() => void share()}>
-                Share <Share2 className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+                Share <Share2 className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             {mine ? (
               <button type="button" className={row} onClick={onInfo}>
-                Info <Info className="size-5 text-[var(--wa-ink-soft)]" aria-hidden />
+                Info <Info className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
             <button type="button" className={cn(row, 'text-[#ea0038]')} onClick={onDelete}>

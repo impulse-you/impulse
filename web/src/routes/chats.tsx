@@ -126,7 +126,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (
     <MenuRoot>
-      <MenuTrigger className={cn(round, ios ? 'bg-[var(--wa-press)] text-[var(--wa-ink)]' : 'text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)]')} aria-label="More options">
+      <MenuTrigger className={cn(round, ios ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : 'text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)]')} aria-label="More options">
         {ios ? <Ellipsis className="size-5" /> : <EllipsisVertical className="size-[22px]" />}
       </MenuTrigger>
       <MenuContent>
@@ -140,9 +140,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   usePinnedPage(page)
   // The status bar takes the list's colour, not the chat's it may have shown last.
   const top = useRef<HTMLDivElement>(null)
-  useTopColour(top, '--wa-list', page)
+  useTopColour(top, '--chat-list', page)
   return (
-    <div ref={top} data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
+    <div ref={top} data-look={ios ? 'ios' : 'android'} className="chat flex h-full flex-col bg-[var(--chat-list)]">
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
         {!ios && picked.length ? (
           <SelectionBar
@@ -160,23 +160,23 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
               <ArrowLeft className="size-6" />
             </button>
-            <h1 className="text-[20px] font-semibold text-[var(--wa-ink)]">Archived</h1>
+            <h1 className="text-[20px] font-semibold text-[var(--chat-ink)]">Archived</h1>
           </div>
         ) : ios ? (
           <>
             <div className="flex h-11 items-center justify-between">
               {menu}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--wa-green)] text-white')} aria-label="New group">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-green)] text-white')} aria-label="New group">
                 <Plus className="size-5" strokeWidth={2.5} />
               </button>
             </div>
-            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[var(--wa-ink)]">Chats</h1>
+            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[var(--chat-ink)]">Chats</h1>
           </>
         ) : (
           <div className="flex h-12 items-center justify-between">
-            <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[var(--wa-ink)]">Chats</h1>
+            <h1 className="text-[22px] font-semibold text-[var(--chat-green-dark)] sm:text-[var(--chat-ink)]">Chats</h1>
             <div className="flex items-center">
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)] sm:flex')} aria-label="New group">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)] sm:flex')} aria-label="New group">
                 <MessageSquarePlus className="size-[22px]" />
               </button>
               {menu}
@@ -185,9 +185,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
         )}
         {archived ? null : (
           <>
-            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[var(--wa-meta)]', ios ? 'rounded-[10px] bg-[var(--wa-search)]' : 'rounded-full bg-[var(--wa-sheet)]')}>
+            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[var(--chat-meta)]', ios ? 'rounded-[10px] bg-[var(--chat-search)]' : 'rounded-full bg-[var(--chat-sheet)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--wa-ink)] outline-none placeholder:text-[var(--wa-meta)]" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[#8696a0] text-white">
                   <X className="size-3" strokeWidth={3} />
@@ -197,7 +197,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             {term || searching ? null : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups'] as const).map((f) => (
-                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[var(--wa-chip-on)] text-[var(--wa-chip-on-ink)]' : 'bg-[var(--wa-chip)] text-[var(--wa-ink-soft)]')}>
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)]')}>
                     {f}
                   </button>
                 ))}
@@ -210,12 +210,12 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       <MiniPlayer className="mt-1" />
       <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
         {!term && !archived && archivedCount ? (
-          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--wa-sheet)]">
-            <span className="flex w-[52px] justify-center text-[var(--wa-ink-soft)]">
+          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--chat-sheet)]">
+            <span className="flex w-[52px] justify-center text-[var(--chat-ink-soft)]">
               <Archive className="size-5" aria-hidden />
             </span>
-            <span className="flex-1 text-[16px] font-medium text-[var(--wa-ink)]">Archived</span>
-            <span className="text-[13px] text-[var(--wa-meta)]">{archivedCount}</span>
+            <span className="flex-1 text-[16px] font-medium text-[var(--chat-ink)]">Archived</span>
+            <span className="text-[13px] text-[var(--chat-meta)]">{archivedCount}</span>
           </button>
         ) : null}
         <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined}>
@@ -231,32 +231,32 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             />
           ))}
         </ul>
-        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--wa-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
-            <h2 className="bg-[var(--wa-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--wa-meta)]">Messages</h2>
+            <h2 className="bg-[var(--chat-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--chat-meta)]">Messages</h2>
             {found.data?.items.length ? (
               found.data.items.map((f) => (
-                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--wa-line)] px-4 py-2.5 text-left active:bg-[var(--wa-sheet)]">
+                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left active:bg-[var(--chat-sheet)]">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-[16px] font-medium text-[var(--wa-ink)]">{f.chat}</span>
-                    <span className="shrink-0 text-[12px] text-[var(--wa-meta)]">{dayLabel(f.at)}</span>
+                    <span className="truncate text-[16px] font-medium text-[var(--chat-ink)]">{f.chat}</span>
+                    <span className="shrink-0 text-[12px] text-[var(--chat-meta)]">{dayLabel(f.at)}</span>
                   </span>
-                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[var(--wa-meta)]">
+                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[var(--chat-meta)]">
                     {f.from === 'me' ? 'You: ' : ''}
                     <Marked text={f.text} find={term} />
                   </span>
                 </button>
               ))
             ) : (
-              <p className="px-4 py-6 text-center text-[15px] text-[var(--wa-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
+              <p className="px-4 py-6 text-center text-[15px] text-[var(--chat-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
             )}
           </div>
         ) : null}
       </div>
       {/* Android's round button for a new chat, where WhatsApp has it. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-2xl bg-[var(--wa-green)] text-white shadow-lg sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-2xl bg-[var(--chat-green)] text-white shadow-lg sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
@@ -264,7 +264,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       {leaving ? (
         // The same question the info screen asks.
         <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
           <button
             type="button"
             onClick={() => {
@@ -274,11 +274,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--chat-press)]"
           >
             Exit group
           </button>
-          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
+          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>
@@ -320,7 +320,7 @@ function Marked({ text, find }: { text: string; find: string }) {
     <>
       {from ? '…' : ''}
       {text.slice(from, at)}
-      <strong className="font-semibold text-[var(--wa-ink)]">{text.slice(at, at + find.length)}</strong>
+      <strong className="font-semibold text-[var(--chat-ink)]">{text.slice(at, at + find.length)}</strong>
       {text.slice(at + find.length, at + find.length + 100)}
     </>
   )
@@ -330,7 +330,7 @@ function Marked({ text, find }: { text: string; find: string }) {
 export function ChatFrame({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0">
-      <aside className="hidden w-[22rem] shrink-0 border-r border-[var(--wa-line)] sm:block lg:w-[26rem]">
+      <aside className="hidden w-[22rem] shrink-0 border-r border-[var(--chat-line)] sm:block lg:w-[26rem]">
         <ChatList active={active} />
       </aside>
       <div className="relative min-w-0 flex-1">{children}</div>

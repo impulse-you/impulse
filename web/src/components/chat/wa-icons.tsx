@@ -53,7 +53,7 @@ export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 
 /** A group's picture: the emoji its Impulse picked for the plan, on the avatar colour. */
 export function GroupPicture({ emoji, className }: { emoji: string; className?: string }) {
   return (
-    <span role="img" aria-label="Group picture" className={`flex size-full select-none items-center justify-center bg-[var(--wa-avatar)] leading-none ${className ?? ''}`}>
+    <span role="img" aria-label="Group picture" className={`flex size-full select-none items-center justify-center bg-[var(--chat-avatar)] leading-none ${className ?? ''}`}>
       {emoji}
     </span>
   )
@@ -65,7 +65,7 @@ export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'm
   const icon = { sm: 'size-[24px]', md: 'size-[27px]', lg: 'size-[31px]', xl: 'size-[60px]' }[size]
   if (picture) return <GroupPicture emoji={picture} className={emoji} />
   return (
-    <span className="flex size-full items-center justify-center bg-[var(--wa-group-face,var(--wa-avatar))] text-[var(--wa-group-face-ink,var(--wa-avatar-ink))]">
+    <span className="flex size-full items-center justify-center bg-[var(--chat-group-face,var(--chat-avatar))] text-[var(--chat-group-face-ink,var(--chat-avatar-ink))]">
       <MaterialGroup className={icon} />
     </span>
   )

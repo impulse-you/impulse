@@ -34,8 +34,8 @@ export function PushCard() {
     setLater(true)
   }
   return (
-    <div className="z-10 flex items-center gap-3 border-b border-[var(--wa-line)] bg-[#fff8d6] px-3 py-2 text-[13.5px] text-[#3b3b2f]">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--wa-surface)]/70">{state === 'denied' ? <BellOff className="size-[18px]" aria-hidden /> : <BellRing className="size-[18px]" aria-hidden />}</span>
+    <div className="z-10 flex items-center gap-3 border-b border-[var(--chat-line)] bg-[#fff8d6] px-3 py-2 text-[13.5px] text-[#3b3b2f]">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--chat-surface)]/70">{state === 'denied' ? <BellOff className="size-[18px]" aria-hidden /> : <BellRing className="size-[18px]" aria-hidden />}</span>
       <div className="min-w-0 flex-1">
         {state === 'denied' ? (
           <>
@@ -53,14 +53,14 @@ export function PushCard() {
                 setState(await turnOn().catch(() => pushState()))
                 setBusy(false)
               }}
-              className="mt-0.5 text-[13px] font-semibold text-[var(--wa-green-dark)] underline-offset-2 hover:underline disabled:opacity-60"
+              className="mt-0.5 text-[13px] font-semibold text-[var(--chat-green-dark)] underline-offset-2 hover:underline disabled:opacity-60"
             >
               {busy ? 'Turning on…' : 'Turn on notifications'}
             </button>
           </>
         )}
       </div>
-      <button type="button" onClick={hide} className="flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Not now">
+      <button type="button" onClick={hide} className="flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Not now">
         <X className="size-4" />
       </button>
     </div>

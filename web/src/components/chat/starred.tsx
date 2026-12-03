@@ -24,11 +24,11 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
   return (
     <Panel title="Starred messages" onClose={onClose}>
       {q.data?.items.length ? (
-        <ul className="divide-y divide-[var(--wa-line)] bg-[var(--wa-surface)]">
+        <ul className="divide-y divide-[var(--chat-line)] bg-[var(--chat-surface)]">
           {q.data.items.map((i) => (
             <li key={i.id}>
-              <button type="button" onClick={() => open(i)} className="block w-full px-4 py-3 text-left active:bg-[var(--wa-press)]">
-                <span className="flex items-baseline justify-between gap-2 text-[13px] text-[var(--wa-meta)]">
+              <button type="button" onClick={() => open(i)} className="block w-full px-4 py-3 text-left active:bg-[var(--chat-press)]">
+                <span className="flex items-baseline justify-between gap-2 text-[13px] text-[var(--chat-meta)]">
                   <span className="truncate">
                     {i.from === 'me' ? 'You' : i.from === 'impulse' ? 'Impulse' : 'Member'} · {i.chat}
                   </span>
@@ -37,7 +37,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
                   </span>
                 </span>
                 <span className="mt-1 flex items-start gap-2">
-                  <span className="line-clamp-3 flex-1 whitespace-pre-wrap text-[15.5px] leading-snug text-[var(--wa-ink)]">{words(i)}</span>
+                  <span className="line-clamp-3 flex-1 whitespace-pre-wrap text-[15.5px] leading-snug text-[var(--chat-ink)]">{words(i)}</span>
                   <Star className="mt-0.5 size-3.5 shrink-0 fill-[#8696a0] text-[#8696a0]" aria-hidden />
                 </span>
               </button>
@@ -46,10 +46,10 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
         </ul>
       ) : (
         <div className="flex flex-col items-center px-8 py-16 text-center">
-          <span className="flex size-20 items-center justify-center rounded-full bg-[var(--wa-surface)] text-[var(--wa-green)]">
+          <span className="flex size-20 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-green)]">
             <Star className="size-9" aria-hidden />
           </span>
-          <p className="mt-4 text-[15px] text-[var(--wa-meta)]">{q.isLoading ? 'Loading…' : 'Press and hold a message and tap Star, and it is kept here so you can find it again.'}</p>
+          <p className="mt-4 text-[15px] text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'Press and hold a message and tap Star, and it is kept here so you can find it again.'}</p>
         </div>
       )}
     </Panel>

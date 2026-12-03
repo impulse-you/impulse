@@ -144,11 +144,11 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
   )
   const Icon = c.last ? KIND_ICON[c.last.kind] : undefined
   let line: ReactNode
-  if (c.typing) line = <span className="text-[var(--wa-green)]">typing…</span>
+  if (c.typing) line = <span className="text-[var(--chat-green)]">typing…</span>
   else if (c.last)
     line = (
       <span className="flex min-w-0 items-center gap-1">
-        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} size="list" className={c.typing ? '' : 'text-[var(--wa-meta)]'} /></span> : null}
+        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} size="list" className={c.typing ? '' : 'text-[var(--chat-meta)]'} /></span> : null}
         {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
         <span className="truncate">{c.last.text}</span>
       </span>
@@ -156,10 +156,10 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
   else line = <span>{c.isGroup ? 'Group chat' : 'Your assistant'}</span>
 
   return (
-    <li data-id={c.id} className="relative overflow-hidden bg-[var(--wa-list)]">
+    <li data-id={c.id} className="relative overflow-hidden bg-[var(--chat-list)]">
       {side(acts.right, false)}
       {side(acts.left, true)}
-      <div ref={face} className="wa-row relative touch-pan-y bg-[var(--wa-list)]" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
+      <div ref={face} className="chat-row relative touch-pan-y bg-[var(--chat-list)]" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
         <Link
           onPointerDown={() => prefetch(c.id)}
           to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
@@ -170,13 +170,13 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
             else if (selecting) (e.preventDefault(), onHold())
           }}
           aria-selected={selecting ? !!selected : undefined}
-          className={cn('flex items-center gap-3 pl-4 pr-0', selected ? 'bg-[var(--wa-selected)]' : active ? 'bg-[var(--wa-sheet)]' : 'active:bg-[var(--wa-sheet)]')}
+          className={cn('flex items-center gap-3 pl-4 pr-0', selected ? 'bg-[var(--chat-selected)]' : active ? 'bg-[var(--chat-sheet)]' : 'active:bg-[var(--chat-sheet)]')}
           draggable={false}
         >
           <span className="relative size-[52px] shrink-0">
           {/* Selected on Android: WhatsApp's green tick on the picture. */}
           {selected ? (
-            <span className="absolute -bottom-0.5 -right-0.5 z-[1] flex size-[22px] items-center justify-center rounded-full border-2 border-[var(--wa-list)] bg-[#1bac61] text-white" aria-hidden>
+            <span className="absolute -bottom-0.5 -right-0.5 z-[1] flex size-[22px] items-center justify-center rounded-full border-2 border-[var(--chat-list)] bg-[#1bac61] text-white" aria-hidden>
               <Check className="size-3" strokeWidth={3.5} />
             </span>
           ) : null}
@@ -188,17 +188,17 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
             )}
           </span>
           </span>
-          <span className="min-w-0 flex-1 border-b border-[var(--wa-line)] py-3 pr-4">
+          <span className="min-w-0 flex-1 border-b border-[var(--chat-line)] py-3 pr-4">
             <span className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[17px] font-medium text-[var(--wa-ink)]">{c.name}</span>
-              {c.last ? <span className={cn('shrink-0 text-[13px]', c.unread ? 'font-medium text-[var(--wa-green)]' : 'text-[var(--wa-meta)]')}>{when(c.last.at)}</span> : null}
+              <span className="truncate text-[17px] font-medium text-[var(--chat-ink)]">{c.name}</span>
+              {c.last ? <span className={cn('shrink-0 text-[13px]', c.unread ? 'font-medium text-[var(--chat-green)]' : 'text-[var(--chat-meta)]')}>{when(c.last.at)}</span> : null}
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--wa-meta)]">{line}</span>
+              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--chat-meta)]">{line}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-[#8696a0]">
                 {c.muted ? <VolumeX className="size-4" aria-label="Muted" /> : null}
                 {c.pinned ? <Pin className="size-4 rotate-45" aria-label="Pinned" /> : null}
-                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold text-white', c.muted ? 'bg-[#8696a0]' : 'bg-[var(--wa-green)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
+                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold text-white', c.muted ? 'bg-[#8696a0]' : 'bg-[var(--chat-green)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
               </span>
             </span>
           </span>

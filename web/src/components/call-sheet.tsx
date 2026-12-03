@@ -150,7 +150,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   if (small && (phase === 'calling' || phase === 'connected'))
     return (
-      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--wa-green)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-white">
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-green)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-white">
         Tap to return to call · {status}
       </button>
     )

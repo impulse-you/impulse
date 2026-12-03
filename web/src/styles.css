@@ -168,147 +168,147 @@ h1[tabindex="-1"]:focus { outline: none; }
  * Chat (issue #172) is laid out and coloured as WhatsApp is, so it feels familiar at once: the beige wallpaper,
  * white bubbles from Impulse, pale green ones from the person, grey times and blue ticks.
  */
-.wa {
+.chat {
   /*
    * Where Chat's headers start. iOS 26 and later draw a frosted band under the status bar of a Home Screen app
    * that reaches about 20px below it (WebKit 301994); pages cannot turn it off. Starting the header that much
    * lower keeps the name and picture sharp. Where there is no status bar the inset is 0, so nothing changes.
    */
   --status-clear: calc(env(safe-area-inset-top) + min(1.25rem, env(safe-area-inset-top)));
-  --wa-bg: #efeae2;
-  --wa-in: #ffffff;
-  --wa-out: #d9fdd3;
-  --wa-meta: #667781;
-  --wa-note: #ffffffe6;
-  --wa-blue: #53bdeb;
-  --wa-link: #027eb5;
-  --wa-green: #1daa61;
-  --wa-green-dark: #008069;
-  --wa-head: #f0f2f5;
-  --wa-head-ink: #111b21;
+  --chat-bg: #efeae2;
+  --chat-in: #ffffff;
+  --chat-out: #d9fdd3;
+  --chat-meta: #667781;
+  --chat-note: #ffffffe6;
+  --chat-blue: #53bdeb;
+  --chat-link: #027eb5;
+  --chat-green: #1daa61;
+  --chat-green-dark: #008069;
+  --chat-head: #f0f2f5;
+  --chat-head-ink: #111b21;
   /* Surfaces and inks, so Chat can follow the phone into dark mode (below) as WhatsApp does. */
-  --wa-ink: #111b21;
-  --wa-ink-soft: #54656f;
-  --wa-surface: #ffffff;
-  --wa-list: #ffffff;
-  --wa-sheet: #f0f2f5;
-  --wa-bar: #f6f5f3;
-  --wa-panel: #ebecee;
-  --wa-search: #e3e3e8;
-  --wa-field: #ffffff;
-  --wa-line: #e9edef;
-  --wa-press: rgb(0 0 0 / 0.05);
-  --wa-press-strong: rgb(0 0 0 / 0.1);
-  --wa-glass: rgb(255 255 255 / 0.72);
-  --wa-doodles: url('/brand/chat-wallpaper.svg');
-  --wa-chip: #f0f2f5;
-  --wa-meta-out: var(--wa-meta);
+  --chat-ink: #111b21;
+  --chat-ink-soft: #54656f;
+  --chat-surface: #ffffff;
+  --chat-list: #ffffff;
+  --chat-sheet: #f0f2f5;
+  --chat-bar: #f6f5f3;
+  --chat-panel: #ebecee;
+  --chat-search: #e3e3e8;
+  --chat-field: #ffffff;
+  --chat-line: #e9edef;
+  --chat-press: rgb(0 0 0 / 0.05);
+  --chat-press-strong: rgb(0 0 0 / 0.1);
+  --chat-glass: rgb(255 255 255 / 0.72);
+  --chat-doodles: url('/brand/chat-wallpaper.svg');
+  --chat-chip: #f0f2f5;
+  --chat-meta-out: var(--chat-meta);
   /* The time on someone else's bubble, its size, the mic and Send, the field's outline, the share button. */
-  --wa-meta-in: var(--wa-meta);
-  --wa-time: 11px;
-  --wa-mic: var(--wa-green);
-  --wa-field-line: var(--wa-line);
-  --wa-share: rgb(0 0 0 / 0.25);
-  --wa-share-ink: #ffffff;
+  --chat-meta-in: var(--chat-meta);
+  --chat-time: 11px;
+  --chat-mic: var(--chat-green);
+  --chat-field-line: var(--chat-line);
+  --chat-share: rgb(0 0 0 / 0.25);
+  --chat-share-ink: #ffffff;
   /* Round things floating on the chat (jump to latest, a message's reactions), the mic's icon, the press menu. */
-  --wa-float: var(--wa-surface);
-  --wa-mic-ink: #ffffff;
-  --wa-menu: var(--wa-surface);
-  --wa-menu-bar: var(--wa-surface);
-  --wa-menu-line: var(--wa-line);
-  --wa-menu-red: #ea0038;
-  --wa-menu-plus: var(--wa-press);
-  --wa-menu-plus-ink: var(--wa-ink-soft);
-  --wa-menu-dim: rgb(0 0 0 / 0.25);
+  --chat-float: var(--chat-surface);
+  --chat-mic-ink: #ffffff;
+  --chat-menu: var(--chat-surface);
+  --chat-menu-bar: var(--chat-surface);
+  --chat-menu-line: var(--chat-line);
+  --chat-menu-red: #ea0038;
+  --chat-menu-plus: var(--chat-press);
+  --chat-menu-plus-ink: var(--chat-ink-soft);
+  --chat-menu-dim: rgb(0 0 0 / 0.25);
   /* A selected row on Android's list (WhatsApp's, measured), and the More sheet on an iPhone. */
-  --wa-selected: #d8fdd2;
+  --chat-selected: #d8fdd2;
   /*
    * A group member's colours as WhatsApp gives each sender: their name, and their letter picture (a pastel with a
    * dark letter; dark mode turns it round). Green and brown are WhatsApp's own, measured from the owner's Android
    * screenshots (2026-12-03); the other six take the same lightness and strength at their own hue.
    */
-  --wa-sender-0: #1f7a56;
-  --wa-sender-1: #8f6630;
-  --wa-sender-2: #057989;
-  --wa-sender-3: #885789;
-  --wa-sender-4: #496ca2;
-  --wa-sender-5: #9b554c;
-  --wa-sender-6: #68732d;
-  --wa-sender-7: #6265a1;
-  --wa-sender-bg-0: #adfcab;
-  --wa-sender-bg-1: #ffe4af;
-  --wa-sender-bg-2: #b3f3ff;
-  --wa-sender-bg-3: #ffd7ff;
-  --wa-sender-bg-4: #d8e7fe;
-  --wa-sender-bg-5: #feddd8;
-  --wa-sender-bg-6: #e1f09f;
-  --wa-sender-bg-7: #e1e4fe;
-  --wa-sender-ink-0: #115c25;
-  --wa-sender-ink-1: #694b1b;
-  --wa-sender-ink-2: #015966;
-  --wa-sender-ink-3: #693b6a;
-  --wa-sender-ink-4: #2e4e82;
-  --wa-sender-ink-5: #7a3830;
-  --wa-sender-ink-6: #4c5509;
-  --wa-sender-ink-7: #464881;
-  --wa-more-bg: #f4f4f4;
-  --wa-more-card: #ffffff;
-  --wa-more-red: #d62e3f;
+  --chat-sender-0: #1f7a56;
+  --chat-sender-1: #8f6630;
+  --chat-sender-2: #057989;
+  --chat-sender-3: #885789;
+  --chat-sender-4: #496ca2;
+  --chat-sender-5: #9b554c;
+  --chat-sender-6: #68732d;
+  --chat-sender-7: #6265a1;
+  --chat-sender-bg-0: #adfcab;
+  --chat-sender-bg-1: #ffe4af;
+  --chat-sender-bg-2: #b3f3ff;
+  --chat-sender-bg-3: #ffd7ff;
+  --chat-sender-bg-4: #d8e7fe;
+  --chat-sender-bg-5: #feddd8;
+  --chat-sender-bg-6: #e1f09f;
+  --chat-sender-bg-7: #e1e4fe;
+  --chat-sender-ink-0: #115c25;
+  --chat-sender-ink-1: #694b1b;
+  --chat-sender-ink-2: #015966;
+  --chat-sender-ink-3: #693b6a;
+  --chat-sender-ink-4: #2e4e82;
+  --chat-sender-ink-5: #7a3830;
+  --chat-sender-ink-6: #4c5509;
+  --chat-sender-ink-7: #464881;
+  --chat-more-bg: #f4f4f4;
+  --chat-more-card: #ffffff;
+  --chat-more-red: #d62e3f;
   /* Ticks on one's own message: delivered, and read. */
-  --wa-tick: var(--wa-meta-out);
-  --wa-tick-read: var(--wa-blue);
-  --wa-chip-on: #d9fdd3;
-  --wa-chip-on-ink: #008069;
-  --wa-avatar: #dfe5e7;
-  --wa-avatar-ink: #8696a0;
-  --wa-switch-off: #d1d7db;
+  --chat-tick: var(--chat-meta-out);
+  --chat-tick-read: var(--chat-blue);
+  --chat-chip-on: #d9fdd3;
+  --chat-chip-on-ink: #008069;
+  --chat-avatar: #dfe5e7;
+  --chat-avatar-ink: #8696a0;
+  --chat-switch-off: #d1d7db;
   /* The size of message text: WhatsApp Web's on a computer, its Android size on a phone. */
-  --wa-text: 14.5px;
-  color: var(--wa-ink);
+  --chat-text: 14.5px;
+  color: var(--chat-ink);
 }
 @media (pointer: coarse) {
-  .wa { --wa-text: 16px; }
+  .chat { --chat-text: 16px; }
 }
 /* WhatsApp on an iPhone: larger text, a warmer wallpaper, and headers and the composer that float over it. */
-.wa[data-look='ios'] {
+.chat[data-look='ios'] {
   /*
    * WhatsApp on an iPhone, measured from the owner's screenshots at 3x (2026-12-03): the phone's own font (SF Pro),
    * near-black text, the time on their bubbles #666666 at 12 pt, the mic #50a768, the field's hairline #b2b2b2.
    */
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --wa-ink: #0a0a0a;
-  --wa-meta-in: #666666;
-  --wa-time: 12px;
-  --wa-mic: #50a768;
-  --wa-field-line: #b2b2b2;
-  --wa-share: #bdbdbd;
-  --wa-share-ink: #f2f2f2;
-  --wa-float: #ffffff;
+  --chat-ink: #0a0a0a;
+  --chat-meta-in: #666666;
+  --chat-time: 12px;
+  --chat-mic: #50a768;
+  --chat-field-line: #b2b2b2;
+  --chat-share: #bdbdbd;
+  --chat-share-ink: #f2f2f2;
+  --chat-float: #ffffff;
   /* The press menu (screenshots at 3x): frosted glass the colour WhatsApp's reads (#dfdfd7, the reactions #d4d4d0) over a 30% dim, Delete #a82435, the hairline #c3c3c2. */
-  --wa-menu: rgb(223 223 215 / 0.92);
-  --wa-menu-bar: rgb(212 212 208 / 0.92);
-  --wa-menu-line: #c3c3c2;
-  --wa-menu-red: #a82435;
-  --wa-menu-plus: #e6e5de;
-  --wa-menu-plus-ink: #6a6c6c;
-  --wa-menu-dim: rgb(0 0 0 / 0.3);
-  --wa-text: 17px;
+  --chat-menu: rgb(223 223 215 / 0.92);
+  --chat-menu-bar: rgb(212 212 208 / 0.92);
+  --chat-menu-line: #c3c3c2;
+  --chat-menu-red: #a82435;
+  --chat-menu-plus: #e6e5de;
+  --chat-menu-plus-ink: #6a6c6c;
+  --chat-menu-dim: rgb(0 0 0 / 0.3);
+  --chat-text: 17px;
   /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
-  --wa-bg: #f4f1eb;
-  --wa-bar: #f3f0eb;
+  --chat-bg: #f4f1eb;
+  --chat-bar: #f3f0eb;
   /* His own bubble, re-measured from three screenshots of 2026-12-03 (the earlier #dcf7c5 was off). */
-  --wa-out: #dffbd6;
+  --chat-out: #dffbd6;
   /* A link card's panel and text on his own bubble (screenshot, 2026-12-03). */
-  --wa-card-panel-out: #dbf2d2;
-  --wa-card-ink-out: #343832;
-  --wa-card-meta-out: #727e6e;
+  --chat-card-panel-out: #dbf2d2;
+  --chat-card-ink-out: #343832;
+  --chat-card-meta-out: #727e6e;
   /* WhatsApp's ticks and time on his own bubble on his iPhone (screenshots, 2026-12-03): dark grey, the ticks iOS blue once read. */
-  --wa-meta-out: #5a6456;
-  --wa-tick: #5a6456;
-  --wa-tick-read: #3579f3;
+  --chat-meta-out: #5a6456;
+  --chat-tick: #5a6456;
+  --chat-tick-read: #3579f3;
 }
 @media (max-width: 639px) {
-  .wa { --wa-head: #ffffff; }
+  .chat { --chat-head: #ffffff; }
 }
 /*
  * Dark mode, as WhatsApp has it, when the app is dark (html[data-theme], set from Settings or the phone). The iPhone's values are measured from the owner's
@@ -316,109 +316,109 @@ h1[tabindex="-1"]:focus { outline: none; }
  * mean something (the red of Delete, the green of Send) stay as they are.
  */
 html[data-theme='dark'] {
-  .wa {
+  .chat {
     color-scheme: dark;
-    --wa-bg: #0b141a;
-    --wa-in: #202c33;
-    --wa-out: #005c4b;
-    --wa-meta: #8696a0;
-    --wa-note: #182229;
-    --wa-link: #53bdeb;
-    --wa-green: #21c063;
-    --wa-green-dark: #00a884;
-    --wa-head: #1f2c34;
-    --wa-head-ink: #e9edef;
-    --wa-ink: #e9edef;
-    --wa-ink-soft: #aebac1;
-    --wa-surface: #233138;
-    --wa-list: #111b21;
-    --wa-sheet: #0b141a;
-    --wa-selected: #103529;
-    --wa-sender-0: #3cc870;
-    --wa-sender-1: #eec47c;
-    --wa-sender-2: #10d1ec;
-    --wa-sender-3: #e89aea;
-    --wa-sender-4: #91bcfe;
-    --wa-sender-5: #ff9b8e;
-    --wa-sender-6: #b5c657;
-    --wa-sender-7: #adb3fe;
-    --wa-sender-bg-0: #15603f;
-    --wa-sender-bg-1: #6e4e27;
-    --wa-sender-bg-2: #045e6b;
-    --wa-sender-bg-3: #6a436b;
-    --wa-sender-bg-4: #37547f;
-    --wa-sender-bg-5: #79413a;
-    --wa-sender-bg-6: #505920;
-    --wa-sender-bg-7: #4b4e7e;
-    --wa-sender-ink-0: #88eda3;
-    --wa-sender-ink-1: #ffebbe;
-    --wa-sender-ink-2: #9eefff;
-    --wa-sender-ink-3: #fecdff;
-    --wa-sender-ink-4: #cee1ff;
-    --wa-sender-ink-5: #ffd4ce;
-    --wa-sender-ink-6: #dbe99b;
-    --wa-sender-ink-7: #d9ddfe;
-    --wa-bar: #1f2c34;
-    --wa-panel: #1f2c34;
-    --wa-search: #202c33;
-    --wa-field: #2a3942;
-    --wa-line: #222d34;
-    --wa-press: rgb(255 255 255 / 0.06);
-    --wa-press-strong: rgb(255 255 255 / 0.12);
-    --wa-glass: rgb(31 44 52 / 0.78);
-    --wa-doodles: url('/brand/chat-wallpaper-dark.svg');
-    --wa-chip: #202c33;
-    --wa-meta-out: #8fb2a8;
-    --wa-chip-on: #103529;
-    --wa-chip-on-ink: #d9fdd3;
-    --wa-avatar: #6a7175;
-    --wa-avatar-ink: #cfd4d6;
-    --wa-switch-off: #39393d;
+    --chat-bg: #0b141a;
+    --chat-in: #202c33;
+    --chat-out: #005c4b;
+    --chat-meta: #8696a0;
+    --chat-note: #182229;
+    --chat-link: #53bdeb;
+    --chat-green: #21c063;
+    --chat-green-dark: #00a884;
+    --chat-head: #1f2c34;
+    --chat-head-ink: #e9edef;
+    --chat-ink: #e9edef;
+    --chat-ink-soft: #aebac1;
+    --chat-surface: #233138;
+    --chat-list: #111b21;
+    --chat-sheet: #0b141a;
+    --chat-selected: #103529;
+    --chat-sender-0: #3cc870;
+    --chat-sender-1: #eec47c;
+    --chat-sender-2: #10d1ec;
+    --chat-sender-3: #e89aea;
+    --chat-sender-4: #91bcfe;
+    --chat-sender-5: #ff9b8e;
+    --chat-sender-6: #b5c657;
+    --chat-sender-7: #adb3fe;
+    --chat-sender-bg-0: #15603f;
+    --chat-sender-bg-1: #6e4e27;
+    --chat-sender-bg-2: #045e6b;
+    --chat-sender-bg-3: #6a436b;
+    --chat-sender-bg-4: #37547f;
+    --chat-sender-bg-5: #79413a;
+    --chat-sender-bg-6: #505920;
+    --chat-sender-bg-7: #4b4e7e;
+    --chat-sender-ink-0: #88eda3;
+    --chat-sender-ink-1: #ffebbe;
+    --chat-sender-ink-2: #9eefff;
+    --chat-sender-ink-3: #fecdff;
+    --chat-sender-ink-4: #cee1ff;
+    --chat-sender-ink-5: #ffd4ce;
+    --chat-sender-ink-6: #dbe99b;
+    --chat-sender-ink-7: #d9ddfe;
+    --chat-bar: #1f2c34;
+    --chat-panel: #1f2c34;
+    --chat-search: #202c33;
+    --chat-field: #2a3942;
+    --chat-line: #222d34;
+    --chat-press: rgb(255 255 255 / 0.06);
+    --chat-press-strong: rgb(255 255 255 / 0.12);
+    --chat-glass: rgb(31 44 52 / 0.78);
+    --chat-doodles: url('/brand/chat-wallpaper-dark.svg');
+    --chat-chip: #202c33;
+    --chat-meta-out: #8fb2a8;
+    --chat-chip-on: #103529;
+    --chat-chip-on-ink: #d9fdd3;
+    --chat-avatar: #6a7175;
+    --chat-avatar-ink: #cfd4d6;
+    --chat-switch-off: #39393d;
   }
-  .wa[data-look='ios'] {
+  .chat[data-look='ios'] {
     /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
-    --wa-bg: #0a0a0a;
-    --wa-in: #242626;
-    --wa-out: #144d37;
-    --wa-meta: #a7a8a8;
-    --wa-note: #161717;
-    --wa-head: #131313;
-    --wa-head-ink: #fafafa;
-    --wa-ink: #fafafa;
-    --wa-ink-soft: #a7a8a8;
-    --wa-surface: #1c1c1e;
-    --wa-list: #000000;
-    --wa-sheet: #000000;
-    --wa-bar: #141414;
-    --wa-panel: #1c1c1e;
-    --wa-search: #1c1c1e;
-    --wa-field: #2d2d2d;
-    --wa-line: #2c2c2e;
-    --wa-glass: rgb(50 51 51 / 0.86);
-    --wa-chip: #1c1c1e;
-    --wa-chip-on: #103529;
-    --wa-meta-out: #a1b8af;
-    --wa-tick: #a1b8af;
+    --chat-bg: #0a0a0a;
+    --chat-in: #242626;
+    --chat-out: #144d37;
+    --chat-meta: #a7a8a8;
+    --chat-note: #161717;
+    --chat-head: #131313;
+    --chat-head-ink: #fafafa;
+    --chat-ink: #fafafa;
+    --chat-ink-soft: #a7a8a8;
+    --chat-surface: #1c1c1e;
+    --chat-list: #000000;
+    --chat-sheet: #000000;
+    --chat-bar: #141414;
+    --chat-panel: #1c1c1e;
+    --chat-search: #1c1c1e;
+    --chat-field: #2d2d2d;
+    --chat-line: #2c2c2e;
+    --chat-glass: rgb(50 51 51 / 0.86);
+    --chat-chip: #1c1c1e;
+    --chat-chip-on: #103529;
+    --chat-meta-out: #a1b8af;
+    --chat-tick: #a1b8af;
     /* Measured from the owner's dark-mode screenshots of WhatsApp at 3x (2026-12-03). */
-    --wa-card-panel-out: #103d2c;
-    --wa-meta-in: var(--wa-meta);
-    --wa-field-line: var(--wa-line);
-    --wa-share: #757778;
-    --wa-share-ink: #e3e3e4;
-    --wa-float: #242626;
-    --wa-mic-ink: #0a0a0a;
-    --wa-menu: rgb(37 42 40 / 0.92);
-    --wa-menu-bar: rgb(44 46 46 / 0.92);
-    --wa-menu-line: #3f4040;
-    --wa-menu-red: #fb7583;
-    --wa-menu-plus: #595c56;
-    --wa-menu-plus-ink: #959393;
-    --wa-menu-dim: rgb(0 0 0 / 0.5);
-    --wa-more-bg: #1c1c1e;
-    --wa-more-card: #2c2c2e;
-    --wa-more-red: #ff6961;
-    --wa-card-ink-out: var(--wa-ink);
-    --wa-card-meta-out: var(--wa-meta-out);
+    --chat-card-panel-out: #103d2c;
+    --chat-meta-in: var(--chat-meta);
+    --chat-field-line: var(--chat-line);
+    --chat-share: #757778;
+    --chat-share-ink: #e3e3e4;
+    --chat-float: #242626;
+    --chat-mic-ink: #0a0a0a;
+    --chat-menu: rgb(37 42 40 / 0.92);
+    --chat-menu-bar: rgb(44 46 46 / 0.92);
+    --chat-menu-line: #3f4040;
+    --chat-menu-red: #fb7583;
+    --chat-menu-plus: #595c56;
+    --chat-menu-plus-ink: #959393;
+    --chat-menu-dim: rgb(0 0 0 / 0.5);
+    --chat-more-bg: #1c1c1e;
+    --chat-more-card: #2c2c2e;
+    --chat-more-red: #ff6961;
+    --chat-card-ink-out: var(--chat-ink);
+    --chat-card-meta-out: var(--chat-meta-out);
   }
 }
 /*
@@ -426,73 +426,73 @@ html[data-theme='dark'] {
  * Chat's backgrounds, bars and panels take the app's own dark (paper #111214, surface #18191c, mist #1d1e21,
  * line #2c2d31), on both looks; its bubbles, ticks and greens keep WhatsApp's colours.
  */
-html[data-theme='dark'] .wa[data-look] {
-  --wa-bg: var(--color-paper);
-  --wa-list: var(--color-paper);
-  --wa-sheet: var(--color-paper);
-  --wa-head: var(--color-paper);
-  --wa-bar: var(--color-paper);
-  --wa-surface: var(--color-surface);
-  --wa-panel: var(--color-surface);
-  --wa-more-bg: var(--color-surface);
-  --wa-more-card: var(--color-mist);
-  --wa-search: var(--color-mist);
-  --wa-chip: var(--color-mist);
-  --wa-field: var(--color-mist);
-  --wa-line: var(--color-line);
-  --wa-float: var(--color-mist);
-  --wa-glass: rgb(29 30 33 / 0.86);
+html[data-theme='dark'] .chat[data-look] {
+  --chat-bg: var(--color-paper);
+  --chat-list: var(--color-paper);
+  --chat-sheet: var(--color-paper);
+  --chat-head: var(--color-paper);
+  --chat-bar: var(--color-paper);
+  --chat-surface: var(--color-surface);
+  --chat-panel: var(--color-surface);
+  --chat-more-bg: var(--color-surface);
+  --chat-more-card: var(--color-mist);
+  --chat-search: var(--color-mist);
+  --chat-chip: var(--color-mist);
+  --chat-field: var(--color-mist);
+  --chat-line: var(--color-line);
+  --chat-float: var(--color-mist);
+  --chat-glass: rgb(29 30 33 / 0.86);
 }
-.wa-wallpaper {
+.chat-wallpaper {
   /* Small line drawings of what Impulse does, scattered as on a messenger's wallpaper (brand/chat-wallpaper.svg). */
-  background-color: var(--wa-bg);
-  background-image: var(--wa-doodles);
+  background-color: var(--chat-bg);
+  background-image: var(--chat-doodles);
   background-size: 420px 420px;
 }
-@keyframes wa-flash {
+@keyframes chat-flash {
   0% { filter: brightness(0.82); }
   100% { filter: none; }
 }
 /* WhatsApp's floating buttons on an iPhone: frosted, round, with a soft edge. */
-.wa-glass {
-  background: var(--wa-glass);
+.chat-glass {
+  background: var(--chat-glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.08);
 }
 /* WhatsApp's header pills on an iPhone: a hairline round the glass and no shadow under it (screenshot, 3x). */
-.wa[data-look='ios'] .wa-glass {
+.chat[data-look='ios'] .chat-glass {
   box-shadow: 0 0 0 0.33px rgb(0 0 0 / 0.14);
 }
 
 /* A message arriving while the chat is open rises into place, as WhatsApp's do: yours from the composer's side. */
-@keyframes wa-in-mine {
+@keyframes chat-in-mine {
   from { opacity: 0; transform: translate3d(12px, 18px, 0) scale(0.96); }
   to { opacity: 1; transform: none; }
 }
-@keyframes wa-in-theirs {
+@keyframes chat-in-theirs {
   from { opacity: 0; transform: translate3d(-8px, 12px, 0) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
-.wa-in-mine { animation: wa-in-mine 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
-.wa-in-theirs { animation: wa-in-theirs 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
+.chat-in-mine { animation: chat-in-mine 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
+.chat-in-theirs { animation: chat-in-theirs 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
 /* A reaction in the press-and-hold pill pops in, one after the other. */
-@keyframes wa-pop {
+@keyframes chat-pop {
   from { opacity: 0; transform: scale(0.3) translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 /* The reply bar over the composer opens upward. */
-@keyframes wa-rise {
+@keyframes chat-rise {
   from { opacity: 0; transform: translateY(100%); }
   to { opacity: 1; transform: none; }
 }
 /* No grey flash or callout on a press: the press-and-hold menu is ours. */
-.wa-row { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
-@keyframes wa-fade {
+.chat-row { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+@keyframes chat-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes wa-grow {
+@keyframes chat-grow {
   from { opacity: 0; transform: scale(0.6); }
   to { opacity: 1; transform: none; }
 }
@@ -504,33 +504,33 @@ html[data-theme='dark'] .wa[data-look] {
  */
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-@keyframes wa-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
-@keyframes wa-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
-@keyframes wa-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
-@keyframes wa-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
-html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: wa-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: wa-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: wa-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
-html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: wa-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes chat-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
+@keyframes chat-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
+@keyframes chat-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
+@keyframes chat-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
+html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: chat-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: chat-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: chat-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
+html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: chat-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* A sheet rises from the bottom of the screen. */
-@keyframes wa-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes chat-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
 
 /* A day's label floating over the conversation is seen while scrolling and fades once it stops (lib/frame.ts).
    Not quite 0 and 1: Safari jumps instead of fading between the exact ends. */
-.wa [data-day] { transition: opacity 300ms ease; }
-.wa [data-day][data-floating] { opacity: 0.00001; }
-.wa [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
+.chat [data-day] { transition: opacity 300ms ease; }
+.chat [data-day][data-floating] { opacity: 0.00001; }
+.chat [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
 
-@keyframes wa-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes chat-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 
 /* A recording slid away: the mic jumps, turns over and drops into a bin that rises and then sinks (WhatsApp). */
-@keyframes wa-mic-drop {
+@keyframes chat-mic-drop {
   0% { transform: translate3d(0, 0, 0) rotate(0); opacity: 1; }
   40% { transform: translate3d(0, -48px, 0) rotate(-180deg); opacity: 1; }
   78% { transform: translate3d(0, 2px, 0) rotate(-360deg) scale(0.75); opacity: 1; }
   100% { transform: translate3d(0, 10px, 0) rotate(-360deg) scale(0.5); opacity: 0; }
 }
-@keyframes wa-bin {
+@keyframes chat-bin {
   0% { transform: translate3d(0, 34px, 0); opacity: 0; }
   35% { transform: translate3d(0, 0, 0); opacity: 1; }
   80% { transform: translate3d(0, 0, 0) rotate(-6deg); opacity: 1; }
@@ -538,15 +538,15 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
 }
 
 /* A group with no picture yet: WhatsApp's two people on its teal on Android (measured, owner's screenshots 2026-12-03); grey on an iPhone. */
-.wa {
-  --wa-group-face: var(--wa-avatar);
-  --wa-group-face-ink: var(--wa-avatar-ink);
+.chat {
+  --chat-group-face: var(--chat-avatar);
+  --chat-group-face-ink: var(--chat-avatar-ink);
 }
-.wa:not([data-look='ios']) {
-  --wa-group-face: #cbf2ef;
-  --wa-group-face-ink: #035a51;
+.chat:not([data-look='ios']) {
+  --chat-group-face: #cbf2ef;
+  --chat-group-face-ink: #035a51;
 }
-html[data-theme='dark'] .wa:not([data-look='ios']) {
-  --wa-group-face: #092c2e;
-  --wa-group-face-ink: #a9e4de;
+html[data-theme='dark'] .chat:not([data-look='ios']) {
+  --chat-group-face: #092c2e;
+  --chat-group-face-ink: #a9e4de;
 }
