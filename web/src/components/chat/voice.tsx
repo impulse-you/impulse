@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
-import { hapticTap, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
+import { hapticTap, slideSwitchFollow, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
 import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
 import { claimSound, nextRate, play, seek, toggle, useVoicePlayer, type Note } from '@/lib/voice-player'
@@ -174,11 +174,18 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       if (t) slideSwitchPlace(sw, t.clientX, t.clientY, { left: 110, up: 70 })
     }
     const rest = () => slideSwitchRest(sw)
+    // One tick per slide, however the finger wavers after it.
+    const follow = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (t) slideSwitchFollow(sw, t.clientX, t.clientY)
+    }
     sw.addEventListener('touchstart', place, { passive: true })
+    sw.addEventListener('touchmove', follow, { passive: true })
     sw.addEventListener('touchend', rest)
     sw.addEventListener('touchcancel', rest)
     return () => {
       sw.removeEventListener('touchstart', place)
+      sw.removeEventListener('touchmove', follow)
       sw.removeEventListener('touchend', rest)
       sw.removeEventListener('touchcancel', rest)
     }

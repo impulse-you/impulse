@@ -100,8 +100,22 @@ export function slideSwitchPlace(sw: HTMLInputElement, x: number, y: number, o: 
   const w = 2 * d + 40
   const h = 120
   sw.checked = false
+  Object.assign(sw.dataset, { slideD: String(d), slideX: String(on.x), slideY: String(on.y), slideAt: `${x},${y}`, slideOn: '' })
   // The finger lands 20 px in from the switch's off end; it turns on at the middle, d further along.
   Object.assign(sw.style, { position: 'fixed', inset: 'auto', left: `${x + d * on.x - w / 2}px`, top: `${y + d * on.y - h / 2}px`, width: `${w}px`, height: `${h}px`, transform: `rotate(${angle}deg)`, zIndex: '2147483647', borderRadius: '0' })
+}
+/**
+ * Called as the finger moves: once it has gone far enough to turn the switch on (its one tick), the switch is moved
+ * a long way back along its line, so a finger that wavers on cannot turn it off and on again (a second tick).
+ */
+export function slideSwitchFollow(sw: HTMLInputElement, x: number, y: number): void {
+  const d = Number(sw.dataset.slideD), ox = Number(sw.dataset.slideX), oy = Number(sw.dataset.slideY)
+  const [x0, y0] = (sw.dataset.slideAt ?? '').split(',').map(Number)
+  if (sw.dataset.slideOn || !d || x0 === undefined || y0 === undefined) return
+  if ((x - x0) * ox + (y - y0) * oy < d) return
+  sw.dataset.slideOn = '1'
+  sw.style.left = `${parseFloat(sw.style.left) - 2000 * ox}px`
+  sw.style.top = `${parseFloat(sw.style.top) - 2000 * oy}px`
 }
 export function slideSwitchRest(sw: HTMLInputElement): void {
   Object.assign(sw.style, { position: '', inset: '', left: '', top: '', width: '', height: '', transform: '', zIndex: '', borderRadius: '' })
