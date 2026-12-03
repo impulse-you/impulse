@@ -406,7 +406,7 @@ function CallRow({ item, onOpen, first }: { item: ChatItem; onOpen?: (i: ChatIte
       {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
-      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[0.66em] p-1 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[0.66em] p-1 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'chat-in bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
         <span className={cn('flex items-center gap-3 rounded-[7px] py-2.5 pl-2.5 pr-3', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
           <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
             <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
@@ -617,7 +617,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // On a computer a one-line bubble is a few pixels taller, so the hover arrow in its top corner never
               // touches the time in its bottom corner.
               desk ? 'min-h-12' : '',
-              mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
+              mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'chat-in bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
               p.highlighted ? 'chat-found' : '',
             )}

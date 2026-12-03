@@ -41,12 +41,13 @@ export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47
  * a circle showed its edge at four points and was the page's own colour in dark.
  */
 export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 'dark' | 'light' }) {
-  if (tone) return <img src={`/brand/impulse-avatar-${tone}.svg`} alt="" draggable={false} className={className} />
+  // Drawn with the page's own colours and lettering, not as an image: Samsung Internet's dark mode dims images, and
+  // turned the black circle grey (the owner's Android phone, 2026-12-04); colours and letters it leaves readable.
+  const look = tone === 'dark' ? 'bg-[#16171a] text-[#fbfbfa]' : tone === 'light' ? 'bg-[#fbfbfa] text-[#16171a]' : 'bg-[#16171a] text-[#fbfbfa] dark:bg-[#fbfbfa] dark:text-[#16171a]'
   return (
-    <>
-      <img src="/brand/impulse-avatar-dark.svg" alt="" draggable={false} className={`dark:hidden ${className ?? ''}`} />
-      <img src="/brand/impulse-avatar-light.svg" alt="" draggable={false} className={`hidden dark:block ${className ?? ''}`} />
-    </>
+    <span className={`flex items-center justify-center overflow-hidden rounded-full [container-type:size] ${look} ${className ?? ''}`} aria-hidden>
+      <span className="font-serif text-[62cqw] leading-none tracking-[-0.02em] -translate-y-[3%]">im</span>
+    </span>
   )
 }
 
