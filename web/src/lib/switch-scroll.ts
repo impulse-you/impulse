@@ -135,8 +135,13 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
         w!.dataset.swipeOn = '1'
         liftAt = performance.now()
       }
+      // A message held until its menu opened, the thumb still: the switch has not buzzed (it turns on only as a
+      // finger moves). This lift too is left to WebKit, for the tap it counts on the switch and that tap's buzz. If
+      // the thumb did move and it has buzzed already, WebKit gives no second one (CheckboxSwitch::didToggleForClick).
+      const heldLift = !!w && lifted && menu && !axis
+      if (heldLift) liftAt = performance.now()
       // Otherwise every lift on a switch is ours: left to WebKit, the switch would count a tap of its own and buzz.
-      if (lifted && e.cancelable && (w || tap) && !quick) e.preventDefault()
+      if (lifted && e.cancelable && (w || tap) && !quick && !heldLift) e.preventDefault()
       if (tap && e.defaultPrevented) {
         // An icon is a drawn shape with no click of its own: its nearest ordinary element is clicked.
         let under: Element | null | undefined = document.elementsFromPoint(x0, y0).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))

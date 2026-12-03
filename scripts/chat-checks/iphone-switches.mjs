@@ -98,8 +98,9 @@ const r = await p.evaluate(async () => {
   one.closest('[data-swipe]').dispatchEvent(new CustomEvent('holdstart', { bubbles: true }))
   const past = (x0 - one.getBoundingClientRect().left) - parseFloat(el.style.left) > w / 2
   const fingerBefore = (x0 - one.getBoundingClientRect().left) - at < w / 2
-  touch('touchend', x0, y0)
-  const heldStays = past && fingerBefore && !el.disabled
+  // Its lift is left to WebKit (not called off), which counts a tap on the switch there: the buzz for a still thumb.
+  const liftLeft = touch('touchend', x0, y0)
+  const heldStays = past && fingerBefore && !el.disabled && liftLeft
   await new Promise((res) => setTimeout(res, 600))
   return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, playOk, early: earlySits < 0.4, late: lateSits > 0.6 && backSits > 0.6 && stillOn, heldStays, uncancelled }
 })
@@ -111,5 +112,5 @@ console.log('a tap on a link in a message reaches the link:', r.linkClicked)
 console.log('a tap on a voice note\'s play icon presses play once:', r.playOk)
 console.log('a swipe: the finger stays short of the switch\'s middle until it arms, and past it from then on:', r.early && r.late)
 console.log('a swipe on the switch never stops its moves (the switch sees them, and buzzes):', r.uncancelled)
-console.log('a hold that opened the menu: the switch is moved past its middle under the finger (the buzz):', r.heldStays)
+console.log('a hold that opened the menu: the switch is past its middle under the finger, and the lift is left to the phone (the buzz):', r.heldStays)
 await b.close()
