@@ -168,8 +168,9 @@ console.log('scrolled up 120, then the keyboard closes: distance from the bottom
 const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
 console.log('nothing scrolls sideways:', !(w[0] > w[1]))
 // The see-through text an iPhone's held finger selects (lib/haptics.ts holdBuzzArm) never outlives the touch.
-console.log('no switch lies over any message (the phone\'s own long press, the hold\'s buzz, needs the touch):', await p.evaluate(() => document.querySelectorAll('[data-bubble] input[switch]').length === 0))
-console.log('no hold text left behind:', await p.evaluate(() => ![...document.body.children].some((e) => e.hasAttribute('data-hold-buzz'))))
+// Nothing is laid over or under a message on an iPhone for a buzz (a switch, see-through text): both were tried
+// and taken out, and either left behind would change how a message is touched.
+console.log('nothing is laid over a message for a buzz:', await p.evaluate(() => document.querySelectorAll('[data-bubble] input[switch], [data-hold-buzz]').length === 0))
 await p.goto(base + '/chats', { waitUntil: 'networkidle' })
 await p.screenshot({ path: `${out}/wk-list.png` })
 await b.close()

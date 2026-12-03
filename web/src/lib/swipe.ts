@@ -5,7 +5,7 @@
 //
 // One set of listeners on the conversation serves every message in it: a row opts in with `data-swipe="<id>"`.
 import { useEffect, useRef, type RefObject } from 'react'
-import { holdBuzzArm, holdBuzzDisarm, tick } from './haptics.ts'
+import { tick } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
@@ -35,8 +35,6 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
     const start = (e: TouchEvent) => {
       if (e.touches.length !== 1) return void end(true)
       const hit = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-swipe]')
-      // Held anywhere on a message, an iPhone buzzes (lib/haptics.ts), the voice note's bar and a video included.
-      if (hit && e.touches[0]!.clientX >= EDGE) holdBuzzArm(e.touches[0]!.clientX, e.touches[0]!.clientY)
       // A slider (the voice note's bar) keeps its own drag.
       if (!hit || (e.target as HTMLElement).closest('[role=slider], input, textarea, video')) return
       // A touch that starts at the left edge is the phone's own swipe back (iOS's edge swipe), never a reply.
@@ -53,7 +51,6 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       const t = e.touches[0]!
       const dx = t.clientX - x0
       const dy = t.clientY - y0
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) holdBuzzDisarm()
       if (!locked) {
         // Up-and-down first: it is a scroll. Leave it alone.
         if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return void (row = undefined)
@@ -83,17 +80,17 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       }
       const now = moved >= ARM
       if (now && !armed) {
-        // Android ticks as the reply arms, as WhatsApp does. An iPhone does not: a swipe can only buzz there through
-        // the phone's own switch laid over the message, and a touch that lands on a switch loses the phone's long
-        // press, which is the buzz for holding a message (lib/haptics.ts). Both were built and tried on the owner's
-        // iPhone (2026-12-03); he chose the hold.
+        // Android ticks as the reply arms, as WhatsApp does. An iPhone does not, for a swipe or for a held message:
+        // a web page there can buzz only for a real tap on the phone's own switch. The ways around that (the switch
+        // laid over each message for a swipe, see-through text for the phone's own long press to select) were built
+        // and tried on the owner's iPhone (2026-12-03): they cannot both work on one message, the second shows the
+        // phone's magnifier, and he chose to have neither.
         tick(20)
         if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' })
       }
       armed = now
     }
     const end = (cancel = false) => {
-      holdBuzzDisarm()
       const r = row
       const i = icon
       const fire = !cancel && locked && armed
@@ -119,8 +116,7 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
     }
     const up = () => end(false)
     const cancel = () => end(true)
-    // The message was held until its menu opened: this touch is done as a swipe. The see-through text stays for the
-    // iPhone's buzz, which may come a moment after the menu.
+    // The message was held until its menu opened: this touch is done as a swipe.
     const held = () => {
       if (row && !locked) row = undefined
     }
