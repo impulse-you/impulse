@@ -10,6 +10,7 @@ import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell, signedOut, useMe } from '@/components/shell'
 import { reason } from '@/components/ui/toast'
 import { useTitle } from '@/lib/page'
+import { afterSignIn } from '@/lib/install'
 
 export function Profile() {
   const me = useMe()
@@ -40,8 +41,7 @@ export function Profile() {
             await qc.invalidateQueries({ queryKey: ['me'] })
             // Back to where they started (a connect or invite link), else Settings, where they say hi to Impulse
             // and see the connectors. Same-site paths only.
-            const next = search.next
-            window.location.href = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
+            window.location.href = afterSignIn(search.next)
           } catch (err) {
             setError(reason(err))
           } finally {

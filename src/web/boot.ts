@@ -33,6 +33,9 @@ const complete = (u: User) => !!u.name && !!u.email
 /** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
 export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
 
+/** After sign-in: a chat address becomes the start of the app (web/src/lib/install.ts afterSignIn). */
+const landing = (next: string | null | undefined) => { const n = safeNext(next); return /^\/chats?(\/(?!join\/)|$|\?)/.test(n) ? '/' : n }
+
 /**
  * Where a page request should be sent instead, if anywhere. The app made these moves itself, after loading:
  * a signed-in person opening the sign-in page loaded the app twice. The server knows who is asking, so it
@@ -48,7 +51,9 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   if (path === '/') return user ? (complete(user) ? undefined : '/profile') : '/signin'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
-  if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
+  // A chat address goes to the start instead, which knows whether it is the installed app (then Chat) or a browser
+  // (then Settings); a group's invite link is kept.
+  if (path === '/signin' || path === '/start') return user ? (complete(user) ? landing(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
   if (PAGE_SHARE.test(path)) return user ? undefined : `/signin?next=${encodeURIComponent(path)}`
   if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
   return undefined

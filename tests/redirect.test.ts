@@ -26,3 +26,20 @@ test('the old get-started address is still answered (and redirected), not a 404'
   const { isPage } = await import('../src/web/boot.ts')
   assert.equal(isPage('/get-started'), true)
 })
+
+test('a browser lands on Settings after sign-in, only the installed app on Chat', async () => {
+  // The server cannot tell a browser from the installed app: a chat address goes to the start, which can.
+  assert.equal(go('/signin?next=%2Fchat', done), '/')
+  assert.equal(go('/signin?next=%2Fchats', done), '/')
+  assert.equal(go('/signin?next=%2Fchat%2Fg1', done), '/')
+  assert.equal(go('/signin?next=%2Fchat%2Fjoin%2Fabc', done), '/chat/join/abc', 'a group invite still gets there')
+  assert.equal(go('/signin?next=%2Fchatter', done), '/chatter', 'only chat addresses')
+  const { afterSignIn } = await import('../web/src/lib/install.ts')
+  assert.equal(afterSignIn('/chat', false), '/')
+  assert.equal(afterSignIn('/chat/g1', false), '/')
+  assert.equal(afterSignIn('/chats?x=1', false), '/')
+  assert.equal(afterSignIn('/chat/join/abc', false), '/chat/join/abc')
+  assert.equal(afterSignIn('/chat/g1', true), '/chat/g1', 'the installed app goes back to the chat')
+  assert.equal(afterSignIn('/connections', false), '/connections')
+  assert.equal(afterSignIn('//evil.example', false), '/')
+})

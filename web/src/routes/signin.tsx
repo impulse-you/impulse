@@ -2,6 +2,7 @@
 // human check, one Send code button; then the 6-digit code with a resend
 // countdown and "change number". New accounts go on to the profile form.
 import { clearCaches } from '@/lib/chat-cache'
+import { afterSignIn } from '@/lib/install'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -82,10 +83,6 @@ function countryFromTimeZone(): string | undefined {
   return map[tz] ?? (tz.startsWith('America/') ? 'US' : undefined)
 }
 
-/** Where to go once signed in: a same-site path asked for in ?next=, else Settings. */
-function afterSignIn(next: string | undefined): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
-}
 
 export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const navigate = useNavigate()

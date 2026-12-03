@@ -377,13 +377,13 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   }
   const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
   const arrow = desk ? (
-    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'relative flex size-[18px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5', mine ? '-ml-1' : '-mr-1 ml-auto', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
+    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'flex size-6 shrink-0 items-center justify-center rounded-full', mine ? '-ml-1' : '-mr-1 ml-auto', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
       <ChevronDown className="size-4" aria-hidden />
     </button>
   ) : null
   const who = p.group && !mine && first ? <span className="truncate text-[0.8rem] font-semibold" style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = (
-    <span className={cn('flex min-w-0 items-center gap-1.5 leading-[1.5]', mine ? 'justify-end' : '')}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 leading-[1.5]', desk ? 'min-h-6' : '', mine ? 'justify-end' : '')}>
       {mine ? arrow : null}
       {who}
       {item.forwarded ? (
