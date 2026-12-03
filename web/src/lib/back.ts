@@ -123,3 +123,42 @@ export function noteNav(from: string | undefined, to: string): void {
   if (chatPath(to)) beneath = from === '/chats' ? true : from && chatPath(from) ? beneath : false
   else beneath = false
 }
+
+/*
+ * Android's Back from a chat, when the chat was opened by the app itself (at launch, over the list it drew first).
+ * Chrome skips, on its own Back, a history entry the page left without a tap of the person's (its history
+ * manipulation intervention), so the list under the chat was passed over and Back closed the app (the owner's
+ * Android phone, 2026-12-04). A close watcher hears Back before the history does, tap or no tap, and steps back
+ * here, as Back would, where Chrome's skip does not apply: whatever is newest goes (a sheet over the chat first),
+ * and from the chat the list comes. With no list under the chat (Android reopening the app on one) it goes to it.
+ */
+interface Watcher { onclose: (() => void) | null; destroy(): void }
+type WatcherCtor = new () => Watcher
+export function watchAndroidBack(router: { history: { back(): void; location: { pathname: string } }; navigate(o: { to: string; replace: boolean }): unknown; subscribe(e: 'onResolved', f: (e: { toLocation: { pathname: string } }) => void): unknown }, android: boolean): void {
+  const Ctor = (window as unknown as { CloseWatcher?: WatcherCtor }).CloseWatcher
+  if (!android || !Ctor) return
+  let w: Watcher | undefined
+  const onChat = (p: string) => /^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches
+  const arm = () => {
+    if (w) return
+    try {
+      w = new Ctor()
+    } catch {
+      return
+    }
+    w.onclose = () => {
+      w = undefined
+      if (!onChat(router.history.location.pathname)) return
+      if (stack.length || beneath) router.history.back()
+      else void router.navigate({ to: '/chats', replace: true })
+      // Still in the chat (a sheet closed): ready for the next Back.
+      window.setTimeout(() => onChat(router.history.location.pathname) && arm(), 0)
+    }
+  }
+  const check = (p: string) => {
+    if (onChat(p)) arm()
+    else if (w) (w.destroy(), (w = undefined))
+  }
+  router.subscribe('onResolved', ({ toLocation }) => check(toLocation.pathname))
+  check(router.history.location.pathname)
+}

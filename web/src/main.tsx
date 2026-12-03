@@ -8,7 +8,8 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
+import { navTypes, noteNav, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { habits } from './lib/habits'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
 import { Button } from './components/ui/button'
@@ -151,6 +152,7 @@ try {
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
+watchAndroidBack(router as never, habits() === 'android')
 
 // After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
 // once, rather than fail.
