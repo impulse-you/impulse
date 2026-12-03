@@ -522,7 +522,7 @@ export function Conversation({ thread }: { thread: string }) {
         const i = allRef.current.find((x) => x.id === row.dataset.swipe)
         const el = row.querySelector<HTMLElement>('[data-bubble]')
         if (!i || !el) return
-        tickAtLift(at.x, at.y, 15)
+        tickAtLift(at.x, at.y, 20)
         // On a computer a right-click opens the actions as a card at the pointer; on a phone the message lifts.
         setAction(habits() === 'web' ? { item: i, el, mode: 'actions', anchor: new DOMRect(at.x, at.y, 0, 0) } : { item: i, el })
       }, 420),

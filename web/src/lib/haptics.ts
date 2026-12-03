@@ -55,6 +55,10 @@ export function tickAtLift(x: number, y: number, ms = 12): void {
   label.setAttribute('data-haptic-lift', '')
   label.setAttribute('aria-hidden', 'true')
   Object.assign(label.style, { position: 'fixed', left: `${x - 40}px`, top: `${y - 40}px`, width: '80px', height: '80px', zIndex: '2147483647', touchAction: 'none', background: 'transparent' })
+  // Nothing under the held finger may be selected: iOS's own selection would buzz and take the lift's tap.
+  label.style.setProperty('-webkit-user-select', 'none')
+  label.style.setProperty('user-select', 'none')
+  label.style.setProperty('-webkit-touch-callout', 'none')
   label.style.setProperty('-webkit-tap-highlight-color', 'transparent')
   const sw = document.createElement('input')
   sw.type = 'checkbox'

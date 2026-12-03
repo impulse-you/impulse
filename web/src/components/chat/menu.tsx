@@ -121,7 +121,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[16px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
     const icon = 'flex w-6 shrink-0 justify-center [&>svg]:size-[22px]'
     return (
-      <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
+      <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
         {/* WhatsApp dims the chat and leaves it sharp. */}
         <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
         {place ? (
@@ -214,7 +214,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     )
   }
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
+    <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
       {/* Each part comes in with an animation of its own that starts the moment it exists: nothing waits on a callback. */}
       <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
       {place ? (

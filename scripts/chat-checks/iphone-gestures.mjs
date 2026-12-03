@@ -73,6 +73,11 @@ await p.evaluate(async () => {
 })
 await p.waitForTimeout(500)
 console.log('press and hold: menu open', await p.getByRole('dialog', { name: 'Message actions' }).count() === 1)
+// A finger still down must not start iOS's own text selection on an item ("More…"), with its own buzz.
+{
+  const free = await p.evaluate(() => [...document.querySelectorAll('[aria-label="Message actions"] *')].filter((e) => e.textContent.trim() && (getComputedStyle(e).webkitUserSelect || getComputedStyle(e).userSelect) !== 'none').map((e) => `${e.tagName} ${getComputedStyle(e).webkitUserSelect} "${e.textContent.trim().slice(0, 16)}"`))
+  console.log('nothing in the menu can be selected:', free.length === 0, free.slice(0, 4).join(' | '))
+}
 await p.screenshot({ path: `${out}/wk-menu.png` })
 console.log('menu parts:', JSON.stringify(await p.evaluate(() => [...document.querySelector('[aria-label="Message actions"]').children].map((c) => { const r = c.getBoundingClientRect(); const cs = getComputedStyle(c); return { cls: c.className.slice(-60), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), op: cs.opacity, tr: cs.transform.slice(0, 30) } }))))
 await p.waitForTimeout(900)
