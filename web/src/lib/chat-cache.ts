@@ -68,3 +68,25 @@ export function prefetch(thread: string): void {
     .catch(() => {})
     .finally(() => asking.delete(thread))
 }
+
+/*
+ * The chat list as last seen, so it is drawn at once on opening the app, as WhatsApp's is. The app opens on a
+ * chat with this list beneath it, and an iPhone's swipe back shows the list as last drawn: it has to be drawn
+ * with its chats first (main.tsx). Kept with the chats above, so signing out wipes it too.
+ */
+const LIST = PREFIX + '~list'
+export function readListCache<T>(): T | undefined {
+  try {
+    const raw = localStorage.getItem(LIST)
+    return raw ? (JSON.parse(raw) as T) : undefined
+  } catch {
+    return undefined
+  }
+}
+export function writeListCache(v: unknown): void {
+  try {
+    localStorage.setItem(LIST, JSON.stringify(v))
+  } catch {
+    /* full: drawn from the server instead */
+  }
+}

@@ -8,7 +8,7 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { markListBeneath, navTypes, noteNav, watchEdgeSwipes } from './lib/back'
+import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
 import { Button } from './components/ui/button'
@@ -80,14 +80,19 @@ const workspace = createRoute({
 // One rule: opened from its own icon, the app starts on Chat; opened in a browser, on Settings.
 // The app opens on the chat, with the chat list put under it first, so Back (the arrow, Android's button, iOS's
 // edge swipe) goes from the chat to the list exactly as when the chat was opened from the list.
-let launching = false
+/*
+ * Where to go once the Chats list beneath has been drawn. An iPhone's swipe back shows a picture of the page
+ * underneath taken as it was left: a list never drawn shows white (owner's recording, 2026-12-03), so the
+ * list is drawn first and the chat opened over it a frame later.
+ */
+let launchTo: string | undefined
 const index = createRoute({
   getParentRoute: () => root,
   path: '/',
   beforeLoad: () => {
     const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
     if (app && matchMedia('(max-width: 639px)').matches) {
-      launching = true
+      launchTo = '/chat'
       throw redirect({ to: '/chats', replace: true })
     }
     throw redirect({ to: app ? '/chat' : '/settings', replace: true })
@@ -133,15 +138,12 @@ function Broken({ reset }: { reset: () => void }) {
  * the Chats list is put beneath it first, so the phone's Back goes to the list as it does after a normal start,
  * instead of closing the app (owner, 2026-12-03). Once per tab, so a reload does not stack another list.
  */
-let seededList = false
 try {
   const p = location.pathname
   if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !sessionStorage.getItem('impulse:list-beneath')) {
     sessionStorage.setItem('impulse:list-beneath', '1')
-    const here = p + location.search + location.hash
+    launchTo = p + location.search + location.hash
     history.replaceState(null, '', '/chats')
-    history.pushState(null, '', here)
-    seededList = true
   }
 } catch {
   /* Back closes the app from here, as before */
@@ -163,13 +165,15 @@ pageChanged(location.pathname)
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
   pageChanged(toLocation.pathname)
   noteNav(fromLocation?.pathname, toLocation.pathname)
-  if (seededList) {
-    seededList = false
-    if (/^\/chat(\/|$)/.test(toLocation.pathname)) markListBeneath()
-  }
-  if (launching && toLocation.pathname === '/chats') {
-    launching = false
-    void router.navigate({ to: '/chat', viewTransition: false })
+  if (launchTo && toLocation.pathname === '/chats') {
+    const to = launchTo
+    launchTo = undefined
+    // Once its chats are drawn (at once from the phone's copy; the first time, when the server answers, at most
+    // a second), and two frames on so they are on the screen and in the iPhone's picture, the chat goes over it.
+    const since = performance.now()
+    const go = () => void router.navigate({ href: to, viewTransition: false })
+    const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? requestAnimationFrame(() => requestAnimationFrame(go)) : requestAnimationFrame(wait))
+    wait()
   }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
   if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading()
