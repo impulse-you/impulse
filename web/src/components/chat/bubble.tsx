@@ -357,6 +357,13 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
   )
 }
 
+/**
+ * Apple's emoji (iPhone, iPad, Mac) are drawn taller than Android's at the same size: at 15 pixels the thumbs-up was 19
+ * tall in a reaction 22 high and nearly touched its edges (the owner's iPhone, 2026-12-04). At 13 they leave the room
+ * WhatsApp leaves, about 3 above and below, as Android's do at 15.
+ */
+const APPLE_EMOJI = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+
 export interface BubbleProps {
   item: ChatItem
   first: boolean
@@ -573,7 +580,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji, c]) => (
-        <span key={emoji} className="inline-flex items-center gap-1 text-[15px] leading-none text-[var(--chat-ink)]">
+        <span key={emoji} className={cn('inline-flex items-center gap-1 leading-none text-[var(--chat-ink)]', APPLE_EMOJI ? 'text-[13px]' : 'text-[15px]')}>
           <span>{emoji}</span>
           {c.n > 1 ? <span className="text-[11.5px] tabular-nums opacity-70">{c.n}</span> : null}
         </span>
