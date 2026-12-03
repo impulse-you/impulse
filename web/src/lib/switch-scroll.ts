@@ -7,8 +7,8 @@
 // message and goes up or down is scrolled here instead: the conversation follows the finger and a flick glides to
 // a stop, as the owner tried and accepted (box 11). Touches between messages scroll as the phone does.
 //
-// At the end of a touch that was not a swipe, WebKit would count a tap on the switch and buzz; for that moment the
-// switch is turned off and lets touches through, so a tap reaches the message (a link, a picture) without a buzz.
+// A tap on a message is passed on from the lift (see `end`): WebKit would otherwise drop it, or count it as a tap
+// on the switch and buzz.
 // WebKit's own rules are in Source/WebCore/html/CheckboxSwitch.cpp: it follows a switch held for 200 ms, and turns
 // it on where the finger crosses its middle.
 import { useEffect, type RefObject } from 'react'
@@ -36,15 +36,24 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let trail: Array<[number, number]> = []
     let glide = 0
     let t0 = 0
+    // A touch that began on a message, with or without a switch: its tap is passed on from here (see `end`).
+    let inRow = false
+    let moved = false
+    let menu = false
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
       const t = e.touches[0]
       const target = e.target as HTMLElement | null
-      if (e.touches.length !== 1 || !t || !target?.matches?.('input[data-swipe-switch]')) return void (sw = undefined)
-      sw = target as HTMLInputElement
+      sw = undefined
+      moved = false
+      menu = false
+      inRow = e.touches.length === 1 && !!t && !!target?.closest?.('[data-swipe]')
+      if (!inRow || !t) return
       x0 = t.clientX
       y0 = t.clientY
+      if (!target!.matches('input[data-swipe-switch]')) return
+      sw = target as HTMLInputElement
       top0 = s.scrollTop
       axis = ''
       on = false
@@ -59,9 +68,11 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     }
     const move = (e: TouchEvent) => {
       const t = e.touches[0]
-      if (!sw || !t) return
+      if (!inRow || !t) return
       const dx = t.clientX - x0
       const dy = t.clientY - y0
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
+      if (!sw) return
       if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
       if (axis === 'y') {
         s.scrollTop = top0 - dy
@@ -74,18 +85,37 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
         sw.style.left = `${left - 2000}px`
       }
     }
-    const end = () => {
+    /*
+     * The lift. WebKit passes a tap on only when what is under the finger is the same at the lift as when it
+     * landed (WebPage::commitPotentialTap), and the switch, or the see-through text laid down for a hold
+     * (lib/haptics.ts), is in the way of that. So a tap on a message is passed on from here: the phone's own click
+     * is called off, and what lies under the finger is clicked. A link opens, a picture shows, a play button plays
+     * (the lift is the person's own gesture). After any touch the switch is made anew: left half-followed, WebKit
+     * would send later taps anywhere on the page to it (it captures them while it follows a finger).
+     */
+    const end = (e: TouchEvent) => {
+      if (!inRow) return
+      inRow = false
       const w = sw
       sw = undefined
-      if (!w) return
-      if (!on) {
-        // Not a swipe that turned it on: no tap on the switch either (no buzz), and the tap goes to the message.
-        w.disabled = true
-        w.style.pointerEvents = 'none'
-        window.setTimeout(() => ((w.disabled = false), (w.style.pointerEvents = '')), 450)
+      const lifted = e.type === 'touchend'
+      const tap = lifted && !moved && !menu
+      // On a switch every lift is ours: left to WebKit, the switch would count a tap of its own and buzz.
+      if (lifted && e.cancelable && (w || tap)) e.preventDefault()
+      if (tap && e.defaultPrevented) {
+        const under = document.elementsFromPoint(x0, y0).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))
+        if (under instanceof HTMLElement) under.click()
       }
-      Object.assign(w.style, { left: '', top: '', width: '', height: '', right: '', bottom: '' })
-      window.setTimeout(() => (w.checked = false), 0)
+      if (!w) return
+      const anew = () => {
+        Object.assign(w.style, { left: '', top: '', width: '', height: '', right: '', bottom: '' })
+        w.removeAttribute('switch')
+        w.checked = false
+        w.setAttribute('switch', '')
+      }
+      // A touch the phone took away is still WebKit's to finish; then the switch is made anew.
+      if (e.defaultPrevented) anew()
+      else window.setTimeout(anew, 0)
       if (axis === 'y' && trail.length > 1) {
         // A flick glides on and slows, close to the phone's own.
         const [a, b] = [trail[0]!, trail.at(-1)!]
@@ -106,6 +136,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     // the still finger to well past its middle; a finger is never quite still, and at its next tremble WebKit turns
     // the switch on, with the buzz, as the menu appears.
     const onHold = () => {
+      if (inRow) menu = true
       if (!sw || axis || on) return
       on = true
       sw.style.left = `${left - ARM - 40}px`

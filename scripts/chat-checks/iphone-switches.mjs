@@ -33,11 +33,30 @@ const r = await p.evaluate(async () => {
   const followed = Math.round(before - log.scrollTop)
   touch('touchend', x0, y0 + 80)
   await new Promise((res) => setTimeout(res, 50))
-  // A tap: the switch stands aside for the tap, then comes back.
-  touch('touchstart', x0, y0); touch('touchend', x0, y0)
-  const aside = el.disabled && el.style.pointerEvents === 'none'
-  await new Promise((res) => setTimeout(res, 600))
-  const back = !el.disabled && el.style.pointerEvents === '' && el.style.width === ''
+  // A tap: the phone's own click is called off and what lies under the finger is clicked from the lift; the switch
+  // is made anew (in place, enabled, off) so it cannot take later taps.
+  let clicked
+  const seen = (ev) => (clicked = ev.target)
+  document.addEventListener('click', seen, true)
+  const now = one.getBoundingClientRect(), tx = now.left + now.width / 2, ty = now.top + now.height / 2
+  touch('touchstart', tx, ty)
+  const notCalledOff = touch('touchend', tx, ty)
+  document.removeEventListener('click', seen, true)
+  const aside = !notCalledOff && !!clicked && clicked !== el && one.contains(clicked)
+  const back = !el.disabled && el.style.pointerEvents === '' && el.style.width === '' && el.hasAttribute('switch') && !el.checked
+  // A tap on a link inside a message reaches the link.
+  const link = [...document.querySelectorAll('[data-bubble] a[href]')].find((a) => a.closest('[data-bubble]').querySelector(':scope > input[data-swipe-switch]'))
+  let linkClicked = !link
+  if (link) {
+    link.scrollIntoView({ block: 'center' })
+    await new Promise((res) => setTimeout(res, 100))
+    const lr = link.getBoundingClientRect(), lsw = link.closest('[data-bubble]').querySelector(':scope > input[data-swipe-switch]')
+    const onLink = (ev) => { if (link.contains(ev.target)) { linkClicked = true; ev.preventDefault() } }
+    document.addEventListener('click', onLink, true)
+    const lt = (type) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: lr.left + 6, clientY: lr.top + lr.height / 2, identifier: 5, target: lsw }] }); lsw.dispatchEvent(e) }
+    lt('touchstart'); lt('touchend')
+    document.removeEventListener('click', onLink, true)
+  }
   // A swipe right: the switch is only moved out of reach once WebKit follows it (200 ms), else it never turns on.
   touch('touchstart', x0 - 40, y0)
   let uncancelled = true
@@ -58,12 +77,13 @@ const r = await p.evaluate(async () => {
   touch('touchend', x0, y0)
   const heldStays = past && fingerBefore && !el.disabled
   await new Promise((res) => setTimeout(res, 600))
-  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, linkClicked, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
 })
 console.log('a switch fits every message but voice notes:', r.fits && r.voiceFree && r.textHas)
 console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
 console.log(`a drag down 80 px from a message scrolls the conversation ${r.followed} px:`, r.followed === 80)
-console.log('a tap: the switch stands aside, then comes back:', r.aside && r.back)
+console.log('a tap is passed on to what is under the finger, and the switch is made anew:', r.aside && r.back)
+console.log('a tap on a link in a message reaches the link:', r.linkClicked)
 console.log('a swipe: the switch stays in reach until WebKit follows it, then goes out of reach:', r.early && r.late)
 console.log('a swipe on the switch never stops its moves (the switch sees them, and buzzes):', r.uncancelled)
 console.log('a hold that opened the menu: the switch is moved past its middle under the finger (the buzz):', r.heldStays)
