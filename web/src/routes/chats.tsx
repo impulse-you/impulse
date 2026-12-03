@@ -166,30 +166,31 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           <>
             <div className="flex h-11 items-center justify-between">
               {menu}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-green)] text-white')} aria-label="New group">
-                <Plus className="size-5" strokeWidth={2.5} />
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')} aria-label="New group">
+                <Plus className="size-5" strokeWidth={2.25} />
               </button>
             </div>
-            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[var(--chat-ink)]">Chats</h1>
+            <h1 className="mt-1 font-serif text-[32px] leading-tight text-[var(--chat-ink)]">Chats</h1>
           </>
         ) : (
           <div className="flex h-12 items-center justify-between">
-            <h1 className="text-[22px] font-semibold text-[var(--chat-green-dark)] sm:text-[var(--chat-ink)]">Chats</h1>
-            <div className="flex items-center">
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)] sm:flex')} aria-label="New group">
-                <MessageSquarePlus className="size-[22px]" />
-              </button>
+            <h1 className="font-serif text-[26px] text-[var(--chat-ink)]">Chats</h1>
+            <div className="flex items-center gap-1">
               {menu}
+              {/* On a computer the new chat is a round button at the top, as WhatsApp Web's; Android's floats below. */}
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'chat-hover-ring hidden bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] sm:flex')} aria-label="New group">
+                <Plus className="size-5" strokeWidth={2.25} />
+              </button>
             </div>
           </div>
         )}
         {archived ? null : (
           <>
-            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[var(--chat-meta)]', ios ? 'rounded-[10px] bg-[var(--chat-search)]' : 'rounded-full bg-[var(--chat-sheet)]')}>
+            <label className="mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
               <Search className="size-[18px] shrink-0" aria-hidden />
               <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[#8696a0] text-white">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[var(--color-ink-faint)] text-[var(--chat-bg)]">
                   <X className="size-3" strokeWidth={3} />
                 </button>
               ) : null}
@@ -210,7 +211,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       <MiniPlayer className="mt-1" />
       <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
         {!term && !archived && archivedCount ? (
-          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--chat-sheet)]">
+          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--chat-press)] sm:mx-2 sm:w-[calc(100%-1rem)] sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
             <span className="flex w-[52px] justify-center text-[var(--chat-ink-soft)]">
               <Archive className="size-5" aria-hidden />
             </span>
@@ -226,6 +227,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
               active={active === c.id}
               onAction={(a) => act(c, a)}
               onHold={() => (ios ? setHeld(c) : setPicked((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id])))}
+              onLeave={() => setLeaving(c)}
               selected={!ios && picked.includes(c.id)}
               selecting={!ios && picked.length > 0}
             />
@@ -256,7 +258,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       </div>
       {/* Android's round button for a new chat, where WhatsApp has it. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-2xl bg-[var(--chat-green)] text-white shadow-lg sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
@@ -274,7 +276,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--chat-press)]"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]"
           >
             Exit group
           </button>

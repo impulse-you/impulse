@@ -12,7 +12,6 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
-import { habits } from '@/lib/habits'
 import { clearCaches } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
@@ -85,12 +84,12 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * phone's home-indicator inset), because the page leaves exactly that much room for it: see the main area.
  */
 function TabBar({ chat }: { chat?: boolean }) {
-  // Under the Chats list it takes Chat's colours, so it turns dark with the phone as WhatsApp's tab bar does.
-  const tab = cn('flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px]', chat ? 'text-[var(--chat-ink-soft)]' : 'text-ink-soft')
+  // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
+  const tab = 'flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav {...(chat ? { 'data-look': habits() } : {})} className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', chat ? 'chat border-[var(--chat-line)] bg-[var(--chat-list)]/95' : 'border-line bg-paper/95')} aria-label="Sections">
+    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
-        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: chat ? '!text-[var(--chat-ink)] font-semibold' : '!text-ink font-semibold' }}>
+        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
           {n.label}
         </Link>
