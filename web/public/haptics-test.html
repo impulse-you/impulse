@@ -28,6 +28,10 @@
 <body>
 <h1>Haptics test</h1>
 
+<div class="box"><b>11. A chat Impulse scrolls itself</b><span class="count">Scroll it (flick it too), tap a message, rest a moment then swipe a message right (it should buzz as the reply arms), hold one. Swipes armed: <span id="s11">0</span> · taps: <span id="t11">0</span></span>
+  <div id="list11" style="margin-top:10px; height:360px; overflow:hidden; background:#f6f6f5; border-radius:12px; position:relative"><div id="in11" style="padding:6px 10px; will-change:transform"></div></div>
+</div>
+
 <div class="box"><b>10. Hold a message (like Chat)</b><span class="count">Hold a message: the phone buzzes and the menu opens at the same moment. Tap anywhere to close it. Also try scrolling and tapping. Buzzes: <span id="b10">0</span> · menus opened without a buzz: <span id="m10">0</span> · taps: <span id="t10">0</span></span>
   <div id="list"></div>
 </div>
@@ -90,6 +94,62 @@
       if (!bait || !s || !s.rangeCount || !bait.contains(s.anchorNode)) return
       s.removeAllRanges(); n('b10'); open(held, true)
     })
+  }
+
+
+  // ---- 11: the conversation scrolls by Impulse's own hand, so each message can carry a see-through switch: dragged
+  // right it turns on (the phone's buzz) as a reply arms. Up and down moves the list with the finger, and a flick
+  // glides to a stop. A tap falls through to the message.
+  {
+    const ARM = 64, W = 2 * ARM + 40, H = 200
+    const box = document.getElementById('list11'), inner = document.getElementById('in11')
+    const texts = ['Hey! Can you find me a dentist near Indiranagar?', 'On it. I found three with slots today.', 'Book the 4 pm one please', 'Booked: Smile Studio, 4 pm. Leave by 3:40.', 'Thanks!', 'Your flight 6E512 is delayed by 45 minutes. New departure 9:25.', 'Can you tell Ria I will be late?', 'Done, I told her.']
+    let y = 0, max = 0
+    const set = (v) => { y = Math.max(-max - 0, Math.min(0, v)); inner.style.transform = 'translate3d(0,' + y + 'px,0)' }
+    for (let i = 0; i < 30; i++) {
+      const row = document.createElement('div'); row.style.cssText = 'position:relative; padding:4px 0' + (i % 2 ? '; text-align:right' : '')
+      const bub = document.createElement('span'); bub.textContent = texts[i % texts.length]
+      bub.style.cssText = 'display:inline-block; max-width:80%; padding:9px 12px; border-radius:12px; text-align:left; ' + (i % 2 ? 'background:#16171a; color:#fbfbfa' : 'background:#fff')
+      bub.addEventListener('click', () => { n('t11'); bub.style.opacity = '0.5'; setTimeout(() => (bub.style.opacity = ''), 200) })
+      const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
+      const rest = 'position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0.02'
+      sw.style.cssText = rest
+      row.append(bub, sw); inner.append(row)
+      let x0 = 0, y0 = 0, yAt = 0, axis = '', armed = false, frozen = false, left = 0, last = [], glide
+      sw.addEventListener('touchstart', (e) => {
+        cancelAnimationFrame(window.__glide11)
+        const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; yAt = y; axis = ''; armed = false; frozen = false; last = [[t.clientY, performance.now()]]
+        sw.checked = false
+        const r = row.getBoundingClientRect()
+        left = x0 - (W / 2 - ARM) - r.left
+        Object.assign(sw.style, { left: left + 'px', width: W + 'px', top: (y0 - r.top - H / 2) + 'px', height: H + 'px' })
+      }, { passive: true })
+      sw.addEventListener('touchmove', (e) => {
+        const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0
+        if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+        if (axis === 'y') { set(yAt + dy); last.push([t.clientY, performance.now()]); if (last.length > 5) last.shift() }
+        if (axis === 'x' && dx > 0) {
+          bub.style.transform = 'translateX(' + Math.min(dx, 90) + 'px)'
+          if (dx >= ARM && !armed) { armed = true; n('s11') }
+          if (dx >= ARM && !frozen) { frozen = true; sw.style.left = (left - 2000) + 'px' }
+        }
+      }, { passive: true })
+      sw.addEventListener('touchend', () => {
+        bub.style.transition = 'transform 200ms ease-out'; bub.style.transform = ''; setTimeout(() => (bub.style.transition = ''), 220)
+        if (!axis) { sw.style.pointerEvents = 'none'; setTimeout(() => (sw.style.pointerEvents = ''), 450) }
+        if (axis === 'y' && last.length > 1) {
+          // A flick glides on and slows, close to the phone's own deceleration.
+          const [a, b] = [last[0], last.at(-1)]
+          let v = (b[0] - a[0]) / Math.max(1, b[1] - a[1]) * 16
+          const step = () => { v *= 0.95; set(y + v); if (Math.abs(v) > 0.3) window.__glide11 = requestAnimationFrame(step) }
+          window.__glide11 = requestAnimationFrame(step)
+        }
+        sw.style.cssText = rest
+        setTimeout(() => (sw.checked = false), 0)
+      })
+      sw.addEventListener('click', (e) => { e.stopPropagation(); setTimeout(() => (sw.checked = false), 0) })
+    }
+    requestAnimationFrame(() => { max = inner.offsetHeight - box.clientHeight; set(-max) })
   }
 
   // ---- 9b: the mic, as now in Chat: a see-through switch laid out from the finger, turned so it turns on 110 px
