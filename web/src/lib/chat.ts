@@ -186,8 +186,9 @@ export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; ro
     }
     const inline = item.kind === 'call' || item.kind === 'note'
     // A run is one sender's messages one after another, however far apart in time, as WhatsApp groups them (the owner,
-    // 2026-12-04; Campfire's five-minute break is gone).
-    const first = !prev || inline || prev.kind === 'call' || prev.kind === 'note' || prev.from !== item.from
+    // 2026-12-04; Campfire's five-minute break is gone). A call is in its caller's run like any message (the owner:
+    // the spacing is the same for every kind); only a note of the chat's own (someone joined) stands apart.
+    const first = !prev || item.kind === 'note' || prev.kind === 'note' || prev.from !== item.from
     let label: string | undefined
     if (!inline) {
       if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]

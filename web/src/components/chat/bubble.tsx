@@ -383,13 +383,14 @@ export interface BubbleProps {
 }
 
 /** A call with Impulse, or a line about the conversation: centred, as WhatsApp shows them. */
-function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => void }) {
+function CallRow({ item, onOpen, first }: { item: ChatItem; onOpen?: (i: ChatItem) => void; first?: boolean }) {
   const c = item.call!
   const l = callLabel(c)
   const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
   const mine = c.theyCalled
   return (
-    <div className={cn('mt-3 flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    // The same spacing as any message: 4px within one sender's run, 12px where it changes.
+    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes. */}
       {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
@@ -412,7 +413,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const ios = habits() === 'ios'
   const slotOf = p.slot ?? senderSlot
   const [open, setOpen] = useState(false)
-  if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
+  if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} first={first} />
   if (item.kind === 'note')
     return (
       // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
@@ -584,7 +585,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
+    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
       first ? 'mt-3' : 'mt-1', counted.length ? 'mb-6' : '')}>
       {picture}
       <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>

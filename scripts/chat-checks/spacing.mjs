@@ -70,6 +70,17 @@ for (const [name, engine, device, setup] of runs) {
             if (Math.abs(qr.left - br.left - 4) > 1 || Math.abs(br.right - qr.right - 4) > 1) out.push(`a quote ${Math.round(qr.width)}px wide in a ${Math.round(br.width)}px bubble`)
           }
         }
+        // WhatsApp's spacing, the same for every kind (text, voice, a call, a card, a quote): 4px from the message
+        // before within one sender's run, 12px where the sender changes, and more only under a message's reactions.
+        const runs = [...document.querySelectorAll('[data-run]')]
+        for (let i = 1; i < runs.length; i++) {
+          const prev = runs[i - 1], here = runs[i]
+          if (prev.parentElement?.parentElement !== here.parentElement?.parentElement && !prev.closest('[id^="m-"]')?.nextElementSibling?.contains(here)) continue
+          if (prev.querySelector('[aria-label^="Reactions"]')) continue
+          const gap = Math.round(here.getBoundingClientRect().top - prev.getBoundingClientRect().bottom)
+          const want = here.dataset.run === 'start' ? 12 : 4
+          if (gap !== want) out.push(`${gap}px (not ${want}) before "${here.textContent.slice(0, 24)}"`)
+        }
         return { count: rows.length, out }
       }, MIN_GAP)
       console.log(`${name} ${colorScheme} ${id === 'impulse' ? 'Impulse' : 'group'} (${faults.count} items) clear of each other, text inside, quotes full width: ${faults.out.length === 0}`)
