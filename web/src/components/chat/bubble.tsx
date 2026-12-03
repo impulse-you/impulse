@@ -403,9 +403,11 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-64">
         {name}
         {/* The map, then the place by name as WhatsApp writes it; a tap opens it full screen. */}
-        <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="block w-full overflow-hidden rounded-[10px] text-left" aria-label="Open location">
+        {/* The button lies over the map rather than around it, so the map's credit line is not part of its name. */}
+        <div className="relative overflow-hidden rounded-[10px]">
           {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={144} /> : <div className="h-36 bg-[var(--chat-press)]" />}
-        </button>
+          <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label="Open location" />
+        </div>
         <div className="mt-1 flex items-end gap-2">
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-medium">{l?.label ?? 'Location'}</span>
