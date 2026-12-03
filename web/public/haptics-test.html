@@ -31,6 +31,10 @@
 
 <div class="box" id="e"><b>5. Press and hold here until it turns dark, then lift</b><span class="count">After half a second a hidden switch is put under your finger; your lift taps it (what the message menu does). Ticks: <span>0</span></span></div>
 
+<div class="box" id="f"><b>6. Press and hold here, do not lift yet</b><span class="count">After half a second, invisible text is put under your finger for the iPhone to select (its own buzz), then the selection is cleared. Buzzes caught: <span>0</span></span></div>
+
+<div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
+
 <script>
   document.getElementById('who').textContent = 'This browser: ' + (navigator.vibrate ? 'can vibrate (Android)' : 'no vibrate call (iPhone)') + '.'
   const bump = (id) => { const s = document.querySelector('#' + id + ' .count span'); s.textContent = String(+s.textContent + 1) }
@@ -79,6 +83,26 @@
   }, { passive: true })
   hold.addEventListener('touchend', () => clearTimeout(timer))
   hold.addEventListener('touchmove', () => clearTimeout(timer), { passive: true })
+  // The iPhone's own text selection buzzes when its long press picks text: give it some, then clear it at once.
+  const sel = document.getElementById('f')
+  let selTimer, bait
+  const clear = () => { clearTimeout(selTimer); if (bait) { bait.remove(); bait = undefined } sel.style.background = '' }
+  sel.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]
+    selTimer = setTimeout(() => {
+      sel.style.background = '#c9cbcf'
+      bait = document.createElement('span')
+      bait.textContent = 'mmmm'
+      Object.assign(bait.style, { position: 'fixed', left: t.clientX - 40 + 'px', top: t.clientY - 30 + 'px', width: '80px', height: '60px', fontSize: '40px', lineHeight: '60px', color: 'transparent', zIndex: '2147483647', webkitUserSelect: 'text', userSelect: 'text', overflow: 'hidden', whiteSpace: 'nowrap' })
+      document.body.append(bait)
+      setTimeout(clear, 1500)
+    }, 450)
+  }, { passive: true })
+  sel.addEventListener('touchmove', () => clearTimeout(selTimer), { passive: true })
+  document.addEventListener('selectionchange', () => {
+    const s = getSelection()
+    if (bait && s && s.rangeCount && bait.contains(s.anchorNode)) { s.removeAllRanges(); bump('f'); clear() }
+  })
   swipe('c', false)
   swipe('d', true)
 </script>
