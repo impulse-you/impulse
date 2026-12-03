@@ -45,6 +45,14 @@
 
 <div class="box" id="h2"><b>6f. Hold, do not lift</b><span class="count">The same, but the drag carries on with an invisible picture. The box darkens when the drag starts. Starts caught: <span>0</span></span></div>
 
+
+<div class="box" style="padding-bottom:10px"><b>8. A chat: scroll it, tap a message, swipe one right, hold one</b><span class="count">Taps <span id="t8">0</span> · swipes armed <span id="s8">0</span> · holds caught <span id="h8">0</span></span>
+  <div id="list" style="margin-top:10px; height:300px; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#f6f6f5; border-radius:12px; padding:6px 8px"></div>
+</div>
+
+<div class="box" style="text-align:center"><b>9. A mic: tap it, hold it, hold and slide left (cancel), hold and slide up (lock)</b><span class="count">Taps <span id="t9">0</span> · <span id="w9">nothing yet</span></span>
+  <div style="position:relative; height:220px"><button id="mic" type="button" style="position:absolute; right:24px; bottom:16px; width:56px; height:56px; border-radius:50%; border:0; background:#16171a; color:#fff; font:600 14px system-ui">Mic</button></div>
+</div>
 <div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
 
 <script>
@@ -192,6 +200,99 @@
   variant('f1', { text: 'mmmm', w: 80, h: 60, size: 40, lock: true })
   variant('f2', { text: 'mmmm', w: 80, h: 60, size: 40, all: true, lock: true })
   variant('f3', { text: '.', w: 44, h: 44, size: 2, lock: true })
+
+  // ---- 8: a chat. Each message carries a see-through switch: dragged right it buzzes as a reply arms (WebKit
+  // follows a held switch after 200 ms, and buzzes as it turns on). A tap steps the switch aside so the message
+  // gets it; a hold gets the text-selection buzz.
+  {
+    const ARM = 64
+    const list = document.getElementById('list')
+    const n = (id) => { const e = document.getElementById(id); e.textContent = String(+e.textContent + 1) }
+    for (let i = 1; i <= 24; i++) {
+      const row = document.createElement('div')
+      row.style.cssText = 'position:relative; padding:5px 0'
+      const bub = document.createElement('span')
+      bub.textContent = 'Message ' + i + (i % 3 ? '' : ', a longer one so the bubble spans more of the width')
+      bub.style.cssText = 'display:inline-block; max-width:80%; padding:9px 12px; background:#fff; border-radius:12px; will-change:transform'
+      bub.addEventListener('click', () => { n('t8'); bub.style.background = '#dfe9ff'; setTimeout(() => (bub.style.background = '#fff'), 250) })
+      const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
+      sw.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0'
+      row.append(bub, sw); list.append(row)
+      let x0 = 0, y0 = 0, moved = false, bait, armed = false
+      const unbait = () => { if (bait) { bait.remove(); bait = undefined } }
+      sw.addEventListener('touchstart', (e) => {
+        const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; moved = false; armed = false
+        sw.checked = false
+        // The switch is made 2 x ARM wide from the finger, so it turns on (and buzzes) ARM px to the right.
+        const r = row.getBoundingClientRect()
+        Object.assign(sw.style, { left: x0 - r.left - 2 + 'px', width: 2 * ARM + 'px' })
+        bait = document.createElement('span'); bait.textContent = 'mmmm'; bait.dataset.bait8 = ''
+        Object.assign(bait.style, { position: 'fixed', left: x0 - 40 + 'px', top: y0 - 30 + 'px', width: '80px', height: '60px', fontSize: '40px', lineHeight: '60px', color: 'transparent', zIndex: '2147483647', webkitUserSelect: 'text', userSelect: 'text', overflow: 'hidden', whiteSpace: 'nowrap' })
+        document.body.append(bait)
+      }, { passive: true })
+      sw.addEventListener('touchmove', (e) => {
+        const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { moved = true; unbait() }
+        if (dx > 0 && Math.abs(dx) > Math.abs(dy)) bub.style.transform = 'translateX(' + Math.min(dx, 90) + 'px)'
+        if (dx >= ARM && !armed) { armed = true; n('s8') }
+      }, { passive: true })
+      sw.addEventListener('touchend', () => {
+        unbait(); bub.style.transition = 'transform 200ms ease-out'; bub.style.transform = ''
+        setTimeout(() => (bub.style.transition = ''), 220)
+        // A tap: let it land on the message, not the switch.
+        if (!moved) { sw.style.pointerEvents = 'none'; setTimeout(() => (sw.style.pointerEvents = ''), 450) }
+        Object.assign(sw.style, { left: '0', width: '100%' })
+        setTimeout(() => (sw.checked = false), 0)
+      })
+      sw.addEventListener('click', (e) => { e.stopPropagation(); setTimeout(() => (sw.checked = false), 0) })
+    }
+    document.addEventListener('selectionchange', () => {
+      const s = getSelection()
+      if (!s || !s.rangeCount) return
+      const span = s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode)
+      if (span && span.hasAttribute && span.hasAttribute('data-bait8')) {
+        s.removeAllRanges(); span.remove(); n('h8')
+      }
+    })
+  }
+
+  // ---- 9: a mic. A see-through switch over it: a tap flips it (a buzz, as #1); a hold is not a flip (no buzz);
+  // sliding left 120 px or up 80 px turns it on (a buzz). The switch is turned so that "on" points up and to
+  // the left, weighted so both distances land on its turning point.
+  {
+    const mic = document.getElementById('mic'), say = document.getElementById('w9')
+    const L = 120, U = 80, D = 1 / Math.sqrt(1 / (L * L) + 1 / (U * U))
+    const on = { x: -D / L, y: -D / U } // unit vector, up and left
+    const angle = Math.atan2(on.y, on.x) * 180 / Math.PI
+    const W = 2 * D + 40, H = 120
+    const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
+    const rest = 'position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; border-radius:50%'
+    sw.style.cssText = rest
+    mic.append(sw)
+    let x0 = 0, y0 = 0, moved = false, held, done = ''
+    sw.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; moved = false; done = ''
+      sw.checked = false
+      const cx = x0 + D * on.x + 20 * on.x, cy = y0 + D * on.y + 20 * on.y
+      sw.style.cssText = 'position:fixed; margin:0; opacity:0; left:' + (cx - W / 2) + 'px; top:' + (cy - H / 2) + 'px; width:' + W + 'px; height:' + H + 'px; transform:rotate(' + angle + 'deg); z-index:2147483647'
+      held = setTimeout(() => (say.textContent = 'holding (recording)'), 250)
+    }, { passive: true })
+    sw.addEventListener('touchmove', (e) => {
+      const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
+      if (!done && dx <= -L) { done = 'cancelled'; say.textContent = 'slid left: cancelled' }
+      if (!done && dy <= -U) { done = 'locked'; say.textContent = 'slid up: locked' }
+    }, { passive: true })
+    sw.addEventListener('touchend', () => {
+      clearTimeout(held)
+      sw.style.cssText = rest
+      if (!moved && say.textContent !== 'holding (recording)') { n9() }
+      else if (!done) say.textContent = 'let go: sent'
+      setTimeout(() => (sw.checked = false), 0)
+    })
+    const n9 = () => { const e = document.getElementById('t9'); e.textContent = String(+e.textContent + 1); say.textContent = 'tapped' }
+    sw.addEventListener('click', (e) => { e.stopPropagation(); setTimeout(() => (sw.checked = false), 0) })
+  }
   swipe('c', false)
   swipe('d', true)
 </script>
