@@ -189,6 +189,15 @@ export function Conversation({ thread }: { thread: string }) {
   const [flash, setFlash] = useState<string>()
   const [newCount, setNewCount] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
+  // The height of what is under the conversation, which grows with a reply, a link card, picked files or more lines.
+  const [barHeight, setBarHeight] = useState(64)
+  const bottomBar = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const o = new ResizeObserver(() => setBarHeight(el.offsetHeight))
+    o.observe(el)
+    setBarHeight(el.offsetHeight)
+    return () => o.disconnect()
+  }, [])
   const [readMark] = useState(() => {
     try {
       return localStorage.getItem(READ_KEY(thread)) ?? ''
@@ -770,12 +779,15 @@ export function Conversation({ thread }: { thread: string }) {
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'bottom-[96px] right-3' : 'bottom-24 right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+        <button type="button" onClick={toBottom} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'right-3' : 'right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} style={{ bottom: barHeight + 12 }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
           <ChevronDown className="size-5" strokeWidth={2} />
           {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
         </button>
       ) : null}
 
+      {/* Everything under the conversation (the field with its reply, link and picked files, or the selection bar),
+          measured so the jump-down button always floats just above it. */}
+      <div ref={bottomBar} className="relative z-10 shrink-0">
       {selecting ? (
         // WhatsApp's bar for picked messages, in place of the field: how many, then Star, Copy, Forward and Delete.
         <div role="toolbar" aria-label={`${selecting.length} selected`} className="z-10 flex items-center gap-1 border-t border-[var(--chat-line)] bg-[var(--chat-bg)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
@@ -820,6 +832,7 @@ export function Conversation({ thread }: { thread: string }) {
         handle={composer}
       />
       )}
+      </div>
 
       {action ? (
         <MessageMenu
