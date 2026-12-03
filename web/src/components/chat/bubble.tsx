@@ -326,6 +326,19 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
   )
 }
 
+/**
+ * A message's tail, as WhatsApp draws it (the owner's screenshots, 2026-12-04), in the bubble's own colour on the
+ * corner it squares off: on an iPhone at the foot of the last message of a run, elsewhere at the top of the first.
+ */
+function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
+  const d = foot ? 'M8 0C8 6 5.2 10.8 0 13H8Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
+  return (
+    <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
+      <path d={d} />
+    </svg>
+  )
+}
+
 /** The share shortcut's arrow on an iPhone: a filled arrow turning up and to the right, as WhatsApp's. */
 function ShareArrow() {
   return (
@@ -630,6 +643,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
   // elsewhere. Mine have none.
+  // The tail: on an iPhone at the foot of a run's last message, elsewhere at the top of its first.
+  const tail = ios ? !!p.last : first
   // Only in a group, as WhatsApp: in a chat with one other, theirs start at the edge as mine do (the owner, 2026-12-04).
   const picture = !mine && p.group ? (
     <span className={cn('shrink-0', ios ? 'size-[30px] self-end' : 'size-[28px] self-start')} aria-hidden>
@@ -665,6 +680,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           <div
             className={cn(
               'relative rounded-[0.66em] px-[1.5ch] py-[0.66rem]',
+              tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
               // On a computer a one-line bubble is a few pixels taller, so the hover arrow in its top corner never
               // touches the time in its bottom corner.
               desk ? 'min-h-12' : '',
@@ -673,6 +689,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               p.highlighted ? 'chat-found' : '',
             )}
           >
+            {tail ? <Tail mine={mine} foot={ios} /> : null}
             {arrow}
             {body}
             {pills}
