@@ -33,12 +33,6 @@
  * 4.5 to 1: ink 15.6, ink-soft 7.5, ink-faint 5.3 on the surface.
  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
-/* The light theme is drawn as it is: "only light" is the standard way to keep a browser's own dark mode (Chrome's
-   "dark theme for websites") from repainting it. Impulse's own dark is the dark theme below, chosen by the phone's
-   setting or in Settings. Samsung Internet's forced dark mode ignores this (lib/theme.ts). */
-html {
-  color-scheme: only light;
-}
 html[data-theme='dark'] {
   color-scheme: dark;
   --color-ink: #ededee;

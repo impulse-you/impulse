@@ -30,12 +30,6 @@ function apply(): void {
   // The page's own colour for the bar; a Chat page sets its own top colour while it is open (lib/frame.ts).
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta && !root.style.backgroundColor) meta.content = PAPER[t]
-  // The standard tag says exactly what is drawn, so a browser that honours it (Chrome's own dark mode does) never
-  // repaints the light theme. Samsung Internet's forced dark mode, on by default, honours nothing a page says and tells
-  // it the phone is light; only the person turning it off gives Impulse the phone's real setting (Samsung, 2026-03).
-  const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
-  const want = t === 'dark' ? 'dark' : 'only light'
-  if (scheme && scheme.content !== want) scheme.content = want
   listeners.forEach((l) => l())
 }
 
@@ -54,8 +48,6 @@ export function startTheme(): void {
   apply()
   media().addEventListener('change', apply)
   window.addEventListener('storage', (e) => e.key === KEY && apply())
-  // A browser's own dark mode can change while the app is away, and says nothing when it does.
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && apply())
 }
 
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
@@ -66,4 +58,3 @@ export function useTheme(): { choice: ThemeChoice; theme: 'light' | 'dark' } {
   const theme = useSyncExternalStore(subscribe, () => resolvedTheme(), () => 'light' as const)
   return { choice, theme }
 }
-

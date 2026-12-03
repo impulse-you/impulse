@@ -41,18 +41,12 @@ export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47
  * a circle showed its edge at four points and was the page's own colour in dark.
  */
 export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 'dark' | 'light' }) {
-  // The logo's own shapes drawn in the page, in the text's colour, on a circle of the page's colour: not an image,
-  // which Samsung Internet's dark mode dims (it turned the black circle grey on the owner's phone, 2026-12-04), and
-  // not lettering, which sat off centre.
-  const look = tone === 'dark' ? 'bg-[#16171a] text-[#fbfbfa]' : tone === 'light' ? 'bg-[#fbfbfa] text-[#16171a]' : 'bg-[#16171a] text-[#fbfbfa] dark:bg-[#fbfbfa] dark:text-[#16171a]'
+  if (tone) return <img src={`/brand/impulse-avatar-${tone}.svg`} alt="" draggable={false} className={className} />
   return (
-    <span className={`block overflow-hidden rounded-full ${look} ${className ?? ''}`} aria-hidden>
-      <svg viewBox="0 0 32 32" className="size-full">
-        <g transform="translate(5.250 24.332) scale(0.02347 -0.02347)" fill="currentColor">
-          <path d="M114 605Q93 605 78.5 620.0Q64 635 64 658Q64 681 78.5 695.5Q93 710 114 710Q135 710 149.0 695.5Q163 681 163 658Q163 635 149.0 620.0Q135 605 114 605ZM30 0Q15 0 15 11Q15 20 28 23L40 25Q65 29 72.0 37.5Q79 46 79 67V403Q79 421 73.5 427.5Q68 434 54 436L33 439Q20 440 20 450Q20 458 36 461Q67 466 86.0 477.0Q105 488 123 504Q132 513 138 513Q147 513 147 501V67Q147 46 153.0 37.0Q159 28 176 26L201 23Q212 21 212 12Q212 0 197 0Z" /><path transform="translate(223 0)" d="M30 0Q15 0 15 11Q15 20 28 23L40 25Q61 29 67.5 37.5Q74 46 74 67V403Q74 421 68.5 427.5Q63 434 49 436L28 439Q15 440 15 450Q15 458 31 461Q62 466 78.5 477.0Q95 488 113 504Q122 513 128 513Q137 513 137 501V456Q137 449 143.0 445.5Q149 442 156 449Q197 488 227.5 502.0Q258 516 289 516Q318 516 340.5 500.5Q363 485 374 454Q377 446 384.5 444.5Q392 443 399 450Q440 488 470.0 502.0Q500 516 531 516Q573 516 599.5 484.5Q626 453 626 392V67Q626 46 632.5 37.5Q639 29 660 26L682 23Q693 21 693 11Q693 0 681 0H510Q496 0 496 11Q496 21 507 23L521 25Q544 28 551.0 37.0Q558 46 558 67V381Q558 430 540.5 450.0Q523 470 493 470Q463 470 438.5 451.5Q414 433 399.0 402.5Q384 372 384 335V67Q384 46 391.0 37.5Q398 29 420 26L442 23Q453 21 453 11Q453 0 441 0H271Q257 0 257 11Q257 21 268 23L282 25Q303 28 309.5 37.0Q316 46 316 67V381Q316 430 298.5 450.0Q281 470 251 470Q221 470 196.5 451.5Q172 433 157.0 402.5Q142 372 142 335V67Q142 46 148.5 37.0Q155 28 176 26L203 23Q214 21 214 12Q214 0 199 0Z" />
-        </g>
-      </svg>
-    </span>
+    <>
+      <img src="/brand/impulse-avatar-dark.svg" alt="" draggable={false} className={`dark:hidden ${className ?? ''}`} />
+      <img src="/brand/impulse-avatar-light.svg" alt="" draggable={false} className={`hidden dark:block ${className ?? ''}`} />
+    </>
   )
 }
 
@@ -71,7 +65,7 @@ export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'm
   const icon = { sm: 'size-[24px]', md: 'size-[27px]', lg: 'size-[31px]', xl: 'size-[60px]' }[size]
   if (picture) return <GroupPicture emoji={picture} className={emoji} />
   return (
-    <span className="flex size-full items-center justify-center rounded-full bg-[var(--chat-group-face,var(--chat-avatar))] text-[var(--chat-group-face-ink,var(--chat-avatar-ink))]">
+    <span className="flex size-full items-center justify-center bg-[var(--chat-group-face,var(--chat-avatar))] text-[var(--chat-group-face-ink,var(--chat-avatar-ink))]">
       <MaterialGroup className={icon} />
     </span>
   )
