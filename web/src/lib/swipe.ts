@@ -117,11 +117,18 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
     }
     const up = () => end(false)
     const cancel = () => end(true)
+    // The message was held until its menu opened: this touch is done as a swipe. The see-through text stays for the
+    // iPhone's buzz, which may come a moment after the menu.
+    const held = () => {
+      if (row && !locked) row = undefined
+    }
     s.addEventListener('touchstart', start, { passive: true })
     s.addEventListener('touchmove', move, { passive: false })
     s.addEventListener('touchend', up)
     s.addEventListener('touchcancel', cancel)
+    s.addEventListener('holdstart', held)
     return () => {
+      s.removeEventListener('holdstart', held)
       s.removeEventListener('touchstart', start)
       s.removeEventListener('touchmove', move)
       s.removeEventListener('touchend', up)

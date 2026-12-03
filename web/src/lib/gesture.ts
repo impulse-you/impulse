@@ -176,6 +176,8 @@ export function longPress(fire: (el: HTMLElement, at: { x: number; y: number }) 
       window.setTimeout(() => window.removeEventListener('click', swallow, true), 400)
     }
     for (const n of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) window.addEventListener(n, lifted, true)
+    // One gesture per touch: the hold has happened, so a slide after it is not also a swipe to reply (lib/swipe.ts).
+    el.dispatchEvent(new CustomEvent('holdstart', { bubbles: true }))
     fire(el, at)
   }
   return {

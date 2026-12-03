@@ -62,6 +62,28 @@ await p.getByRole('button', { name: 'Cancel reply' }).click()
 await drag('Your flight 6E512', Array.from({ length: 12 }, (_, i) => [i * 2, 8 + i * 9]))
 await p.waitForTimeout(300)
 console.log('a vertical drag opens no reply:', await p.getByRole('button', { name: 'Cancel reply' }).count() === 0)
+// Held until the menu opens, then slid right (to read under the magnifier): one gesture per touch, so no reply.
+{
+  const opened = await p.evaluate(async () => {
+    const el = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
+    const r = el.getBoundingClientRect(), x0 = r.left + 60, y0 = r.top + r.height / 2
+    const touch = (type, x, y) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y, identifier: 2, target: el }] }); el.dispatchEvent(e) }
+    const ptr = (type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 9, clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true }))
+    ptr('pointerdown', x0, y0); touch('touchstart', x0, y0)
+    await new Promise((res) => setTimeout(res, 650))
+    const menu = !!document.querySelector('[role=dialog][aria-label="Message actions"]')
+    for (let i = 1; i <= 15; i++) { ptr('pointermove', x0 + i * 7, y0); touch('touchmove', x0 + i * 7, y0); await new Promise((res) => setTimeout(res, 16)) }
+    ptr('pointerup', x0 + 105, y0); touch('touchend', x0 + 105, y0)
+    return menu
+  })
+  await p.waitForTimeout(450)
+  const replied = await p.getByRole('button', { name: 'Cancel reply' }).count()
+  console.log('held until the menu opened, then slid right: menu', opened, '| no reply as well:', opened && replied === 0)
+  await p.keyboard.press('Escape').catch(() => {})
+  await p.mouse.click(5, 300).catch(() => {})
+  await p.waitForTimeout(400)
+  if (await p.getByRole('button', { name: 'Cancel reply' }).count()) await p.getByRole('button', { name: 'Cancel reply' }).click()
+}
 // Press and hold, through the pointer events a finger makes.
 await p.evaluate(async () => {
   const el = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Your flight 6E512'))
