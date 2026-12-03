@@ -64,27 +64,3 @@ export function useTheme(): { choice: ThemeChoice; theme: 'light' | 'dark' } {
   return { choice, theme }
 }
 
-/**
- * Once per visit on an Android phone, for the owner only (the server refuses anyone else): which browser draws the
- * app, whether the phone says it is in dark mode, and the theme Impulse chose, to the server's log. A browser's own
- * dark mode repainted the light theme on his phone and cannot be watched from anywhere else.
- */
-export function reportTheme(): void {
-  try {
-    if (!/Android/i.test(navigator.userAgent) || sessionStorage.getItem('impulse:theme-report')) return
-    sessionStorage.setItem('impulse:theme-report', '1')
-  } catch {
-    return
-  }
-  const b = {
-    theme: {
-      choice: themeChoice(),
-      drawn: resolvedTheme(),
-      phoneDark: media().matches,
-      scheme: document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.content,
-      css: getComputedStyle(document.documentElement).colorScheme,
-      app: matchMedia('(display-mode: standalone)').matches,
-    },
-  }
-  void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b), keepalive: true }).catch(() => {})
-}

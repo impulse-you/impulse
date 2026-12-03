@@ -37,7 +37,6 @@ startFromPage(queryClient)
 
 import { NotFound } from './routes/not-found'
 import { pageChanged } from './lib/analytics'
-import { reportTheme } from '@/lib/theme'
 // Each page's code is fetched when that page is opened, not all of it up front: the sign-in page does not
 // carry the dashboard's charts, and Settings does not carry the country list. The server sends a page with
 // its own code already on the way, and the pages of the workspace are fetched in the background once it is up.
@@ -154,7 +153,6 @@ try {
 export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
 watchAndroidBack(router as never, habits() === 'android')
-reportTheme()
 
 // After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
 // once, rather than fail.
