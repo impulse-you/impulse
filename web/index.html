@@ -13,10 +13,19 @@
       (function () {
         var c = 'system'
         try { c = localStorage.getItem('impulse:theme') || 'system' } catch (e) {}
-        var dark = c === 'dark' || (c !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+        // A browser that repaints pages dark itself (Samsung Internet) says the phone is light: it shows in the page's
+        // own background colour instead (lib/theme.ts, browserDarkens).
+        var repaints = false
+        try {
+          var probe = document.createElement('div')
+          probe.style.cssText = 'position:absolute;width:0;height:0;color-scheme:light;background-color:Canvas'
+          document.documentElement.appendChild(probe)
+          var m = /\d+/.exec(getComputedStyle(probe).backgroundColor)
+          probe.remove()
+          repaints = !!m && Number(m[0]) < 128
+        } catch (e) {}
+        var dark = c === 'dark' || (c !== 'light' && ((window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) || repaints))
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-        // Samsung Internet darkens a light page itself and tells it nothing (styles.css, .samsung).
-        if (/SamsungBrowser/.test(navigator.userAgent)) document.documentElement.classList.add('samsung')
         if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#111214')
         document.querySelector('meta[name="color-scheme"]').setAttribute('content', dark ? 'dark' : 'only light')
       })()

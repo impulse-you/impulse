@@ -421,17 +421,6 @@ export function Settings() {
   )
 }
 
-/**
- * What the theme choice does here. Samsung Internet never tells a page the phone is dark (tested on the owner's
- * phone, Samsung Internet 31, 2026-12-04), so System cannot follow the phone there: it stays light, and Samsung's
- * own dark mode repaints it. Impulse's own dark comes through that repaint almost unchanged, so it says to pick Dark.
- */
-function themeDetail(choice: ThemeChoice, theme: 'light' | 'dark'): string {
-  const samsung = /SamsungBrowser/.test(navigator.userAgent)
-  if (choice === 'system' && samsung) return "Samsung Internet doesn't tell Impulse when your phone is dark, so this stays light. Choose Dark for Impulse's own dark theme."
-  return choice === 'system' ? `Follows your phone: ${theme} now.` : `Always ${choice}, on this device.`
-}
-
 /** Light or dark for the app on this device: the phone's setting (the default), or always light, or always dark. */
 function AppearanceSection() {
   const { choice, theme } = useTheme()
@@ -442,7 +431,7 @@ function AppearanceSection() {
   ]
   return (
     <Section title="Appearance">
-      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={themeDetail(choice, theme)} stack>
+      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone: ${theme} now.` : `Always ${choice}, on this device.`} stack>
         <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
           {options.map((o) => (
             <button

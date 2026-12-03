@@ -43,7 +43,7 @@ function NoteMic({ heard, mine }: { heard: boolean; mine: boolean }) {
   const ring = mine ? 'var(--chat-out)' : 'var(--chat-in)'
   return (
     <svg viewBox="0 0 24 24" className={cn('absolute -bottom-0.5 -right-1 size-[19px]', heard ? 'text-[var(--chat-meta)]' : 'text-[var(--chat-ink)]')} role="img" aria-label={heard ? 'Listened' : 'Not listened yet'}>
-      <g className="note-mic-ring" stroke={ring} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill={ring}>
+      <g stroke={ring} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill={ring}>
         <rect x="8" y="2" width="8" height="13" rx="4" />
         <path d="M5 11a7 7 0 0 0 14 0" fill="none" />
         <path d="M12 18v3.5" />

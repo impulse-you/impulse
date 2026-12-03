@@ -71,7 +71,7 @@ export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'm
   const icon = { sm: 'size-[24px]', md: 'size-[27px]', lg: 'size-[31px]', xl: 'size-[60px]' }[size]
   if (picture) return <GroupPicture emoji={picture} className={emoji} />
   return (
-    <span className="group-face flex size-full items-center justify-center rounded-full bg-[var(--chat-group-face,var(--chat-avatar))] text-[var(--chat-group-face-ink,var(--chat-avatar-ink))]">
+    <span className="flex size-full items-center justify-center rounded-full bg-[var(--chat-group-face,var(--chat-avatar))] text-[var(--chat-group-face-ink,var(--chat-avatar-ink))]">
       <MaterialGroup className={icon} />
     </span>
   )
