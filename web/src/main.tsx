@@ -150,7 +150,10 @@ try {
   /* Back closes the app from here, as before */
 }
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
+// Scroll places are kept per page, not per history step. A panel that Back can close (lib/back.ts) adds a step for
+// the same page; per step, closing it restored the place from before it opened, so the conversation jumped up by the
+// panel's height and hid the last message (the owner's recording, 2026-12-04).
+export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: (location) => location.pathname, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
 watchAndroidBack(router as never, habits() === 'android')
 
