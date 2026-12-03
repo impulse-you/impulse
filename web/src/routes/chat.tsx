@@ -248,7 +248,11 @@ export function Conversation({ thread }: { thread: string }) {
   useLayoutEffect(() => {
     const s = scroller.current
     if (s && keep.current) {
+      // An iPhone still flicking upward would carry on from where it was and jump past the older messages: its
+      // momentum is stopped for a frame first, as Campfire does (37signals, MIT; helpers/dom_helpers.js).
+      s.style.overflow = 'hidden'
       s.scrollTop = s.scrollHeight - keep.current.h + keep.current.top
+      requestAnimationFrame(() => (s.style.overflow = ''))
       keep.current = undefined
     }
   }, [firstId])
