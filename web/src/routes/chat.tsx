@@ -11,9 +11,9 @@ import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, type Status } from '@/components/chat/bubble'
+import { Bubble, memberSlots, RichText, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo, Panel } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { setOrder } from '@/lib/voice-player'
@@ -121,8 +121,6 @@ export function Conversation({ thread }: { thread: string }) {
   // Sends that are still going up, so their ring's cross can stop them.
   const going = useRef(new Map<string, AbortController>())
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
-  // On a computer a panel docks on the right and the conversation narrows beside it (sheets.tsx DockPanels).
-  const docked = !!panel && habits() === 'web'
   // Opened from the list's "Contact info" or "Group info": straight to the info screen.
   useEffect(() => {
     try {
@@ -167,6 +165,8 @@ export function Conversation({ thread }: { thread: string }) {
   useBackClose(!!selecting, () => setSelecting(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
+  // On a computer a panel docks on the right and the conversation narrows beside it (sheets.tsx DockPanels).
+  const docked = habits() === 'web' && (!!panel || find !== undefined)
   // Back closes the search before leaving the chat (issue #242: it used to leave it).
   useBackClose(find !== undefined, () => (setFind(undefined), setFindAt(0)))
   // A computer's keyboard, as WhatsApp Web's (lib/shortcuts.ts): its shortcuts for this chat, Esc to drop the reply
@@ -575,7 +575,7 @@ export function Conversation({ thread }: { thread: string }) {
         </header>
       ) : (
       <header className="z-20 flex items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3">
-        {find !== undefined ? (
+        {find !== undefined && !desk ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
               <ArrowLeft className="size-6" strokeWidth={1.75} />
@@ -860,12 +860,45 @@ export function Conversation({ thread }: { thread: string }) {
           onMedia={() => setPanel({ kind: 'media' })}
         />
       ) : null}
+      {find !== undefined && desk && !panel ? (
+        // On a computer, as WhatsApp Web: the search opens beside the conversation and lists what it finds, newest
+        // first; a click goes to the message.
+        <Panel title="Search messages" onClose={() => (setFind(undefined), setFindAt(0))}>
+          <div className="p-3">
+            <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
+              <Search className="size-[18px] shrink-0" aria-hidden />
+              <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
+            </label>
+          </div>
+          {find.length > 1 ? (
+            matches.length ? (
+              <ul aria-label={`${matches.length} found`}>
+                {[...matches].reverse().map((m, n) => (
+                  <li key={m.id}>
+                    <button type="button" onClick={() => setFindAt(n)} aria-current={findAt === n ? 'true' : undefined} className={cn('block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left hover:bg-[var(--chat-press)]', findAt === n ? 'bg-[var(--chat-selected)]' : '')}>
+                      <span className="block text-[12px] text-[var(--chat-meta)]">{dayLabel(m.at)}, {timeLabel(m.at)}</span>
+                      <span className="line-clamp-2 block text-[14px] leading-snug text-[var(--chat-ink)]">
+                        {m.from === 'me' ? 'You: ' : isGroup ? `${names(m.from)}: ` : ''}
+                        <RichText text={m.text} find={find} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">No messages found</p>
+            )
+          ) : (
+            <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">Search for messages in {title}</p>
+          )}
+        </Panel>
+      ) : null}
       {panel?.kind === 'starred' ? <StarredPanel onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
       {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
       {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}
       {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
-      {find !== undefined && !matches.length && find.length > 1 ? (
+      {find !== undefined && !desk && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
           <span className="rounded-full bg-ink px-3 py-1 text-xs text-paper">No matches</span>
         </div>
