@@ -39,7 +39,9 @@ console.log('engine:', await p.evaluate(() => navigator.userAgent.match(/AppleWe
 await p.screenshot({ path: `${out}/wk-chat.png` })
 // Touches, as the page receives them.
 const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => {
-  const el = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes(sel))
+  const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes(sel))
+  // Where a finger lands on the message: on an iPhone that is the switch over its bubble (lib/switch-scroll.ts).
+  const el = row.querySelector('input[data-swipe-switch]') ?? row
   const r = el.getBoundingClientRect()
   const x0 = r.left + 60, y0 = r.top + r.height / 2
   const ev = (type, x, y) => {
@@ -49,7 +51,7 @@ const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => 
   }
   ev('touchstart', x0, y0)
   let mid = ''
-  for (const [dx, dy] of path) { ev('touchmove', x0 + dx, y0 + dy); await new Promise((r) => setTimeout(r, 16)); mid = el.style.transform }
+  for (const [dx, dy] of path) { ev('touchmove', x0 + dx, y0 + dy); await new Promise((r) => setTimeout(r, 16)); mid = row.style.transform }
   if (hold) await new Promise((r) => setTimeout(r, hold))
   ev('touchend', x0 + path.at(-1)[0], y0 + path.at(-1)[1])
   return mid
