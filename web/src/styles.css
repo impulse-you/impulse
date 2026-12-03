@@ -228,7 +228,10 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-meta: var(--color-ink-faint);
   --chat-meta-in: var(--chat-meta);
   --chat-meta-out: color-mix(in srgb, var(--chat-out-ink) 62%, var(--chat-out));
-  --chat-link: currentColor;
+  /* Links, coloured and underlined as WhatsApp's (the owner, 2026-12-04), in the blue of read ticks: a deeper blue on
+     the light bubbles, the ticks' own on the dark ones (mine in light, all in dark). */
+  --chat-link: #0b62ad;
+  --chat-link-out: #53bdeb;
   --chat-card-panel-out: color-mix(in srgb, var(--chat-out-ink) 10%, var(--chat-out));
   --chat-card-ink-out: var(--chat-out-ink);
   --chat-card-meta-out: var(--chat-meta-out);
@@ -295,6 +298,8 @@ html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
      screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
+  --chat-link: #53bdeb;
+  --chat-link-out: #6cc8f0;
   --chat-in: #26282c;
   --chat-out: #3b3e44;
   --chat-out-ink: var(--color-ink);
