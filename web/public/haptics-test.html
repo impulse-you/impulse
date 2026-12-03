@@ -41,6 +41,10 @@
 
 <div class="box" id="f4"><b>6d. Hold, do not lift</b><span class="count">The invisible text is under your finger from the first touch (gone if you move or lift), and the page is made unselectable the moment it buzzes. The box darkens on the buzz. Buzzes caught: <span>0</span></span></div>
 
+<div class="box" id="h1"><b>6e. Hold, do not lift</b><span class="count">An invisible draggable spot under your finger; the drag is stopped the moment it starts. The box darkens when the drag starts. Starts caught: <span>0</span></span></div>
+
+<div class="box" id="h2"><b>6f. Hold, do not lift</b><span class="count">The same, but the drag carries on with an invisible picture. The box darkens when the drag starts. Starts caught: <span>0</span></span></div>
+
 <div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
 
 <script>
@@ -159,6 +163,32 @@
       s.removeAllRanges(); bump('f4'); clear(); box.style.background = '#c9cbcf'
     })
   }
+  // 6e and 6f: the iPhone lifts a draggable thing with a buzz of its own, and no magnifier.
+  const blank = new Image(); blank.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+  const drag = (id, stop) => {
+    const box = document.getElementById(id)
+    let bait
+    const clear = () => { if (bait) { bait.remove(); bait = undefined } }
+    box.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]
+      box.style.background = ''
+      bait = document.createElement('div')
+      bait.draggable = true
+      Object.assign(bait.style, { position: 'fixed', left: t.clientX - 30 + 'px', top: t.clientY - 30 + 'px', width: '60px', height: '60px', background: 'transparent', zIndex: '2147483647', webkitUserDrag: 'element', webkitUserSelect: 'none', webkitTouchCallout: 'none' })
+      bait.addEventListener('dragstart', (ev) => {
+        bump(id); box.style.background = '#c9cbcf'
+        if (stop) ev.preventDefault()
+        else { try { ev.dataTransfer.setData('text/plain', ''); ev.dataTransfer.setDragImage(blank, 0, 0) } catch {} }
+      })
+      bait.addEventListener('dragend', clear)
+      document.body.append(bait)
+    }, { passive: true })
+    box.addEventListener('touchmove', () => { if (bait && !bait.matches(':active')) clear() }, { passive: true })
+    box.addEventListener('touchend', () => (clear(), (box.style.background = '')))
+    setInterval(() => { if (bait && !document.querySelector(':active')) {} }, 1000)
+  }
+  drag('h1', true)
+  drag('h2', false)
   variant('f1', { text: 'mmmm', w: 80, h: 60, size: 40, lock: true })
   variant('f2', { text: 'mmmm', w: 80, h: 60, size: 40, all: true, lock: true })
   variant('f3', { text: '.', w: 44, h: 44, size: 2, lock: true })
