@@ -137,11 +137,11 @@ export function RichText({ text, find }: { text: string; find?: string }) {
     <>
       {blocksOf(text).map((b, i) =>
         'marker' in b ? (
-          <span key={i} className="flex">
-            <span className="min-w-[1.5em] shrink-0 pr-1 tabular-nums">{b.marker}</span>
-            <span className="min-w-0 flex-1">
-              <Inline text={b.text} find={find} />
-            </span>
+          // An indented block with its marker hung in the margin, not a row of two: on the owner's iPhone the row's
+          // text was laid out the line's full width and ran past the bubble (2026-12-04).
+          <span key={i} className="block pl-[1.6em]">
+            <span className="-ml-[1.6em] inline-block w-[1.6em] tabular-nums">{b.marker}</span>
+            <Inline text={b.text} find={find} />
           </span>
         ) : b.text === '' ? (
           <span key={i} className="block h-[1.3em]" aria-hidden />
@@ -309,7 +309,7 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
   // group member's in theirs.
   const colour = me ? 'var(--chat-tick-read)' : `var(--chat-sender-${group ? slot(r.from) : 2})`
   return (
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(1.5ch-4px)] mb-1.5 flex overflow-hidden rounded-[7px] text-left', top ? '-mt-[calc(0.66rem-4px)]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(1.5ch-4px)] mb-1.5 flex w-[calc(100%+3ch-8px)] overflow-hidden rounded-[7px] text-left', top ? '-mt-[calc(0.66rem-4px)]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
       <span className="w-1 shrink-0" style={{ background: colour }} />
       <span className="min-w-0 px-2.5 py-1.5">
         <span className="block text-[13px] font-semibold leading-[1.35]" style={{ color: colour }}>{names(r.from)}</span>

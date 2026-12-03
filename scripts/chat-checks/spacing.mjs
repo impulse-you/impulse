@@ -57,9 +57,22 @@ for (const [name, engine, device, setup] of runs) {
           const gap = Math.round(rows[i + 1].t - rows[i].b)
           if (gap < min) out.push(`${gap}px between "${rows[i].e.textContent.slice(0, 28)}" and "${rows[i + 1].e.textContent.slice(0, 28)}"`)
         }
+        // No line of text runs past its bubble, and a reply's quote spans the bubble, 4px in from each edge.
+        for (const blk of document.querySelectorAll('[data-bubble] > div')) {
+          const br = blk.getBoundingClientRect()
+          const walk = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT)
+          for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+            const rg = document.createRange(); rg.selectNodeContents(t)
+            if ([...rg.getClientRects()].some((q) => q.right > br.right + 0.5)) { out.push(`"${t.textContent.slice(0, 24)}" runs past its bubble`); break }
+          }
+          for (const q of blk.querySelectorAll(':scope > div > button[class*="rounded-[7px]"]')) {
+            const qr = q.getBoundingClientRect()
+            if (Math.abs(qr.left - br.left - 4) > 1 || Math.abs(br.right - qr.right - 4) > 1) out.push(`a quote ${Math.round(qr.width)}px wide in a ${Math.round(br.width)}px bubble`)
+          }
+        }
         return { count: rows.length, out }
       }, MIN_GAP)
-      console.log(`${name} ${colorScheme} ${id === 'impulse' ? 'Impulse' : 'group'} (${faults.count} items) clear of each other: ${faults.out.length === 0}`)
+      console.log(`${name} ${colorScheme} ${id === 'impulse' ? 'Impulse' : 'group'} (${faults.count} items) clear of each other, text inside, quotes full width: ${faults.out.length === 0}`)
       for (const f of faults.out) console.log('   ' + f)
     }
     await ctx.close()
