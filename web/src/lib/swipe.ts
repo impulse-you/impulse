@@ -5,7 +5,7 @@
 //
 // One set of listeners on the conversation serves every message in it: a row opts in with `data-swipe="<id>"`.
 import { useEffect, useRef, type RefObject } from 'react'
-import { tick } from './haptics.ts'
+import { tick, tickInTouch } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
@@ -80,7 +80,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       }
       const now = moved >= ARM
       if (now && !armed) {
-        tick()
+        // Android ticks as the reply arms, as WhatsApp does; an iPhone cannot from here and ticks as it lets go.
+        tick(20)
         if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' })
       }
       armed = now
@@ -107,7 +108,10 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
         i?.remove()
       }, 280)
       // Inside the touch that ended the swipe, so the composer may take focus and the keyboard open.
-      if (fire && id) cb.current(id)
+      if (fire && id) {
+        tickInTouch()
+        cb.current(id)
+      }
     }
     const up = () => end(false)
     const cancel = () => end(true)

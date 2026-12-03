@@ -74,3 +74,26 @@ export function tickAtLift(x: number, y: number, ms = 12): void {
   document.body.append(label)
   window.setTimeout(remove, 1500)
 }
+
+/**
+ * A tick on an iPhone from inside a touch's own end (touchend), where WebKit counts the code as the person's
+ * gesture: a hidden switch is toggled by a click from code, as ios-haptics does (see above). A finger that moved
+ * (a swipe) makes no click of its own, so this is the only tick an iPhone can give one, at the moment it lets go.
+ */
+export function tickInTouch(): void {
+  if (!isIos() || typeof document === 'undefined') return
+  const label = document.createElement('label')
+  label.setAttribute('aria-hidden', 'true')
+  Object.assign(label.style, { position: 'fixed', left: '-100px', top: '0', width: '1px', height: '1px', overflow: 'hidden', opacity: '0', pointerEvents: 'none' })
+  const sw = document.createElement('input')
+  sw.type = 'checkbox'
+  sw.setAttribute('switch', '')
+  sw.tabIndex = -1
+  label.append(sw)
+  document.body.append(label)
+  try {
+    label.click()
+  } finally {
+    label.remove()
+  }
+}

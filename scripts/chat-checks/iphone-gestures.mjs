@@ -78,9 +78,13 @@ console.log('menu parts:', JSON.stringify(await p.evaluate(() => [...document.qu
 await p.waitForTimeout(900)
 await p.screenshot({ path: `${out}/wk-menu2.png` })
 console.log('dialog box:', JSON.stringify(await p.evaluate(() => { const d = document.querySelector('[aria-label="Message actions"]'); const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, pos: getComputedStyle(d).position, parent: d.parentElement.className.slice(0, 60), ptr: getComputedStyle(d.parentElement).transform, pfilter: getComputedStyle(d.parentElement).filter } })))
-await p.getByRole('button', { name: /React 😮|Remove 😮/ }).click()
+// A 😮 left by an earlier run is taken off by the same tap, so the check is that the tap changed it.
+const quick = p.getByRole('button', { name: /React 😮|Remove 😮/ })
+const had = /^Remove/.test((await quick.getAttribute('aria-label')) ?? '')
+await quick.click()
 await p.waitForTimeout(1200)
-console.log('reaction on the message:', await p.locator('[aria-label^="Reactions"]').filter({ hasText: '😮' }).count() >= 1)
+const has = (await p.locator('[aria-label^="Reactions"]').filter({ hasText: '😮' }).count()) >= 1
+console.log(`reaction ${had ? 'taken off' : 'on'} the message:`, has !== had)
 await p.getByRole('textbox', { name: 'Message' }).fill('Ok from WebKit')
 await p.getByRole('button', { name: 'Send' }).click()
 await p.waitForTimeout(150)
