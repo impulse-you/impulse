@@ -566,11 +566,13 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     <button
       type="button"
       onClick={(e) => (e.stopPropagation(), p.onReactions?.(item))}
-      className={cn('absolute top-[calc(100%-5px)] z-[1] flex items-center gap-0.5 rounded-full bg-[var(--chat-surface)] px-1.5 py-0.5 shadow-[0_1px_3px_rgb(0_0_0/0.14)] ring-1 ring-[var(--chat-line)]', mine ? 'right-2.5' : 'left-2.5')}
+      // WhatsApp's (the owner's Android screenshots, 2026-12-04): a round holder in the bubbles' own colour, ringed in
+      // the background's, no shadow; a circle for one emoji, longer only for more.
+      className={cn('absolute top-[calc(100%-7px)] z-[1] flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1 ring-2 ring-[var(--chat-bg)]', mine ? 'right-2.5' : 'left-2.5')}
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji, c]) => (
-        <span key={emoji} className="inline-flex h-[22px] items-center gap-1 px-0.5 text-[16px] leading-none text-[var(--chat-ink)]">
+        <span key={emoji} className="inline-flex items-center gap-1 text-[17px] leading-none text-[var(--chat-ink)]">
           <span>{emoji}</span>
           {c.n > 1 ? <span className="text-[11.5px] tabular-nums opacity-70">{c.n}</span> : null}
         </span>
