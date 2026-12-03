@@ -23,7 +23,8 @@ const r = await p.evaluate(async () => {
   const el = sw(one), rr = one.getBoundingClientRect(), x0 = rr.left + rr.width / 2, y0 = rr.top + rr.height / 2
   const row = one.closest('.chat-msg').getBoundingClientRect()
   const between = document.elementFromPoint(row.left + 4, row.top - 3)
-  const touch = (type, x, y) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y, identifier: 4, target: el }] }); el.dispatchEvent(e) }
+  // Returns false when something on the page cancelled the event (which would also stop the switch, and its buzz).
+  const touch = (type, x, y) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y, identifier: 4, target: el }] }); return el.dispatchEvent(e) }
   const log = document.querySelector('[role=log]')
   // Up and down from a message: the conversation follows the finger.
   const before = log.scrollTop
@@ -39,25 +40,31 @@ const r = await p.evaluate(async () => {
   const back = !el.disabled && el.style.pointerEvents === '' && el.style.width === ''
   // A swipe right: the switch is only moved out of reach once WebKit follows it (200 ms), else it never turns on.
   touch('touchstart', x0 - 40, y0)
-  for (let i = 1; i <= 6; i++) { touch('touchmove', x0 - 40 + i * 14, y0); await new Promise((res) => setTimeout(res, 16)) }
+  let uncancelled = true
+  for (let i = 1; i <= 6; i++) { uncancelled = touch('touchmove', x0 - 40 + i * 14, y0) && uncancelled; await new Promise((res) => setTimeout(res, 16)) }
   const earlyLeft = parseFloat(el.style.left)
   await new Promise((res) => setTimeout(res, 250))
   touch('touchmove', x0 - 40 + 90, y0)
   const lateLeft = parseFloat(el.style.left)
   touch('touchend', x0 + 50, y0)
   await new Promise((res) => setTimeout(res, 600))
-  // Held until the menu opened, then lifted: the switch stays to take the lift as a tap (the hold's buzz).
+  // Held until the menu opened: the switch is moved under the still finger to past its middle, so the finger's next
+  // tremble turns it on (the hold's buzz); it then stays on to the lift.
   touch('touchstart', x0, y0)
+  const at = parseFloat(el.style.left), w = parseFloat(el.style.width)
   one.closest('[data-swipe]').dispatchEvent(new CustomEvent('holdstart', { bubbles: true }))
+  const past = (x0 - one.getBoundingClientRect().left) - parseFloat(el.style.left) > w / 2
+  const fingerBefore = (x0 - one.getBoundingClientRect().left) - at < w / 2
   touch('touchend', x0, y0)
-  const heldStays = !el.disabled && el.style.pointerEvents === ''
+  const heldStays = past && fingerBefore && !el.disabled
   await new Promise((res) => setTimeout(res, 600))
-  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, early: earlyLeft > -500, late: lateLeft < -1000, heldStays }
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back, early: earlyLeft > -500, late: lateLeft < -1000, heldStays, uncancelled }
 })
 console.log('a switch fits every message but voice notes:', r.fits && r.voiceFree && r.textHas)
 console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
 console.log(`a drag down 80 px from a message scrolls the conversation ${r.followed} px:`, r.followed === 80)
 console.log('a tap: the switch stands aside, then comes back:', r.aside && r.back)
 console.log('a swipe: the switch stays in reach until WebKit follows it, then goes out of reach:', r.early && r.late)
-console.log('a hold that opened the menu: the switch stays for the lift (the buzz):', r.heldStays)
+console.log('a swipe on the switch never stops its moves (the switch sees them, and buzzes):', r.uncancelled)
+console.log('a hold that opened the menu: the switch is moved past its middle under the finger (the buzz):', r.heldStays)
 await b.close()

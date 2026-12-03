@@ -73,8 +73,9 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
         // The message's own press-and-hold must not fire in the middle of a swipe.
         row.dispatchEvent(new CustomEvent('swipestart', { bubbles: true }))
       }
-      // Ours now: the conversation must not scroll under a sideways swipe.
-      if (e.cancelable) e.preventDefault()
+      // Ours now: the conversation must not scroll under a sideways swipe. Not on an iPhone's switch: the phone
+      // does not scroll a touch on it anyway, and stopping the move would stop the switch, and its buzz.
+      if (e.cancelable && !(e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')) e.preventDefault()
       moved = follow(dx)
       row.style.transform = `translate3d(${moved}px, 0, 0)`
       const p = Math.min(1, moved / ARM)

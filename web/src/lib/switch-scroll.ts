@@ -16,7 +16,9 @@ import { habits } from './habits.ts'
 import { ARM } from './swipe.ts'
 
 const WIDE = 2 * ARM + 40
-const TALL = 200
+// Less tall than wide, less the 20 px the finger lands in: WebKit then turns it on at its middle (taller, and a
+// start near its far end, it measures from where the finger landed instead).
+const TALL = 100
 /** WebKit follows a switch from 200 ms after the finger lands; it is only moved out of reach after that. */
 const FOLLOWED = 230
 
@@ -34,7 +36,6 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let trail: Array<[number, number]> = []
     let glide = 0
     let t0 = 0
-    let held = false
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
@@ -47,7 +48,6 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       top0 = s.scrollTop
       axis = ''
       on = false
-      held = false
       t0 = performance.now()
       trail = [[t.clientY, performance.now()]]
       sw.checked = false
@@ -78,10 +78,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       const w = sw
       sw = undefined
       if (!w) return
-      if (!on && !(held && !axis)) {
+      if (!on) {
         // Not a swipe that turned it on: no tap on the switch either (no buzz), and the tap goes to the message.
-        // A hold that opened the menu is let through: the switch takes the lift as a tap, which is the hold's buzz
-        // (the phone's own long press, the other way to a buzz, does not start on a switch).
         w.disabled = true
         w.style.pointerEvents = 'none'
         window.setTimeout(() => ((w.disabled = false), (w.style.pointerEvents = '')), 450)
@@ -103,8 +101,15 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     }
     // Any other touch on the conversation stops a glide, as the phone's own does.
     const stop = () => cancelAnimationFrame(glide)
-    // The message was held until its menu opened (lib/gesture.ts).
-    const onHold = () => sw && (held = true)
+    // The message was held until its menu opened (lib/gesture.ts): the hold's buzz. The phone's own long press (its
+    // text selection) does not start on a switch, and the lift after a hold is no tap. So the switch is moved under
+    // the still finger to well past its middle; a finger is never quite still, and at its next tremble WebKit turns
+    // the switch on, with the buzz, as the menu appears.
+    const onHold = () => {
+      if (!sw || axis || on) return
+      on = true
+      sw.style.left = `${left - ARM - 40}px`
+    }
     s.addEventListener('holdstart', onHold)
     // The switch's own click at the end of a swipe goes no further.
     const swallow = (e: Event) => (e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]') && e.stopPropagation()
