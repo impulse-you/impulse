@@ -1,9 +1,13 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
-/** A group of rows: white on the page, edged with a hairline and the faintest shadow rather than a drawn border. */
+/**
+ * A group of rows: white on the page, edged with a hairline and the faintest shadow rather than a drawn border.
+ * Its first and last rows take its round corners, so a row lit on hover does not show square ones (owner,
+ * 2026-12-03).
+ */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-2xl bg-surface shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]', className)} {...props} />
+  return <div className={cn('rounded-2xl bg-surface [&>:first-child]:rounded-t-2xl [&>:last-child]:rounded-b-2xl shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]', className)} {...props} />
 }
 
 /** A titled group of rows. The group is named by its heading. */
