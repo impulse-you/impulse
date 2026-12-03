@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
-import { prefetch } from '@/lib/chat-cache'
+import { prefetch, readListCache, writeListCache } from '@/lib/chat-cache'
 import { usePinnedPage, useTopColour } from '@/lib/frame'
 import { toast } from '@/components/ui/toast'
 import { dayLabel } from '@/lib/chat'
@@ -40,7 +40,10 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const navigate = useNavigate()
   const qc = useQueryClient()
   const ios = look() === 'ios'
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000 })
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000, initialData: () => readListCache<{ chats: ChatRow[] }>(), initialDataUpdatedAt: 0 })
+  useEffect(() => {
+    if (list.data) writeListCache(list.data)
+  }, [list.data])
   // The chats on the list are fetched ahead, so a tap opens a chat already drawn, as WhatsApp's do.
   const ids = (list.data?.chats ?? []).slice(0, 8).map((c) => c.id).join(',')
   useEffect(() => {
@@ -215,7 +218,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <span className="text-[13px] text-[var(--wa-meta)]">{archivedCount}</span>
           </button>
         ) : null}
-        <ul ref={rows} aria-label="Chats">
+        <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined}>
           {shown.map((c) => (
             <ChatListRow
               key={c.id}
