@@ -7,12 +7,12 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ChevronDown, ChevronLeft, Phone, Search, UserPlus } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, memberSlots, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { setOrder } from '@/lib/voice-player'
@@ -34,7 +34,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
+import { ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -120,6 +120,8 @@ export function Conversation({ thread }: { thread: string }) {
   // Sends that are still going up, so their ring's cross can stop them.
   const going = useRef(new Map<string, AbortController>())
   const [panel, setPanel] = useState<{ kind: 'call' | 'info' | 'media' | 'about' | 'starred'; item?: ChatItem }>()
+  // On a computer a panel docks on the right and the conversation narrows beside it (sheets.tsx DockPanels).
+  const docked = !!panel && habits() === 'web'
   // Opened from the list's "Contact info" or "Group info": straight to the info screen.
   useEffect(() => {
     try {
@@ -483,10 +485,11 @@ export function Conversation({ thread }: { thread: string }) {
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
 
   return (
+    <DockPanels.Provider value>
     <div
       ref={frame}
       data-look={ios ? 'ios' : 'android'}
-      className="chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full"
+      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', docked ? 'sm:pr-[24rem]' : '')}
       // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
       onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
       onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
@@ -500,7 +503,7 @@ export function Conversation({ thread }: { thread: string }) {
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-green)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-green-dark)]">Drop files here to send them</div>
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-green-dark)]">Drop files here to send them</div>
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
@@ -529,11 +532,11 @@ export function Conversation({ thread }: { thread: string }) {
           )}
         </header>
       ) : (
-      <header className="z-20 flex items-center gap-1 bg-[var(--chat-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
+      <header className="z-20 flex items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3">
         {find !== undefined ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
-              <MaterialBack className="size-6" />
+              <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
             <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
             <span className="px-1 text-xs text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
@@ -547,14 +550,14 @@ export function Conversation({ thread }: { thread: string }) {
         ) : (
           <>
             <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
-              <MaterialBack className="size-6" />
+              <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
+            <button type="button" onClick={() => setPanel({ kind: 'about' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left" aria-label={`${title}, open info`}>
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
                 {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
+                <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
                 <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-green-dark)]' : 'text-[var(--chat-meta)]')}>
                   {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
                 </span>
@@ -562,7 +565,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             {isGroup ? null : (
               <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
-                <MaterialCall className="size-6" />
+                <Phone className="size-[21px]" strokeWidth={1.75} />
               </button>
             )}
             <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
@@ -570,7 +573,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <MenuRoot>
               <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="More options">
-                <MaterialMore className="size-[22px]" />
+                <MoreVertical className="size-[21px]" strokeWidth={1.75} />
               </MenuTrigger>
               <MenuContent>
                 <MenuItem onSelect={() => setPanel({ kind: 'media' })}>Media, links and docs</MenuItem>
@@ -616,21 +619,25 @@ export function Conversation({ thread }: { thread: string }) {
         ) : null}
         {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
         {!isGroup && chat.loaded ? (
-          <div className="mx-auto my-3 max-w-sm rounded-lg bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+          <div className="mx-auto my-3 max-w-sm rounded-[11px] bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)]">
             Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
           </div>
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div data-day className={cn('pointer-events-none sticky z-10 flex justify-center', ios ? 'mb-[1.67px] mt-2' : 'my-2', ios && find === undefined ? 'top-1' : 'top-2')}>
-              {/* WhatsApp's on an iPhone (screenshot at 3x): 18.67 pt tall, corners 8, 13 pt semibold near-black, a hairline shadow, 9.67 pt above the next bubble. */}
-              <span className={ios ? 'flex h-[18.67px] items-center rounded-[8px] bg-[var(--chat-note)] px-[9.67px] text-[13px] font-semibold text-[var(--chat-ink)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--chat-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--chat-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{dayLabel(d.at)}</span>
+            {/* The day on a hairline (Campfire's day separator), floating at the top while the conversation scrolls. */}
+            <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center gap-3 px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
+              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
             </div>
             {d.rows.map(({ item, first, last, label }) => (
               <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
-                  <div id={`unread-${thread}`} className="my-2 bg-[var(--chat-surface)]/50 py-1 text-center">
-                    <span className="rounded-full bg-[var(--chat-surface)] px-3 py-1 text-xs font-medium uppercase text-[var(--chat-ink-soft)]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
+                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-[var(--color-danger)]">
+                    <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
+                    <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
+                    <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                   </div>
                 ) : null}
                 <div {...gestures(item)} className="chat-row touch-pan-y select-none sm:select-text">
@@ -669,7 +676,7 @@ export function Conversation({ thread }: { thread: string }) {
             <button
               type="button"
               onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
-              className="flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-[15px] font-medium text-[var(--chat-green-dark)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] active:opacity-70"
+              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-[15px] font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
             >
               <UserPlus className="size-[18px]" aria-hidden /> Invite people
             </button>
@@ -678,20 +685,19 @@ export function Conversation({ thread }: { thread: string }) {
         {chat.busy ? (
           // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
           <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
-            <div className="relative rounded-lg rounded-tl-none bg-[var(--chat-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-              <span className="flex gap-1">
-                {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}
-              </span>
+            <div className="ml-[36px] rounded-[11px] bg-[var(--chat-in)] px-3.5 py-2.5 text-[var(--chat-ink-soft)]">
+              {/* Campfire's three dots, drawn by a stepped mask (spinner.css). */}
+              <span className="chat-dots block w-7" aria-hidden />
             </div>
           </div>
         ) : null}
-        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-lg bg-[#fff3cd] px-3 py-1.5 text-center text-xs text-[#6b5900]">{chat.error}</div> : null}
+        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-[var(--color-danger)]">{chat.error}</div> : null}
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--chat-float)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--chat-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--chat-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
-          <ChevronDown className={ios ? 'size-[21px]' : 'size-6'} strokeWidth={ios ? 2.25 : 2} />
-          {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
+        <button type="button" onClick={toBottom} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'bottom-[96px] right-3' : 'bottom-24 right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+          <ChevronDown className="size-5" strokeWidth={2} />
+          {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
         </button>
       ) : null}
 
@@ -776,6 +782,7 @@ export function Conversation({ thread }: { thread: string }) {
         </div>
       ) : null}
     </div>
+    </DockPanels.Provider>
   )
 }
 

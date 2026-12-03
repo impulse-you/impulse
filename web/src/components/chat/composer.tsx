@@ -302,7 +302,8 @@ export function Composer(p: {
         // One drawing, placed three ways (lib/habits.ts).
         const where = habits()
         const pill = 'flex min-h-9 min-w-0 flex-1 items-end rounded-[20px] bg-[var(--chat-field)] ring-1 ring-[var(--chat-field-line)] transition-shadow focus-within:shadow-[0_0_0_3px_var(--chat-ring)]'
-        const icon = 'flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink-soft)] hover:text-[var(--chat-ink)]'
+        // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
+        const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink-soft)] after:absolute after:-inset-1 after:content-[''] hover:text-[var(--chat-ink)]"
         const emojiButton = (
           <button type="button" onClick={emojiOrKeyboard} className={icon} aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {emoji ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}

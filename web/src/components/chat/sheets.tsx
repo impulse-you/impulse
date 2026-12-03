@@ -2,8 +2,9 @@
 // Reply, Copy, Save, Share, Info), the sheet that shows picked files before they are sent with a caption, a
 // call's details with what was said, and "Media, links and docs".
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { habits } from '@/lib/habits'
+import { ArrowLeft, X as Close, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
@@ -71,19 +72,35 @@ export function SendFiles({ files, onSend, onClose }: { files: File[]; onSend: (
 }
 
 /** A full-screen panel with a back arrow: call details, message info, media and links. */
+/**
+ * Whether panels dock beside the conversation: inside a chat on a computer, as WhatsApp Web's contact info and
+ * search open on the right while the conversation narrows (the chat screen gives the room). Elsewhere a panel
+ * takes the whole screen, as on a phone.
+ */
+export const DockPanels = createContext(false)
+
 export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const dock = useContext(DockPanels) && habits() === 'web'
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-[var(--chat-sheet)] sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:shadow-xl">
-      <div className="flex items-center gap-4 bg-[var(--chat-head)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--chat-head-ink)]">
-        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Back">
-          <ArrowLeft className="size-6" />
+    <div
+      role={dock ? 'complementary' : 'dialog'}
+      aria-modal={dock ? undefined : true}
+      aria-label={title}
+      className={cn(
+        'flex flex-col bg-[var(--chat-sheet)]',
+        dock ? 'absolute inset-y-0 right-0 z-30 w-full border-l border-[var(--chat-line)] sm:w-[24rem]' : 'fixed inset-0 z-50 sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:shadow-[var(--chat-shadow)]',
+      )}
+    >
+      <div className="flex items-center gap-3 border-b border-[var(--chat-line)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--chat-head-ink)]">
+        <button type="button" onClick={onClose} className="chat-hover-ring flex size-10 items-center justify-center rounded-full" aria-label={dock ? 'Close' : 'Back'}>
+          {dock ? <Close className="size-5" /> : <ArrowLeft className="size-6" strokeWidth={1.75} />}
         </button>
-        <h2 className="text-[17px] font-medium">{title}</h2>
+        <h2 className="font-serif text-[19px]">{title}</h2>
       </div>
       <div className="flex-1 overflow-y-auto">{children}</div>
     </div>

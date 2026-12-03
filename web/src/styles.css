@@ -391,6 +391,8 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
 .chat [data-day] { transition: opacity 300ms ease; }
 .chat [data-day][data-floating] { opacity: 0.00001; }
 .chat [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
+/* A floating day shows its chip only: the hairline belongs to its place between two days. */
+.chat [data-day][data-floating] .chat-day-line { visibility: hidden; }
 
 @keyframes chat-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 
