@@ -503,7 +503,7 @@ export function Conversation({ thread }: { thread: string }) {
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-green-dark)]">Drop files here to send them</div>
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-ink)]">Drop files here to send them</div>
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
@@ -519,7 +519,7 @@ export function Conversation({ thread }: { thread: string }) {
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-green-dark)]' : 'text-[var(--chat-meta)]')}>
+              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>
                 {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
               </span>
             </span>
@@ -558,7 +558,7 @@ export function Conversation({ thread }: { thread: string }) {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-green-dark)]' : 'text-[var(--chat-meta)]')}>
+                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>
                   {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
                 </span>
               </span>
@@ -744,7 +744,7 @@ export function Conversation({ thread }: { thread: string }) {
       {deleting ? (
         <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
           <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]">
             Delete for me
           </button>
           <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">

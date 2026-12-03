@@ -33,7 +33,7 @@ export function MiniPlayer({ hideIn, className }: { hideIn?: string; className?:
         <X className="size-5" />
       </button>
       {/* How far along, as a thin line along the bottom. */}
-      <span className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[var(--chat-green)]" style={{ transform: `scaleX(${done})` }} aria-hidden />
+      <span className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[var(--chat-ink)]" style={{ transform: `scaleX(${done})` }} aria-hidden />
     </div>
   )
 }

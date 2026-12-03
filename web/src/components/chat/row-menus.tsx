@@ -1,6 +1,6 @@
 // What a chat on the list offers besides its swipes, as WhatsApp lays it out on each phone (the owner's
 // screenshots, 2026-12-03, measured at 3x on the iPhone). An iPhone: the More sheet, opened by the More swipe or
-// a press and hold, on #f4f4f4 with the chat's picture and name, a close button, and the actions in white cards
+// a press and hold, on the page colour with the chat's picture and name, a close button, and the actions in white cards
 // (the ones that cannot be undone in red). Android: the bar that replaces the list's header while rows are
 // selected, with the count, pin, mute, archive and a menu for the rest.
 import { useBackClose } from '@/lib/back'

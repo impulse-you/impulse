@@ -38,7 +38,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
                 </span>
                 <span className="mt-1 flex items-start gap-2">
                   <span className="line-clamp-3 flex-1 whitespace-pre-wrap text-[15.5px] leading-snug text-[var(--chat-ink)]">{words(i)}</span>
-                  <Star className="mt-0.5 size-3.5 shrink-0 fill-[#8696a0] text-[#8696a0]" aria-hidden />
+                  <Star className="mt-0.5 size-3.5 shrink-0 fill-[var(--chat-meta)] text-[var(--chat-meta)]" aria-hidden />
                 </span>
               </button>
             </li>
@@ -46,7 +46,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
         </ul>
       ) : (
         <div className="flex flex-col items-center px-8 py-16 text-center">
-          <span className="flex size-20 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-green)]">
+          <span className="flex size-20 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink)]">
             <Star className="size-9" aria-hidden />
           </span>
           <p className="mt-4 text-[15px] text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'Press and hold a message and tap Star, and it is kept here so you can find it again.'}</p>

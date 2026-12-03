@@ -236,8 +236,6 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-tick-read: #53bdeb;
   --chat-blue: #53bdeb;
   /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
-  --chat-green: var(--color-ink);
-  --chat-green-dark: var(--color-ink);
   --chat-mic: var(--color-ink);
   --chat-mic-ink: var(--color-paper);
   /* Presses, floating things and menus. */

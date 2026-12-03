@@ -42,7 +42,7 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
                     {c.isGroup ? <GroupFace picture={c.picture} size="md" /> : <ImpulseAvatar className="size-full" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[16px]">{c.name}</span>
-                  <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border-2', on ? 'border-[var(--chat-green)] bg-[var(--chat-green)] text-white' : 'border-[#c4cdd3]')}>{on ? <Check className="size-4" strokeWidth={3} aria-hidden /> : null}</span>
+                  <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border-2', on ? 'border-[var(--chat-ink)] bg-[var(--chat-ink)] text-[var(--chat-bg)]' : 'border-[var(--color-field)]')}>{on ? <Check className="size-4" strokeWidth={3} aria-hidden /> : null}</span>
                 </button>
               </li>
             )
@@ -54,7 +54,7 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
       {rows.length ? (
         <div className="flex items-center gap-3 px-5 pb-1 pt-3">
           <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--chat-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
-          <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-green)] text-white disabled:opacity-40" aria-label="Forward">
+          <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] disabled:opacity-40" aria-label="Forward">
             <SendHorizontal className="size-5" />
           </button>
         </div>

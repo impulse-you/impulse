@@ -150,13 +150,13 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   if (small && (phase === 'calling' || phase === 'connected'))
     return (
-      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-green)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-white">
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-mic)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-[var(--chat-mic-ink)]">
         Tap to return to call · {status}
       </button>
     )
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-[#0b141a] to-[#1f2c34] px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
+    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />
@@ -173,7 +173,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
         </span>
         <h2 className="mt-5 text-3xl font-medium">Impulse</h2>
         <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>
-        {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-[#ff8a80]">{why}</p> : null}
+        {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-red-300">{why}</p> : null}
         {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-xs text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
@@ -188,7 +188,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
             <ChevronDown className="size-6" />
           </button>
         ) : (
-          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[#ea0038]">
+          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[var(--color-danger)]">
             <PhoneOff className="size-6" />
           </button>
         )}

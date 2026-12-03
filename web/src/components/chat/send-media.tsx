@@ -92,7 +92,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         )}
       </div>
       {big.length ? (
-        <p role="alert" className="px-4 pb-2 text-center text-[14px] text-[#ff8a80]">
+        <p role="alert" className="px-4 pb-2 text-center text-[14px] text-[color-mix(in_srgb,var(--color-danger)_55%,white)]">
           {big.length === 1 ? `"${big[0]!.name}" is ${size(big[0]!.size)}.` : `${big.length} of these are too big.`} Impulse takes files up to {MAX_MB} MB. Remove {big.length === 1 ? 'it' : 'them'} to send the rest.
         </p>
       ) : null}
@@ -111,10 +111,10 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         ) : null}
       </div>
       <div className="flex items-end gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
-        <div className="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-[1.5rem] bg-[#1f2c34] px-4">
+        <div className="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-[1.5rem] bg-white/12 px-4 ring-1 ring-white/15">
           <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Add a caption…" aria-label="Caption" enterKeyHint="send" className="h-12 w-full bg-transparent text-[16px] text-white outline-none placeholder:text-white/50" onKeyDown={(e) => e.key === 'Enter' && send()} />
         </div>
-        <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-green,#1daa61)] text-white disabled:opacity-40" aria-label={`Send to ${to}`}>
+        <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white text-neutral-950 disabled:opacity-40" aria-label={`Send to ${to}`}>
           <SendHorizontal className="size-5" />
         </button>
       </div>
