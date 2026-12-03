@@ -440,11 +440,11 @@ test('a group is made, joined by its link, written in, and alerts the members wh
   assert.equal(sent.data.action, 'group')
   assert.equal(pushed.length, 1, 'the member not looking is alerted once')
   assert.equal(pushed[0]!.body.title, 'Goa trip')
-  assert.equal(pushed[0]!.body.body, 'Asha: Flights in March?')
+  assert.equal(pushed[0]!.body.body, 'Asha Rao: Flights in March?')
   const seen = await api(`/api/chat?thread=${g.data.id}`, b.cookie)
   const msg = (seen.data.items as ChatItem[]).find((i) => i.text === 'Flights in March?')!
   assert.equal(msg.from, a.u.id)
-  assert.deepEqual(seen.data.info.members.map((m: { name: string }) => m.name).sort(), ['Asha', 'Ben'])
+  assert.deepEqual(seen.data.info.members.map((m: { name: string }) => m.name).sort(), ['Asha Rao', 'Ben Cole'])
   assert.ok((seen.data.items as ChatItem[]).some((i) => i.kind === 'note' && /Ben joined/.test(i.text)))
   assert.equal((await api('/api/chat/send', c.cookie, { id: uuid(), text: 'let me in', thread: g.data.id })).status, 404, 'a non-member cannot post')
   const [job] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM jobs WHERE kind = 'group_turn'`)
@@ -458,7 +458,7 @@ test('a group is made, joined by its link, written in, and alerts the members wh
   assert.equal((await api(`/api/chat?thread=${g.data.id}`, b.cookie)).status, 404, 'closed to the one who left')
   const after = await api(`/api/chat?thread=${g.data.id}`, a.cookie)
   assert.ok((after.data.items as ChatItem[]).some((i) => i.kind === 'note' && /Ben left/.test(i.text)), 'the others see that they left')
-  assert.deepEqual(after.data.info.members.map((m: { name: string }) => m.name), ['Asha'])
+  assert.deepEqual(after.data.info.members.map((m: { name: string }) => m.name), ['Asha Rao'])
 })
 
 // ---- Link cards ---------------------------------------------------------------------------------------------

@@ -4,10 +4,10 @@
 // owner's screenshots, 2026-12-03): on an iPhone the row slides under the finger, to the right for Unread and
 // Pin, to the left for More and Archive, and a press and hold opens the More sheet; on Android nothing slides,
 // and a press and hold selects the row (more by tapping), with the actions in a bar over the list.
-import { GroupPicture, ImpulseAvatar } from '@/components/chat/wa-icons'
+import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { BellOff, Bell, Camera, Check, FileText, LogOut, MapPin, Mic, Pin, Users, Video, VolumeX } from 'lucide-react'
+import { BellOff, Bell, Camera, Check, FileText, LogOut, MapPin, Mic, Pin, Video, VolumeX } from 'lucide-react'
 import { look } from '@/lib/look'
 import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
@@ -181,12 +181,8 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
             </span>
           ) : null}
           <span className="block size-full overflow-hidden rounded-full bg-ink">
-            {c.isGroup && c.picture ? (
-              <GroupPicture emoji={c.picture} className="text-[28px]" />
-            ) : c.isGroup ? (
-              <span className="flex size-full items-center justify-center bg-[var(--wa-avatar)] text-[var(--wa-avatar-ink)]">
-                <Users className="size-6" aria-hidden />
-              </span>
+            {c.isGroup ? (
+              <GroupFace picture={c.picture} size="lg" />
             ) : (
               <ImpulseAvatar className="size-full" />
             )}

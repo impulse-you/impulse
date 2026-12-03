@@ -32,6 +32,7 @@ export const MaterialBack = material('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1
 export const MaterialCall = material('M6.54 5c.06.89.21 1.76.45 2.59l-1.2 1.2c-.41-1.2-.67-2.47-.76-3.79h1.51m9.86 12.02c.85.24 1.72.39 2.6.45v1.49c-1.32-.09-2.59-.35-3.8-.75l1.2-1.19M7.5 3H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.49c0-.55-.45-1-1-1-1.24 0-2.45-.2-3.57-.57-.1-.04-.21-.05-.31-.05-.26 0-.51.1-.71.29l-2.2 2.2c-2.83-1.45-5.15-3.76-6.59-6.59l2.2-2.2c.28-.28.36-.67.25-1.02C8.7 6.45 8.5 5.25 8.5 4c0-.55-.45-1-1-1z', 'call')
 export const MaterialMore = material('M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z', 'more')
 export const MaterialPin = material('M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z', 'pin')
+export const MaterialGroup = material('M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z', 'group')
 export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM6.24 5h11.52l.81.97H5.44l.8-.97zM5 19V8h14v11H5zm8.45-9h-2.9v3H8l4 4 4-4h-2.55z', 'archive')
 
 /**
@@ -54,6 +55,18 @@ export function GroupPicture({ emoji, className }: { emoji: string; className?: 
   return (
     <span role="img" aria-label="Group picture" className={`flex size-full select-none items-center justify-center bg-[var(--wa-avatar)] leading-none ${className ?? ''}`}>
       {emoji}
+    </span>
+  )
+}
+
+/** A group's face: its picture, or WhatsApp's two people while it has none. */
+export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'md' | 'lg' | 'xl' }) {
+  const emoji = { sm: 'text-[22px]', md: 'text-2xl', lg: 'text-[28px]', xl: 'text-5xl' }[size]
+  const icon = { sm: 'size-[24px]', md: 'size-[27px]', lg: 'size-[31px]', xl: 'size-[60px]' }[size]
+  if (picture) return <GroupPicture emoji={picture} className={emoji} />
+  return (
+    <span className="flex size-full items-center justify-center bg-[var(--wa-group-face,var(--wa-avatar))] text-[var(--wa-group-face-ink,var(--wa-avatar-ink))]">
+      <MaterialGroup className={icon} />
     </span>
   )
 }

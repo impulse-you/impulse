@@ -260,8 +260,9 @@ export async function memberGroup(userId: string, id: unknown): Promise<AppGroup
 
 /** The members of an app group, with the names the chat shows. */
 export async function groupMembersOf(groupId: string): Promise<Array<{ id: string; name: string }>> {
-  const rows = await orm().select({ id: t.users.id, name: t.users.name, phone: t.users.phone }).from(t.groupMembers).innerJoin(t.users, eq(t.users.id, t.groupMembers.userId)).where(eq(t.groupMembers.groupId, groupId))
-  return rows.map((r) => ({ id: r.id, name: r.name?.split(' ')[0] ?? r.phone.slice(-4) }))
+  const rows = await orm().select({ id: t.users.id, name: t.users.name, phone: t.users.phone }).from(t.groupMembers).innerJoin(t.users, eq(t.users.id, t.groupMembers.userId)).where(eq(t.groupMembers.groupId, groupId)).orderBy(t.groupMembers.joinedAt)
+  // The name each chose for themselves, in full, as WhatsApp shows a member's own name.
+  return rows.map((r) => ({ id: r.id, name: r.name?.trim() || `…${r.phone.slice(-4)}` }))
 }
 
 /** A new group's invite code: also its address on the app channel. */

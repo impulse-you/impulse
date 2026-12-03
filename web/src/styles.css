@@ -222,15 +222,35 @@ h1[tabindex="-1"]:focus { outline: none; }
   --wa-menu-dim: rgb(0 0 0 / 0.25);
   /* A selected row on Android's list (WhatsApp's, measured), and the More sheet on an iPhone. */
   --wa-selected: #d8fdd2;
-  /* A group member's colour, for their name and picture, as WhatsApp gives each sender one. */
-  --wa-sender-0: #1f7a4c;
-  --wa-sender-1: #b8610c;
-  --wa-sender-2: #0b7a8a;
-  --wa-sender-3: #9c3fa0;
-  --wa-sender-4: #2f6fd1;
-  --wa-sender-5: #c23b31;
-  --wa-sender-6: #6f7c0a;
-  --wa-sender-7: #5a55c9;
+  /*
+   * A group member's colours as WhatsApp gives each sender: their name, and their letter picture (a pastel with a
+   * dark letter; dark mode turns it round). Green and brown are WhatsApp's own, measured from the owner's Android
+   * screenshots (2026-12-03); the other six take the same lightness and strength at their own hue.
+   */
+  --wa-sender-0: #1f7a56;
+  --wa-sender-1: #8f6630;
+  --wa-sender-2: #057989;
+  --wa-sender-3: #885789;
+  --wa-sender-4: #496ca2;
+  --wa-sender-5: #9b554c;
+  --wa-sender-6: #68732d;
+  --wa-sender-7: #6265a1;
+  --wa-sender-bg-0: #adfcab;
+  --wa-sender-bg-1: #ffe4af;
+  --wa-sender-bg-2: #b3f3ff;
+  --wa-sender-bg-3: #ffd7ff;
+  --wa-sender-bg-4: #d8e7fe;
+  --wa-sender-bg-5: #feddd8;
+  --wa-sender-bg-6: #e1f09f;
+  --wa-sender-bg-7: #e1e4fe;
+  --wa-sender-ink-0: #115c25;
+  --wa-sender-ink-1: #694b1b;
+  --wa-sender-ink-2: #015966;
+  --wa-sender-ink-3: #693b6a;
+  --wa-sender-ink-4: #2e4e82;
+  --wa-sender-ink-5: #7a3830;
+  --wa-sender-ink-6: #4c5509;
+  --wa-sender-ink-7: #464881;
   --wa-more-bg: #f4f4f4;
   --wa-more-card: #ffffff;
   --wa-more-red: #d62e3f;
@@ -314,14 +334,30 @@ html[data-theme='dark'] {
     --wa-list: #111b21;
     --wa-sheet: #0b141a;
     --wa-selected: #103529;
-    --wa-sender-0: #4fc17c;
-    --wa-sender-1: #e5a23f;
-    --wa-sender-2: #45c4d6;
-    --wa-sender-3: #e17fda;
-    --wa-sender-4: #7fa8ff;
-    --wa-sender-5: #ff7f73;
-    --wa-sender-6: #c3d047;
-    --wa-sender-7: #9d9bff;
+    --wa-sender-0: #3cc870;
+    --wa-sender-1: #eec47c;
+    --wa-sender-2: #10d1ec;
+    --wa-sender-3: #e89aea;
+    --wa-sender-4: #91bcfe;
+    --wa-sender-5: #ff9b8e;
+    --wa-sender-6: #b5c657;
+    --wa-sender-7: #adb3fe;
+    --wa-sender-bg-0: #15603f;
+    --wa-sender-bg-1: #6e4e27;
+    --wa-sender-bg-2: #045e6b;
+    --wa-sender-bg-3: #6a436b;
+    --wa-sender-bg-4: #37547f;
+    --wa-sender-bg-5: #79413a;
+    --wa-sender-bg-6: #505920;
+    --wa-sender-bg-7: #4b4e7e;
+    --wa-sender-ink-0: #88eda3;
+    --wa-sender-ink-1: #ffebbe;
+    --wa-sender-ink-2: #9eefff;
+    --wa-sender-ink-3: #fecdff;
+    --wa-sender-ink-4: #cee1ff;
+    --wa-sender-ink-5: #ffd4ce;
+    --wa-sender-ink-6: #dbe99b;
+    --wa-sender-ink-7: #d9ddfe;
     --wa-bar: #1f2c34;
     --wa-panel: #1f2c34;
     --wa-search: #202c33;
@@ -499,4 +535,18 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   35% { transform: translate3d(0, 0, 0); opacity: 1; }
   80% { transform: translate3d(0, 0, 0) rotate(-6deg); opacity: 1; }
   100% { transform: translate3d(0, 34px, 0); opacity: 0; }
+}
+
+/* A group with no picture yet: WhatsApp's two people on its teal on Android (measured, owner's screenshots 2026-12-03); grey on an iPhone. */
+.wa {
+  --wa-group-face: var(--wa-avatar);
+  --wa-group-face-ink: var(--wa-avatar-ink);
+}
+.wa:not([data-look='ios']) {
+  --wa-group-face: #cbf2ef;
+  --wa-group-face-ink: #035a51;
+}
+html[data-theme='dark'] .wa:not([data-look='ios']) {
+  --wa-group-face: #092c2e;
+  --wa-group-face-ink: #a9e4de;
 }
