@@ -42,10 +42,9 @@ html {
 }
 /* Samsung Internet in its dark mode repaints the light theme whatever the page says, and reports no dark preference,
    so the page cannot draw its own dark (tested on the owner's phone, Samsung Internet 31, 2026-12-04: six ways of
-   declaring colours, all repainted). Repainted, the other side's grey bubble came out within one shade of the
-   page and vanished. A thin edge survives the repainting as a soft grey line (a lighter one came out bright white).
-   The ring that sets a voice note's mic off its picture came out as a white blob, so it goes. */
-html.samsung:not([data-theme='dark']) .chat-in {
+   declaring colours, all repainted). A group's picture, the page's own grey, lost its edge: a thin ring keeps it a
+   circle. The ring that sets a voice note's mic off its picture came out as a white blob, so it goes. */
+html.samsung:not([data-theme='dark']) .group-face {
   box-shadow: inset 0 0 0 1px #a8a6a0;
 }
 html.samsung:not([data-theme='dark']) .note-mic-ring {
