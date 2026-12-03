@@ -514,6 +514,8 @@ test('a call from the app needs the person signed in, one at a time, and gets a 
   assert.equal(call.call!.medium, 'app')
   assert.equal(callLabel(call.call!).title, 'Voice call')
   assert.equal(callLabel(call.call!).detail, '2 min')
+  // A call the person made that no one answered: that kind of call, "No answer", as WhatsApp writes it.
+  assert.deepEqual(callLabel({ ...call.call!, answered: false, theyCalled: true }), { title: 'Voice call', detail: 'No answer', missed: false })
 })
 
 // ---- The page's own pieces -------------------------------------------------------------------------------

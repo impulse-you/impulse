@@ -91,7 +91,9 @@ export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(
 /** The words on a call row. */
 export function callLabel(c: NonNullable<ChatItem['call']>): { title: string; detail: string; missed: boolean } {
   const where = c.medium === 'whatsapp' ? 'WhatsApp call' : c.medium === 'app' ? 'Voice call' : 'Phone call'
-  if (!c.answered) return { title: c.theyCalled ? `Cancelled ${where.toLowerCase()}` : `Missed ${where.toLowerCase()}`, detail: c.theyCalled ? 'Not answered' : 'No answer', missed: !c.theyCalled }
+  // A call the person made that no one answered is that kind of call, with "No answer", as WhatsApp writes it.
+  if (!c.answered && c.theyCalled) return { title: where, detail: 'No answer', missed: false }
+  if (!c.answered) return { title: `Missed ${where.toLowerCase()}`, detail: 'No answer', missed: !c.theyCalled }
   return { title: where, detail: duration(c.seconds), missed: false }
 }
 

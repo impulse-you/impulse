@@ -386,22 +386,29 @@ export interface BubbleProps {
 function CallRow({ item, onOpen, first }: { item: ChatItem; onOpen?: (i: ChatItem) => void; first?: boolean }) {
   const c = item.call!
   const l = callLabel(c)
-  const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
   const mine = c.theyCalled
+  // WhatsApp's (the owner's screenshot, 2026-12-04): a call you made shows its outgoing arrow even unanswered ("No
+  // answer"); only a call to you that you missed is red.
+  const missed = !c.answered && !mine
+  const Icon = missed ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
     <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes. */}
       {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
-      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
-        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)] text-[var(--chat-meta)]')}>
-          {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
+      {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
+          call in bold, how it went, and the time at the bottom right. */}
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[0.66em] p-1 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
+        <span className={cn('flex items-center gap-3 rounded-[7px] py-2.5 pl-2.5 pr-3', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+          <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
+            <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold leading-tight">{l.title}</span>
+            <span className={cn('mt-0.5 block text-[13.5px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{l.detail}</span>
+          </span>
+          <span className={cn('self-end whitespace-nowrap text-[length:var(--chat-time)]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{timeLabel(item.at)}</span>
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14.5px]">{l.title}</span>
-          <span className={cn('block text-xs', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{l.detail}</span>
-        </span>
-        <span className={cn('self-end text-[length:var(--chat-time)]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{timeLabel(item.at)}</span>
       </button>
     </div>
   )
