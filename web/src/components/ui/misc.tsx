@@ -32,7 +32,8 @@ export const MenuTrigger = Menu.Trigger
 /** `within` keeps the menu inside a part of the page (the header, say) for screen readers that list page regions. */
 export function MenuContent({ children, within }: { children: React.ReactNode; within?: HTMLElement | null }) {
   return (
-    <Menu.Portal container={within ?? undefined}>
+    // Inside the page's main landmark, so a screen reader's list of regions holds the menu too.
+    <Menu.Portal container={within ?? (typeof document !== 'undefined' ? document.getElementById('main') : null) ?? undefined}>
       <Menu.Content align="end" sideOffset={8} className="z-50 min-w-48 rounded-xl border border-line bg-surface p-1 shadow-lg animate-[rise-in_120ms_ease-out]">
         {children}
       </Menu.Content>

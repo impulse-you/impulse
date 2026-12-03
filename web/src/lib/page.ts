@@ -7,9 +7,10 @@ const apply = () => {
   if (typeof document !== 'undefined') document.title = unread ? `(${unread}) ${base}` : base
 }
 
-/** Sets the tab title to "<page> · Impulse", after the unread count when there is one. */
-export function useTitle(title: string) {
+/** Sets the tab title to "<page> · Impulse", after the unread count when there is one. Nothing when undefined. */
+export function useTitle(title: string | undefined) {
   useEffect(() => {
+    if (title === undefined) return
     base = title ? `${title} · Impulse` : 'Impulse'
     apply()
   }, [title])

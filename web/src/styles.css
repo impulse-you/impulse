@@ -213,7 +213,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-switch-off: var(--color-field);
   --chat-more-bg: var(--color-paper);
   --chat-more-card: var(--color-surface);
-  --chat-more-red: var(--color-danger);
+  --chat-more-red: var(--color-bad);
   --chat-group-face: var(--color-mist);
   --chat-group-face-ink: var(--color-ink-soft);
   /* Messages: theirs on mist, mine in ink (Campfire's calm, with a clear cue for who is speaking). */
@@ -248,7 +248,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-menu: var(--color-surface);
   --chat-menu-bar: var(--color-surface);
   --chat-menu-line: var(--color-line);
-  --chat-menu-red: var(--color-danger);
+  --chat-menu-red: var(--color-bad);
   --chat-menu-plus: var(--color-mist);
   --chat-menu-plus-ink: var(--color-ink-soft);
   --chat-menu-dim: rgb(0 0 0 / 0.22);

@@ -228,7 +228,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
             <MenuItem onSelect={() => onAction(c.pinned ? 'unpin' : 'pin')}>{c.pinned ? 'Unpin chat' : 'Pin chat'}</MenuItem>
             <MenuItem onSelect={() => onAction(c.muted ? 'unmute' : 'mute')}>{c.muted ? 'Unmute notifications' : 'Mute notifications'}</MenuItem>
             {c.isGroup ? <MenuItem onSelect={() => onAction(c.archived ? 'unarchive' : 'archive')}>{c.archived ? 'Unarchive chat' : 'Archive chat'}</MenuItem> : null}
-            {c.isGroup && onLeave ? <MenuItem className="text-[var(--color-danger)]" onSelect={onLeave}>Exit group</MenuItem> : null}
+            {c.isGroup && onLeave ? <MenuItem className="text-bad" onSelect={onLeave}>Exit group</MenuItem> : null}
           </MenuContent>
         </MenuRoot>
       ) : null}

@@ -328,7 +328,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   return (
     <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start')}>
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
-        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-[var(--color-danger)]' : mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)] text-[var(--chat-meta)]')}>
+        <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)] text-[var(--chat-meta)]')}>
           {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
         </span>
         <span className="min-w-0 flex-1">
@@ -525,7 +525,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </div>
         )}
         {status === 'failed' ? (
-          <button type="button" onClick={p.onRetry} className={cn('mt-1 flex w-full items-center gap-1 text-xs text-[var(--color-danger)]', mine ? 'justify-end' : '')}>
+          <button type="button" onClick={p.onRetry} className={cn('mt-1 flex w-full items-center gap-1 text-xs text-bad', mine ? 'justify-end' : '')}>
             Not sent. Tap to try again.
           </button>
         ) : null}

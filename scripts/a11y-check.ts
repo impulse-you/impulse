@@ -5,13 +5,20 @@
 //   npm run web:build && IMPULSE_DEV_CODES=1 IMPULSE_WORKER=0 PORT=3111 node src/server.ts > /tmp/app.log &
 //   node scripts/a11y-check.ts http://localhost:3111 <phone of a local test user> /tmp/app.log
 //
+// Or with a session already made (scripts/chat-seed.ts prints one), which also checks Chat's screens:
+//
+//   IMPULSE_SESSION=<token> node scripts/a11y-check.ts http://localhost:3111
+//
+// Every page is checked in the light theme and the dark one (issue #242).
+//
 // Exits 1 if anything is found, so it can gate a change.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { chromium, type Page } from 'playwright-core'
 
 const [base = 'http://localhost:3111', phone, logFile] = process.argv.slice(2)
-if (!phone || !logFile) throw new Error('usage: a11y-check.ts <base url> <phone> <server log file>')
+const session = process.env.IMPULSE_SESSION
+if (!session && (!phone || !logFile)) throw new Error('usage: a11y-check.ts <base url> <phone> <server log file>, or IMPULSE_SESSION=<token> a11y-check.ts <base url>')
 const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 
 interface Found { where: string; rule: string; impact: string; help: string; nodes: string[] }
@@ -48,10 +55,12 @@ async function check(page: Page, where: string) {
   for (const e of extra) found.push({ where, rule: 'extra', impact: 'moderate', help: e, nodes: [] })
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/chromium', headless: true })
-for (const size of [{ name: 'phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, { name: 'laptop', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false }]) {
+const browser = await chromium.launch({ ...(process.env.CHROME === '' ? {} : { executablePath: process.env.CHROME ?? '/usr/bin/chromium' }), headless: true })
+for (const theme of ['light', 'dark'] as const)
+for (const base0 of [{ name: 'phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, { name: 'laptop', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false }]) {
+  const size = { ...base0, name: `${base0.name} ${theme}`, colorScheme: theme }
   // Signed out.
-  const anon = await browser.newContext({ viewport: size.viewport, isMobile: size.isMobile, hasTouch: size.hasTouch })
+  const anon = await browser.newContext({ viewport: size.viewport, isMobile: size.isMobile, hasTouch: size.hasTouch, colorScheme: size.colorScheme })
   const a = await anon.newPage()
   for (const path of ['/signin', '/start', '/shortcut', '/connect/whatsapp', '/invite/not-a-real-code', '/no-such-page']) {
     await a.goto(base + path, { waitUntil: 'networkidle' })
@@ -59,11 +68,15 @@ for (const size of [{ name: 'phone', viewport: { width: 390, height: 844 }, isMo
   }
   await anon.close()
   // Signed in.
-  const ctx = await browser.newContext({ viewport: size.viewport, isMobile: size.isMobile, hasTouch: size.hasTouch })
-  if (!(await ctx.request.post(base + '/api/auth/code', { data: { phone } })).ok()) throw new Error('could not ask for a code')
-  await new Promise((r) => setTimeout(r, 400))
-  const code = [...readFileSync(logFile, 'utf8').matchAll(/\b(\d{6})\b/g)].pop()?.[1]
-  if (!(await ctx.request.post(base + '/api/auth/verify', { data: { phone, code } })).ok()) throw new Error('could not sign in')
+  const ctx = await browser.newContext({ viewport: size.viewport, isMobile: size.isMobile, hasTouch: size.hasTouch, colorScheme: size.colorScheme })
+  if (session) await ctx.addCookies([{ name: 'imp_s', value: session, url: base, httpOnly: true, sameSite: 'Lax' }])
+  else {
+    if (!(await ctx.request.post(base + '/api/auth/code', { data: { phone } })).ok()) throw new Error('could not ask for a code')
+    await new Promise((r) => setTimeout(r, 400))
+    const code = [...readFileSync(logFile!, 'utf8').matchAll(/\b(\d{6})\b/g)].pop()?.[1]
+    if (!(await ctx.request.post(base + '/api/auth/verify', { data: { phone, code } })).ok()) throw new Error('could not sign in')
+  }
+  await ctx.addInitScript(() => { try { localStorage.setItem('impulse:push-asked', '1') } catch { /* private mode */ } })
   const page = await ctx.newPage()
   for (const path of ['/settings', '/vault', '/connections', '/profile', '/get-started', '/admin']) {
     await page.goto(base + path, { waitUntil: 'networkidle' })
@@ -85,6 +98,21 @@ for (const size of [{ name: 'phone', viewport: { width: 390, height: 844 }, isMo
   await open('/settings', 'change name', () => page.getByRole('button', { name: /change/i }).first().click())
   await open('/settings', 'delete account popup', () => page.getByRole('button', { name: /delete account/i }).click())
   await open('/vault', 'add a login', () => page.getByRole('button', { name: /add/i }).first().click())
+  // Chat (issue #242): the list, the Impulse chat and a group, and what opens in them.
+  const chats = await ctx.request.get(base + '/api/chats').then((r) => (r.ok() ? r.json() : { chats: [] })).catch(() => ({ chats: [] })) as { chats: Array<{ id: string; isGroup: boolean }> }
+  const group = chats.chats.find((c) => c.isGroup)?.id
+  for (const path of ['/chats', '/chat', ...(group ? [`/chat/${group}`] : [])]) {
+    await page.goto(base + path, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(600)
+    await check(page, `${size.name} ${path}`)
+  }
+  const last = () => page.locator('[data-bubble]').last()
+  await open('/chat', 'message actions', () => last().click({ button: 'right' }))
+  await open('/chat', 'attach', () => page.getByRole('button', { name: 'Attach' }).click())
+  await open('/chat', 'emoji', () => page.getByRole('button', { name: 'Emoji' }).click())
+  await open('/chat', 'info', () => page.getByRole('button', { name: /open info/ }).click())
+  if (size.name.startsWith('laptop')) await open('/chat', 'search', () => page.getByRole('button', { name: 'Search', exact: true }).click())
+  await open('/chat', 'more options', () => page.getByRole('button', { name: 'More options' }).first().click())
   await ctx.close()
 }
 await browser.close()

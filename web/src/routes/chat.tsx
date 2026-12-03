@@ -2,6 +2,7 @@
 // chat. The header (back to the chat list, Impulse's picture, "online" or "typing…", the call button and the
 // menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
 // above the phone's keyboard.
+import { useTitle } from '@/lib/page'
 import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
@@ -197,6 +198,8 @@ export function Conversation({ thread }: { thread: string }) {
   })
   const isGroup = thread !== 'impulse'
   const title = chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
+  // The tab says which chat this is (and the unread count before it on a computer).
+  useTitle(isGroup ? title : 'Chat')
   const names = useCallback(
     (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (chat.info?.members?.find((m) => m.id === from)?.name ?? 'Someone')),
     [chat.info],
@@ -609,12 +612,12 @@ export function Conversation({ thread }: { thread: string }) {
             <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" onClick={() => setPanel({ kind: 'about' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left" aria-label={`${title}, open info`}>
+            <button type="button" onClick={() => setPanel({ kind: 'about' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
                 {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
+                <span className="block truncate text-[16px] font-semibold leading-tight">{title}<span className="sr-only">, open info</span></span>
                 <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>
                   {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
                 </span>
@@ -691,7 +694,7 @@ export function Conversation({ thread }: { thread: string }) {
             {d.rows.map(({ item, first, last, label }) => (
               <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
-                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-[var(--color-danger)]">
+                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-bad">
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                     <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
@@ -763,7 +766,7 @@ export function Conversation({ thread }: { thread: string }) {
             </div>
           </div>
         ) : null}
-        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-[var(--color-danger)]">{chat.error}</div> : null}
+        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-bad">{chat.error}</div> : null}
       </div>
 
       {!atBottom ? (
@@ -795,7 +798,7 @@ export function Conversation({ thread }: { thread: string }) {
                 <button type="button" onClick={() => setForwarding(selecting)} className={btn} aria-label="Forward">
                   <Forward className="size-5" />
                 </button>
-                <button type="button" onClick={() => setDeleting(selecting)} className={cn(btn, 'text-[var(--color-danger)]')} aria-label="Delete">
+                <button type="button" onClick={() => setDeleting(selecting)} className={cn(btn, 'text-bad')} aria-label="Delete">
                   <Trash2 className="size-5" />
                 </button>
               </>
@@ -848,7 +851,7 @@ export function Conversation({ thread }: { thread: string }) {
       {deleting ? (
         <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
           <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]">
             Delete for me
           </button>
           <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">

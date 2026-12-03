@@ -92,7 +92,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         )}
       </div>
       {big.length ? (
-        <p role="alert" className="px-4 pb-2 text-center text-[14px] text-[color-mix(in_srgb,var(--color-danger)_55%,white)]">
+        <p role="alert" className="px-4 pb-2 text-center text-[14px] text-red-300">
           {big.length === 1 ? `"${big[0]!.name}" is ${size(big[0]!.size)}.` : `${big.length} of these are too big.`} Impulse takes files up to {MAX_MB} MB. Remove {big.length === 1 ? 'it' : 'them'} to send the rest.
         </p>
       ) : null}

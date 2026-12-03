@@ -2,6 +2,7 @@
 // Archived row when anything is archived, then the chats: Impulse first, pinned ones next, the rest by their
 // newest message. On a phone it is its own screen; on a computer it is the left pane beside the open
 // conversation, as WhatsApp Web lays them out.
+import { useTitle } from '@/lib/page'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
@@ -146,6 +147,8 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   )
   // Only the list scrolls, never the page: on an iPhone that keeps iOS's frosted band off its top.
   usePinnedPage(page)
+  // As a page of its own (on a phone) the tab says Chats; beside a chat on a computer the chat names it.
+  useTitle(page ? 'Chats' : undefined)
   // The status bar takes the list's colour, not the chat's it may have shown last.
   const top = useRef<HTMLDivElement>(null)
   useTopColour(top, '--chat-list', page)
@@ -284,7 +287,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]"
           >
             Exit group
           </button>

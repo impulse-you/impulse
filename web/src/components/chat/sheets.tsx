@@ -57,7 +57,7 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
         <div className="text-sm text-[var(--chat-meta)]">{dayLabel(item.at)}</div>
         <div className="mt-2 flex items-center justify-between">
           <div>
-            <div className={cn('text-[15px]', l.missed ? 'text-[var(--color-danger)]' : '')}>{c.theyCalled ? 'Outgoing' : 'Incoming'} · {l.title}</div>
+            <div className={cn('text-[15px]', l.missed ? 'text-bad' : '')}>{c.theyCalled ? 'Outgoing' : 'Incoming'} · {l.title}</div>
             <div className="text-sm text-[var(--chat-meta)]">{timeLabel(item.at)} · {l.detail}</div>
           </div>
           {onCall ? (
@@ -238,7 +238,7 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
       ) : null}
       {p.isGroup ? (
         <div className="mt-2 bg-[var(--chat-surface)]">
-          <button type="button" onClick={() => setLeaving(true)} className={cn(row, 'text-[var(--color-danger)]')}>
+          <button type="button" onClick={() => setLeaving(true)} className={cn(row, 'text-bad')}>
             <LogOut className="size-5" aria-hidden /> Exit group
           </button>
         </div>
@@ -257,7 +257,7 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
       {leaving ? (
         <Sheet title={`Exit "${p.title}"?`} onClose={() => setLeaving(false)}>
           <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
-          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[var(--color-danger)] active:bg-[var(--chat-press)]">
+          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]">
             Exit group
           </button>
           <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">

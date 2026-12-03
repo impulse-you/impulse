@@ -376,7 +376,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       {phase === 'holding' ? (
         // Holding: WhatsApp's one row, the time and "Slide to cancel" moving with the finger.
         <div className="flex h-12 flex-1 items-center gap-3 px-2">
-          <Mic className="size-5 shrink-0 animate-pulse text-[var(--color-danger)]" aria-hidden />
+          <Mic className="size-5 shrink-0 animate-pulse text-bad" aria-hidden />
           <span className="tabular-nums text-[15px]" aria-live="off">{clock(secs)}</span>
           <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--chat-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
             <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
@@ -412,7 +412,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             <button ref={hapticTap} type="button" onClick={() => stop(true)} className="flex size-11 items-center justify-center rounded-full text-[var(--chat-ink-soft)] active:bg-[var(--chat-press)]" aria-label="Delete recording">
               <Trash2 className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-[var(--color-danger)] active:bg-[var(--chat-press)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
+            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-bad active:bg-[var(--chat-press)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
             <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
@@ -424,7 +424,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // Slid away, as WhatsApp shows it: the red mic jumps, turns over and drops into a bin that rises to take
         // it and then goes away.
         <div className="relative flex h-12 flex-1 items-center px-2" aria-label="Recording cancelled" role="status">
-          <span className="absolute left-2 top-1/2 -mt-2.5 text-[var(--color-danger)]" style={{ animation: 'chat-mic-drop 760ms cubic-bezier(0.3, 0.7, 0.4, 1) both' }} aria-hidden>
+          <span className="absolute left-2 top-1/2 -mt-2.5 text-bad" style={{ animation: 'chat-mic-drop 760ms cubic-bezier(0.3, 0.7, 0.4, 1) both' }} aria-hidden>
             <Mic className="size-5" />
           </span>
           <span className="absolute left-2 top-1/2 -mt-3 text-[var(--chat-ink-soft)]" style={{ animation: 'chat-bin 900ms ease-in-out both' }} aria-hidden>
