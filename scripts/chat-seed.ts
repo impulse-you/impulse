@@ -72,6 +72,8 @@ await msg({ ch: 'app', dir: 'in', body: 'Here are the photos from the trip, can 
 await msg({ ch: 'app', dir: 'out', body: 'Here is your album: https://files.impulse.you/ab12cd34-goa-trip', meta: { preview: { url: 'https://files.impulse.you/ab12cd34-goa-trip', title: 'Goa trip, March', site: 'Impulse', description: '42 photos from four days by the sea.', image: photo2 } }, at: ago(2, 55), pid: 'a1' })
 await msg({ ch: 'app', dir: 'in', body: '', meta: { attachments: [{ url: video, mime: 'video/mp4' }] }, at: ago(2, 30), pid: `${u.id}:${randomUUID()}` })
 await msg({ ch: 'app', dir: 'in', kind: 'location', body: '[location 12.9716,77.6412]', meta: { lat: 12.9716, lon: 77.6412 }, at: ago(1, 10), pid: `${u.id}:${randomUUID()}` })
+// Impulse speaks only when asked to (send_voice_note), so its one voice note answers a request for one.
+await msg({ ch: 'app', dir: 'in', body: 'How far am I from the dentist? Tell me as a voice note, I am driving', at: ago(1, 9), pid: `${u.id}:${randomUUID()}` })
 await msg({ ch: 'app', dir: 'out', kind: 'voice_note', body: 'You are about ten minutes from the dentist. Leave by 10:15 to be on time.', meta: { audio: { url: voiceOut, mime: 'audio/wav' } }, at: ago(1, 9), pid: 'a2' })
 await q(`INSERT INTO calls (id, user_id, medium, direction, peer, purpose, status, started_at) VALUES ($1,$2,'pstn','out',$3,'{"person":true,"reason":"flight delayed"}','no-answer',$4)`, [randomUUID(), u.id, u.phone, ago(0, 40)])
 await msg({ ch: 'app', dir: 'out', body: 'Your flight 6E512 is delayed by 45 minutes. New departure 9:25. Nothing else changes.', at: ago(0, 38), pid: 'a3' })
