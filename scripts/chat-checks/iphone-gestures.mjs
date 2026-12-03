@@ -37,6 +37,9 @@ await p.goto(base + '/chat', { waitUntil: 'networkidle' })
 await p.waitForTimeout(1200)
 console.log('engine:', await p.evaluate(() => navigator.userAgent.match(/AppleWebKit\/[\d.]+/)?.[0]), '| look:', await p.locator('[data-look]').first().getAttribute('data-look'))
 await p.screenshot({ path: `${out}/wk-chat.png` })
+// The header's round buttons keep clear of the page's top edge, which on an installed iPhone app can be the very
+// top of the page (the status bar is drawn above it): flush, their top border was cut off.
+console.log('the header buttons keep clear of the top edge:', await p.evaluate(() => document.querySelector('button[aria-label="Back to chats"]').getBoundingClientRect().top >= 8))
 // Touches, as the page receives them.
 const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => {
   const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes(sel))

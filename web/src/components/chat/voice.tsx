@@ -57,7 +57,9 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
       {/* No picture inside the note: the sender's picture is already beside their messages. The play button never
           moves: the speed, shown while it is the note playing, sits at the end of the line under the shape. */}
-      <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
+      {/* The play button, the bar and the speed lie above the see-through switch an iPhone lays over the message
+          (bubble.tsx), so they are pressed and dragged themselves. */}
+      <button type="button" onClick={() => toggle(note)} className="relative z-[2] flex size-9 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
       <div ref={box} className="min-w-0 flex-1">
@@ -68,7 +70,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
           aria-valuemin={0}
           aria-valuemax={Math.round(len)}
           aria-valuenow={Math.round(at)}
-          className="relative flex h-7 cursor-pointer touch-none items-center gap-[2px]"
+          className="relative z-[2] flex h-7 cursor-pointer touch-none items-center gap-[2px]"
           onPointerDown={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             dragged.current = { x: e.clientX, moved: false }
@@ -102,7 +104,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
           <Mic className={cn('size-3', played || mine ? 'text-[var(--chat-tick-read)]' : '')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
           <span className="tabular-nums">{clock(on || at ? at : len)}</span>
           {current && (on || p.rate !== 1) ? (
-            <button type="button" onClick={nextRate} className="ml-auto flex h-6 min-w-10 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[12px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
+            <button type="button" onClick={nextRate} className="relative z-[2] ml-auto flex h-6 min-w-10 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[12px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
               {p.rate}x
             </button>
           ) : null}

@@ -540,10 +540,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </button>
         ) : null}
         {/* On an iPhone, the phone's own switch over the message, see-through, so a swipe to reply buzzes
-            (lib/switch-scroll.ts). Not on a voice note, whose bar is dragged. It stays visible to the phone while the
+            (lib/switch-scroll.ts). A voice note's play button and bar lie above it (voice.tsx). It stays visible to the phone while the
             message menu hides the message under its lifted copy: WebKit does not turn a hidden switch on (the hold's
             buzz). */}
-        {ios && item.kind !== 'voice' && !item.id.startsWith('p:') ? <input ref={asSwitch} type="checkbox" data-swipe-switch tabIndex={-1} aria-hidden className="visible absolute inset-0 z-[1] m-0 size-full opacity-[0.02]" /> : null}
+        {ios && !item.id.startsWith('p:') ? <input ref={asSwitch} type="checkbox" data-swipe-switch tabIndex={-1} aria-hidden className="visible absolute inset-0 z-[1] m-0 size-full opacity-[0.02]" /> : null}
       </div>
       {react}
       {/* The shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}

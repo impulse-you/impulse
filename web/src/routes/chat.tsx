@@ -581,7 +581,7 @@ export function Conversation({ thread }: { thread: string }) {
       {ios && find === undefined ? (
         // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
         // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-bg)] via-[var(--chat-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(0px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-bg)] via-[var(--chat-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
           <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
           </button>
