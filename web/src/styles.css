@@ -217,26 +217,28 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-more-red: var(--color-bad);
   --chat-group-face: var(--color-mist);
   --chat-group-face-ink: var(--color-ink-soft);
-  /* Messages: theirs on mist, mine in ink (Campfire's calm, with a clear cue for who is speaking). */
-  --chat-in: var(--color-mist);
-  --chat-in-ink: var(--color-ink);
-  --chat-out: var(--color-ink);
-  --chat-out-ink: var(--color-paper);
+  /* Messages in WhatsApp's own colours, sampled from the owner's iPhone (2026-12-04): theirs white, mine its pale
+     green, near-black text, its greys for times and ticks, its green links. The conversation sits on a plain warm
+     grey of Impulse's (no wallpaper), so white messages show on it. */
+  --chat-wall: #ecebe7;
+  --chat-in: #ffffff;
+  --chat-in-ink: #0a0a0a;
+  --chat-out: #dffbd6;
+  --chat-out-ink: #0a0a0a;
   --chat-note: var(--color-mist);
   --chat-ink: var(--color-ink);
   --chat-ink-soft: var(--color-ink-soft);
-  --chat-meta: var(--color-ink-faint);
+  --chat-meta: #666666;
   --chat-meta-in: var(--chat-meta);
-  --chat-meta-out: color-mix(in srgb, var(--chat-out-ink) 62%, var(--chat-out));
-  /* Links, coloured and underlined as WhatsApp's (the owner, 2026-12-04), in the blue of read ticks: a deeper blue on
-     the light bubbles, the ticks' own on the dark ones (mine in light, all in dark). */
-  --chat-link: #0b62ad;
-  --chat-link-out: #53bdeb;
-  --chat-card-panel-out: color-mix(in srgb, var(--chat-out-ink) 10%, var(--chat-out));
+  --chat-meta-out: #5a6456;
+  /* Links coloured and underlined, WhatsApp's green. */
+  --chat-link: #408559;
+  --chat-link-out: #408559;
+  --chat-card-panel-out: #dbf2d2;
   --chat-card-ink-out: var(--chat-out-ink);
   --chat-card-meta-out: var(--chat-meta-out);
   /* The read tick keeps WhatsApp's blue: people read it without thinking. */
-  --chat-tick: var(--chat-meta-out);
+  --chat-tick: #5a6456;
   --chat-tick-read: #53bdeb;
   --chat-blue: #53bdeb;
   /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
@@ -298,13 +300,18 @@ html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
      screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
-  --chat-link: #53bdeb;
-  --chat-link-out: #6cc8f0;
-  --chat-in: #26282c;
-  /* Mine with a faint tint of Impulse's moss green: grey on grey was too close to tell apart. The owner chose it of
-     five, tried grey again and came back to it (2026-12-04). Text 10.2, time 5.0, links 6.4, ticks 5.6. */
-  --chat-out: #2b3a31;
-  --chat-out-ink: var(--color-ink);
+  /* WhatsApp's dark colours, sampled from the owner's iPhone (2026-12-04), on Impulse's own dark page. */
+  --chat-wall: var(--color-paper);
+  --chat-link: #21c063;
+  --chat-link-out: #21c063;
+  --chat-in: #242626;
+  --chat-in-ink: #fafafa;
+  --chat-out: #144d37;
+  --chat-out-ink: #fafafa;
+  --chat-meta: #a7a8a8;
+  --chat-meta-out: #a1b8af;
+  --chat-tick: #a1b8af;
+  --chat-card-panel-out: #103d2c;
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
   --chat-sender-1: #e0b56a;
@@ -332,8 +339,8 @@ html[data-theme='dark'] .chat {
   --chat-sender-ink-7: #d9d0fb;
 }
 .chat-wallpaper {
-  /* The conversation sits on the page itself: no wallpaper. */
-  background-color: var(--chat-bg);
+  /* A plain colour of Impulse's, no wallpaper (the owner, 2026-12-04). */
+  background-color: var(--chat-wall);
 }
 @keyframes chat-flash {
   0% { filter: brightness(0.82); }
