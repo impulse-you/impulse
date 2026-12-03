@@ -102,6 +102,26 @@ console.log('a vertical drag opens no reply:', await p.getByRole('button', { nam
   if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
   await p.waitForTimeout(300)
 }
+// A quick, short swipe that stops (as at the screen's edge) before the phone follows the switch: it arms at the
+// next small move after that, and replies.
+{
+  await p.evaluate(async () => {
+    const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
+    const el = row.querySelector('input[data-swipe-switch]') ?? row
+    const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
+    const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 10, target: el }] }); el.dispatchEvent(e) }
+    ev('touchstart', x0)
+    for (let i = 1; i <= 4; i++) { ev('touchmove', x0 + i * 10); await new Promise((res) => setTimeout(res, 10)) }
+    await new Promise((res) => setTimeout(res, 220))
+    ev('touchmove', x0 + 37)
+    ev('touchend', x0 + 37)
+  })
+  await p.waitForTimeout(450)
+  const open = await p.getByRole('button', { name: 'Cancel reply' }).count()
+  console.log('a quick 40 px swipe that rests, then moves a little: it replies:', open === 1)
+  if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
+  await p.waitForTimeout(300)
+}
 // Held until the menu opens, then slid right (to read under the magnifier): one gesture per touch, so no reply.
 {
   const opened = await p.evaluate(async () => {

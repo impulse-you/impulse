@@ -9,6 +9,8 @@ import { holdBuzzArm, holdBuzzDisarm, tick } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
+/** On an iPhone's switch (lib/switch-scroll.ts) a shorter swipe arms it: the owner wanted even a little swipe to reply. */
+export const ARM_SWITCH = 32
 /** Touches starting this close to the left edge belong to the phone's swipe back (Telegram Web K keeps 30 px). */
 export const EDGE = 30
 const MAX = 96
@@ -78,7 +80,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       if (e.cancelable && !(e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')) e.preventDefault()
       moved = follow(dx)
       row.style.transform = `translate3d(${moved}px, 0, 0)`
-      const p = Math.min(1, moved / ARM)
+      const onSwitch = !!(e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')
+      const p = Math.min(1, moved / (onSwitch ? ARM_SWITCH : ARM))
       if (icon) {
         icon.style.opacity = String(p)
         icon.style.transform = `scale(${0.4 + 0.6 * p})`

@@ -13,14 +13,14 @@
 // it on where the finger crosses its middle.
 import { useEffect, type RefObject } from 'react'
 import { habits } from './habits.ts'
-import { ARM } from './swipe.ts'
+import { ARM, ARM_SWITCH } from './swipe.ts'
 
 const WIDE = 2 * ARM + 40
 // Less tall than wide, less the 20 px the finger lands in: WebKit then turns it on at its middle (taller, and a
 // start near its far end, it measures from where the finger landed instead).
 const TALL = 100
-/** WebKit follows a switch from 200 ms after the finger lands; it is only moved out of reach after that. */
-const FOLLOWED = 230
+/** WebKit follows a switch from 200 ms after the finger lands; a swipe can arm (and buzz) only from then on. */
+const FOLLOWED = 210
 
 export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
   useEffect(() => {
@@ -41,6 +41,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let moved = false
     let menu = false
     let passedAt = -1e9
+    let far = false
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
@@ -56,6 +57,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       if (!target!.matches('input[data-swipe-switch]')) return
       sw = target as HTMLInputElement
       delete sw.dataset.swipeOn
+      far = false
       top0 = s.scrollTop
       axis = ''
       on = false
@@ -76,9 +78,12 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
       if (!sw) return
       if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-      // The swipe arms: far enough, and the phone following the switch by now (from 200 ms after the finger lands).
+      // The swipe arms: it has gone far enough, and the phone is following the switch by now (from 200 ms after the
+      // finger lands). A quick swipe is far enough before the phone follows, and may have stopped at the screen's
+      // edge by then: it arms at its next move, however small, as long as it is still to the right of where it began.
       // Told to the swipe (lib/swipe.ts): on an iPhone the buzz and the reply are one and the same moment.
-      if (!on && axis === 'x' && dx >= ARM && performance.now() - t0 >= FOLLOWED) {
+      if (axis === 'x' && dx >= ARM_SWITCH) far = true
+      if (!on && far && axis === 'x' && dx >= 8 && performance.now() - t0 >= FOLLOWED) {
         on = true
         sw.dataset.swipeOn = '1'
       }
