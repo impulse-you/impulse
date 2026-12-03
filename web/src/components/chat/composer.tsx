@@ -395,7 +395,7 @@ export function Composer(p: {
           )
         // A computer, as WhatsApp Web: one bar with "+" and emoji on the left and the mic or Send inside it on the right.
         return (
-          <div className={cn(pill, 'items-end gap-0.5 px-1 py-0.5')}>
+          <div data-bar className={cn(pill, 'items-end gap-0.5 px-1 py-0.5')}>
             {recording ? null : (
               <>
                 {plus}

@@ -190,7 +190,8 @@ h1[tabindex="-1"]:focus { outline: none; }
   --status-clear: calc(env(safe-area-inset-top) + min(1.25rem, env(safe-area-inset-top)));
   /* Message text: 15px with a mouse, 16px under a finger (below). Times a step smaller. */
   --chat-text: 15px;
-  --chat-time: 11.5px;
+  /* Campfire's .message__permalink: 0.8rem. */
+  --chat-time: 0.8rem;
   /* Surfaces: the app's own. */
   --chat-bg: var(--color-paper);
   --chat-list: var(--color-paper);

@@ -3,10 +3,10 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { MaterialMic, ImpulseAvatar } from '@/components/chat/wa-icons'
+import { MaterialMic } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2, User } from 'lucide-react'
+import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { hapticTap, tick } from '@/lib/haptics'
@@ -34,7 +34,7 @@ function bars(seed: string, n = 36): number[] {
  * A note recorded elsewhere (on WhatsApp, or Impulse's own spoken reply) has its real shape worked out on the
  * phone the first time it comes into view (lib/real-shape.ts); a made-up one is shown until then.
  */
-export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, who }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string; /** Whose picture the bubble shows: Impulse's, or a person's. */ who?: 'impulse' | 'person' }) {
+export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string }) {
   const p = useVoicePlayer()
   const note: Note = { id: id ?? src, thread: thread ?? '', src, from: from ?? '', ...(seconds ? { seconds } : {}) }
   const current = p.note?.id === note.id
@@ -55,23 +55,13 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, wh
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">This voice note can't be played on this device.</div>
   return (
     <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      {/* WhatsApp's left of a voice note: the sender's picture with a small mic, which becomes the speed while it is the note playing. */}
+      {/* No picture inside the note: the sender's picture is already beside their messages. While it is the note
+          playing, the speed sits before the play button, as on WhatsApp. */}
       {current && (on || p.rate !== 1) ? (
-        <button type="button" onClick={nextRate} className="flex h-7 w-11 shrink-0 items-center justify-center rounded-full bg-black/25 text-[13px] font-semibold text-white" aria-label={`Playback speed ${p.rate} times`}>
+        <button type="button" onClick={nextRate} className="flex h-7 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[13px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
           {p.rate}x
         </button>
-      ) : (
-        <span className="relative size-11 shrink-0" aria-hidden>
-          {who === 'impulse' ? (
-            <ImpulseAvatar className="size-full" />
-          ) : (
-            <span className="flex size-full items-center justify-center overflow-hidden rounded-full bg-[var(--chat-avatar)] text-[var(--chat-avatar-ink)]">
-              <User className="mt-2 size-9 fill-current" strokeWidth={0} />
-            </span>
-          )}
-          <Mic className={cn('absolute -bottom-0.5 -right-1 size-4', played || mine ? 'text-[var(--chat-tick-read)]' : 'text-[var(--chat-ink)]')} strokeWidth={2.5} />
-        </span>
-      )}
+      ) : null}
       <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
       </button>
@@ -113,6 +103,8 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, wh
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current')} style={{ left: `${done * 100}%` }} />
         </div>
         <div className="flex items-center gap-1 text-[11px] text-[var(--chat-meta)]">
+          {/* The mic turns blue once the note has been listened to (WhatsApp's mark, moved here from the picture). */}
+          <Mic className={cn('size-3', played || mine ? 'text-[var(--chat-tick-read)]' : '')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
           <span className="tabular-nums">{clock(on || at ? at : len)}</span>
         </div>
       </div>
@@ -415,7 +407,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-bad active:bg-[var(--chat-press)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
-            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
+            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', small ? 'size-9' : 'size-11')} aria-label="Send voice note">
               <SendHorizontal className={small ? 'size-[18px]' : 'size-5'} />
             </button>
           </div>
@@ -443,7 +435,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-9 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-11 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)

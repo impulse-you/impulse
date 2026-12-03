@@ -230,7 +230,8 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <span className="text-[13px] text-[var(--chat-meta)]">{archivedCount}</span>
           </button>
         ) : null}
-        <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined}>
+        {/* On a computer the rows are 2px apart (Campfire's sidebar), so a hovered row never runs into the open one. */}
+        <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined} className="sm:flex sm:flex-col sm:gap-0.5">
           {shown.map((c) => (
             <ChatListRow
               key={c.id}

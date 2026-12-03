@@ -326,7 +326,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   const Icon = !c.answered ? PhoneMissed : c.theyCalled ? PhoneOutgoing : PhoneIncoming
   const mine = c.theyCalled
   return (
-    <div className={cn('flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div className={cn('mt-[1.33em] flex gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes. */}
       {mine ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring relative flex min-w-56 items-center gap-3 rounded-[11px] px-3 py-2 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
@@ -367,9 +367,24 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const reactions = item.reactions ?? []
   // The small line at the top of the block (Campfire's meta line): in a group the sender's name in their own colour on
   // the first of their run, then the time, and on mine the ticks. A message passed on from another chat says so.
-  const who = p.group && !mine && first ? <span className="truncate text-[13px] font-semibold" style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
+  const desk = habits() === 'web' && !!p.onMenu && !item.id.startsWith('p:')
+  // On a computer the hover arrow is part of this line, at the outer corner (WhatsApp Web's place for it), so it can
+  // never land on the time or the first words.
+  const openMenu = (mode: 'actions' | 'react') => (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    const el = e.currentTarget.closest('.chat-msg')?.querySelector<HTMLElement>('[data-bubble]')
+    if (el) p.onMenu!(el, e.currentTarget.getBoundingClientRect(), mode)
+  }
+  const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
+  const arrow = desk ? (
+    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'relative flex size-[18px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5', mine ? '-ml-1' : '-mr-1 ml-auto', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
+      <ChevronDown className="size-4" aria-hidden />
+    </button>
+  ) : null
+  const who = p.group && !mine && first ? <span className="truncate text-[0.8rem] font-semibold" style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = (
-    <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5 leading-[1.35]', mine ? 'justify-end' : '')}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 leading-[1.5]', mine ? 'justify-end' : '')}>
+      {mine ? arrow : null}
       {who}
       {item.forwarded ? (
         <span className="flex items-center gap-1 text-[12px] italic text-[var(--chat-meta)]">
@@ -377,6 +392,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         </span>
       ) : null}
       <Meta at={item.at} status={mine ? status : undefined} />
+      {mine ? null : arrow}
     </span>
   )
 
@@ -393,7 +409,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[min(18rem,72vw)]">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} /> : null}
-        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} who={item.from === 'impulse' ? 'impulse' : 'person'} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--chat-line)] pt-1 text-[13px] leading-snug text-[var(--chat-meta)]">{item.text}</p> : null}
       </div>
     )
@@ -485,18 +501,6 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   // where it does not cover the time and ticks) and an emoji
   // button beside it (the reactions). They fade in after a moment (Campfire's delay), so passing over the
   // conversation does not flicker.
-  const desk = habits() === 'web' && !!p.onMenu && !item.id.startsWith('p:')
-  const openMenu = (mode: 'actions' | 'react') => (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation()
-    const el = e.currentTarget.closest('.chat-msg')?.querySelector<HTMLElement>('[data-bubble]')
-    if (el) p.onMenu!(el, e.currentTarget.getBoundingClientRect(), mode)
-  }
-  const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
-  const arrow = desk ? (
-    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute top-1 z-[1] flex size-6 items-center justify-center rounded-full', mine ? 'left-1' : 'right-1', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
-      <ChevronDown className="size-4" aria-hidden />
-    </button>
-  ) : null
   const react = desk ? (
     <button type="button" onClick={openMenu('react')} className={cn(reveal, 'chat-hover-ring flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]')} aria-label="React">
       <SmilePlus className="size-4" aria-hidden />
@@ -505,9 +509,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', first ? 'mt-3' : 'mt-1')}>
+    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', first ? 'mt-[1.33em]' : 'mt-0.5')}>
       {picture}
-      <div data-bubble className={cn('relative min-w-0', mine ? 'max-w-[min(80ch,85%)] sm:max-w-[min(80ch,70%)]' : 'max-w-[min(80ch,85%)] sm:max-w-[min(80ch,70%)]')}>
+      <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>
@@ -517,13 +521,12 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         ) : (
           <div
             className={cn(
-              'relative rounded-[11px] px-3 pb-2 pt-1.5',
+              'relative rounded-[0.66em] px-[1.5ch] py-[0.66rem]',
               mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
               p.highlighted ? 'chat-found' : '',
             )}
           >
-            {arrow}
             {body}
             {pills}
           </div>
