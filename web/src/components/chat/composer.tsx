@@ -321,8 +321,10 @@ export function Composer(p: {
             <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.names(p.reply.from)}</span>
             <span className="block truncate text-[15px] leading-[20px] text-[var(--chat-ink)]">{p.reply.text}</span>
           </span>
-          <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 border-[1.5px] border-[var(--chat-ink)] text-[var(--chat-ink)]" aria-label="Cancel reply">
-            <X className="size-[22px] shrink-0" strokeWidth={2.1} />
+          <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 text-[var(--chat-ink)]" aria-label="Cancel reply">
+            {/* WhatsApp's cross, measured on the owner's iPhone: a ring 23 across and 1.45 thick, a cross 9.6 across
+                with strokes of 1.7. Drawn, not a border, so its thickness is exact. */}
+            <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         </div>
       ) : null}
