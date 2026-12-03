@@ -5,7 +5,7 @@
 // see-through label over a button, wired to a hidden switch, so a real tap on the button also toggles the
 // switch and the phone ticks. That part is adapted from ios-haptics by tijn (MIT,
 // https://github.com/tijnjh/ios-haptics). `tick` toggles the same kind of switch from code for moments with
-// no tap of their own (mid-swipe); iOS honours that only on some versions, and does nothing on the rest.
+// no tap of their own (Android only: the owner's iPhone ignored a switch flipped from code, 2026-12-03).
 
 import { habits } from './habits.ts'
 
@@ -77,27 +77,4 @@ export function tickAtLift(x: number, y: number, ms = 12): void {
   label.addEventListener('click', (e) => (e.stopPropagation(), window.setTimeout(remove, 0)))
   document.body.append(label)
   window.setTimeout(remove, 1500)
-}
-
-/**
- * A tick on an iPhone from inside a touch's own end (touchend), where WebKit counts the code as the person's
- * gesture: a hidden switch is toggled by a click from code, as ios-haptics does (see above). A finger that moved
- * (a swipe) makes no click of its own, so this is the only tick an iPhone can give one, at the moment it lets go.
- */
-export function tickInTouch(): void {
-  if (!isIos() || typeof document === 'undefined') return
-  const label = document.createElement('label')
-  label.setAttribute('aria-hidden', 'true')
-  Object.assign(label.style, { position: 'fixed', left: '-100px', top: '0', width: '1px', height: '1px', overflow: 'hidden', opacity: '0', pointerEvents: 'none' })
-  const sw = document.createElement('input')
-  sw.type = 'checkbox'
-  sw.setAttribute('switch', '')
-  sw.tabIndex = -1
-  label.append(sw)
-  document.body.append(label)
-  try {
-    label.click()
-  } finally {
-    label.remove()
-  }
 }

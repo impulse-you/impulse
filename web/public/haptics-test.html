@@ -29,6 +29,8 @@
 
 <div class="box lane" id="d"><b>4. Swipe the black box right slowly</b><span class="count">Switch flipped from code mid-swipe, at 60 px. Swipes: <span>0</span></span><br><span class="ball">Swipe me →</span></div>
 
+<div class="box" id="e"><b>5. Press and hold here until it turns dark, then lift</b><span class="count">After half a second a hidden switch is put under your finger; your lift taps it (what the message menu does). Ticks: <span>0</span></span></div>
+
 <script>
   document.getElementById('who').textContent = 'This browser: ' + (navigator.vibrate ? 'can vibrate (Android)' : 'no vibrate call (iPhone)') + '.'
   const bump = (id) => { const s = document.querySelector('#' + id + ' .count span'); s.textContent = String(+s.textContent + 1) }
@@ -57,6 +59,26 @@
       ball.style.transition = 'transform 220ms ease-out'; ball.style.transform = ''
     })
   }
+  // As the message menu does (lib/haptics.ts tickAtLift): a held finger gets a see-through switch put under it.
+  const hold = document.getElementById('e')
+  let timer
+  hold.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]
+    timer = setTimeout(() => {
+      hold.style.background = '#c9cbcf'
+      const label = document.createElement('label')
+      Object.assign(label.style, { position: 'fixed', left: t.clientX - 40 + 'px', top: t.clientY - 40 + 'px', width: '80px', height: '80px', zIndex: '2147483647', touchAction: 'none', background: 'transparent', webkitUserSelect: 'none', webkitTouchCallout: 'none' })
+      const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
+      Object.assign(sw.style, { position: 'absolute', width: '1px', height: '1px', margin: '0', visibility: 'hidden' })
+      sw.addEventListener('click', (ev) => ev.stopPropagation())
+      label.append(sw)
+      label.addEventListener('click', (ev) => { ev.stopPropagation(); bump('e'); setTimeout(() => label.remove(), 0) })
+      document.body.append(label)
+      setTimeout(() => (label.remove(), (hold.style.background = '')), 1500)
+    }, 450)
+  }, { passive: true })
+  hold.addEventListener('touchend', () => clearTimeout(timer))
+  hold.addEventListener('touchmove', () => clearTimeout(timer), { passive: true })
   swipe('c', false)
   swipe('d', true)
 </script>
