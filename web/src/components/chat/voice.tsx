@@ -52,6 +52,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
   /** Where a touch on the shape lands; the first few percent mean the very start (Signal's rule). */
   const spot = (f: number) => (f < 0.04 ? 0 : Math.min(1, f))
   const done = len ? at / len : 0
+  const peak = Math.max(0.01, ...shape)
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">This voice note can't be played on this device.</div>
   return (
     // WhatsApp's voice note (the owner's screenshots, 2026-12-04): the sender's picture with its mic at the left (the
@@ -84,7 +85,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
           aria-valuemin={0}
           aria-valuemax={Math.round(len)}
           aria-valuenow={Math.round(at)}
-          className="relative flex h-7 cursor-pointer touch-none items-center gap-[2px]"
+          className="relative flex h-7 cursor-pointer touch-none items-center justify-between"
           onPointerDown={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             dragged.current = { x: e.clientX, moved: false }
@@ -108,8 +109,10 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
             if (e.key === 'ArrowLeft') seek(note, (at - 5) / (len || 1))
           }}
         >
+          {/* WhatsApp's shape (the owner's screenshot, 2026-12-04): thin bars evenly spaced, each scaled to the note's
+              own loudest moment with a floor, so a quiet note still shows its shape (it was a row of dots). */}
           {shape.map((h, i) => (
-            <span key={i} className={cn('w-[3px] flex-1 rounded-full', i / shape.length < done ? 'bg-current' : 'bg-current opacity-30')} style={{ height: `${Math.round(h * 100)}%` }} />
+            <span key={i} className={cn('w-[3px] min-w-[2px] max-w-[3px] flex-1 rounded-full bg-current', i / shape.length < done ? '' : 'opacity-40')} style={{ height: `${Math.round((0.18 + 0.62 * Math.sqrt(h / peak)) * 100)}%` }} />
           ))}
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current')} style={{ left: `${done * 100}%` }} />
         </div>

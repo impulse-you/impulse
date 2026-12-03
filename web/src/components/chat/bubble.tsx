@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { habits } from '@/lib/habits'
 import { isWarm } from '@/lib/warm'
+import { useQueryClient } from '@tanstack/react-query'
+import type { Me } from '@/lib/api'
 
 /**
  * How a picture in a bubble is loaded. One already decoded (lib/warm.ts) is drawn in the same frame as the bubble,
@@ -316,11 +318,15 @@ function senderSlot(from: string): number {
 }
 
 /** A group sender's round picture: Impulse's, or their first letter, dark on a pastel of their colour as WhatsApp draws it. */
-/** The person's own picture in their voice notes: the app keeps no photo, so a figure, as WhatsApp shows without one. */
+/**
+ * The person's own picture in their voice notes and reactions: the app keeps no photo, so the first letter of their
+ * name on a warm circle, as a group member's picture is drawn (the owner did not like a grey figure, 2026-12-04).
+ */
 export function MyFace() {
+  const name = useQueryClient().getQueryData<Me>(['me'])?.user?.name?.trim() || 'You'
   return (
-    <span className="flex size-full items-end justify-center overflow-hidden rounded-full bg-[var(--chat-avatar)] text-[var(--chat-avatar-ink)]">
-      <User className="-mb-1 size-9 fill-current" strokeWidth={0} />
+    <span className="flex size-full items-center justify-center rounded-full text-[18px] font-semibold" style={{ color: 'var(--chat-sender-ink-1)', background: 'var(--chat-sender-bg-1)' }}>
+      {name.slice(0, 1).toUpperCase()}
     </span>
   )
 }
