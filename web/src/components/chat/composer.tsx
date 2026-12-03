@@ -234,7 +234,15 @@ export function Composer(p: {
     value={text}
     rows={1}
     onChange={(e) => setText(e.target.value)}
-    onFocus={() => coarse && (setEmoji(false), setAttach(false))}
+    onFocus={() => {
+      if (!coarse) return
+      // A tap on the field while the emoji are open: the same swap as the keyboard button, in one step with the
+      // panel the keyboard's height. It glided up while the panel had already gone, so the field dropped and rose
+      // back (the owner, 2026-12-04).
+      if (emoji) keyboardSwap(true)
+      setEmoji(false)
+      setAttach(false)
+    }}
     onKeyDown={(e) => {
       // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
       if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
