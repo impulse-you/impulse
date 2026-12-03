@@ -541,13 +541,13 @@ test('the screen draws the conversation as a messenger does', () => {
     item({ at: iso(2), channel: 'app' }),
     item({ at: iso(3), from: 'impulse', channel: 'app' }),
     item({ at: iso(4), from: 'impulse', channel: 'app' }),
-    // Campfire's rule: the same sender more than five minutes later starts a new run.
-    item({ at: iso(10), from: 'impulse', channel: 'app' }),
+    // WhatsApp's rule: the same sender later on is still the same run, however long after.
+    item({ at: iso(30), from: 'impulse', channel: 'app' }),
   ])
   const rows = days.flatMap((d) => d.rows)
   assert.deepEqual(rows.map((r) => r.label), ['WhatsApp', undefined, undefined, undefined, undefined, undefined], 'labelled only where the app changes, never for the app')
-  assert.deepEqual(rows.map((r) => r.first), [true, false, false, true, false, true], 'the name and picture on the first of each run')
-  assert.deepEqual(rows.map((r) => r.last), [false, false, true, false, true, true], 'on an iPhone the picture is on the last of each run')
+  assert.deepEqual(rows.map((r) => r.first), [true, false, false, true, false, false], 'the name and picture on the first of each run')
+  assert.deepEqual(rows.map((r) => r.last), [false, false, true, false, false, true], 'on an iPhone the picture is on the last of each run')
   // A swipe to reply: the bubble follows the finger to the arming point, a third as fast after, and never far.
   assert.equal(follow(-20), 0)
   assert.equal(follow(30), 30)

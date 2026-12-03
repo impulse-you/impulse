@@ -185,7 +185,9 @@ export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; ro
       prev = undefined
     }
     const inline = item.kind === 'call' || item.kind === 'note'
-    const first = !prev || inline || prev.kind === 'call' || prev.kind === 'note' || prev.from !== item.from || new Date(item.at).getTime() - new Date(prev.at).getTime() > 5 * 60_000
+    // A run is one sender's messages one after another, however far apart in time, as WhatsApp groups them (the owner,
+    // 2026-12-04; Campfire's five-minute break is gone).
+    const first = !prev || inline || prev.kind === 'call' || prev.kind === 'note' || prev.from !== item.from
     let label: string | undefined
     if (!inline) {
       if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]
