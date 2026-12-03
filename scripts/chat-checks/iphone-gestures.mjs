@@ -54,7 +54,8 @@ const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => 
   }
   ev('touchstart', x0, y0)
   let mid = ''
-  for (const [dx, dy] of path) { ev('touchmove', x0 + dx, y0 + dy); await new Promise((r) => setTimeout(r, 16)); mid = row.style.transform }
+  // At a finger's pace: the phone follows the switch from 200 ms on, and only then does a swipe buzz and arm.
+  for (const [dx, dy] of path) { ev('touchmove', x0 + dx, y0 + dy); await new Promise((r) => setTimeout(r, 25)); mid = row.style.transform }
   if (hold) await new Promise((r) => setTimeout(r, hold))
   ev('touchend', x0 + path.at(-1)[0], y0 + path.at(-1)[1])
   return mid
@@ -67,6 +68,22 @@ await p.getByRole('button', { name: 'Cancel reply' }).click()
 await drag('Your flight 6E512', Array.from({ length: 12 }, (_, i) => [i * 2, 8 + i * 9]))
 await p.waitForTimeout(300)
 console.log('a vertical drag opens no reply:', await p.getByRole('button', { name: 'Cancel reply' }).count() === 0)
+// A quick flick past the arming point, lifted before the phone follows the switch: no buzz, so no reply either.
+{
+  if (await p.getByRole('button', { name: 'Cancel reply' }).count()) await p.getByRole('button', { name: 'Cancel reply' }).click()
+  await p.waitForTimeout(300)
+  await p.evaluate(async () => {
+    const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
+    const el = row.querySelector('input[data-swipe-switch]') ?? row
+    const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
+    const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 8, target: el }] }); el.dispatchEvent(e) }
+    ev('touchstart', x0)
+    for (let i = 1; i <= 6; i++) { ev('touchmove', x0 + i * 15); await new Promise((res) => setTimeout(res, 8)) }
+    ev('touchend', x0 + 90)
+  })
+  await p.waitForTimeout(450)
+  console.log('a quick flick that would not buzz opens no reply:', (await p.getByRole('button', { name: 'Cancel reply' }).count()) === 0)
+}
 // Held until the menu opens, then slid right (to read under the magnifier): one gesture per touch, so no reply.
 {
   const opened = await p.evaluate(async () => {

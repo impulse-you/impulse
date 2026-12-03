@@ -55,6 +55,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       y0 = t.clientY
       if (!target!.matches('input[data-swipe-switch]')) return
       sw = target as HTMLInputElement
+      delete sw.dataset.swipeOn
       top0 = s.scrollTop
       axis = ''
       on = false
@@ -83,6 +84,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
         // On (the buzz, from WebKit as it handles this same move): moved far back so a wavering finger cannot turn
         // it off and on again. Not before WebKit follows the switch: moved away then, it would never turn on.
         on = true
+        // Told to the swipe (lib/swipe.ts): on an iPhone a reply is armed only by a swipe that buzzed.
+        sw.dataset.swipeOn = '1'
         sw.style.left = `${left - 2000}px`
       }
     }
@@ -118,6 +121,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
         w.removeAttribute('switch')
         w.checked = false
         w.setAttribute('switch', '')
+        delete w.dataset.swipeOn
       }
       // A touch the phone took away is still WebKit's to finish; then the switch is made anew.
       if (e.defaultPrevented) anew()
