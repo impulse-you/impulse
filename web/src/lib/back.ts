@@ -93,12 +93,25 @@ export function useBackClose(open: boolean, onClose: () => void): void {
 const chatPath = (p: string) => /^\/chat(\/|$)/.test(p)
 
 let edgeTouchAt = 0
-/** Notes touches that start at the screen's left edge: iOS's own swipe back, which animates the screen itself. */
+let edgeTouching = false
+/**
+ * Notes touches that start at the screen's left edge: iOS's own swipe back, which animates the screen itself. It
+ * counts from the lift, not the landing: a slow swipe, or one held before letting go, took longer than the allowance
+ * from its start, so the page's own slide played on top of the phone's and the screen flickered (the owner,
+ * 2026-12-04).
+ */
 export function watchEdgeSwipes(): void {
   window.addEventListener('touchstart', (e) => {
     const t = e.touches[0]
-    if (t && t.clientX < 30) edgeTouchAt = Date.now()
+    if (t && t.clientX < 30) (edgeTouching = true), (edgeTouchAt = Date.now())
   }, { passive: true })
+  const lifted = () => {
+    if (!edgeTouching) return
+    edgeTouching = false
+    edgeTouchAt = Date.now()
+  }
+  window.addEventListener('touchend', lifted, { passive: true })
+  window.addEventListener('touchcancel', lifted, { passive: true })
 }
 
 /**
@@ -110,7 +123,7 @@ export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: {
   const from = i.fromLocation?.pathname
   const to = i.toLocation.pathname
   if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia('(max-width: 639px)').matches) return false
-  if (Date.now() - edgeTouchAt < 900) return false
+  if (edgeTouching || Date.now() - edgeTouchAt < 900) return false
   if (from === '/chats' && chatPath(to)) return ['chat-in']
   if (chatPath(from) && to === '/chats') return ['chat-out']
   return false
