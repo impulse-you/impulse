@@ -317,14 +317,14 @@ function senderSlot(from: string): number {
 
 /** A group sender's round picture: Impulse's, or their first letter, dark on a pastel of their colour as WhatsApp draws it. */
 /** The person's own picture in their voice notes: the app keeps no photo, so a figure, as WhatsApp shows without one. */
-function MyFace() {
+export function MyFace() {
   return (
     <span className="flex size-full items-end justify-center overflow-hidden rounded-full bg-[var(--chat-avatar)] text-[var(--chat-avatar-ink)]">
       <User className="-mb-1 size-9 fill-current" strokeWidth={0} />
     </span>
   )
 }
-function SenderPicture({ from, name, n }: { from: string; name: string; n: number }) {
+export function SenderPicture({ from, name, n }: { from: string; name: string; n: number }) {
   if (from === 'impulse') return <ImpulseAvatar className="size-full" />
   return (
     <span className="flex size-full items-center justify-center rounded-full text-[15px] font-medium" style={{ color: `var(--chat-sender-ink-${n})`, background: `var(--chat-sender-bg-${n})` }}>
@@ -368,6 +368,8 @@ export interface BubbleProps {
   onJump: (id: string) => void
   /** Reacting from the block itself: an empty emoji takes yours back. */
   onReact?: (item: ChatItem, emoji: string) => void
+  /** The reaction pill tapped: who reacted (components/chat/reactions.tsx). */
+  onReactions?: (item: ChatItem) => void
   /** On a computer: the hover arrow opens the actions, the emoji button the reactions, beside the button. */
   onMenu?: (el: HTMLElement, anchor: DOMRect, mode: 'actions' | 'react') => void
   onRetry?: () => void
@@ -555,21 +557,19 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   // mine takes it back.
   const counted = [...reactions.reduce((m, r) => m.set(r.emoji, { n: (m.get(r.emoji)?.n ?? 0) + 1, me: (m.get(r.emoji)?.me ?? false) || r.from === 'me' }), new Map<string, { n: number; me: boolean }>())]
   const pills = counted.length ? (
-    <span className={cn('absolute top-[calc(100%-5px)] z-[1] flex items-center gap-0.5 rounded-full bg-[var(--chat-surface)] p-0.5 shadow-[0_1px_3px_rgb(0_0_0/0.14)] ring-1 ring-[var(--chat-line)]', mine ? 'right-2.5' : 'left-2.5')} aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}>
+    <button
+      type="button"
+      onClick={(e) => (e.stopPropagation(), p.onReactions?.(item))}
+      className={cn('absolute top-[calc(100%-5px)] z-[1] flex items-center gap-0.5 rounded-full bg-[var(--chat-surface)] px-1.5 py-0.5 shadow-[0_1px_3px_rgb(0_0_0/0.14)] ring-1 ring-[var(--chat-line)]', mine ? 'right-2.5' : 'left-2.5')}
+      aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
+    >
       {counted.map(([emoji, c]) => (
-        <button
-          key={emoji}
-          type="button"
-          disabled={!c.me || !p.onReact}
-          onClick={(e) => (e.stopPropagation(), p.onReact?.(item, ''))}
-          className="inline-flex h-[22px] items-center gap-1 rounded-full px-1 text-[16px] leading-none text-[var(--chat-ink)]"
-          aria-label={c.me ? `${emoji}, yours: tap to remove` : `${emoji} ${c.n}`}
-        >
+        <span key={emoji} className="inline-flex h-[22px] items-center gap-1 px-0.5 text-[16px] leading-none text-[var(--chat-ink)]">
           <span>{emoji}</span>
           {c.n > 1 ? <span className="text-[11.5px] tabular-nums opacity-70">{c.n}</span> : null}
-        </button>
+        </span>
       ))}
-    </span>
+    </button>
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
   // elsewhere. Mine have none.

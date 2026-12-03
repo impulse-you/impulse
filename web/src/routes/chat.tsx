@@ -12,7 +12,7 @@ import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, RichText, type Status } from '@/components/chat/bubble'
+import { Bubble, memberSlots, MyFace, RichText, SenderPicture, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo, Panel } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
@@ -26,6 +26,7 @@ import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
+import { ReactionsSheet } from '@/components/chat/reactions'
 import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
@@ -117,6 +118,8 @@ export function Conversation({ thread }: { thread: string }) {
     }
   }
   const [action, setAction] = useState<MenuTarget>()
+  // The message whose reactions are being looked at (components/chat/reactions.tsx).
+  const [reactionsOf, setReactionsOf] = useState<string>()
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
   // Sends that are still going up, so their ring's cross can stop them.
@@ -735,6 +738,7 @@ export function Conversation({ thread }: { thread: string }) {
                     thread={thread}
                     names={names}
                     slot={slot}
+                    onReactions={(i) => setReactionsOf(i.id)}
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}
                     onJump={jump}
@@ -834,6 +838,25 @@ export function Conversation({ thread }: { thread: string }) {
       )}
       </div>
 
+      {(() => {
+        const it = reactionsOf ? all.find((x) => x.id === reactionsOf) : undefined
+        if (!it || !it.reactions?.length) return null
+        return (
+          <ReactionsSheet
+            item={it}
+            names={names}
+            face={(from) => (from === 'me' ? <MyFace /> : <SenderPicture from={from} name={names(from)} n={slot(from)} />)}
+            onClose={() => setReactionsOf(undefined)}
+            onRemove={() => (void chat.react(it.id, ''), setReactionsOf(undefined))}
+            onAdd={() => {
+              setReactionsOf(undefined)
+              // The picker of emoji, as the message's own: its menu on a phone, its reactions card on a computer.
+              const el = document.querySelector<HTMLElement>(`#m-${CSS.escape(it.id)} [data-bubble]`)
+              if (el) setAction(habits() === 'web' ? { item: it, el, mode: 'react', anchor: el.getBoundingClientRect() } : { item: it, el })
+            }}
+          />
+        )
+      })()}
       {action ? (
         <MessageMenu
           target={action}

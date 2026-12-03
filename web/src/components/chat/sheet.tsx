@@ -5,7 +5,7 @@ import { gesture } from '@/lib/gesture'
 import { useBackClose } from '@/lib/back'
 import { cn } from '@/lib/utils'
 
-export function Sheet({ title, onClose, children, className }: { title?: string; onClose: () => void; children: ReactNode; className?: string }) {
+export function Sheet({ title, label, onClose, children, className }: { title?: string; /** Its name for a screen reader, when it draws its own heading. */ label?: string; onClose: () => void; children: ReactNode; className?: string }) {
   const panel = useRef<HTMLDivElement>(null)
   useBackClose(true, onClose)
   useEffect(() => {
@@ -33,7 +33,7 @@ export function Sheet({ title, onClose, children, className }: { title?: string;
     })
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title ?? 'Options'}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label ?? title ?? 'Options'}>
       <div className="absolute inset-0 bg-black/35" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
       <div ref={panel} className={cn('relative w-full max-w-md rounded-t-[20px] bg-[var(--chat-surface)] pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[20px]', className)} style={{ animation: 'chat-sheet 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
         <div className="flex justify-center pb-1 pt-2 sm:hidden" aria-hidden>
