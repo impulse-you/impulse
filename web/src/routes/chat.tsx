@@ -2,6 +2,7 @@
 // chat. The header (back to the chat list, Impulse's picture, "online" or "typing…", the call button and the
 // menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
 // above the phone's keyboard.
+import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -76,7 +77,7 @@ export function Conversation({ thread }: { thread: string }) {
   const keyboard = useVisibleFrame(frame)
   // The status bar takes the colour at the top of the chat: its wallpaper's.
   useTopColour(frame, '--chat-bg')
-  const composer = useRef<{ focus(): void }>(null)
+  const composer = useRef<{ focus(): void; emoji(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()
   const readSent = useRef<string | undefined>(undefined)
@@ -157,6 +158,24 @@ export function Conversation({ thread }: { thread: string }) {
   useBackClose(!!panel, () => setPanel(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
+  // Back closes the search before leaving the chat (issue #242: it used to leave it).
+  useBackClose(find !== undefined, () => (setFind(undefined), setFindAt(0)))
+  // A computer's keyboard, as WhatsApp Web's (lib/shortcuts.ts): its shortcuts for this chat, Esc to drop the reply
+  // or close the search, and a letter typed anywhere starts a message.
+  const desk = habits() === 'web'
+  const setChatState = (patch: Record<string, boolean>, said: string) =>
+    void api('/chat/state', { ...(thread === 'impulse' ? {} : { thread }), ...patch })
+      .then(() => (toast(said), qc.invalidateQueries({ queryKey: ['chats'] })))
+      .catch(() => toast('That did not work. Try again.', 'bad'))
+  const rowOf = () => qc.getQueryData<{ chats: Array<{ id: string; muted: boolean; pinned: boolean; archived: boolean }> }>(['chats'])?.chats.find((c) => c.id === thread)
+  useShortcuts(desk, {
+    'shift+U': () => setChatState({ unread: true }, 'Marked as unread'),
+    'shift+M': () => (rowOf()?.muted ? setChatState({ mute: false }, 'Notifications on') : setChatState({ mute: true }, 'Muted')),
+    'shift+P': () => (rowOf()?.pinned ? setChatState({ pin: false }, 'Unpinned') : setChatState({ pin: true }, 'Pinned')),
+    'shift+E': () => (thread === 'impulse' ? undefined : rowOf()?.archived ? setChatState({ archive: false }, 'Unarchived') : setChatState({ archive: true }, 'Archived')),
+    'shift+F': () => setFind(''),
+    E: () => composer.current?.emoji(),
+  })
   const [flash, setFlash] = useState<string>()
   const [newCount, setNewCount] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
@@ -483,6 +502,19 @@ export function Conversation({ thread }: { thread: string }) {
     [],
   )
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
+  useEffect(() => {
+    if (!desk) return
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !panel && !action && !viewer) {
+        if (reply) (e.preventDefault(), setReply(undefined))
+        else if (find !== undefined) (e.preventDefault(), setFind(undefined), setFindAt(0))
+        return
+      }
+      if (!panel && !action && !viewer && startsTyping(e)) composer.current?.focus()
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [desk, reply, find, panel, action, viewer])
 
   return (
     <DockPanels.Provider value>

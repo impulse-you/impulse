@@ -1,6 +1,7 @@
 // The call screen, as WhatsApp's: full screen, Impulse's picture, "Calling…" then the time, and the round
 // buttons at the bottom (speaker where the browser can choose, mute, and the red End). The sound goes through
 // Impulse's own audio relay to the same voice every call uses.
+import { useBackClose } from '@/lib/back'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState } from 'react'
@@ -22,6 +23,8 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const [secs, setSecs] = useState(0)
   const [muted, setMuted] = useState(false)
   const [small, setSmall] = useState(false)
+  // Back shrinks a call to the bar at the top, as a phone's own call screen does; it never ends it.
+  useBackClose(!small, () => setSmall(true))
   const live = useRef<{ ws?: WebSocket; ctx?: AudioContext; stream?: MediaStream; audio?: HTMLAudioElement; lock?: { release(): Promise<void> }; timer?: number; hidden?: number; started?: number } | undefined>(undefined)
   const mutedRef = useRef(false)
   mutedRef.current = muted

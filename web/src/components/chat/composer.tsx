@@ -56,7 +56,7 @@ export function Composer(p: {
   /** The keyboard is open. */
   keyboard?: boolean
   /** Lets the screen put the cursor in the field. */
-  handle?: Ref<{ focus(): void }>
+  handle?: Ref<{ focus(): void; emoji(): void }>
 }) {
   const [text, setText] = useState(() => {
     try {
@@ -133,7 +133,7 @@ export function Composer(p: {
   }, [text])
   // Whoever opens a reply (a swipe, the menu) puts the cursor in the field inside their own touch, which is
   // what lets a phone open its keyboard.
-  useImperativeHandle(p.handle, () => ({ focus: () => field.current?.focus({ preventScroll: true }) }), [])
+  useImperativeHandle(p.handle, () => ({ focus: () => field.current?.focus({ preventScroll: true }), emoji: () => setEmoji(true) }), [])
   useEffect(() => {
     if (p.reply && !coarseNow()) field.current?.focus()
   }, [p.reply])

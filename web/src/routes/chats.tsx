@@ -2,6 +2,7 @@
 // Archived row when anything is archived, then the chats: Impulse first, pinned ones next, the rest by their
 // newest message. On a phone it is its own screen; on a computer it is the left pane beside the open
 // conversation, as WhatsApp Web lays them out.
+import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -61,6 +62,13 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   useBackClose(picked.length > 0, () => setPicked([]))
   const [leaving, setLeaving] = useState<ChatRow>()
   const [starred, setStarred] = useState(false)
+  // Back (and Esc on a computer, through the same history step) closes what is open over the list before anything
+  // else: the archive, starred messages, the new group dialog (issue #242; they used to leave the list).
+  useBackClose(archived, () => setArchived(false))
+  useBackClose(starred, () => setStarred(false))
+  useBackClose(creating, () => (setCreating(false), setName('')))
+  // WhatsApp Web's shortcut for a new group (lib/shortcuts.ts).
+  useShortcuts(habits() === 'web', { 'shift+N': () => setCreating(true), N: () => setCreating(true) })
   const [q, setQ] = useState('')
   const [searching, setSearching] = useState(false)
   const all = list.data?.chats ?? [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0, pinned: false, muted: false, archived: false, typing: false }]
