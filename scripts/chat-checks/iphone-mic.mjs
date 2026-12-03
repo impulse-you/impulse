@@ -23,7 +23,7 @@ for (const [name, engine, device, setup] of [['iPhone', webkit, devices['iPhone 
   const r = await p.evaluate(() => {
     const props = (el) => el && el[Object.keys(el).find((k) => k.startsWith('__reactProps'))]
     const mic = document.querySelector('button[aria-label="Record voice note"]')
-    const sw = document.querySelector('input[switch][aria-hidden]')
+    const sw = document.querySelector('input[switch][data-mic-switch]')
     const m = mic.getBoundingClientRect()
     const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)
     if (!sw) return { switch: false, hitsMic: mic.contains(hit) }

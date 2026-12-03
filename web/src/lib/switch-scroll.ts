@@ -1,0 +1,116 @@
+// Swipe to reply that buzzes on an iPhone (issue #242). An iPhone buzzes for a web page only for a real tap on its
+// own switch, its own text selection, and its own switch dragged on (the owner's test page, 2026-12-03). So on an
+// iPhone each message carries the phone's switch, see-through, over its bubble (components/chat/bubble.tsx): as a
+// finger slides a message right, the switch turns on at the point a reply arms, and the phone buzzes.
+//
+// A touch that lands on a switch is not scrolled by the phone (the test page, box 8), so a touch that starts on a
+// message and goes up or down is scrolled here instead: the conversation follows the finger and a flick glides to
+// a stop, as the owner tried and accepted (box 11). Touches between messages scroll as the phone does.
+//
+// At the end of a touch that was not a swipe, WebKit would count a tap on the switch and buzz; for that moment the
+// switch is turned off and lets touches through, so a tap reaches the message (a link, a picture) without a buzz.
+// WebKit's own rules are in Source/WebCore/html/CheckboxSwitch.cpp: it follows a switch held for 200 ms, and turns
+// it on where the finger crosses its middle.
+import { useEffect, type RefObject } from 'react'
+import { habits } from './habits.ts'
+import { ARM } from './swipe.ts'
+
+const WIDE = 2 * ARM + 40
+const TALL = 200
+
+export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const s = scroller.current
+    if (!s || habits() !== 'ios') return
+    let sw: HTMLInputElement | undefined
+    let x0 = 0
+    let y0 = 0
+    let top0 = 0
+    let axis: '' | 'x' | 'y' = ''
+    let on = false
+    let left = 0
+    let trail: Array<[number, number]> = []
+    let glide = 0
+
+    const start = (e: TouchEvent) => {
+      cancelAnimationFrame(glide)
+      const t = e.touches[0]
+      const target = e.target as HTMLElement | null
+      if (e.touches.length !== 1 || !t || !target?.matches?.('input[data-swipe-switch]')) return void (sw = undefined)
+      sw = target as HTMLInputElement
+      x0 = t.clientX
+      y0 = t.clientY
+      top0 = s.scrollTop
+      axis = ''
+      on = false
+      trail = [[t.clientY, performance.now()]]
+      sw.checked = false
+      // Laid out from the finger: it lands 20 px in from the off end and the switch turns on ARM px to the right.
+      const b = (sw.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+      if (!b) return
+      left = x0 - (WIDE / 2 - ARM) - b.left
+      Object.assign(sw.style, { left: `${left}px`, top: `${y0 - b.top - TALL / 2}px`, width: `${WIDE}px`, height: `${TALL}px`, right: 'auto', bottom: 'auto' })
+    }
+    const move = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (!sw || !t) return
+      const dx = t.clientX - x0
+      const dy = t.clientY - y0
+      if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+      if (axis === 'y') {
+        s.scrollTop = top0 - dy
+        trail.push([t.clientY, performance.now()])
+        if (trail.length > 5) trail.shift()
+      } else if (axis === 'x' && !on && dx >= ARM) {
+        // On (the buzz, from WebKit as it handles this same move): moved far back so a wavering finger cannot turn
+        // it off and on again.
+        on = true
+        sw.style.left = `${left - 2000}px`
+      }
+    }
+    const end = () => {
+      const w = sw
+      sw = undefined
+      if (!w) return
+      if (!on) {
+        // Not a swipe that turned it on: no tap on the switch either (no buzz), and the tap goes to the message.
+        w.disabled = true
+        w.style.pointerEvents = 'none'
+        window.setTimeout(() => ((w.disabled = false), (w.style.pointerEvents = '')), 450)
+      }
+      Object.assign(w.style, { left: '', top: '', width: '', height: '', right: '', bottom: '' })
+      window.setTimeout(() => (w.checked = false), 0)
+      if (axis === 'y' && trail.length > 1) {
+        // A flick glides on and slows, close to the phone's own.
+        const [a, b] = [trail[0]!, trail.at(-1)!]
+        let v = -((b[0] - a[0]) / Math.max(1, b[1] - a[1])) * 16
+        const step = () => {
+          v *= 0.95
+          const before = s.scrollTop
+          s.scrollTop += v
+          if (Math.abs(v) > 0.3 && s.scrollTop !== before) glide = requestAnimationFrame(step)
+        }
+        glide = requestAnimationFrame(step)
+      }
+    }
+    // Any other touch on the conversation stops a glide, as the phone's own does.
+    const stop = () => cancelAnimationFrame(glide)
+    // The switch's own click at the end of a swipe goes no further.
+    const swallow = (e: Event) => (e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]') && e.stopPropagation()
+    s.addEventListener('click', swallow, true)
+    s.addEventListener('touchstart', stop, { passive: true, capture: true })
+    s.addEventListener('touchstart', start, { passive: true })
+    s.addEventListener('touchmove', move, { passive: true })
+    s.addEventListener('touchend', end)
+    s.addEventListener('touchcancel', end)
+    return () => {
+      cancelAnimationFrame(glide)
+      s.removeEventListener('click', swallow, true)
+      s.removeEventListener('touchstart', stop, { capture: true })
+      s.removeEventListener('touchstart', start)
+      s.removeEventListener('touchmove', move)
+      s.removeEventListener('touchend', end)
+      s.removeEventListener('touchcancel', end)
+    }
+  }, [scroller])
+}

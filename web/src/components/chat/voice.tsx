@@ -516,6 +516,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // through once the recording is locked or thrown away.
         <input
           ref={micSwitch}
+          data-mic-switch
           type="checkbox"
           tabIndex={-1}
           aria-hidden

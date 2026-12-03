@@ -1,0 +1,46 @@
+// Swipe to reply buzzes on an iPhone through the phone's own switch over each message (lib/switch-scroll.ts). This
+// checks what a simulator can: a switch fits every message but voice notes, a touch between messages is not on one,
+// a drag up or down from a message scrolls the conversation with the finger, and at the end of a tap the switch
+// stands aside (turned off, letting touches through) so the tap reaches the message and the phone does not buzz.
+import { createRequire } from 'node:module'
+const CHAT_BASE = process.env.CHAT_BASE ?? 'http://localhost:3110'
+const CHAT_SESSION = process.env.CHAT_SESSION ?? ''
+const require = createRequire(import.meta.url)
+const { webkit, devices } = require('playwright-core')
+const b = await webkit.launch()
+const ctx = await b.newContext({ ...devices['iPhone 15'] })
+await ctx.addCookies([{ name: 'imp_s', value: CHAT_SESSION, url: CHAT_BASE, httpOnly: true, sameSite: 'Lax' }])
+await ctx.addInitScript(() => { Object.defineProperty(navigator, 'platform', { get: () => 'iPhone' }); Object.defineProperty(navigator, 'standalone', { get: () => true }); try { localStorage.setItem('impulse:push-asked', '1') } catch {} })
+const p = await ctx.newPage()
+await p.goto(CHAT_BASE + '/chat', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200)
+const r = await p.evaluate(async () => {
+  const bubbles = [...document.querySelectorAll('[data-bubble]')]
+  const sw = (b) => b.querySelector(':scope > input[data-swipe-switch][switch]')
+  const fits = bubbles.filter(sw).every((b) => { const s = sw(b).getBoundingClientRect(), r = b.getBoundingClientRect(); return Math.abs(s.width - r.width) < 1 && Math.abs(s.height - r.height) < 1 })
+  const voiceFree = bubbles.filter((b) => b.querySelector('[role=slider]')).every((b) => !sw(b))
+  const textHas = bubbles.filter((b) => !b.querySelector('[role=slider]') && b.querySelector('p')).every(sw)
+  const one = bubbles.filter(sw).find((b) => { const r = b.getBoundingClientRect(); return r.top > 150 && r.bottom < innerHeight - 120 })
+  const el = sw(one), rr = one.getBoundingClientRect(), x0 = rr.left + rr.width / 2, y0 = rr.top + rr.height / 2
+  const row = one.closest('.chat-msg').getBoundingClientRect()
+  const between = document.elementFromPoint(row.left + 4, row.top - 3)
+  const touch = (type, x, y) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y, identifier: 4, target: el }] }); el.dispatchEvent(e) }
+  const log = document.querySelector('[role=log]')
+  // Up and down from a message: the conversation follows the finger.
+  const before = log.scrollTop
+  touch('touchstart', x0, y0)
+  for (let i = 1; i <= 8; i++) { touch('touchmove', x0, y0 + i * 10); await new Promise((res) => setTimeout(res, 16)) }
+  const followed = Math.round(before - log.scrollTop)
+  touch('touchend', x0, y0 + 80)
+  await new Promise((res) => setTimeout(res, 50))
+  // A tap: the switch stands aside for the tap, then comes back.
+  touch('touchstart', x0, y0); touch('touchend', x0, y0)
+  const aside = el.disabled && el.style.pointerEvents === 'none'
+  await new Promise((res) => setTimeout(res, 600))
+  const back = !el.disabled && el.style.pointerEvents === '' && el.style.width === ''
+  return { fits, voiceFree, textHas, betweenIsNotSwitch: !between?.matches('input[data-swipe-switch]'), followed, aside, back }
+})
+console.log('a switch fits every message but voice notes:', r.fits && r.voiceFree && r.textHas)
+console.log('a touch between messages is not on a switch:', r.betweenIsNotSwitch)
+console.log(`a drag down 80 px from a message scrolls the conversation ${r.followed} px:`, r.followed === 80)
+console.log('a tap: the switch stands aside, then comes back:', r.aside && r.back)
+await b.close()
