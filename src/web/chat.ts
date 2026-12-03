@@ -682,6 +682,36 @@ const TILE_FRESH_MS = 7 * 86_400_000
  * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
  * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
  */
+/**
+ * A date or time tapped in a message, as a calendar event (lib/when.ts in the app): a standard calendar file, which
+ * an iPhone opens in its own "add event" screen and an Android phone or a computer hands to its calendar. It carries
+ * only what the app sends: the title, the time and the message as notes. Signed in only.
+ */
+route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
+  me(ctx)
+  const sp = ctx.url.searchParams
+  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n')
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const title = (sp.get('t') ?? '').trim().slice(0, 120) || 'Event'
+  const notes = (sp.get('n') ?? '').slice(0, 600)
+  const day = sp.get('d')
+  const start = new Date(sp.get('s') ?? '')
+  if (!(day && /^\d{8}$/.test(day)) && Number.isNaN(start.getTime())) throw new AuthError('Bad request.')
+  const endAt = new Date(sp.get('e') ?? '')
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Impulse//Chat//EN', 'BEGIN:VEVENT', `UID:${Date.now()}-${Math.random().toString(36).slice(2)}@impulse.you`, `DTSTAMP:${stamp(new Date())}`]
+  if (day && /^\d{8}$/.test(day)) {
+    const next = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8) + 1)).toISOString().slice(0, 10).replace(/-/g, '')
+    lines.push(`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${next}`)
+  } else {
+    const end = !Number.isNaN(endAt.getTime()) && endAt > start ? endAt : new Date(start.getTime() + 3600e3)
+    lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`)
+  }
+  lines.push(`SUMMARY:${esc(title)}`)
+  if (notes) lines.push(`DESCRIPTION:${esc(notes)}`)
+  lines.push('END:VEVENT', 'END:VCALENDAR')
+  res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="event.ics"', 'cache-control': 'no-store' }).end(lines.join('\r\n') + '\r\n')
+})
+
 route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
   const u = me(ctx)
   const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]

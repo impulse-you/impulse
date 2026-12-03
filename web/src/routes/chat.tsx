@@ -27,6 +27,7 @@ import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
 import { ReactionsSheet } from '@/components/chat/reactions'
+import { WhenSheet, type WhenTap } from '@/components/chat/when-sheet'
 import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
@@ -120,6 +121,13 @@ export function Conversation({ thread }: { thread: string }) {
   const [action, setAction] = useState<MenuTarget>()
   // The message whose reactions are being looked at (components/chat/reactions.tsx).
   const [reactionsOf, setReactionsOf] = useState<string>()
+  // A date or time tapped in a message (chat/when-sheet.tsx).
+  const [whenTap, setWhenTap] = useState<WhenTap>()
+  useEffect(() => {
+    const on = (e: Event) => setWhenTap((e as CustomEvent<WhenTap>).detail)
+    window.addEventListener('chat-when', on)
+    return () => window.removeEventListener('chat-when', on)
+  }, [])
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
   // Sends that are still going up, so their ring's cross can stop them.
@@ -838,6 +846,7 @@ export function Conversation({ thread }: { thread: string }) {
       )}
       </div>
 
+      {whenTap ? <WhenSheet tap={whenTap} onAsk={isGroup ? undefined : (t) => sendText(t)} onClose={() => setWhenTap(undefined)} /> : null}
       {(() => {
         const it = reactionsOf ? all.find((x) => x.id === reactionsOf) : undefined
         if (!it || !it.reactions?.length) return null

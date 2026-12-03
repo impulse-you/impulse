@@ -14,6 +14,8 @@ import { habits } from '@/lib/habits'
 import { isWarm } from '@/lib/warm'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@/lib/api'
+import { findWhens } from '@/lib/when'
+import type { WhenTap } from '@/components/chat/when-sheet'
 
 /**
  * How a picture in a bubble is loaded. One already decoded (lib/warm.ts) is drawn in the same frame as the bubble,
@@ -65,6 +67,8 @@ export function Ticks({ status }: { status: Status }) {
 
 /** Whether the message being drawn is starred: its time then carries a small star, as in WhatsApp. */
 const Starred = createContext(false)
+/** The message whose text is being drawn and when it was sent: its dates and times are marked (lib/when.ts). */
+const Dated = createContext<{ sent: Date; text: string } | null>(null)
 /**
  * The time and, on mine, the ticks, in the bubble's bottom corner as WhatsApp places them (the owner, 2026-12-04):
  * `corner` pins them to the corner of the block (the text leaves room for them with `Room`), `over` sits them on
@@ -95,8 +99,28 @@ const MetaRow = ({ at, status }: { at: string; status?: Status }) => (
 
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
 function Inline({ text, find }: { text: string; find?: string }) {
+  const dated = useContext(Dated)
+  // Its dates and times underlined, as WhatsApp's: a tap offers to add one to a calendar (chat/when-sheet.tsx).
+  const dates = (s: string, key: string): ReactNode => {
+    const found = dated ? findWhens(s, dated.sent) : []
+    if (!found.length) return s
+    const out: ReactNode[] = []
+    let from = 0
+    found.forEach((w, n) => {
+      out.push(s.slice(from, w.at))
+      const open = (e: React.SyntheticEvent) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent<WhenTap>('chat-when', { detail: { when: w, message: dated!.text } })))
+      out.push(
+        <span key={`${key}w${n}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)} className="cursor-pointer underline decoration-1 underline-offset-2">
+          {w.text}
+        </span>,
+      )
+      from = w.at + w.text.length
+    })
+    out.push(s.slice(from))
+    return <span key={key}>{out}</span>
+  }
   const mark = (s: string, key: string): ReactNode => {
-    if (!find) return s
+    if (!find) return dates(s, key)
     const at = s.toLowerCase().indexOf(find.toLowerCase())
     if (at < 0) return s
     return (
@@ -557,7 +581,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {text ? (
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)] leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
             {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
-            <RichText text={item.text} find={p.find} />
+            <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
+              <RichText text={item.text} find={p.find} />
+            </Dated.Provider>
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>

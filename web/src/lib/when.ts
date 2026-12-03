@@ -1,0 +1,47 @@
+// Dates and times in a message, as WhatsApp underlines them (the owner's screenshots, 2026-12-04): "today at 11:00",
+// "7 PM", "Sun 6 Dec", "tonight". Read by chrono-node (MIT) relative to when the message was sent, so "tomorrow" is
+// the day after it. Only the date or time is marked ("7 PM", not "at 7 PM"); "now" and "in 5 minutes" are not dates
+// to keep. A time with no day takes the day, and the morning or evening, of a time before it in the same message:
+// "Tomorrow at 8 PM … a cab for about 7:30" is 7:30 tomorrow evening.
+import { casual } from 'chrono-node'
+
+export interface When {
+  /** Where the phrase starts in the text, and the phrase as written. */
+  at: number
+  text: string
+  start: Date
+  end?: Date
+  /** A day with no time: an event for the whole day. */
+  allDay: boolean
+}
+
+const LEAD = /^(?:(?:at|on|by|from|until|till|before|after|around|about)\s+|[(["'])/i
+const TRAIL = /[)\].,;:!?"']+$/
+/** A length of time ("delayed by 45 minutes"), not a date. */
+const DURATION = /^(?:a|an|\d+(?:\.\d+)?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)$/i
+
+export function findWhens(text: string, sent: Date): When[] {
+  const out: When[] = []
+  let day: Date | undefined
+  let evening: boolean | undefined
+  for (const r of casual.parse(text, sent, { forwardDate: true })) {
+    let phrase = r.text
+    let at = r.index
+    for (let m = LEAD.exec(phrase); m; m = LEAD.exec(phrase)) (at += m[0].length), (phrase = phrase.slice(m[0].length))
+    phrase = phrase.replace(TRAIL, '')
+    if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d+$/.test(phrase) || DURATION.test(phrase)) continue
+    const s = r.start
+    const timed = s.isCertain('hour')
+    const dated = s.isCertain('day') || s.isCertain('weekday')
+    let start = s.date()
+    if (timed && !dated && day) {
+      start = new Date(day)
+      start.setHours(s.get('hour') ?? 0, s.get('minute') ?? 0, 0, 0)
+    }
+    if (timed && !s.isCertain('meridiem') && evening && start.getHours() < 12) start = new Date(start.getTime() + 12 * 3600e3)
+    if (dated) day = start
+    if (timed && s.isCertain('meridiem')) evening = s.get('meridiem') === 1
+    out.push({ at, text: phrase, start, end: r.end?.date(), allDay: !timed })
+  }
+  return out
+}
