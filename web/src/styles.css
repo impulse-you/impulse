@@ -297,13 +297,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
-     screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). Mine at #3b3e44 was
-     too close to theirs (1.4 to 1, the owner): at #4b4f58 it is 1.8, its text 7.0, links 4.9 and time 4.6. */
+     screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
   --chat-link: #53bdeb;
-  --chat-link-out: #86d3f4;
+  --chat-link-out: #6cc8f0;
   --chat-in: #26282c;
-  --chat-out: #4b4f58;
-  --chat-meta-out: color-mix(in srgb, var(--chat-out-ink) 72%, var(--chat-out));
+  --chat-out: #3b3e44;
   --chat-out-ink: var(--color-ink);
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
