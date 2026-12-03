@@ -5,7 +5,7 @@ import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MaterialMic } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
@@ -34,7 +34,7 @@ function bars(seed: string, n = 36): number[] {
  * A note recorded elsewhere (on WhatsApp, or Impulse's own spoken reply) has its real shape worked out on the
  * phone the first time it comes into view (lib/real-shape.ts); a made-up one is shown until then.
  */
-export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string }) {
+export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, meta }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string; /** The message's time and ticks, at the right of the line under the shape, as WhatsApp sets them. */ meta?: ReactNode }) {
   const p = useVoicePlayer()
   const note: Note = { id: id ?? src, thread: thread ?? '', src, from: from ?? '', ...(seconds ? { seconds } : {}) }
   const current = p.note?.id === note.id
@@ -54,11 +54,13 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
   const done = len ? at / len : 0
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">This voice note can't be played on this device.</div>
   return (
-    <div className="flex items-center gap-2 py-0.5" onClick={(e) => e.stopPropagation()}>
-      {/* No picture inside the note: the sender's picture is already beside their messages. The play button never
-          moves: the speed, shown while it is the note playing, sits at the end of the line under the shape. */}
-      <button type="button" onClick={() => toggle(note)} className="flex size-9 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
-        {on ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
+    // WhatsApp's voice note (the owner, 2026-12-04): a large play button, the shape, and at the right the mark that
+    // turns into the speed while it plays; under the shape, the length at the left and the time at the right. No
+    // picture in the note: the sender's picture is already beside their messages (the owner, 2026-12-03).
+    <div className="py-0.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex items-center gap-2">
+      <button type="button" onClick={() => toggle(note)} className="flex size-10 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
+        {on ? <Pause className="size-7 fill-current" /> : <Play className="size-7 fill-current" />}
       </button>
       <div ref={box} className="min-w-0 flex-1">
         <div
@@ -97,17 +99,22 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from }: 
           ))}
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current')} style={{ left: `${done * 100}%` }} />
         </div>
-        <div className="flex h-6 items-center gap-1 text-[11px] text-[var(--chat-meta)]">
-          {/* The mic turns blue once the note has been listened to (WhatsApp's mark, moved here from the picture). */}
-          <Mic className={cn('size-3', played || mine ? 'text-[var(--chat-tick-read)]' : '')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
-          <span className="tabular-nums">{clock(on || at ? at : len)}</span>
-          {current && (on || p.rate !== 1) ? (
-            <button type="button" onClick={nextRate} className="ml-auto flex h-6 min-w-10 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[12px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
-              {p.rate}x
-            </button>
-          ) : null}
-        </div>
       </div>
+      {/* WhatsApp's mark: the mic, blue once the note has been listened to; the speed in its place while it plays. */}
+      <span className="flex w-11 shrink-0 justify-center">
+        {current && (on || p.rate !== 1) ? (
+          <button type="button" onClick={nextRate} className="flex h-6 min-w-10 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[12px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
+            {p.rate}x
+          </button>
+        ) : (
+          <Mic className={cn('size-5', played || mine ? 'text-[var(--chat-tick-read)]' : 'text-[var(--chat-meta)]')} strokeWidth={2.25} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
+        )}
+      </span>
+    </div>
+    <div className="flex h-5 items-center pl-12 pr-1 text-[11.5px] text-[var(--chat-meta)]">
+      <span className="tabular-nums">{clock(on || at ? at : len)}</span>
+      {meta ? <span className="ml-auto">{meta}</span> : null}
+    </div>
     </div>
   )
 }
