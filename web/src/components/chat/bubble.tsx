@@ -290,33 +290,44 @@ function ShareArrow() {
   )
 }
 
-/** A group sender's colour: Impulse its own, each member one of eight by their id, the same everywhere. */
-export function senderColour(from: string): string {
-  if (from === 'impulse') return 'var(--wa-sender-2)'
+/**
+ * A group sender's slot of eight: Impulse its own; members the others in the order they joined, so no two in a
+ * small group share a colour (the chat passes that order); anyone else one by their id.
+ */
+const MEMBER_SLOTS = [0, 1, 3, 4, 5, 6, 7]
+export function memberSlots(ids: string[]): (from: string) => number {
+  return (from) => {
+    const i = ids.indexOf(from)
+    return from === 'impulse' ? 2 : i >= 0 ? MEMBER_SLOTS[i % MEMBER_SLOTS.length]! : senderSlot(from)
+  }
+}
+function senderSlot(from: string): number {
+  if (from === 'impulse') return 2
   let h = 0
   for (const c of from) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return `var(--wa-sender-${h % 8})`
+  return h % 8
 }
 
-/** A group sender's round picture: Impulse's, or their first letter on a wash of their colour. */
-function SenderPicture({ from, name }: { from: string; name: string }) {
+/** A group sender's round picture: Impulse's, or their first letter, dark on a pastel of their colour as WhatsApp draws it. */
+function SenderPicture({ from, name, n }: { from: string; name: string; n: number }) {
   if (from === 'impulse') return <ImpulseAvatar className="size-full" />
-  const colour = senderColour(from)
   return (
-    <span className="flex size-full items-center justify-center rounded-full text-[14px] font-medium" style={{ color: colour, background: `color-mix(in srgb, ${colour} 22%, transparent)` }}>
+    <span className="flex size-full items-center justify-center rounded-full text-[15px] font-medium" style={{ color: `var(--wa-sender-ink-${n})`, background: `var(--wa-sender-bg-${n})` }}>
       {name.slice(0, 1).toUpperCase()}
     </span>
   )
 }
 
 /** The quoted strip of the message this one answers; tapping jumps to it. */
-function Quote({ r, onJump, names }: { r: NonNullable<ChatItem['reply']>; onJump: (id: string) => void; names: (from: string) => string }) {
+function Quote({ r, onJump, names, group, slot }: { r: NonNullable<ChatItem['reply']>; onJump: (id: string) => void; names: (from: string) => string; group?: boolean; slot: (from: string) => number }) {
   const me = r.from === 'me'
+  // In a group the quoted sender keeps their colour: the bar in their name colour, the name in their picture's ink (WhatsApp's).
+  const n = group && !me ? slot(r.from) : undefined
   return (
     <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className="mb-1 flex w-full overflow-hidden rounded-[10px] bg-black/[0.06] text-left">
-      <span className={cn('w-1 shrink-0', me ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} />
+      <span className={cn('w-1 shrink-0', n !== undefined ? '' : me ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} style={n !== undefined ? { background: `var(--wa-sender-${n})` } : undefined} />
       <span className="min-w-0 px-2.5 py-1.5">
-        <span className={cn('block text-[13.5px] font-semibold', me ? 'text-[#1c7ed6]' : 'text-[#b9722a]')}>{names(r.from)}</span>
+        <span className={cn('block text-[13.5px] font-semibold', n !== undefined ? '' : me ? 'text-[#1c7ed6]' : 'text-[#b9722a]')} style={n !== undefined ? { color: `var(--wa-sender-ink-${n})` } : undefined}>{names(r.from)}</span>
         <span className="line-clamp-3 block text-[13.5px] leading-snug text-[var(--wa-meta)]">{r.text}</span>
       </span>
     </button>
@@ -336,6 +347,8 @@ export interface BubbleProps {
   /** The chat it is in (`impulse` or a group's id), for the voice player. */
   thread?: string
   names: (from: string) => string
+  /** A group sender's colour slot, from the members' order (memberSlots). */
+  slot?: (from: string) => number
   onOpenMedia: (f: ChatFile) => void
   onJump: (id: string) => void
   onRetry?: () => void
@@ -376,6 +389,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
 export const Bubble = memo(function Bubble(p: BubbleProps) {
   const { item, first, label, status } = p
   const ios = look() === 'ios'
+  const slotOf = p.slot ?? senderSlot
   const tail = ios ? !!p.last : first
   const [open, setOpen] = useState(false)
   if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
@@ -397,7 +411,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const meta = <Meta at={item.at} status={mine ? status : undefined} over={!item.text && media.length > 0 && !docs.length} />
   const row = <div className="mt-0.5 flex justify-end"><Meta at={item.at} status={mine ? status : undefined} /></div>
   // In a group, each sender's name in their own colour, as WhatsApp's (the owner's screenshots, 2026-12-03).
-  const who = p.group && !mine && first ? <span className="mb-0.5 block text-[14.5px] font-medium leading-[1.25]" style={{ color: senderColour(item.from) }}>{p.names(item.from)}</span> : null
+  const who = p.group && !mine && first ? <span className={cn('mb-0.5 block font-medium leading-[1.25]', ios ? 'text-[14.5px]' : 'text-[15px]')} style={{ color: `var(--wa-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   // A message passed on from another chat says so above it, as WhatsApp marks one.
   const name = item.forwarded ? (
     <>
@@ -422,7 +436,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     body = (
       <div className="w-[min(18rem,72vw)]">
         {name}
-        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
+        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} /> : null}
         {item.audio ? <VoicePlayer src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} who={item.from === 'impulse' ? 'impulse' : 'person'} /> : <div className="py-1 text-[13px] italic text-[var(--wa-meta)]">Voice note</div>}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--wa-line)] pt-1 text-[13px] leading-snug text-[var(--wa-meta)]">{item.text}</p> : null}
         {row}
@@ -469,7 +483,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge.
       <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : item.preview?.image ? (ios ? 'w-[min(265px,calc(73.5vw-24px))]' : 'w-[min(273px,calc(73.5vw-16px))]') : 'max-w-full')}>
         {name}
-        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} /> : null}
+        {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} /> : null}
         {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!item.text && !docs.length ? meta : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} ios={ios} bleed={!name && !item.reply && !media.length && !docs.length && !(p.group && !mine && first)} /> : null}
@@ -487,11 +501,11 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('flex items-center gap-2', ios ? 'px-[16.33px]' : 'px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-[26px]' : '')}>
+    <div className={cn('flex items-center gap-2', ios ? 'px-[16.33px]' : p.group && !mine ? 'pl-2 pr-3' : 'px-3', mine ? 'flex-row-reverse' : '', first ? 'mt-2' : 'mt-0.5', reactions.length ? 'mb-[26px]' : '')}>
       {/* In a group, the sender's picture beside their run: at its top on Android, at its foot on an iPhone, as WhatsApp. */}
       {p.group && !mine ? (
-        <span className={cn('size-[30px] shrink-0', ios ? 'self-end' : 'self-start')} aria-hidden>
-          {(ios ? p.last : first) ? <SenderPicture from={item.from} name={p.names(item.from)} /> : null}
+        <span className={cn('shrink-0', ios ? 'size-[30px] self-end' : 'size-[28px] self-start')} aria-hidden>
+          {(ios ? p.last : first) ? <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} /> : null}
         </span>
       ) : null}
       {/* A text bubble on an iPhone is at most WhatsApp's 276.7 pt (70.4% of the screen); a picture's is wider. */}

@@ -4,22 +4,18 @@
 // (the ones that cannot be undone in red). Android: the bar that replaces the list's header while rows are
 // selected, with the count, pin, mute, archive and a menu for the rest.
 import { useBackClose } from '@/lib/back'
-import { Bell, BellOff, Info, LogOut, Users, X } from 'lucide-react'
+import { Bell, BellOff, Info, LogOut, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ChatRow, RowAction } from '@/components/chat/row'
-import { MaterialArchive, MaterialBack, MaterialMore, MaterialPin, ImpulseAvatar, GroupPicture } from '@/components/chat/wa-icons'
+import { MaterialArchive, MaterialBack, MaterialMore, MaterialPin, ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { cn } from '@/lib/utils'
 
 function Avatar({ c, className }: { c: ChatRow; className?: string }) {
   return (
     <span className={cn('block shrink-0 overflow-hidden rounded-full bg-ink', className)}>
-      {c.isGroup && c.picture ? (
-        <GroupPicture emoji={c.picture} className="text-2xl" />
-      ) : c.isGroup ? (
-        <span className="flex size-full items-center justify-center bg-[var(--wa-avatar)] text-[var(--wa-avatar-ink)]">
-          <Users className="size-5" aria-hidden />
-        </span>
+      {c.isGroup ? (
+        <GroupFace picture={c.picture} size="md" />
       ) : (
         <ImpulseAvatar className="size-full" />
       )}

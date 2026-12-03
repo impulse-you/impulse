@@ -10,7 +10,7 @@ import { longPress } from '@/lib/gesture'
 import { ChevronDown, ChevronLeft, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, type Status } from '@/components/chat/bubble'
+import { Bubble, memberSlots, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
@@ -34,7 +34,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { look } from '@/lib/look'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupPicture } from '@/components/chat/wa-icons'
+import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -171,6 +171,8 @@ export function Conversation({ thread }: { thread: string }) {
     (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (chat.info?.members?.find((m) => m.id === from)?.name ?? 'Someone')),
     [chat.info],
   )
+  // Each member's colour, by the order they joined, so no two share one.
+  const slot = useMemo(() => memberSlots(chat.info?.members?.map((m) => m.id) ?? []), [chat.info])
 
   // Messages written here and not stored yet, drawn like the rest.
   const shownPending: ChatItem[] = chat.pending.map((p: Pending) => ({ id: `p:${p.cid}`, cid: p.cid, at: p.at, from: 'me', channel: 'app', kind: p.kind, text: p.text, ...(p.files ? { files: p.files } : {}), ...(p.audio ? { audio: p.audio } : {}), ...(p.location ? { location: p.location } : {}), ...(p.replyTo ? { reply: p.replyTo } : {}), ...(p.preview ? { preview: p.preview } : {}) }))
@@ -505,7 +507,7 @@ export function Conversation({ thread }: { thread: string }) {
           </button>
           <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
             <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
-              {isGroup && chat.info?.picture ? <GroupPicture emoji={chat.info.picture} className="text-[22px]" /> : isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
+              {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
@@ -544,7 +546,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
-                {isGroup && chat.info?.picture ? <GroupPicture emoji={chat.info.picture} className="text-[22px]" /> : isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
+                {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
@@ -637,6 +639,7 @@ export function Conversation({ thread }: { thread: string }) {
                     group={isGroup}
                     thread={thread}
                     names={names}
+                    slot={slot}
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}
                     onJump={jump}
