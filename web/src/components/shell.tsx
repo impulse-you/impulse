@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { setTitleCount } from '@/lib/page'
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, MessageCircle, Settings, Ticket, Users } from 'lucide-react'
@@ -83,15 +84,31 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * Phones: the sections as a tab bar along the bottom, within thumb reach. Its height is fixed (60px, plus the
  * phone's home-indicator inset), because the page leaves exactly that much room for it: see the main area.
  */
-function TabBar({ chat }: { chat?: boolean }) {
+/**
+ * How many messages wait unread, counted as the app's icon counts them (not muted, not archived), from the chats
+ * list Chat already keeps fresh. Shown on the Chats tab on a phone and before the tab's title on a computer.
+ */
+function useUnread(): number {
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat(), refetchInterval: 15_000 })
+  const n = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
+  useEffect(() => setTitleCount(n), [n])
+  return n
+}
+
+function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
-  const tab = 'flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
+  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
     <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
           {n.label}
+          {n.label === 'Chats' && unread ? (
+            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-[11px] font-semibold text-paper" aria-label={`${unread} unread`}>
+              {unread > 99 ? '99+' : unread}
+            </span>
+          ) : null}
         </Link>
       ))}
       <Dialog>
@@ -173,6 +190,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   // as WhatsApp's is, and the list keeps only the bottom bar; on a computer it fills the space under the bar.
   const path = useRouterState({ select: (st) => st.location.pathname })
   const talking = /^\/chat(\/|$)/.test(path)
+  const unread = useUnread()
   const listing = path === '/chats'
   const chatty = talking || listing
   if (out || needsProfile) return null
@@ -262,7 +280,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <PageSkeleton />
         )}
       </main>
-      {talking ? null : <TabBar chat={listing} />}
+      {talking ? null : <TabBar unread={unread} />}
     </div>
   )
 }

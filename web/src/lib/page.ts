@@ -1,11 +1,27 @@
 // What every page does when it opens: says which page it is in the tab's title (and to screen readers).
 import { useEffect } from 'react'
 
-/** Sets the tab title to "<page> · Impulse". */
+let base = 'Impulse'
+let unread = 0
+const apply = () => {
+  if (typeof document !== 'undefined') document.title = unread ? `(${unread}) ${base}` : base
+}
+
+/** Sets the tab title to "<page> · Impulse", after the unread count when there is one. */
 export function useTitle(title: string) {
   useEffect(() => {
-    document.title = title ? `${title} · Impulse` : 'Impulse'
+    base = title ? `${title} · Impulse` : 'Impulse'
+    apply()
   }, [title])
+}
+
+/**
+ * The unread count before the tab's title on a computer, as WhatsApp Web shows "(3)": a browser tab has no icon
+ * badge of its own (issue #242).
+ */
+export function setTitleCount(n: number) {
+  unread = n
+  apply()
 }
 
 /**

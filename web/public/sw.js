@@ -24,16 +24,33 @@ self.addEventListener('push', (e) => {
         tag: n.tag || 'impulse',
         // A new message under the same tag alerts again, as a messenger does.
         renotify: true,
+        // Android and computers show a button under it, as WhatsApp's (issue #242); an iPhone shows none.
+        actions: [{ action: 'read', title: 'Mark as read' }],
         data: { url },
       })
     })(),
   )
 })
 
-// Tapping it opens the chat: the app's window if it is open, else a new one.
+// Tapping it opens the chat: the app's window if it is open, else a new one. "Mark as read" reads the chat
+// without opening anything, and sets the icon's number to what is still unread.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const url = (e.notification.data && e.notification.data.url) || '/chat'
+  if (e.action === 'read') {
+    const m = /^\/chat\/([^/?#]+)/.exec(url)
+    const post = (path, body) => fetch(path, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    e.waitUntil(
+      (async () => {
+        await post('/api/chat/read', m ? { thread: decodeURIComponent(m[1]) } : {}).catch(() => {})
+        const r = await fetch('/api/chats', { credentials: 'include' }).catch(() => undefined)
+        const d = r && r.ok ? await r.json().catch(() => undefined) : undefined
+        const left = d && d.chats ? d.chats.reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread || 0), 0) : undefined
+        if (self.navigator.setAppBadge && left !== undefined) await (left ? self.navigator.setAppBadge(left) : self.navigator.clearAppBadge()).catch(() => {})
+      })(),
+    )
+    return
+  }
   e.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
