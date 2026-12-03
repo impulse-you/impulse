@@ -372,7 +372,8 @@ export function Composer(p: {
         )
         if (where === 'ios')
           return (
-            <div className="flex items-end gap-1">
+            // 8 between the field and the round button, as WhatsApp's: at 4 Send almost touched the field (the owner).
+            <div className="flex items-end gap-2">
               {recording ? null : (
                 <>
                   {plus}
