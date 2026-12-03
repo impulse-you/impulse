@@ -84,3 +84,26 @@ if (typeof document !== 'undefined')
     s.removeAllRanges()
     holdBuzzDisarm()
   })
+
+/*
+ * A slide that buzzes on an iPhone (the owner's test page, box 9, 2026-12-03): the phone's own switch, dragged,
+ * buzzes as it turns on. A see-through switch lies over the control; when a finger lands, it is laid out from
+ * the finger, turned so that "on" points up and to the left, and sized so that its turning point falls `left`
+ * px to the left and `up` px above the finger. WebKit follows a held switch from 200 ms on, so a slide after a
+ * moment's hold buzzes at those points; a tap flips it and buzzes like any tap. Used by the mic only: over
+ * messages a switch would stop the conversation scrolling (box 8).
+ */
+export function slideSwitchPlace(sw: HTMLInputElement, x: number, y: number, o: { left: number; up: number }): void {
+  const d = 1 / Math.sqrt(1 / (o.left * o.left) + 1 / (o.up * o.up))
+  const on = { x: -d / o.left, y: -d / o.up }
+  const angle = (Math.atan2(on.y, on.x) * 180) / Math.PI
+  const w = 2 * d + 40
+  const h = 120
+  sw.checked = false
+  // The finger lands 20 px in from the switch's off end; it turns on at the middle, d further along.
+  Object.assign(sw.style, { position: 'fixed', inset: 'auto', left: `${x + d * on.x - w / 2}px`, top: `${y + d * on.y - h / 2}px`, width: `${w}px`, height: `${h}px`, transform: `rotate(${angle}deg)`, zIndex: '2147483647', borderRadius: '0' })
+}
+export function slideSwitchRest(sw: HTMLInputElement): void {
+  Object.assign(sw.style, { position: '', inset: '', left: '', top: '', width: '', height: '', transform: '', zIndex: '', borderRadius: '' })
+  window.setTimeout(() => (sw.checked = false), 0)
+}

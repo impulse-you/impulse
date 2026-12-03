@@ -5,11 +5,11 @@ import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MaterialMic } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, SendHorizontal, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
-import { hapticTap, tick } from '@/lib/haptics'
+import { hapticTap, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
 import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
 import { claimSound, nextRate, play, seek, toggle, useVoicePlayer, type Note } from '@/lib/voice-player'
@@ -165,6 +165,24 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   /** How long has been recorded, pauses left out. */
   const elapsed = (x: NonNullable<typeof rec.current>) => (Date.now() - x.start - x.pausedMs - (x.pausedAt ? Date.now() - x.pausedAt : 0)) / 1000
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
+  // The see-through switch over the mic on an iPhone (below): laid out from the finger as it lands, put back after.
+  const micSwitch = useCallback((sw: HTMLInputElement | null) => {
+    if (!sw) return
+    sw.setAttribute('switch', '')
+    const place = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (t) slideSwitchPlace(sw, t.clientX, t.clientY, { left: 110, up: 70 })
+    }
+    const rest = () => slideSwitchRest(sw)
+    sw.addEventListener('touchstart', place, { passive: true })
+    sw.addEventListener('touchend', rest)
+    sw.addEventListener('touchcancel', rest)
+    return () => {
+      sw.removeEventListener('touchstart', place)
+      sw.removeEventListener('touchend', rest)
+      sw.removeEventListener('touchcancel', rest)
+    }
+  }, [])
 
   useEffect(() => onState(phase !== 'idle'), [phase, onState])
   // The app going to the background mid-recording: kept, paused, for when the person is back.
@@ -342,6 +360,38 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   }
 
   const cancelling = dx < -60
+  // Slide this far left to cancel, this far up to lock.
+  const CANCEL_AT = 110
+  const LOCK_AT = 70
+  function micDown(e: React.PointerEvent<HTMLElement>) {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
+    phaseRef.current = 'holding'
+    setPhase('holding')
+    void start()
+  }
+  function micMove(e: React.PointerEvent) {
+    const o = origin.current
+    if (!o) return
+    setDx(e.clientX - o.x)
+    setDy(e.clientY - o.y)
+    if (e.clientX - o.x < -CANCEL_AT) (origin.current = undefined, binIt())
+    else if (e.clientY - o.y < -LOCK_AT) (origin.current = undefined, tick(20), setPhase('locked'))
+  }
+  function micUp() {
+    const o = origin.current
+    origin.current = undefined
+    if (!o) return
+    // A quick tap locks it, as on a computer: record until Send or Delete.
+    if (Date.now() - o.t < 350) setPhase('locked')
+    else stop(false)
+  }
+  function micCancel() {
+    origin.current = undefined
+    if (phaseRef.current !== 'holding') return
+    if (rec.current) (setPhase('locked'), pause())
+    else stop(true)
+  }
   return (
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
       <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
@@ -427,9 +477,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       {phase === 'locked' || phase === 'trash' ? null : (
         <button
           key="mic"
-          // A tap (to lock) or the lift that sends a held note ticks on an iPhone; a tick at the start of a hold
-          // is not possible there from a web app (lib/haptics.ts).
-          ref={hapticTap}
+          // A tap ticks on an iPhone through the switch laid over the mic (below), not a label of its own.
+          ref={apple() ? undefined : hapticTap}
           type="button"
           disabled={disabled}
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
@@ -437,37 +486,12 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
           className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-9 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-11 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
-            phaseRef.current = 'holding'
-            setPhase('holding')
-            void start()
-          }}
-          onPointerMove={(e) => {
-            const o = origin.current
-            if (!o) return
-            setDx(e.clientX - o.x)
-            setDy(e.clientY - o.y)
-            if (e.clientX - o.x < -110) (origin.current = undefined, binIt())
-            else if (e.clientY - o.y < -70) (origin.current = undefined, setPhase('locked'))
-          }}
-          onPointerUp={() => {
-            const o = origin.current
-            origin.current = undefined
-            if (!o) return
-            // A quick tap locks it, as on a computer: record until Send or Delete.
-            if (Date.now() - o.t < 350) setPhase('locked')
-            else stop(false)
-          }}
+          onPointerDown={micDown}
+          onPointerMove={micMove}
+          onPointerUp={micUp}
           // The phone took the touch away (a call, the app switched away): what was recorded is kept, paused, to
           // send or delete, as Signal keeps an interrupted recording as a draft.
-          onPointerCancel={() => {
-            origin.current = undefined
-            if (phaseRef.current !== 'holding') return
-            if (rec.current) (setPhase('locked'), pause())
-            else stop(true)
-          }}
+          onPointerCancel={micCancel}
         >
           {phase === 'holding' ? (
             <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-[var(--chat-surface)] p-2 text-[var(--chat-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
@@ -478,6 +502,26 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           {small ? <Mic className="size-5" /> : <MaterialMic className="size-6" />}
         </button>
       )}
+      {apple() && !disabled ? (
+        // On an iPhone the mic's touches land on the phone's own switch, see-through, laid over it: a tap flips it
+        // (a tick), a hold does not, and a slide to cancel or to lock turns it on (a tick), as the owner's test
+        // page found (lib/haptics.ts slideSwitchPlace). It stays while the mic changes underneath, and lets touches
+        // through once the recording is locked or thrown away.
+        <input
+          ref={micSwitch}
+          type="checkbox"
+          tabIndex={-1}
+          aria-hidden
+          className="absolute right-0 m-0 touch-none select-none rounded-full opacity-[0.02]"
+          style={{ width: small ? 36 : 44, height: small ? 36 : 44, top: `calc(50% - ${small ? 18 : 22}px)`, pointerEvents: phase === 'idle' || phase === 'holding' ? 'auto' : 'none' }}
+          onPointerDown={micDown}
+          onPointerMove={micMove}
+          onPointerUp={micUp}
+          onPointerCancel={micCancel}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : null}
       {error ? (
         <span role="alert" className="pointer-events-none absolute -top-9 right-0 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs text-paper">
           {error}
