@@ -42,7 +42,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   const [more, setMore] = useState(false)
   const [extra, setExtra] = useState(false)
   const ios = habits() === 'ios'
-  const [place, setPlace] = useState<{ top: number; left: number; width: number; height: number; scale: number }>()
+  const [place, setPlace] = useState<{ top: number; left: number; width: number; height: number; scale: number; clipped?: boolean }>()
   const current = item.reactions?.find((r) => r.from === 'me')?.emoji
   const file = item.files?.[0] ?? item.audio
 
@@ -57,11 +57,14 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
       const menuH = extra ? IOS.padTop + IOS.row * 4 + IOS.padBottom : IOS.padTop + rows * IOS.row + IOS.rule + IOS.row + IOS.padBottom
       const top0 = (window.visualViewport?.offsetTop ?? 0) + IOS.above + IOS.barH + IOS.barGap
       const room = vh - top0 - IOS.menuGap - menuH - IOS.below
-      const scale = r.height * IOS.grow > room ? Math.max(0.35, room / r.height) : IOS.grow
+      // A message taller than the room keeps its size and shows its top part, cut off where the room ends, as
+      // WhatsApp does (the owner, 2026-12-04: shrunk to fit, a long one became very thin).
+      const clipped = r.height * IOS.grow > room
+      const scale = clipped ? 1 : IOS.grow
       const width = r.width * scale
-      const height = r.height * scale
+      const height = clipped ? Math.max(80, room) : r.height * scale
       const top = Math.max(top0, Math.min(r.top, vh - IOS.below - menuH - IOS.menuGap - height))
-      setPlace({ top, left: mine ? r.right - width : r.left, width, height, scale })
+      setPlace({ top, left: mine ? r.right - width : r.left, width, height, scale, clipped })
       return
     }
     const top0 = (window.visualViewport?.offsetTop ?? 0) + 8
@@ -69,11 +72,11 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     const above = 60 + (window.matchMedia('(display-mode: standalone)').matches ? 54 : 12)
     const menuH = (menu.current?.offsetHeight ?? 330) + (item.reactions?.length ? 26 : 10)
     const room = vh - above - menuH - 12
-    // A message taller than the room left is shown smaller, as WhatsApp shrinks a long one.
-    const scale = r.height > room ? Math.max(0.35, room / r.height) : 1
-    const height = r.height * scale
+    // A message taller than the room left keeps its size and shows its top part, as WhatsApp does.
+    const clipped = r.height > room
+    const height = clipped ? Math.max(80, room) : r.height
     const top = Math.max(top0 + above, Math.min(r.top, vh - menuH - height - 16))
-    setPlace({ top, left: r.left, width: r.width, height, scale })
+    setPlace({ top, left: r.left, width: r.width, height, scale: 1, clipped })
   }, [el, more, extra, ios, mine, item.text, target.mode])
   // Once its place is known, the copy goes in and the original steps out of sight until the menu closes.
   useLayoutEffect(() => {
@@ -152,7 +155,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 </button>
               )}
             </div>
-            <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
+            <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
             <div
               className={cn('absolute overflow-hidden rounded-[16px] bg-[var(--chat-menu)] pb-[9px] pt-[5.4px] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
               style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'chat-grow 200ms ease-out both', ...edge }}
@@ -243,7 +246,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
               </button>
             )}
           </div>
-          <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
+          <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
             className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-[16px] bg-[var(--chat-surface)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
