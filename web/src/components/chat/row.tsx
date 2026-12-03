@@ -8,7 +8,7 @@ import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { BellOff, Bell, Camera, Check, FileText, LogOut, MapPin, Mic, Pin, Video, VolumeX } from 'lucide-react'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
 import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
@@ -77,7 +77,7 @@ const W = 74
 let closeOpen: (() => void) | undefined
 
 export function ChatListRow({ c, active, onAction, onHold, selected, selecting }: { c: ChatRow; active?: boolean; onAction: (a: RowAction) => void; onHold: () => void; selected?: boolean; selecting?: boolean }) {
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   const face = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<0 | 1 | -1>(0)
   const tx = useRef(0)

@@ -31,7 +31,7 @@ import { useMe } from '@/components/shell'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
 import { PushAsk } from '@/components/chat/push-card'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
 import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
@@ -86,7 +86,7 @@ export function Conversation({ thread }: { thread: string }) {
   // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
   const admin = !!useMe().data?.admin
   useEffect(() => (admin ? traceKeyboard() : undefined), [admin])
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
   // on it, without the room kept for the home indicator.
   const scroller = useRef<HTMLDivElement>(null)
@@ -471,7 +471,8 @@ export function Conversation({ thread }: { thread: string }) {
         const el = row.querySelector<HTMLElement>('[data-bubble]')
         if (!i || !el) return
         tickAtLift(at.x, at.y, 15)
-        setAction({ item: i, el })
+        // On a computer a right-click opens the actions as a card at the pointer; on a phone the message lifts.
+        setAction(habits() === 'web' ? { item: i, el, mode: 'actions', anchor: new DOMRect(at.x, at.y, 0, 0) } : { item: i, el })
       }, 420),
     [],
   )
@@ -644,6 +645,7 @@ export function Conversation({ thread }: { thread: string }) {
                     onOpenMedia={openMedia}
                     onJump={jump}
                     onReact={(i, e) => void chat.react(i.id, e)}
+                    onMenu={(el, anchor, mode) => setAction({ item, el, anchor, mode })}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
                     progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
                     onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}

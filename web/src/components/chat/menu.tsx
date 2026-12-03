@@ -1,9 +1,11 @@
-// Press and hold on a message, as WhatsApp answers it on a phone: everything else dims and blurs, the message
-// itself lifts and stays sharp, a pill of reactions pops in above it and a menu opens below (Reply, Forward,
-// Copy, Star, Save, Share, Info, Delete). A tap anywhere else puts it all back.
+// A message's reactions and actions. On a phone, as WhatsApp answers a press and hold: everything else dims, the
+// message lifts, a row of reactions pops in above it and a list of actions opens below (each phone's items in its
+// own order). On a computer, as WhatsApp Web's hover arrow and emoji button: a card beside the button that flips
+// upward near the bottom of the screen and closes on Esc or a click outside (Campfire's popup_controller.js).
+// Drawn in Impulse's look either way (issue #242).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CircleEllipsis, Copy, Download, Forward, Info, Plus, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 import type { ChatItem } from '@/lib/chat'
 import { hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -23,6 +25,12 @@ export interface MenuTarget {
   item: ChatItem
   /** The message's bubble on screen: it is shown lifted, in the same place where there is room. */
   el: HTMLElement
+  /**
+   * On a computer the message does not lift: its arrow (or a right-click) opens the actions as a card, and its
+   * emoji button opens the reactions, each beside `anchor` (WhatsApp Web's hover controls, issue #242).
+   */
+  mode?: 'actions' | 'react'
+  anchor?: DOMRect
 }
 
 export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar, onDelete, onInfo, onClose }: { target: MenuTarget; mine: boolean; onReact: (emoji: string) => void; onReply: () => void; onForward: () => void; onStar: (on: boolean) => void; onDelete: () => void; onInfo: () => void; onClose: () => void }) {
@@ -33,13 +41,14 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   const opened = useRef(performance.now())
   const [more, setMore] = useState(false)
   const [extra, setExtra] = useState(false)
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   const [place, setPlace] = useState<{ top: number; left: number; width: number; height: number; scale: number }>()
   const current = item.reactions?.find((r) => r.from === 'me')?.emoji
   const file = item.files?.[0] ?? item.audio
 
   // The lifted copy of the message: where it was, moved only as far as the reactions and the menu need.
   useLayoutEffect(() => {
+    if (target.mode) return
     const r = el.getBoundingClientRect()
     const vh = window.visualViewport?.height ?? window.innerHeight
     if (ios) {
@@ -65,7 +74,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     const height = r.height * scale
     const top = Math.max(top0 + above, Math.min(r.top, vh - menuH - height - 16))
     setPlace({ top, left: r.left, width: r.width, height, scale })
-  }, [el, more, extra, ios, mine, item.text])
+  }, [el, more, extra, ios, mine, item.text, target.mode])
   // Once its place is known, the copy goes in and the original steps out of sight until the menu closes.
   useLayoutEffect(() => {
     if (!place || !holder.current) return
@@ -106,9 +115,10 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   }
   const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]'
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
+  if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onClose={onClose} />
   if (ios) {
     const edge = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
-    const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[17px] text-[var(--chat-ink)] active:bg-black/5'
+    const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[16px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
     const icon = 'flex w-6 shrink-0 justify-center [&>svg]:size-[22px]'
     return (
       <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
@@ -117,7 +127,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
         {place ? (
           <>
             <div
-              className={cn('absolute max-w-[calc(100vw-16px)] overflow-hidden rounded-full bg-[var(--chat-menu-bar)] backdrop-blur-[24px] backdrop-saturate-150', more ? 'flex flex-wrap rounded-[28px] p-1.5' : 'h-[54.67px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+              className={cn('absolute max-w-[calc(100vw-16px)] overflow-hidden rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap rounded-[28px] p-1.5' : 'h-[54.67px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
               style={{ width: IOS.bar, bottom: `calc(100% - ${place.top - IOS.barGap}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -128,7 +138,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                     ref={hapticTap}
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
-                    className={cn('flex h-[42.8px] w-[42.8px] shrink-0 items-center justify-center rounded-full text-[30px] leading-none transition-transform active:scale-125', current === e ? 'bg-black/10' : '')}
+                    className={cn('flex h-[42.8px] w-[42.8px] shrink-0 items-center justify-center rounded-full text-[30px] leading-none transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
                     style={{ animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
@@ -144,7 +154,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
             </div>
             <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
             <div
-              className={cn('absolute overflow-hidden rounded-[19px] bg-[var(--chat-menu)] pb-[9px] pt-[5.4px] backdrop-blur-[24px] backdrop-saturate-150', mine ? 'origin-top-right' : 'origin-top-left')}
+              className={cn('absolute overflow-hidden rounded-[16px] bg-[var(--chat-menu)] pb-[9px] pt-[5.4px] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
               style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'chat-grow 200ms ease-out both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -203,11 +213,11 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
       {/* Each part comes in with an animation of its own that starts the moment it exists: nothing waits on a callback. */}
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-md" style={{ animation: 'chat-fade 180ms ease-out both' }} />
+      <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
       {place ? (
         <>
           <div
-            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-[var(--chat-surface)] px-2 py-1.5 shadow-xl', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded-[28px] bg-[var(--chat-surface)] px-2 py-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
             style={{ bottom: `calc(100% - ${place.top - 8}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -233,7 +243,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <div ref={holder} className="absolute" style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-2xl bg-[var(--chat-surface)] shadow-xl', mine ? 'origin-top-right' : 'origin-top-left')}
+            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-[16px] bg-[var(--chat-surface)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
             style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'chat-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -266,7 +276,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 Info <Info className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
-            <button type="button" className={cn(row, 'text-[#ea0038]')} onClick={onDelete}>
+            <button type="button" className={cn(row, 'text-[var(--chat-menu-red)]')} onClick={onDelete}>
               Delete <Trash2 className="size-5" aria-hidden />
             </button>
           </div>
@@ -281,6 +291,84 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           {mine ? <div className="h-[49px]" /> : null}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The card a computer opens beside a message's arrow or emoji button (or at a right-click). Its place: under the
+ * button, flipped above it when it would run off the bottom (Campfire's popup_controller.js keeps 90px clear),
+ * held inside the window at the sides. Esc and a click outside close it; nothing else on the page dims.
+ */
+function DeskCard(p: {
+  target: MenuTarget
+  mine: boolean
+  more: boolean
+  setMore: (v: boolean) => void
+  current?: string
+  file?: { url: string; name?: string }
+  share: () => Promise<void>
+  onReact: (emoji: string) => void
+  onReply: () => void
+  onForward: () => void
+  onStar: (on: boolean) => void
+  onDelete: () => void
+  onInfo: () => void
+  onClose: () => void
+}) {
+  const { target, mine } = p
+  const card = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ top: number; left: number }>()
+  const a = target.anchor ?? target.el.getBoundingClientRect()
+  useLayoutEffect(() => {
+    const c = card.current
+    if (!c) return
+    const w = c.offsetWidth
+    const h = c.offsetHeight
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const below = a.bottom + 6
+    const top = below + h > vh - 12 ? Math.max(8, a.top - 6 - h) : below
+    // Mine open towards the left of the button, theirs towards the right, as each sits on its side.
+    const left = Math.min(vw - w - 8, Math.max(8, mine ? a.right - w : a.left))
+    setAt({ top, left })
+  }, [a, mine, p.more])
+  const row = 'flex w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[14.5px] hover:bg-[var(--chat-press)]'
+  const icon = 'size-[18px] shrink-0 text-[var(--chat-ink-soft)]'
+  return (
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={target.mode === 'react' ? 'React' : 'Message actions'} onMouseDown={p.onClose} onContextMenu={(e) => (e.preventDefault(), p.onClose())}>
+      <div
+        ref={card}
+        className="absolute rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]"
+        style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 160ms ease-out both' : undefined }}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {target.mode === 'react' ? (
+          <div className={cn('flex flex-wrap items-center gap-0.5', p.more ? 'w-[17.5rem]' : '')}>
+            {(p.more ? [...QUICK, ...MORE] : QUICK).map((e) => (
+              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-[22px] transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
+                {e}
+              </button>
+            ))}
+            {p.more ? null : (
+              <button type="button" onClick={() => p.setMore(true)} className="flex size-8 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press-strong)]" aria-label="More reactions">
+                <Plus className="size-4" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="w-52">
+            <button type="button" className={row} onClick={p.onReply}><Reply className={icon} aria-hidden /> Reply</button>
+            <button type="button" className={row} onClick={p.onForward}><Forward className={icon} aria-hidden /> Forward</button>
+            {target.item.text ? <button type="button" className={row} onClick={() => void navigator.clipboard?.writeText(target.item.text).finally(p.onClose)}><Copy className={icon} aria-hidden /> Copy</button> : null}
+            <button type="button" className={row} onClick={() => p.onStar(!target.item.starred)}>{target.item.starred ? <StarOff className={icon} aria-hidden /> : <Star className={icon} aria-hidden />} {target.item.starred ? 'Unstar' : 'Star'}</button>
+            {p.file ? <a className={row} href={p.file.url} download={p.file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={p.onClose}><Download className={icon} aria-hidden /> Download</a> : null}
+            {mine ? <button type="button" className={row} onClick={p.onInfo}><Info className={icon} aria-hidden /> Info</button> : null}
+            <div className="mx-2 my-1 h-px bg-[var(--chat-line)]" />
+            <button type="button" className={cn(row, 'text-[var(--chat-menu-red)]')} onClick={p.onDelete}><Trash2 className="size-[18px] shrink-0" aria-hidden /> Delete</button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

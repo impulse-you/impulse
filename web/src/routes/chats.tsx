@@ -25,7 +25,7 @@ import { MiniPlayer } from '@/components/chat/mini-player'
 import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 
 export type { ChatRow }
 
@@ -39,7 +39,7 @@ const PATCH: Record<Exclude<RowAction, 'leave' | 'more'>, Record<string, boolean
 export function ChatList({ active, page }: { active?: string; page?: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000, initialData: () => readListCache<{ chats: ChatRow[] }>(), initialDataUpdatedAt: 0 })
   useEffect(() => {
     if (list.data) writeListCache(list.data)

@@ -4,13 +4,13 @@
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useState, type ReactNode } from 'react'
-import { Clock, Download, Forward, Link as LinkIcon, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, Star } from 'lucide-react'
+import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 import { isWarm } from '@/lib/warm'
 
 /**
@@ -305,6 +305,8 @@ export interface BubbleProps {
   onJump: (id: string) => void
   /** Reacting from the block itself: an empty emoji takes yours back. */
   onReact?: (item: ChatItem, emoji: string) => void
+  /** On a computer: the hover arrow opens the actions, the emoji button the reactions, beside the button. */
+  onMenu?: (el: HTMLElement, anchor: DOMRect, mode: 'actions' | 'react') => void
   onRetry?: () => void
   onOpenCall?: (item: ChatItem) => void
   onOpenEmail?: (item: ChatItem) => void
@@ -342,7 +344,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
 /** One message. Memoised: the list redraws every few seconds while the chat is open. */
 export const Bubble = memo(function Bubble(p: BubbleProps) {
   const { item, first, label, status } = p
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   const slotOf = p.slot ?? senderSlot
   const [open, setOpen] = useState(false)
   if (item.kind === 'call') return <CallRow item={item} onOpen={p.onOpenCall} />
@@ -475,9 +477,31 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     </span>
   ) : null
 
+  // On a computer, as WhatsApp Web: hovering a message shows an arrow in its corner (the actions; top left on mine,
+  // where it does not cover the time and ticks) and an emoji
+  // button beside it (the reactions). They fade in after a moment (Campfire's delay), so passing over the
+  // conversation does not flicker.
+  const desk = habits() === 'web' && !!p.onMenu && !item.id.startsWith('p:')
+  const openMenu = (mode: 'actions' | 'react') => (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    const el = e.currentTarget.closest('.chat-msg')?.querySelector<HTMLElement>('[data-bubble]')
+    if (el) p.onMenu!(el, e.currentTarget.getBoundingClientRect(), mode)
+  }
+  const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
+  const arrow = desk ? (
+    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute top-1 z-[1] flex size-6 items-center justify-center rounded-full', mine ? 'left-1' : 'right-1', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
+      <ChevronDown className="size-4" aria-hidden />
+    </button>
+  ) : null
+  const react = desk ? (
+    <button type="button" onClick={openMenu('react')} className={cn(reveal, 'chat-hover-ring flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]')} aria-label="React">
+      <SmilePlus className="size-4" aria-hidden />
+    </button>
+  ) : null
+
   return (
     <Starred.Provider value={!!item.starred}>
-    <div className={cn('flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', first ? 'mt-3' : 'mt-1')}>
+    <div className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', first ? 'mt-3' : 'mt-1')}>
       {picture}
       <div data-bubble className={cn('relative min-w-0', mine ? 'max-w-[min(80ch,85%)] sm:max-w-[min(80ch,70%)]' : 'max-w-[min(80ch,85%)] sm:max-w-[min(80ch,70%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
@@ -495,6 +519,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               p.highlighted ? 'chat-found' : '',
             )}
           >
+            {arrow}
             {body}
             {pills}
           </div>
@@ -505,6 +530,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           </button>
         ) : null}
       </div>
+      {react}
       {/* The shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}
       {p.onShare && (media.length || item.preview) && status !== 'sending' && status !== 'failed' ? (
         <button type="button" onClick={(e) => (e.stopPropagation(), p.onShare!(item))} className="chat-hover-ring flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]" aria-label="Share">
