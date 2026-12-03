@@ -51,3 +51,34 @@ export function tick(ms = 12): void {
 export function tickAtLift(_x: number, _y: number, ms = 12): void {
   tick(ms)
 }
+
+/*
+ * A held finger on an iPhone: its own long press selects text under the finger, with a buzz (the owner's test
+ * page, box 6d, 2026-12-03). So from the first touch, see-through text lies under the finger; if the finger rests
+ * long enough the phone selects it and buzzes, and the selection is cleared at once. Moving or lifting takes it
+ * away, so taps and scrolls are untouched. The phone shows its magnifier while the finger stays down; the owner
+ * accepted that for holding a message, and asked for no buzz on holding the mic, where this is not used.
+ */
+let bait: HTMLSpanElement | undefined
+export function holdBuzzArm(x: number, y: number): void {
+  if (!isIos() || typeof document === 'undefined') return
+  holdBuzzDisarm()
+  bait = document.createElement('span')
+  bait.textContent = 'mmmm'
+  bait.setAttribute('aria-hidden', 'true')
+  Object.assign(bait.style, { position: 'fixed', left: `${x - 40}px`, top: `${y - 30}px`, width: '80px', height: '60px', fontSize: '40px', lineHeight: '60px', color: 'transparent', zIndex: '2147483647', overflow: 'hidden', whiteSpace: 'nowrap' })
+  bait.style.setProperty('-webkit-user-select', 'text')
+  bait.style.setProperty('user-select', 'text')
+  document.body.append(bait)
+}
+export function holdBuzzDisarm(): void {
+  bait?.remove()
+  bait = undefined
+}
+if (typeof document !== 'undefined')
+  document.addEventListener('selectionchange', () => {
+    const s = document.getSelection()
+    if (!bait || !s?.rangeCount || !s.anchorNode || !bait.contains(s.anchorNode)) return
+    s.removeAllRanges()
+    holdBuzzDisarm()
+  })

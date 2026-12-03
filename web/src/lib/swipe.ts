@@ -5,7 +5,7 @@
 //
 // One set of listeners on the conversation serves every message in it: a row opts in with `data-swipe="<id>"`.
 import { useEffect, useRef, type RefObject } from 'react'
-import { tick } from './haptics.ts'
+import { holdBuzzArm, holdBuzzDisarm, tick } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
@@ -42,6 +42,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       row = hit
       x0 = e.touches[0]!.clientX
       y0 = e.touches[0]!.clientY
+      // An iPhone buzzes for a held message through its own text selection (lib/haptics.ts).
+      holdBuzzArm(x0, y0)
       locked = false
       armed = false
       moved = 0
@@ -51,6 +53,7 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       const t = e.touches[0]!
       const dx = t.clientX - x0
       const dy = t.clientY - y0
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) holdBuzzDisarm()
       if (!locked) {
         // Up-and-down first: it is a scroll. Leave it alone.
         if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return void (row = undefined)
@@ -88,6 +91,7 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       armed = now
     }
     const end = (cancel = false) => {
+      holdBuzzDisarm()
       const r = row
       const i = icon
       const fire = !cancel && locked && armed

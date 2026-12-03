@@ -122,6 +122,8 @@ console.log('debug later:', await p.evaluate(() => { const f = [...document.quer
 console.log('scrolled up 120, then the keyboard closes: distance from the bottom', before.fromBottom, '->', after.fromBottom, '| frame back to full:', after.frameTop === 0 && after.frameHeight === after.inner, JSON.stringify(after))
 const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
 console.log('nothing scrolls sideways:', !(w[0] > w[1]))
+// The see-through text an iPhone's held finger selects (lib/haptics.ts holdBuzzArm) never outlives the touch.
+console.log('no hold text left behind:', await p.evaluate(() => ![...document.body.children].some((e) => e.tagName === 'SPAN' && e.textContent === 'mmmm')))
 await p.goto(base + '/chats', { waitUntil: 'networkidle' })
 await p.screenshot({ path: `${out}/wk-list.png` })
 await b.close()
