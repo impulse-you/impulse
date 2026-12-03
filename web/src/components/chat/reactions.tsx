@@ -16,8 +16,9 @@ export function ReactionsSheet(p: { item: ChatItem; names: (from: string) => str
   const chip = 'flex h-10 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-full px-4 text-[17px] ring-1'
   return (
     <Sheet label={`${all.length} ${all.length === 1 ? 'Reaction' : 'Reactions'}`} onClose={p.onClose} className="min-h-[45dvh]">
-      <h2 className="px-5 pb-3 pt-1 text-[20px] font-semibold">{all.length} {all.length === 1 ? 'Reaction' : 'Reactions'}</h2>
-      <div className="flex gap-2.5 overflow-x-auto px-5 pb-3" role="toolbar" aria-label="Reactions">
+      <h2 className="px-5 pb-2 pt-1 text-[20px] font-semibold">{all.length} {all.length === 1 ? 'Reaction' : 'Reactions'}</h2>
+      {/* Room above and below the chips: a row that scrolls clips what lies outside it, and their outline does. */}
+      <div className="flex gap-2.5 overflow-x-auto px-5 pb-3 pt-1.5" role="toolbar" aria-label="Reactions">
         <button type="button" onClick={p.onAdd} className={cn(chip, 'ring-[var(--chat-line)] text-[var(--chat-ink-soft)]')} aria-label="Add a reaction">
           <SmilePlus className="size-6" strokeWidth={1.75} />
         </button>
