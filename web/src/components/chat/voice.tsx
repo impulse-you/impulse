@@ -55,24 +55,17 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
   const peak = Math.max(0.01, ...shape)
   if (current && p.failed) return <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">This voice note can't be played on this device.</div>
   return (
-    // WhatsApp's voice note (the owner's screenshots, 2026-12-04): the sender's picture with its mic at the left (the
-    // speed in its place while it plays), a large play button, the shape; under the shape, the length at the left and
-    // the time at the right. The picture is in the note, so none beside it (bubble.tsx): not shown twice.
+    // WhatsApp's voice note (the owner's screenshots, 2026-12-04): the sender's picture with its mic at the left, a
+    // large play button, the shape; under the shape, the length (and the speed while it plays) at the left and the
+    // time at the right. The picture is in the note, so none beside it (bubble.tsx): not shown twice.
     <div className="py-0.5" onClick={(e) => e.stopPropagation()}>
     <div className="flex items-center gap-2.5">
       {/* WhatsApp's left (the owner's screenshot, 2026-12-04): the sender's picture with a mic on its corner, blue
-          once the note has been listened to; while it is the note playing, the speed in its place. */}
+          once the note has been listened to. It stays while the note plays (the owner did not want it gone): the
+          speed is under the shape, beside the length. */}
       <span className="relative flex size-11 shrink-0 items-center justify-center">
-        {current && (on || p.rate !== 1) ? (
-          <button type="button" onClick={nextRate} className="flex h-7 min-w-11 items-center justify-center rounded-full bg-[var(--chat-press)] px-2 text-[13px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
-            {p.rate}x
-          </button>
-        ) : (
-          <>
-            <span className="block size-11 overflow-hidden rounded-full" aria-hidden>{face}</span>
-            <Mic className={cn('absolute -bottom-0.5 -right-1 size-[18px] drop-shadow-[0_0_1px_var(--chat-in)]', played || mine ? 'text-[var(--chat-tick-read)]' : 'text-[var(--chat-sender-2)]')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
-          </>
-        )}
+        <span className="block size-11 overflow-hidden rounded-full" aria-hidden>{face}</span>
+        <Mic className={cn('absolute -bottom-0.5 -right-1 size-[18px] drop-shadow-[0_0_1px_var(--chat-in)]', played || mine ? 'text-[var(--chat-tick-read)]' : 'text-[var(--chat-sender-2)]')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
       </span>
       <button type="button" onClick={() => toggle(note)} className="flex size-10 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-7 fill-current" /> : <Play className="size-7 fill-current" />}
@@ -120,6 +113,11 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
     </div>
     <div className="flex h-5 items-center pl-[6.75rem] pr-1 text-[11.5px] text-[var(--chat-meta)]">
       <span className="tabular-nums">{clock(on || at ? at : len)}</span>
+      {current && (on || p.rate !== 1) ? (
+        <button type="button" onClick={nextRate} className="ml-2 flex h-5 min-w-9 items-center justify-center rounded-full bg-[var(--chat-press)] px-1.5 text-[11.5px] font-semibold text-[var(--chat-ink)]" aria-label={`Playback speed ${p.rate} times`}>
+          {p.rate}x
+        </button>
+      ) : null}
       {meta ? <span className="ml-auto">{meta}</span> : null}
     </div>
     </div>
