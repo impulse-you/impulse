@@ -570,8 +570,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   } else {
     body = (
-      // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge.
-      <div className={cn(media.length ? 'w-[min(18rem,72vw)]' : item.preview ? 'w-[min(20rem,72vw)]' : 'max-w-full')}>
+      // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge. Never past
+      // the message: a message is at most 85% of its row, less with the forward button beside it, so a width taken
+      // from the screen ran its card past the edge (the owner's screenshot, 2026-12-04).
+      <div className={cn('max-w-full', media.length ? 'w-[18rem]' : item.preview ? 'w-[20rem]' : '')}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
         {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}

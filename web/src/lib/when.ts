@@ -30,6 +30,8 @@ export function findWhens(text: string, sent: Date): When[] {
     for (let m = LEAD.exec(phrase); m; m = LEAD.exec(phrase)) (at += m[0].length), (phrase = phrase.slice(m[0].length))
     phrase = phrase.replace(TRAIL, '')
     if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d+$/.test(phrase) || DURATION.test(phrase)) continue
+    // Part of a longer word ("today's prices"): not a date to keep, and half a word underlined looks broken.
+    if (/^['’]?\p{L}/u.test(text.slice(at + phrase.length))) continue
     const s = r.start
     const timed = s.isCertain('hour')
     const dated = s.isCertain('day') || s.isCertain('weekday')

@@ -15,6 +15,7 @@ test('marks the dates and times WhatsApp marks, only the phrase itself', () => {
 test('leaves out what is not a date to keep', () => {
   assert.deepEqual(words('Twilio balance is at 88% (43.85 of 50 USD spent of a 50 cushion), balance 6.15 USD.'), [])
   assert.deepEqual(words("I'm here now. Call me in 5 minutes. Room 204, 2 people, 3 nights."), [])
+  assert.deepEqual(words("Want me to find the models in stock with today's prices?"), [])
   assert.deepEqual(words('Your flight 6E512 is delayed by 45 minutes. New departure 9:25. Nothing else changes.'), ['9:25'])
 })
 
