@@ -96,7 +96,11 @@ const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').rep
 
 /** The card's words and picture from a page's tags (Open Graph, falling back to the title). */
 export function readTags(html: string, base: string): { title?: string; site?: string; image?: string; description?: string } {
-  const head = html.slice(0, 200_000)
+  // The page's head, wherever it ends: some put their tags far in (Google Meet's sit past 300 KB, after its
+  // scripts), so a fixed slice missed them and the link went without a card (issue #242). The fetch is already
+  // capped at 1 MB.
+  const end = html.search(/<\/head>/i)
+  const head = end > 0 ? html.slice(0, end) : html
   const meta = (name: string) => {
     for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
       const tag = m[0]
@@ -172,7 +176,8 @@ export async function makePreview(link: string, userId: string): Promise<Preview
  * message are made by one fetch. "none" is kept too: a page with no card is not fetched again within the day.
  */
 export async function cardFor(link: string, userId: string): Promise<Preview | undefined> {
-  const key = `cards/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
+  // v2: cards remembered as "none" before the head fix are not trusted (issue #242).
+  const key = `cards/v2/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
   const kept = await getObject(key).catch(() => undefined)
   if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < 86_400_000) {
     const v = JSON.parse(Buffer.from(kept.data).toString('utf8')) as Preview | 'none'
