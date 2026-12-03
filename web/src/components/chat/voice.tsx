@@ -125,9 +125,13 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
         >
           {/* WhatsApp's shape (the owner's screenshot, 2026-12-04): thin bars evenly spaced, each scaled to the note's
               own loudest moment with a floor, so a quiet note still shows its shape (it was a row of dots). */}
-          {shape.map((h, i) => (
-            <span key={i} className={cn('w-[3px] min-w-[2px] max-w-[3px] flex-1 rounded-full bg-current', i / shape.length < done ? '' : 'opacity-40')} style={{ height: `${Math.round((0.18 + 0.62 * Math.sqrt(h / peak)) * 100)}%` }} />
-          ))}
+          {/* WhatsApp's (the owner's screenshot, 2026-12-04): the quiet stretches a row of dots, bars only where there is
+              sound, so the shape of the speech stands out. */}
+          {shape.map((h, i) => {
+            // Under a fifth of the note's loudest moment is quiet: a dot.
+            const level = Math.sqrt(h / peak)
+            return <span key={i} className={cn('w-[3px] min-w-[2px] max-w-[3px] flex-1 rounded-full bg-current', i / shape.length < done ? '' : 'opacity-40')} style={{ height: h / peak < 0.2 ? '3px' : `${Math.round((0.2 + 0.7 * level) * 100)}%` }} />
+          })}
           <span className={cn('absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current')} style={{ left: `${done * 100}%` }} />
         </div>
       </div>
