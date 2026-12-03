@@ -68,21 +68,25 @@ await p.getByRole('button', { name: 'Cancel reply' }).click()
 await drag('Your flight 6E512', Array.from({ length: 12 }, (_, i) => [i * 2, 8 + i * 9]))
 await p.waitForTimeout(300)
 console.log('a vertical drag opens no reply:', await p.getByRole('button', { name: 'Cancel reply' }).count() === 0)
-// A quick flick past the arming point, lifted before the phone follows the switch: no buzz, so no reply either.
-{
+// A quick flick of 90 px, lifted before the phone follows the switch, replies (its buzz is the phone's own tap on
+// the switch at the lift); a quick flick of 20 px is too short and does nothing.
+for (const [step, want] of [[15, 1], [3.4, 0]]) {
   if (await p.getByRole('button', { name: 'Cancel reply' }).count()) await p.getByRole('button', { name: 'Cancel reply' }).click()
   await p.waitForTimeout(300)
-  await p.evaluate(async () => {
+  await p.evaluate(async (step) => {
     const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
     const el = row.querySelector('input[data-swipe-switch]') ?? row
     const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
     const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 8, target: el }] }); el.dispatchEvent(e) }
     ev('touchstart', x0)
-    for (let i = 1; i <= 6; i++) { ev('touchmove', x0 + i * 15); await new Promise((res) => setTimeout(res, 8)) }
-    ev('touchend', x0 + 90)
-  })
+    for (let i = 1; i <= 6; i++) { ev('touchmove', x0 + i * step); await new Promise((res) => setTimeout(res, 8)) }
+    ev('touchend', x0 + 6 * step)
+  }, step)
   await p.waitForTimeout(450)
-  console.log('a quick flick that would not buzz opens no reply:', (await p.getByRole('button', { name: 'Cancel reply' }).count()) === 0)
+  const open = await p.getByRole('button', { name: 'Cancel reply' }).count()
+  console.log(`a quick flick of ${Math.round(step * 6)} px ${want ? 'replies' : 'does nothing'}:`, open === want)
+  if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
+  await p.waitForTimeout(300)
 }
 // Past the arming point (the buzz), then drifting back before the lift: it buzzed, so it replies.
 {

@@ -42,6 +42,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     let menu = false
     let passedAt = -1e9
     let far = false
+    let lastDx = 0
+    let liftAt = -1e9
 
     const start = (e: TouchEvent) => {
       cancelAnimationFrame(glide)
@@ -58,6 +60,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       sw = target as HTMLInputElement
       delete sw.dataset.swipeOn
       far = false
+      lastDx = 0
       top0 = s.scrollTop
       axis = ''
       on = false
@@ -76,6 +79,7 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       const dx = t.clientX - x0
       const dy = t.clientY - y0
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
+      lastDx = dx
       if (!sw) return
       if (!axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
       // The swipe arms: it has gone far enough, and the phone is following the switch by now (from 200 ms after the
@@ -122,8 +126,17 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       sw = undefined
       const lifted = e.type === 'touchend'
       const tap = lifted && !moved && !menu
-      // On a switch every lift is ours: left to WebKit, the switch would count a tap of its own and buzz.
-      if (lifted && e.cancelable && (w || tap)) e.preventDefault()
+      // A short, quick swipe: far enough, but lifted before the phone followed the switch, so it has not buzzed.
+      // The owner wants it to reply all the same. Its lift is left to WebKit, which counts a tap on the switch at
+      // the lift of a touch it took, and a tap on a switch is what buzzes: the buzz, if the phone gives one for
+      // such a lift, comes as the reply opens.
+      const quick = !!w && lifted && !on && far && axis === 'x' && lastDx >= 8
+      if (quick) {
+        w!.dataset.swipeOn = '1'
+        liftAt = performance.now()
+      }
+      // Otherwise every lift on a switch is ours: left to WebKit, the switch would count a tap of its own and buzz.
+      if (lifted && e.cancelable && (w || tap) && !quick) e.preventDefault()
       if (tap && e.defaultPrevented) {
         // An icon is a drawn shape with no click of its own: its nearest ordinary element is clicked.
         let under: Element | null | undefined = document.elementsFromPoint(x0, y0).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))
@@ -186,7 +199,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
       }
       e.stopPropagation()
       e.preventDefault()
-      if (!e.isTrusted) return
+      // The tap WebKit counts at the lift of a short swipe (see `end`) is only for its buzz.
+      if (!e.isTrusted || performance.now() - liftAt < 500) return
       window.setTimeout(() => (w.removeAttribute('switch'), (w.checked = false), w.setAttribute('switch', '')), 0)
       const from = touched?.target
       let to: Element | null | undefined

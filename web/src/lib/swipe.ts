@@ -103,7 +103,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       holdBuzzDisarm()
       const r = row
       const i = icon
-      const fire = !cancel && locked && armed
+      // A short, quick swipe on an iPhone's switch is armed at its lift (lib/switch-scroll.ts, which runs first).
+      const fire = !cancel && locked && (armed || row?.querySelector<HTMLElement>('input[data-swipe-switch]')?.dataset.swipeOn === '1')
       row = undefined
       icon = undefined
       if (!r || !locked) return
