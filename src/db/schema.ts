@@ -274,6 +274,8 @@ export const groups = pgTable("groups", {
 	name: text(),
 	/** What the group agent keeps about this chat (plans, decisions, who's in). */
 	notes: text(),
+	/** The chat's picture, one emoji the group's Impulse picked for the plan (as Instinct gives its group a photo). */
+	picture: text(),
 	/** When someone last joined: personal agents' replies asked for before then wait for their owner's yes again (R11.6). */
 	lastJoinAt: timestamp("last_join_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -424,6 +426,8 @@ export const groupMembers = pgTable("group_members", {
 	externalId: text("external_id").notNull(),
 	userId: text("user_id"),
 	trusted: boolean().default(false).notNull(),
+	/** They said no to this group reaching their Impulse (asked once, or turned off in Connections): it is not asked again. */
+	declined: boolean().default(false).notNull(),
 	joinedAt: timestamp("joined_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.groupId, table.externalId], name: "group_members_pkey"}),

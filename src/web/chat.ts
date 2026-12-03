@@ -270,9 +270,8 @@ export const inviteLink = (code: string) => `${config.publicUrl.replace(/\/$/, '
 
 export async function createGroup(u: User, name: string): Promise<AppGroup> {
   const [g] = await orm().insert(t.groups).values({ channel: 'app', externalId: inviteCode(), name, notes: '(new group: introduce yourself briefly once someone writes)' }).returning()
-  // Made or joined in the app by the person themselves, so their Impulse may hear from the group from the start;
-  // it still asks them before sharing anything (R11). They can turn it off under Connections.
-  await orm().insert(t.groupMembers).values({ groupId: g!.id, externalId: u.id, userId: u.id, trusted: true })
+  // Their Impulse asks them once, the first time the group needs it, before it connects (as Instinct's does, R11.4).
+  await orm().insert(t.groupMembers).values({ groupId: g!.id, externalId: u.id, userId: u.id })
   await orm().insert(t.messages).values({ groupId: g!.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} created the group "${name}"`, meta: { from: u.id } })
   return g!
 }
@@ -281,7 +280,7 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
   if (!/^g_[A-Za-z0-9_-]{10,30}$/.test(code)) return undefined
   const [g] = await orm().select().from(t.groups).where(and(eq(t.groups.channel, 'app'), eq(t.groups.externalId, code)))
   if (!g) return undefined
-  const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id, trusted: true }).onConflictDoNothing().returning()
+  const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id }).onConflictDoNothing().returning()
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g.id))
@@ -332,7 +331,7 @@ route('GET', '/api/chat', async (req, res, ctx) => {
   // Asking is being here: the chat is open, so messages appear in it with no notification.
   await markSeen(u.id, new Date())
   const page = await history(u.id, { ...(at ? { before: at } : {}), ...(g ? { group: g.id } : {}) })
-  const info = g ? { title: g.name ?? 'Group', isGroup: true, members: await groupMembersOf(g.id), invite: inviteLink(g.externalId) } : undefined
+  const info = g ? { title: g.name ?? 'Group', ...(g.picture ? { picture: g.picture } : {}), isGroup: true, members: await groupMembersOf(g.id), invite: inviteLink(g.externalId) } : undefined
   const body = { ...page, ...(at ? {} : { busy: g ? await groupBusy(g.id) : await busy(u.id) }), ...(info ? { info } : {}) }
   const tag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`
   if (req.headers['if-none-match'] === tag) return void res.writeHead(304, { etag: tag, 'cache-control': 'no-store' }).end()
@@ -482,14 +481,14 @@ route('GET', '/api/chats', async (_req, res, ctx) => {
     const p = lineOf(i)
     return { text: p.text.slice(0, 120), kind: p.kind, at: i.at, from: i.from }
   }
-  const row = async (id: string, name: string, isGroup: boolean, scope: SQL, typing: boolean) => {
+  const row = async (id: string, name: string, isGroup: boolean, scope: SQL, typing: boolean, picture?: string | null) => {
     const s = states.get(id)
-    return { id, name, isGroup, last: await lastOf(scope, isGroup ? u.id : undefined), unread: await unreadIn(u.id, id, s), pinned: !!s?.pinnedAt, pinnedAt: s?.pinnedAt?.toISOString(), muted: !!s?.muted, archived: !!s?.archived, typing }
+    return { id, name, isGroup, ...(picture ? { picture } : {}), last: await lastOf(scope, isGroup ? u.id : undefined), unread: await unreadIn(u.id, id, s), pinned: !!s?.pinnedAt, pinnedAt: s?.pinnedAt?.toISOString(), muted: !!s?.muted, archived: !!s?.archived, typing }
   }
   const groups = await orm().select({ g: t.groups }).from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(and(eq(t.groupMembers.userId, u.id), eq(t.groups.channel, 'app')))
   const chats = [
     await row(IMPULSE, 'Impulse', false, and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!, await busy(u.id)),
-    ...(await Promise.all(groups.map(async ({ g }) => row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id))))),
+    ...(await Promise.all(groups.map(async ({ g }) => row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id), g.picture)))),
   ]
   chats.sort((a, b) => (a.id === IMPULSE ? -1 : b.id === IMPULSE ? 1 : (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '') || (b.last?.at ?? '').localeCompare(a.last?.at ?? '')))
   json(res, 200, { chats })

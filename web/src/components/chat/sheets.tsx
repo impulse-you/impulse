@@ -1,7 +1,7 @@
 // The smaller pieces around the conversation: what a press and hold on a message offers (a row of reactions,
 // Reply, Copy, Save, Share, Info), the sheet that shows picked files before they are sent with a caption, a
 // call's details with what was said, and "Media, links and docs".
-import { ImpulseAvatar } from '@/components/chat/wa-icons'
+import { GroupPicture, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -205,7 +205,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
  * "Contact info" (or "Group info"), as WhatsApp opens on a tap of the name: the picture, call and search; media,
  * starred messages and mute; in a group the people in it, the invite link and Exit group; and the rest of the app.
  */
-export function AboutPanel(p: { thread: string; title: string; subtitle: string; isGroup: boolean; invite?: string; members?: Array<{ id: string; name: string }>; onClose: () => void; onCall?: () => void; onSearch: () => void; onMedia: () => void; onStarred: () => void; onLeft: () => void }) {
+export function AboutPanel(p: { thread: string; title: string; picture?: string; subtitle: string; isGroup: boolean; invite?: string; members?: Array<{ id: string; name: string }>; onClose: () => void; onCall?: () => void; onSearch: () => void; onMedia: () => void; onStarred: () => void; onLeft: () => void }) {
   const qc = useQueryClient()
   const chats = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ id: string; muted: boolean }> }>('/chats') })
   const stored = !!chats.data?.chats.find((c) => c.id === p.thread)?.muted
@@ -228,7 +228,7 @@ export function AboutPanel(p: { thread: string; title: string; subtitle: string;
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
       <div className="flex flex-col items-center bg-[var(--wa-surface)] px-4 pb-5 pt-6">
         <span className="size-24 overflow-hidden rounded-full bg-ink">
-          {p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
+          {p.isGroup && p.picture ? <GroupPicture emoji={p.picture} className="text-5xl" /> : p.isGroup ? <span className="flex size-full items-center justify-center text-4xl font-medium text-paper">{p.title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
         </span>
         <div className="mt-3 text-[22px] font-semibold">{p.title}</div>
         <div className="text-center text-[14px] text-[var(--wa-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>

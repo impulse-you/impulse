@@ -34,7 +34,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { look } from '@/lib/look'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar } from '@/components/chat/wa-icons'
+import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupPicture } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -505,7 +505,7 @@ export function Conversation({ thread }: { thread: string }) {
           </button>
           <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
             <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
-              {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
+              {isGroup && chat.info?.picture ? <GroupPicture emoji={chat.info.picture} className="text-[22px]" /> : isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
@@ -544,7 +544,7 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
-                {isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
+                {isGroup && chat.info?.picture ? <GroupPicture emoji={chat.info.picture} className="text-[22px]" /> : isGroup ? <span className="flex size-full items-center justify-center text-lg font-medium text-paper">{title.slice(0, 1).toUpperCase()}</span> : <ImpulseAvatar className="size-full" />}
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
@@ -745,6 +745,7 @@ export function Conversation({ thread }: { thread: string }) {
           onStarred={() => setPanel({ kind: 'starred' })}
           onLeft={() => void navigate({ to: '/chats', replace: true })}
           title={title}
+          picture={chat.info?.picture}
           isGroup={isGroup}
           subtitle={isGroup ? (chat.info?.members?.map((m) => m.name).join(', ') ?? '') : 'Your assistant'}
           invite={chat.info?.invite}
