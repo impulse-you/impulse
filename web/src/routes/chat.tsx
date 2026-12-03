@@ -643,6 +643,7 @@ export function Conversation({ thread }: { thread: string }) {
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}
                     onJump={jump}
+                    onReact={(i, e) => void chat.react(i.id, e)}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
                     progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
                     onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
