@@ -43,6 +43,8 @@ function capitalStep(): HTMLInputElement {
 
 export function Composer(p: {
   reply?: ReplyTo
+  /** The colour of the person being replied to, as their quotes show it. */
+  replyColour?: string
   names: (from: string) => string
   onCancelReply: () => void
   /** `card` is the link card shown above the field: kept, or taken off with ✕ (`off`). */
@@ -311,14 +313,16 @@ export function Composer(p: {
       ) : null}
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
-        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-[var(--chat-line)] bg-[var(--chat-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          <span className="w-[3px] shrink-0 self-stretch rounded-full bg-[var(--chat-ink)] opacity-40" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-semibold leading-tight text-[var(--chat-ink)]">{p.names(p.reply.from)}</span>
-            <span className="block truncate text-[13.5px] leading-snug text-[var(--chat-meta)]">{p.reply.text}</span>
+        // WhatsApp's (the owner's screenshots, 2026-12-04): the bar's own background, full width, a bar at the very
+        // edge in the person's colour, their name in it, one line of the message, and a ringed cross.
+        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-3 overflow-hidden bg-[var(--chat-bar)] py-2 pr-3" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />
+          <span className="min-w-0 flex-1 pl-0.5">
+            <span className="block truncate text-[16px] font-semibold leading-snug" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.names(p.reply.from)}</span>
+            <span className="block truncate text-[16px] leading-snug text-[var(--chat-ink)]">{p.reply.text}</span>
           </span>
-          <button type="button" onClick={p.onCancelReply} className="relative flex size-[22px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-3 border-[1.5px] border-[var(--chat-ink-soft)] text-[var(--chat-ink-soft)]" aria-label="Cancel reply">
-            <X className="size-3" strokeWidth={3} />
+          <button type="button" onClick={p.onCancelReply} className="relative flex size-[28px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-3 border-[1.5px] border-[var(--chat-ink)] text-[var(--chat-ink)]" aria-label="Cancel reply">
+            <X className="size-4" strokeWidth={2.25} />
           </button>
         </div>
       ) : null}
@@ -327,7 +331,7 @@ export function Composer(p: {
         const where = habits()
         const pill = 'flex min-h-9 min-w-0 flex-1 items-end rounded-[20px] bg-[var(--chat-field)] ring-1 ring-[var(--chat-field-line)] transition-shadow focus-within:shadow-[0_0_0_3px_var(--chat-ring)]'
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
-        const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink-soft)] after:absolute after:-inset-1 after:content-[''] hover:text-[var(--chat-ink)]"
+        const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
         const emojiButton = (
           <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}

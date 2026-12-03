@@ -833,6 +833,7 @@ export function Conversation({ thread }: { thread: string }) {
       ) : (
         <Composer
         reply={reply}
+        replyColour={reply ? (reply.from === 'me' ? 'var(--chat-tick-read)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
         names={names}
         draftKey={`impulse:draft:${thread}`}
         onCancelReply={() => setReply(undefined)}

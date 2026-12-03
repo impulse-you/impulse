@@ -197,13 +197,14 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-list: var(--color-paper);
   --chat-sheet: var(--color-paper);
   --chat-head: var(--color-paper);
-  --chat-bar: var(--color-paper);
+  /* The message bar, its field and the round send button: WhatsApp's, sampled from the owner's iPhone. */
+  --chat-bar: #f3f0eb;
   --chat-head-ink: var(--color-ink);
   --chat-surface: var(--color-surface);
   --chat-panel: var(--color-surface);
   --chat-search: var(--color-mist);
-  --chat-field: var(--color-surface);
-  --chat-field-line: var(--color-line);
+  --chat-field: #ffffff;
+  --chat-field-line: #dedad3;
   --chat-line: var(--color-line);
   --chat-chip: var(--color-mist);
   --chat-chip-on: var(--color-ink);
@@ -243,8 +244,8 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-tick-read: #3579f3;
   --chat-blue: #53bdeb;
   /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
-  --chat-mic: var(--color-ink);
-  --chat-mic-ink: var(--color-paper);
+  --chat-mic: #50a768;
+  --chat-mic-ink: #ffffff;
   /* Presses, floating things and menus. */
   --chat-press: color-mix(in srgb, var(--color-ink) 6%, transparent);
   --chat-press-strong: color-mix(in srgb, var(--color-ink) 12%, transparent);
@@ -313,6 +314,11 @@ html[data-theme='dark'] .chat {
   --chat-meta-out: #a1b8af;
   --chat-tick: #a1b8af;
   --chat-tick-read: #53bdeb;
+  --chat-bar: #101010;
+  --chat-field: #282828;
+  --chat-field-line: transparent;
+  --chat-mic: #21c063;
+  --chat-mic-ink: #0a0a0a;
   --chat-card-panel-out: #103d2c;
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #e3a882;
