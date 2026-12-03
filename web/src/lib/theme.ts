@@ -20,26 +20,7 @@ export function themeChoice(): ThemeChoice {
 
 /** Light or dark, as the choice and the phone's setting make it now. */
 export function resolvedTheme(choice: ThemeChoice = themeChoice()): 'light' | 'dark' {
-  return choice === 'system' ? (media().matches || browserDarkens() ? 'dark' : 'light') : choice
-}
-
-/**
- * Whether the browser repaints pages dark itself. Samsung Internet in its dark mode does, and tells the page the phone
- * is light (the owner's phone, Samsung Internet 31, 2026-12-04), so System alone would stay light and be repainted.
- * A Chromium browser that repaints gives the page's own background colour (Canvas) as dark even for an element marked
- * light; otherwise it is white. index.html makes the same check before the first paint.
- */
-export function browserDarkens(): boolean {
-  try {
-    const probe = document.createElement('div')
-    probe.style.cssText = 'position:absolute;width:0;height:0;color-scheme:light;background-color:Canvas'
-    document.documentElement.append(probe)
-    const m = /\d+/.exec(getComputedStyle(probe).backgroundColor)
-    probe.remove()
-    return !!m && Number(m[0]) < 128
-  } catch {
-    return false
-  }
+  return choice === 'system' ? (media().matches ? 'dark' : 'light') : choice
 }
 
 function apply(): void {
@@ -49,8 +30,9 @@ function apply(): void {
   // The page's own colour for the bar; a Chat page sets its own top colour while it is open (lib/frame.ts).
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta && !root.style.backgroundColor) meta.content = PAPER[t]
-  // The tag a browser's own dark mode reads (Samsung Internet's does, not the stylesheet): exactly what is drawn, so
-  // it never repaints the light theme dark (the owner's Android phone, 2026-12-04).
+  // The standard tag says exactly what is drawn, so a browser that honours it (Chrome's own dark mode does) never
+  // repaints the light theme. Samsung Internet's forced dark mode, on by default, honours nothing a page says and tells
+  // it the phone is light; only the person turning it off gives Impulse the phone's real setting (Samsung, 2026-03).
   const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
   const want = t === 'dark' ? 'dark' : 'only light'
   if (scheme && scheme.content !== want) scheme.content = want
