@@ -34,6 +34,27 @@ function bars(seed: string, n = 36): number[] {
  * A note recorded elsewhere (on WhatsApp, or Impulse's own spoken reply) has its real shape worked out on the
  * phone the first time it comes into view (lib/real-shape.ts); a made-up one is shown until then.
  */
+/**
+ * The mic on a voice note's picture: solid, in the note's own grey, ringed in the bubble's colour so it stands off
+ * the picture (the owner did not want an outline, nor blue or green, 2026-12-04). A note from someone else not yet
+ * listened to has it at full ink, as WhatsApp marks one apart until it is played.
+ */
+function NoteMic({ heard, mine }: { heard: boolean; mine: boolean }) {
+  const ring = mine ? 'var(--chat-out)' : 'var(--chat-in)'
+  return (
+    <svg viewBox="0 0 24 24" className={cn('absolute -bottom-0.5 -right-1 size-[19px]', heard ? 'text-[var(--chat-meta)]' : 'text-[var(--chat-ink)]')} role="img" aria-label={heard ? 'Listened' : 'Not listened yet'}>
+      <g stroke={ring} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill={ring}>
+        <rect x="8" y="2" width="8" height="13" rx="4" />
+        <path d="M5 11a7 7 0 0 0 14 0" fill="none" />
+        <path d="M12 18v3.5" />
+      </g>
+      <rect x="8" y="2" width="8" height="13" rx="4" fill="currentColor" />
+      <path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M12 18v3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, meta, face }: { src: string; mine: boolean; waveform?: number[]; seconds?: number; id?: string; thread?: string; from?: string; /** The message's time and ticks, at the right of the line under the shape, as WhatsApp sets them. */ meta?: ReactNode; /** The sender's picture, at the left, as WhatsApp shows it. */ face?: ReactNode }) {
   const p = useVoicePlayer()
   const note: Note = { id: id ?? src, thread: thread ?? '', src, from: from ?? '', ...(seconds ? { seconds } : {}) }
@@ -65,7 +86,7 @@ export function VoicePlayer({ src, mine, waveform, seconds, id, thread, from, me
           speed is under the shape, beside the length. */}
       <span className="relative flex size-11 shrink-0 items-center justify-center">
         <span className="block size-11 overflow-hidden rounded-full" aria-hidden>{face}</span>
-        <Mic className={cn('absolute -bottom-0.5 -right-1 size-[18px] drop-shadow-[0_0_1px_var(--chat-in)]', played || mine ? 'text-[var(--chat-tick-read)]' : 'text-[var(--chat-sender-2)]')} strokeWidth={2.5} aria-label={played || mine ? 'Listened' : 'Not listened yet'} role="img" />
+        <NoteMic heard={played || !!mine} mine={!!mine} />
       </span>
       <button type="button" onClick={() => toggle(note)} className="flex size-10 shrink-0 items-center justify-center text-[var(--chat-meta)]" aria-label={on ? 'Pause voice note' : 'Play voice note'}>
         {on ? <Pause className="size-7 fill-current" /> : <Play className="size-7 fill-current" />}
