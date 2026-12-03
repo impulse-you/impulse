@@ -494,7 +494,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
         {item.audio ? <VoicePlayer meta={meta} face={mine ? <MyFace /> : <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} />} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
         {item.audio ? null : metaRow}
-        {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[var(--chat-line)] pt-1 text-[13px] leading-snug text-[var(--chat-meta)]">{item.text}</p> : null}
+        {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[color-mix(in_srgb,var(--chat-meta)_30%,transparent)] pt-1 text-[13px] leading-snug text-[var(--chat-meta)]">{item.text}</p> : null}
       </div>
     )
   } else if (item.kind === 'location') {
