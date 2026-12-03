@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Haptics test</title>
+<!-- Temporary, for the owner's iPhone while PR #243 is open. Removed before merge. -->
+<style>
+  body { margin: 0; padding: 16px; font: 16px/1.4 system-ui, sans-serif; background: #fbfbfa; color: #16171a; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .box { position: relative; display: block; margin: 0 0 14px; padding: 16px; border-radius: 14px; background: #ecedee; }
+  .count { font-size: 13px; color: #55575d; display: block; }
+  #list { margin-top: 10px; height: 340px; overflow-y: auto; background: #f6f6f5; border-radius: 12px; padding: 6px 10px; }
+  .row { padding: 4px 0; }
+  .bub { display: inline-block; max-width: 80%; padding: 9px 12px; background: #fff; border-radius: 12px; }
+  .mine { text-align: right; }
+  .mine .bub { background: #16171a; color: #fbfbfa; }
+  #menu { position: fixed; inset: 0; z-index: 50; display: none; }
+  #menu .dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #menu .lift { position: absolute; transform-origin: left center; animation: lift 180ms ease-out both; }
+  #menu .emoji { position: absolute; display: flex; gap: 6px; padding: 6px 10px; background: #fff; border-radius: 999px; box-shadow: 0 8px 30px rgba(0,0,0,.2); font-size: 26px; }
+  #menu .acts { position: absolute; width: 220px; background: #fff; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.2); overflow: hidden; }
+  #menu .acts div { padding: 12px 16px; border-top: 1px solid #ecedee; font-size: 16px; }
+  #menu .acts div:first-child { border-top: 0; }
+  @keyframes lift { from { transform: scale(1); } to { transform: scale(1.04); } }
+</style>
+</head>
+<body>
+<h1>Haptics test</h1>
+
+<div class="box"><b>10. Hold a message (like Chat)</b><span class="count">Hold a message: the phone buzzes and the menu opens at the same moment. Tap anywhere to close it. Also try scrolling and tapping. Buzzes: <span id="b10">0</span> · menus opened without a buzz: <span id="m10">0</span> · taps: <span id="t10">0</span></span>
+  <div id="list"></div>
+</div>
+
+<div class="box" style="text-align:center"><b>9b. The mic, one buzz per slide</b><span class="count">Tap it, hold it, hold a moment then slide left (cancel) or up (lock), and keep sliding past that. Taps <span id="t9">0</span> · <span id="w9">nothing yet</span></span>
+  <div style="position:relative; height:220px"><button id="mic" type="button" style="position:absolute; right:24px; bottom:16px; width:56px; height:56px; border-radius:50%; border:0; background:#16171a; color:#fff; font:600 14px system-ui">Mic</button></div>
+</div>
+
+<div id="menu"><div class="dim"></div></div>
+
+<script>
+  const n = (id) => { const e = document.getElementById(id); e.textContent = String(+e.textContent + 1) }
+
+  // ---- 10: Chat's hold. See-through text lies under the finger from the first touch; the phone's own long press
+  // selects it with a buzz, and that is when the menu opens. Moving or lifting takes it away.
+  {
+    const list = document.getElementById('list'), menu = document.getElementById('menu')
+    const texts = ['Hey! Can you find me a dentist near Indiranagar?', 'On it. I found three with slots today.', 'Book the 4 pm one please', 'Booked: Smile Studio, 4 pm. Leave by 3:40.', 'Thanks!', 'Your flight 6E512 is delayed by 45 minutes. New departure 9:25.', 'Can you tell Ria I will be late?', 'Done, I told her.']
+    for (let i = 0; i < 24; i++) {
+      const row = document.createElement('div'); row.className = 'row' + (i % 2 ? ' mine' : '')
+      const bub = document.createElement('span'); bub.className = 'bub'; bub.textContent = texts[i % texts.length]
+      bub.addEventListener('click', () => { if (menu.style.display === 'block') return; n('t10'); bub.style.opacity = '0.5'; setTimeout(() => (bub.style.opacity = ''), 200) })
+      row.append(bub); list.append(row)
+    }
+    let bait, held, timer, x0 = 0, y0 = 0
+    const disarm = () => { clearTimeout(timer); if (bait) { bait.remove(); bait = undefined } }
+    const open = (bub, buzzed) => {
+      disarm()
+      if (!buzzed) n('m10')
+      const r = bub.getBoundingClientRect()
+      for (const e of [...menu.children].slice(1)) e.remove()
+      const lift = bub.cloneNode(true); lift.classList.add('lift'); Object.assign(lift.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0 })
+      const mine = bub.parentElement.classList.contains('mine')
+      const emoji = document.createElement('div'); emoji.className = 'emoji'; emoji.textContent = '👍 ❤️ 😂 😮 😢 🙏 👏'
+      Object.assign(emoji.style, { top: Math.max(10, r.top - 58) + 'px', [mine ? 'right' : 'left']: (mine ? innerWidth - r.right : r.left) + 'px' })
+      const acts = document.createElement('div'); acts.className = 'acts'
+      for (const a of ['Reply', 'Forward', 'Copy', 'Star', 'More…']) { const d = document.createElement('div'); d.textContent = a; acts.append(d) }
+      Object.assign(acts.style, { top: Math.min(innerHeight - 270, r.bottom + 10) + 'px', [mine ? 'right' : 'left']: (mine ? innerWidth - r.right : r.left) + 'px' })
+      menu.append(lift, emoji, acts)
+      menu.style.display = 'block'
+    }
+    menu.addEventListener('click', () => (menu.style.display = 'none'))
+    list.addEventListener('touchstart', (e) => {
+      if (menu.style.display === 'block') return
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY
+      held = e.target.closest('.bub')
+      if (!held) return
+      bait = document.createElement('span'); bait.textContent = 'mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm'
+      Object.assign(bait.style, { position: 'fixed', left: x0 - 70 + 'px', top: y0 - 60 + 'px', width: '140px', height: '120px', fontSize: '30px', lineHeight: '30px', color: 'transparent', zIndex: '2147483647', overflow: 'hidden', wordBreak: 'break-all', webkitUserSelect: 'text', userSelect: 'text' })
+      document.body.append(bait)
+      // If the phone never selects it, the menu still opens, a little later (counted).
+      const b = held
+      timer = setTimeout(() => bait && open(b, false), 900)
+    }, { passive: true })
+    list.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (Math.abs(t.clientX - x0) > 8 || Math.abs(t.clientY - y0) > 8) disarm() }, { passive: true })
+    list.addEventListener('touchend', disarm)
+    list.addEventListener('touchcancel', disarm)
+    document.addEventListener('selectionchange', () => {
+      const s = getSelection()
+      if (!bait || !s || !s.rangeCount || !bait.contains(s.anchorNode)) return
+      s.removeAllRanges(); n('b10'); open(held, true)
+    })
+  }
+
+  // ---- 9b: the mic, as now in Chat: a see-through switch laid out from the finger, turned so it turns on 110 px
+  // left or 70 px up; once on, moved far back along its line so a wavering finger cannot turn it off and on again.
+  {
+    const mic = document.getElementById('mic'), say = document.getElementById('w9')
+    const L = 110, U = 70, D = 1 / Math.sqrt(1 / (L * L) + 1 / (U * U))
+    const on = { x: -D / L, y: -D / U }
+    const angle = Math.atan2(on.y, on.x) * 180 / Math.PI
+    const W = 2 * D + 40, H = 120
+    const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1
+    const rest = 'position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0.02; border-radius:50%'
+    sw.style.cssText = rest
+    mic.append(sw)
+    let x0 = 0, y0 = 0, t0 = 0, done = '', frozen = false, left = 0, top = 0
+    sw.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); done = ''; frozen = false
+      sw.checked = false
+      left = x0 + D * on.x - W / 2; top = y0 + D * on.y - H / 2
+      sw.style.cssText = 'position:fixed; margin:0; opacity:0.02; left:' + left + 'px; top:' + top + 'px; width:' + W + 'px; height:' + H + 'px; transform:rotate(' + angle + 'deg); z-index:2147483647'
+    }, { passive: true })
+    sw.addEventListener('touchmove', (e) => {
+      const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0
+      if (!frozen && dx * on.x + dy * on.y >= D) { frozen = true; sw.style.left = (left - 2000 * on.x) + 'px'; sw.style.top = (top - 2000 * on.y) + 'px' }
+      if (!done && dx <= -L) { done = 'cancelled'; say.textContent = 'slid left: cancelled' }
+      if (!done && dy <= -U) { done = 'locked'; say.textContent = 'slid up: locked' }
+    }, { passive: true })
+    sw.addEventListener('touchend', () => {
+      sw.style.cssText = rest
+      if (!done) { if (Date.now() - t0 < 350) { n('t9'); say.textContent = 'tapped' } else say.textContent = 'let go: sent' }
+      setTimeout(() => (sw.checked = false), 0)
+    })
+    sw.addEventListener('click', (e) => { e.stopPropagation(); setTimeout(() => (sw.checked = false), 0) })
+  }
+</script>
+</body>
+</html>
