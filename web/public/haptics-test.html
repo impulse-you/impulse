@@ -39,6 +39,8 @@
 
 <div class="box" id="f3"><b>6c. Hold, do not lift</b><span class="count">The invisible text is a single tiny dot, then cleared and the page made unselectable. Buzzes caught: <span>0</span></span></div>
 
+<div class="box" id="f4"><b>6d. Hold, do not lift</b><span class="count">The invisible text is under your finger from the first touch (gone if you move or lift), and the page is made unselectable the moment it buzzes. The box darkens on the buzz. Buzzes caught: <span>0</span></span></div>
+
 <div class="box"><b>7. Drag this knob across (do not tap)</b><span class="count">The iPhone's own switch. Does dragging the knob across buzz by itself?</span><br><input type="checkbox" switch id="g" style="position: static; width: auto; height: auto; visibility: visible; transform: scale(1.6); transform-origin: left center; margin: 12px 0 4px"></div>
 
 <script>
@@ -132,6 +134,29 @@
       if (!bait || !s || !s.rangeCount || !bait.contains(s.anchorNode)) return
       if (o.lock) document.documentElement.style.webkitUserSelect = 'none'
       s.removeAllRanges(); bump(id); clear()
+    })
+  }
+  // 6d: the text is there from the first touch, so the iPhone finds it whenever its own long press fires.
+  {
+    const box = document.getElementById('f4')
+    let bait
+    const clear = () => { if (bait) { bait.remove(); bait = undefined } }
+    box.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]
+      document.documentElement.style.webkitUserSelect = ''
+      box.style.background = ''
+      bait = document.createElement('span')
+      bait.textContent = 'mmmm'
+      Object.assign(bait.style, { position: 'fixed', left: t.clientX - 40 + 'px', top: t.clientY - 30 + 'px', width: '80px', height: '60px', fontSize: '40px', lineHeight: '60px', color: 'transparent', zIndex: '2147483647', webkitUserSelect: 'text', userSelect: 'text', overflow: 'hidden', whiteSpace: 'nowrap' })
+      document.body.append(bait)
+    }, { passive: true })
+    box.addEventListener('touchmove', clear, { passive: true })
+    box.addEventListener('touchend', () => (clear(), (box.style.background = '')))
+    document.addEventListener('selectionchange', () => {
+      const s = getSelection()
+      if (!bait || !s || !s.rangeCount || !bait.contains(s.anchorNode)) return
+      document.documentElement.style.webkitUserSelect = 'none'
+      s.removeAllRanges(); bump('f4'); clear(); box.style.background = '#c9cbcf'
     })
   }
   variant('f1', { text: 'mmmm', w: 80, h: 60, size: 40, lock: true })
