@@ -308,7 +308,7 @@ export function Composer(p: {
             <span className="block truncate text-[13.5px] font-semibold leading-tight text-[var(--chat-ink)]">{p.names(p.reply.from)}</span>
             <span className="block truncate text-[13.5px] leading-snug text-[var(--chat-meta)]">{p.reply.text}</span>
           </span>
-          <button type="button" onClick={p.onCancelReply} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--chat-ink-soft)] text-[var(--chat-ink-soft)]" aria-label="Cancel reply">
+          <button type="button" onClick={p.onCancelReply} className="relative flex size-[22px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-3 border-[1.5px] border-[var(--chat-ink-soft)] text-[var(--chat-ink-soft)]" aria-label="Cancel reply">
             <X className="size-3" strokeWidth={3} />
           </button>
         </div>

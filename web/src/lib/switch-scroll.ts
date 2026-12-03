@@ -150,11 +150,38 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     s.addEventListener('holdstart', onHold)
     // The switch's own click at the end of a swipe goes no further. Nor does a click of the phone's own that comes
     // through after a tap was passed on: it would press the same thing twice (play, and at once pause).
+    //
+    // A tap that comes to a switch all the same was not for it. A tap that lands just beside a small button is given
+    // by the phone to the nearest thing that can be tapped, and with a switch on every message that is sometimes a
+    // switch (the owner's iPhone: the reply's close button and the jump-down button worked only sometimes, with a
+    // buzz when they did not). It is handed to the button the finger was on; a tap on the switch itself, where
+    // messages are being picked and no touch is handled here, goes to what lies under it.
     const swallow = (e: Event) => {
-      if ((e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')) return e.stopPropagation()
-      if (e.isTrusted && performance.now() - passedAt < 500) (e.stopPropagation(), e.preventDefault())
+      const w = e.target as HTMLInputElement | null
+      if (!w?.matches?.('input[data-swipe-switch]')) {
+        if (e.isTrusted && performance.now() - passedAt < 500 && s.contains(w)) (e.stopPropagation(), e.preventDefault())
+        return
+      }
+      e.stopPropagation()
+      e.preventDefault()
+      if (!e.isTrusted) return
+      window.setTimeout(() => (w.removeAttribute('switch'), (w.checked = false), w.setAttribute('switch', '')), 0)
+      const from = touched?.target
+      let to: Element | null | undefined
+      if (from === w) to = document.elementsFromPoint(touched!.x, touched!.y).find((n) => !n.matches('input[data-swipe-switch], [data-hold-buzz]'))
+      else if (from instanceof Element && !from.closest('[data-swipe]')) to = from.closest('button, a[href], [role=button], label')
+      while (to && !(to instanceof HTMLElement)) to = to.parentElement
+      to?.click()
     }
-    s.addEventListener('click', swallow, true)
+    // Where the last finger landed, anywhere on the page.
+    let touched: { target: EventTarget | null; x: number; y: number } | undefined
+    const note = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (t) touched = { target: e.target, x: t.clientX, y: t.clientY }
+    }
+    document.addEventListener('touchstart', note, { passive: true, capture: true })
+    // Such a tap is the phone's own click, sent anywhere under the conversation's frame.
+    document.addEventListener('click', swallow, true)
     s.addEventListener('touchstart', stop, { passive: true, capture: true })
     s.addEventListener('touchstart', start, { passive: true })
     s.addEventListener('touchmove', move, { passive: true })
@@ -162,7 +189,8 @@ export function useSwitchScroll(scroller: RefObject<HTMLElement | null>): void {
     s.addEventListener('touchcancel', end)
     return () => {
       cancelAnimationFrame(glide)
-      s.removeEventListener('click', swallow, true)
+      document.removeEventListener('click', swallow, true)
+      document.removeEventListener('touchstart', note, { capture: true })
       s.removeEventListener('holdstart', onHold)
       s.removeEventListener('touchstart', stop, { capture: true })
       s.removeEventListener('touchstart', start)

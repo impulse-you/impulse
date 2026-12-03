@@ -782,7 +782,7 @@ export function Conversation({ thread }: { thread: string }) {
       </div>
 
       {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'right-3' : 'right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} style={{ bottom: barHeight + 12 }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+        <button type="button" onClick={toBottom} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full after:absolute after:-inset-2 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'right-3' : 'right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} style={{ bottom: barHeight + 12 }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
           <ChevronDown className="size-5" strokeWidth={2} />
           {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
         </button>

@@ -45,6 +45,13 @@ for (const [name, engine, device, setup] of [['iPhone', webkit, devices['iPhone 
   await p.waitForTimeout(600)
   const replyOpen = await p.getByRole('button', { name: /Cancel reply|Close reply/i }).count()
   const after = await gap()
+  // A finger that lands just beside either button still lands on it (a near miss must not go to something else).
+  const nearMiss = await p.evaluate(() => {
+    const hit = (b, dx, dy) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(dx < 0 ? r.left + dx : r.right + dx, r.top + r.height / 2 + dy)?.closest('button') === b }
+    const x = document.querySelector('button[aria-label="Cancel reply"]'), j = document.querySelector('button[aria-label*="ump to latest"]')
+    return { x: !!x && hit(x, -9, 0) && hit(x, 0, -18), j: !!j && hit(j, -6, 0) && hit(j, 6, 0) }
+  })
   console.log(`${name}: button clear of the bar ${before}px, and of the reply strip ${after}px (reply open: ${replyOpen > 0}):`, before !== null && after !== null && before >= 8 && after >= 8 && replyOpen > 0)
+  console.log(`${name}: a near miss still lands on the reply's close button and on the jump-down button:`, nearMiss.x && nearMiss.j)
   await b.close()
 }
