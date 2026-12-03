@@ -5,7 +5,7 @@ import { useBackClose } from '@/lib/back'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
+import { ChevronDown, Ear, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { RATE, WORKLET, decode, encode, fromBase64, mediaMessage, socketUrl, startMessage, toBase64 } from '@/lib/call'
 import { clock } from '@/lib/chat'
@@ -22,6 +22,45 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const [why, setWhy] = useState<string>()
   const [secs, setSecs] = useState(0)
   const [muted, setMuted] = useState(false)
+  // The earpiece and the loudspeaker, when the phone lets the page choose (see `pickOutputs`); the call starts on the
+  // earpiece, as a phone call does, and the Speaker button moves it between the two.
+  const [outputs, setOutputs] = useState<{ ear: string; speaker: string }>()
+  const [loud, setLoud] = useState(false)
+  /*
+   * A web page cannot ask for the earpiece by name; it can choose among the outputs the phone lists while the
+   * microphone is on (setSinkId). WebKit plays a call on the iPhone's earpiece when the page has chosen the receiver,
+   * and on the loudspeaker otherwise (AudioSessionIOS.mm, AVAudioSessionCaptureDeviceManager); Chrome on Android
+   * lists its earpiece among the outputs too. So the outputs are read once the call's sound is playing: with an
+   * earpiece and a loudspeaker among them, the call moves to the earpiece and the Speaker button is live; without,
+   * nothing changes and the button stays as it was. The owner's phone sends what it lists to the server's log
+   * (labels only), so what a phone offers can be seen.
+   */
+  const pickOutputs = async (audio: HTMLAudioElement) => {
+    const sink = (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.bind(audio)
+    const outs = (await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[])).filter((d) => d.kind === 'audiooutput')
+    void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call: 'outputs', sink: !!sink, outs: outs.map((d) => d.label || '(no label)') }), keepalive: true }).catch(() => {})
+    if (!sink) return
+    const speaker = outs.find((d) => /speaker/i.test(d.label))
+    const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|phone/i.test(d.label))
+    if (!speaker || !ear) return
+    try {
+      await sink(ear.deviceId)
+    } catch {
+      return
+    }
+    setOutputs({ ear: ear.deviceId, speaker: speaker.deviceId })
+    setLoud(false)
+  }
+  const toggleLoud = async () => {
+    const audio = live.current?.audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined
+    if (!outputs || !audio?.setSinkId) return
+    try {
+      await audio.setSinkId(loud ? outputs.ear : outputs.speaker)
+      setLoud(!loud)
+    } catch {
+      /* the phone kept the output it had */
+    }
+  }
   const [small, setSmall] = useState(false)
   // Back shrinks a call to the bar at the top, as a phone's own call screen does; it never ends it.
   useBackClose(!small, () => setSmall(true))
@@ -92,6 +131,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       l.audio = audio
       claimSound(audio)
       void audio.play().catch(() => {})
+      void pickOutputs(audio)
       void ctx.resume()
       const ws = new WebSocket(socketUrl(location))
       l.ws = ws
@@ -182,9 +222,15 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
         {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-xs text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
-        <button type="button" disabled aria-label="Speaker: uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
-          <Volume2 className="size-6" />
-        </button>
+        {outputs ? (
+          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker: tap for the earpiece' : 'On the earpiece: tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full', loud ? 'bg-white text-ink' : 'bg-white/10')}>
+            {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
+          </button>
+        ) : (
+          <button type="button" disabled aria-label="Speaker: uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
+            <Volume2 className="size-6" />
+          </button>
+        )}
         <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('flex size-14 items-center justify-center rounded-full', muted ? 'bg-white text-ink' : 'bg-white/10')}>
           {muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
         </button>
