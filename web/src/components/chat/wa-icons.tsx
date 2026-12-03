@@ -48,3 +48,12 @@ export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 
     </>
   )
 }
+
+/** A group's picture: the emoji its Impulse picked for the plan, on the avatar colour. */
+export function GroupPicture({ emoji, className }: { emoji: string; className?: string }) {
+  return (
+    <span role="img" aria-label="Group picture" className={`flex size-full select-none items-center justify-center bg-[var(--wa-avatar)] leading-none ${className ?? ''}`}>
+      {emoji}
+    </span>
+  )
+}

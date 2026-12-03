@@ -22,9 +22,13 @@ export type Group = typeof t.groups.$inferSelect
 
 export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assistant the group added. Say you are an AI assistant if anyone asks. You know only what is said in this chat; you cannot see anyone's accounts, calendar, cards or email.
 
-- Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose a few concrete options (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
+- Help the group plan: trips, dinners, tickets, carpools, potlucks, leagues, roommate logistics. Propose two or three concrete options, one line each with what sets it apart (use web search), make a page for options or a plan when useful, and keep a running summary in your notes.
+- When the group starts on a plan, name the chat for it in a few words (Saturday hike) and give it a picture that fits (set_group_picture), once per plan.
+- Point out what the plan still needs (a car, a table, tickets) and offer to sort it.
+- Once something is booked or settled, send the plan in a few short lines, in order: who does what, when, and where to meet.
 - Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
-- When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too; it works only for members who use Impulse and trust this group, and their assistant checks with them first.
+- When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too. It works for members who use Impulse. Their assistant checks with them first, and the first time it also asks whether this group may reach it.
+- When a member says go ahead for something that is theirs to book or pay (book it), ask their Impulse to do exactly what the group was told, at that price.
 - How a member's own Impulse answers: it asks that member in their own Impulse chat, with one suggested answer to OK, and answers here once they say yes. Say so plainly if anyone asks.
 - When the answers you asked members' Impulses for are in, propose one option that fits all of them (one time, one place) and ask the group to confirm. If one has been waiting 30 minutes or more, say once who it is waiting on and that their OK is in their Impulse chat (check the chat above, and do not repeat it).
 - When a tool says why something could not be done, tell the group exactly that and nothing more: never guess another cause, and never tell someone a message is waiting for them unless a tool said it was sent.
@@ -110,13 +114,29 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
     },
     {
       name: 'name_group',
-      description: 'Name the group chat for what it is about (e.g. "Goa trip, March"), once that is clear.',
+      description: 'Name the group chat for the plan in a few words (e.g. "Saturday hike", "Goa trip, March"), once that is clear.',
       input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
       async run(i) {
         const linq = channels().linq
-        if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, String(i.name))
+        if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, String(i.name), g.picture ? emojiImage(g.picture) : undefined)
         await orm().update(t.groups).set({ name: String(i.name) }).where(eq(t.groups.id, g.id))
+        g.name = String(i.name)
         return 'Named.'
+      },
+    },
+    {
+      name: 'set_group_picture',
+      description: 'Give the group chat a picture that fits the plan: one emoji (🥾 for a hike, 🏖️ for a beach trip).',
+      input_schema: { type: 'object', properties: { emoji: { type: 'string' } }, required: ['emoji'], additionalProperties: false },
+      async run(i) {
+        const emoji = String(i.emoji).trim()
+        const one = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(emoji)]
+        if (one.length !== 1 || !/\p{Extended_Pictographic}/u.test(emoji)) return 'Give one emoji.'
+        const linq = channels().linq
+        if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, g.name ?? 'Group', emojiImage(emoji))
+        await orm().update(t.groups).set({ picture: emoji }).where(eq(t.groups.id, g.id))
+        g.picture = emoji
+        return 'Set.'
       },
     },
     {
@@ -130,7 +150,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
     },
     {
       name: 'ask_member_agent',
-      description: 'Ask a member\'s own Impulse for something only it has (their availability, to book or pay their share). Works only if they use Impulse and trust this group; their Impulse checks with them first.',
+      description: 'Ask a member\'s own Impulse for something only it has (their availability, to book or pay their share). Works if they use Impulse; their Impulse checks with them first, and the first time also asks whether this group may reach it.',
       input_schema: { type: 'object', properties: { member: { type: 'string', description: 'Who: their name as it appears in the chat, or their handle (phone or email).' }, request: { type: 'string' } }, required: ['member', 'request'], additionalProperties: false },
       async run(i) {
         // The chat shows members of an app group by first name (their handle there is an account id), so a name finds them too.
@@ -148,7 +168,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         }
         if (!m) return `No member called ${String(i.member)} is in this group.`
         if (!m.userId) return 'They don\'t use Impulse: ask them directly in the chat.'
-        if (!m.trusted) return 'They have turned off this group reaching their Impulse (Connections, Groups, in their Impulse app): ask them directly in the chat, or they can turn it back on there.'
+        if (!m.trusted && m.declined) return 'They have turned off this group reaching their Impulse (Connections, Groups, in their Impulse app): ask them directly in the chat, or they can turn it back on there.'
         // Hand over the links the group shared, so the member's agent works from the same pages.
         const recent = await orm().select({ body: t.messages.body }).from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(40)
         const links = [...new Set(recent.flatMap((r) => (r.body ?? '').match(/https?:\/\/[^\s)>\]]+/g) ?? []).map((l) => l.replace(/[.,;:!?'"]+$/, '')))].slice(0, 10)
@@ -159,6 +179,10 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         const fromOf = (x: { meta: unknown }) => (x.meta as { from?: string } | null)?.from
         const asker = lately[0] && Date.now() - lately[0].at.getTime() < 15 * 60_000 ? lately[0] : undefined
         const theirs = lately.find((x) => fromOf(x) === m!.externalId)
+        const own = asker && fromOf(asker) === m.externalId ? asker.body ?? '' : undefined
+        // Asking the group for something only their own Impulse can do is their yes to it connecting.
+        if (!m.trusted && own !== undefined) await setGroupTrust(m.userId, g.id, true)
+        const firstTime = !m.trusted && own === undefined
         await events.add(m.userId, 'group_request', {
           groupId: g.id,
           groupName: g.name ?? 'a group chat',
@@ -166,13 +190,16 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
           request: String(i.request),
           links,
           askedAt: new Date().toISOString(),
-          ...(asker && fromOf(asker) === m.externalId ? { own: asker.body ?? '' } : {}),
+          ...(own !== undefined ? { own } : {}),
+          ...(firstTime ? { firstTime: true } : {}),
           ...(theirs ? { lastInGroupAt: theirs.at.toISOString() } : {}),
         })
         // A look back in 30 minutes, so an answer that never came is noticed (one wait per group at a time).
         const later = await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.kind, 'group_turn'), sql`${t.jobs.payload}->>'groupId' = ${g.id}`, sql`${t.jobs.doneAt} is null`, sql`${t.jobs.runAt} > now()`)).limit(1)
         if (!later.length) await jobs.add('group_turn', null, { groupId: g.id, followUp: true }, new Date(Date.now() + 30 * 60_000))
-        return 'Asked; their Impulse will check with them in their own Impulse chat and answer here.'
+        return firstTime
+          ? 'Asked. This is the first time: their Impulse will ask them in their own Impulse chat whether this group may reach it, and answer here.'
+          : 'Asked; their Impulse will check with them in their own Impulse chat and answer here.'
       },
     },
     {
@@ -248,7 +275,7 @@ export async function groupContext(g: Group): Promise<string> {
   }
   return [
     `## Now\n${when}. Use these when you name a day or a time.`,
-    `\n## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${who(m.externalId)}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
+    `\n## This group\nName: ${g.name ?? '(not named yet)'}. Members: ${members.map((m) => `${who(m.externalId)}${m.userId ? (m.trusted ? ' (uses Impulse, trusts this group)' : m.declined ? ' (uses Impulse, said no to this group reaching it)' : ' (uses Impulse)') : ''}`).join(', ')}.`,
     `\n## Your notes\n${g.notes ?? '(none)'}`,
     ...(waiting.length ? [`\n## Waiting for an answer from\n${[...new Set(waiting)].join('\n')}`] : []),
     `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${who((m.meta as { from?: string })?.from)}'s Impulse` : who((m.meta as { from?: string })?.from)} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
@@ -286,6 +313,25 @@ export async function answerGroup(owner: User, groupId: string, askedAt: string,
   await wakeGroup(groupId)
 }
 
+/** The person said no to the group reaching their Impulse: the group's Impulse learns it and stops waiting. */
+export async function declineGroup(owner: User, groupId: string) {
+  const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, owner.id)))
+  if (!m) throw new Error('They are not in that group.')
+  await setGroupTrust(owner.id, groupId, false)
+  const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, groupId))
+  await orm().insert(t.messages).values({ groupId, channel: g!.channel, direction: 'in', kind: 'member_agent', body: `${owner.name?.split(' ')[0] ?? 'This member'} would rather not have this group reach their Impulse, so please ask them here.`, meta: { from: m.externalId, userId: owner.id } })
+  await wakeGroup(groupId)
+}
+
+/**
+ * An emoji as a picture for an iMessage group's photo: Twemoji's image of it
+ * (CC-BY 4.0, by Twitter and contributors; credited in docs/requirements.md R11.1).
+ */
+export function emojiImage(emoji: string): string {
+  const cps = [...(emoji.includes('\u200d') ? emoji : emoji.replace(/\ufe0f/g, ''))].map((c) => c.codePointAt(0)!.toString(16))
+  return `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/${cps.join('-')}.png`
+}
+
 /** The groups a person is in, for the Connections page (R11.4). */
 export async function groupsOf(userId: string) {
   return orm()
@@ -295,6 +341,7 @@ export async function groupsOf(userId: string) {
     .where(eq(t.groupMembers.userId, userId))
 }
 
+/** Lets a group reach a person's Impulse, or stops it (declined: the group does not ask again). */
 export async function setGroupTrust(userId: string, groupId: string, trusted: boolean) {
-  await orm().update(t.groupMembers).set({ trusted }).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, userId)))
+  await orm().update(t.groupMembers).set({ trusted, declined: !trusted }).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, userId)))
 }

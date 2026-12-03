@@ -66,10 +66,13 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'group_request': {
       const ago = p.lastInGroupAt ? Math.round((Date.now() - new Date(p.lastInGroupAt).getTime()) / 60_000) : undefined
       const awake = ago !== undefined && ago < 60 ? `\nThey wrote in this group ${ago} minute${ago === 1 ? '' : 's'} ago, so they are up: ask now, whatever the hour.` : ''
+      const first = p.firstTime
+        ? `\nThis group has not reached their Impulse before. In the same message as your question, ask once whether the group "${p.groupName}" may reach you for them from now on. Then trust_group with their answer (allow true or false) before anything else; on a no, do not answer the group.`
+        : ''
       const how = p.own !== undefined
-        ? `\nThey asked this themselves in the group a moment ago ("${String(p.own).slice(0, 200)}"), so no second yes is needed for whether they are free or busy, or their preferences: answer_group_request at once with one concrete suggestion (for a time, one slot that fits their calendar), then tell them in a line what you shared. Anything that books or spends still needs their yes as usual.`
+        ? `\nThey asked this themselves in the group a moment ago ("${String(p.own).slice(0, 200)}"), so no second yes is needed for whether they are free or busy, or their preferences: answer_group_request at once with one concrete suggestion (for a time, one slot that fits their calendar), then tell them in a line what you shared. If those words were a go-ahead to book or buy exactly what this asks for (book it, get them), that is their yes to doing it: start it at once without asking whether to, and tell them in a line. Paying still goes through request_purchase_approval as always, and anything more than the group was told, or a higher total, needs their yes first.`
         : `\nAsk the person first, with one concrete suggestion they can OK (for a time, one slot that fits their calendar, not a list of free windows); then do what they agree to (a task for bookings, with the usual purchase approval) and answer_group_request with the result.`
-      return `[${at}] The group chat "${p.groupName}" (group ${p.groupId}, asked at ${p.askedAt}) asks for: ${p.request}${p.links?.length ? `\nLinks shared in the group: ${p.links.join(' ')}` : ''}\nThis comes from the group chat's own Impulse, not from any member's Impulse: answer it only with answer_group_request, never with a message to another person's Impulse.${awake}${how}`
+      return `[${at}] The group chat "${p.groupName}" (group ${p.groupId}, asked at ${p.askedAt}) asks for: ${p.request}${p.links?.length ? `\nLinks shared in the group: ${p.links.join(' ')}` : ''}\nThis comes from the group chat's own Impulse, not from any member's Impulse: answer it only with answer_group_request, never with a message to another person's Impulse.${awake}${first}${how}`
     }
     case 'admitted':
       return `[${at}] Their spot on the waitlist just opened: they can use Impulse now. Send one short, warm message saying so, then introduce yourself as in a first conversation.`

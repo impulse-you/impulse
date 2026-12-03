@@ -43,17 +43,31 @@ test('the group agent has no account tools (R11.2)', opts, async () => {
   for (const forbidden of ['gmail_search', 'calendar_events', 'fill_from_vault', 'start_task', 'browser_open', 'recall']) assert.ok(!names.includes(forbidden), forbidden)
 })
 
-test('it reaches a member\'s own agent only if they trust the group (R11.3, R11.4)', opts, async () => {
+test('the first time, a member\'s own agent asks them whether the group may reach it; after a no it is not asked (R11.3, R11.4, as Instinct)', opts, async () => {
   const u = await member('+15550003001')
   await handleGroupEvent(say('+15550003001', 'hi'))
+  await handleGroupEvent(say('+15550003002', 'free Saturday?'))
   const g = (await groupByExternal('imessage', 'chatG'))!
   const ask = groupTools(g, { ended: false, sent: 0 }).find((x) => x.name === 'ask_member_agent')!
+  await events.take(u.id)
+  assert.match(String(await ask.run({ member: '+15550003001', request: 'free Saturday?' })), /first time/)
+  const [first] = await events.take(u.id)
+  assert.equal((first!.payload as { firstTime?: boolean }).firstTime, true)
+  const { describeEvent } = await import('../src/agent/context.ts')
+  assert.match(describeEvent(first!, 'UTC'), /ask once whether the group .+ may reach you/)
+  // They say no: the group is told, and it does not ask again.
+  const { declineGroup } = await import('../src/groups/groups.ts')
+  await declineGroup((await users.byId(u.id))!, g.id)
+  const said = await orm().select().from(t.messages).where(eq(t.messages.kind, 'member_agent'))
+  assert.match(said[0]!.body!, /would rather not have this group reach their Impulse/)
   assert.match(String(await ask.run({ member: '+15550003001', request: 'free Saturday?' })), /turned off this group/)
+  // Turned back on under Connections: asked without the first-time question.
   await setGroupTrust(u.id, g.id, true)
   await events.take(u.id)
-  assert.match(String(await ask.run({ member: '+15550003001', request: 'free Saturday?' })), /Asked/)
+  assert.match(String(await ask.run({ member: '+15550003001', request: 'free Saturday?' })), /^Asked;/)
   const [ev] = await events.take(u.id)
   assert.equal(ev!.kind, 'group_request')
+  assert.equal((ev!.payload as { firstTime?: boolean }).firstTime, undefined)
 })
 
 test('after someone joins, a member agent\'s earlier yes is held until its owner says yes again (R11.6)', opts, async () => {
@@ -79,12 +93,13 @@ test('in an app group, members made or joined in the app are reached by their fi
   await joinGroup(b, g0.externalId)
   const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, g0.id))
   const ms = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g!.id))
-  assert.deepEqual(ms.map((m) => m.trusted), [true, true], 'trusted from the start')
+  assert.deepEqual(ms.map((m) => m.trusted), [false, false], 'their Impulse asks them first')
   const ask = groupTools(g!, { ended: false, sent: 0 }).find((x) => x.name === 'ask_member_agent')!
   await events.take(b.id)
   assert.match(String(await ask.run({ member: 'Dipali', request: 'free tomorrow evening?' })), /Asked/)
   const [ev] = await events.take(b.id)
   assert.equal(ev!.kind, 'group_request')
+  assert.equal((ev!.payload as { firstTime?: boolean }).firstTime, true)
   assert.match(String(await ask.run({ member: 'Ria', request: 'free?' })), /No member called Ria/)
   await setGroupTrust(b.id, g!.id, false)
   assert.match(String(await ask.run({ member: 'dipali', request: 'free?' })), /turned off this group/)
@@ -117,7 +132,11 @@ test('an app group: today for each member, a request carries the app, who asked 
   const pb = eb!.payload as { channel?: string; own?: string; lastInGroupAt?: string }
   assert.equal(pa.channel, 'app')
   assert.equal(pa.own, 'When can we meet tomorrow?', 'the asker is known')
+  assert.equal((pa as { firstTime?: boolean }).firstTime, undefined, 'asking is their yes to connecting')
+  const [ma] = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.userId, a.id))
+  assert.equal(ma!.trusted, true)
   assert.equal(pb.own, undefined, 'not the asker')
+  assert.equal((pb as { firstTime?: boolean }).firstTime, true)
   assert.ok(pb.lastInGroupAt, 'when Dipali last wrote')
   // What each member's Impulse is told.
   assert.match(describeEvent(ea!, 'Asia/Kolkata'), /no second yes is needed/)
@@ -131,6 +150,38 @@ test('an app group: today for each member, a request carries the app, who asked 
   const ctx = await groupContext(g!)
   assert.match(ctx, /## Now\n.+ for Vivek and Dipali \(Asia\/Kolkata\)/)
   assert.match(ctx, /## Waiting for an answer from\n.*Vivek's Impulse/)
+  await setGroupTrust(b.id, g!.id, true)
   await answerGroup((await users.byId(b.id))!, g!.id, new Date().toISOString(), 'Free after 6')
   assert.doesNotMatch(await groupContext(g!), /Dipali's Impulse \(asked/)
+})
+
+test('the group gets a picture and a name for the plan, and a member\'s own "book it" is their yes to doing it (as Instinct)', opts, async () => {
+  const { createGroup } = await import('../src/web/chat.ts')
+  const { describeEvent } = await import('../src/agent/context.ts')
+  const { emojiImage, GROUP_SYSTEM } = await import('../src/groups/groups.ts')
+  const a = await users.create('+15550006001', { status: 'active', agentEmail: 'a6001@mail.impulse.you' })
+  await orm().update(t.users).set({ name: 'Alex M' }).where(eq(t.users.id, a.id))
+  a.name = 'Alex M'
+  const g0 = await createGroup(a, 'Weekend')
+  const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, g0.id))
+  const tools = groupTools(g!, { ended: false, sent: 0 })
+  const pic = tools.find((x) => x.name === 'set_group_picture')!
+  assert.equal(await pic.run({ emoji: 'hike' }), 'Give one emoji.')
+  assert.equal(await pic.run({ emoji: '🥾🌲' }), 'Give one emoji.')
+  assert.equal(await pic.run({ emoji: '🥾' }), 'Set.')
+  await tools.find((x) => x.name === 'name_group')!.run({ name: 'Saturday hike' })
+  const [named] = await orm().select().from(t.groups).where(eq(t.groups.id, g0.id))
+  assert.deepEqual([named!.name, named!.picture], ['Saturday hike', '🥾'])
+  assert.match(emojiImage('🥾'), /\/1f97e\.png$/)
+  assert.match(emojiImage('🏖️'), /\/1f3d6\.png$/)
+  assert.match(GROUP_SYSTEM, /send the plan/)
+  // "Book it" from Alex: their Impulse is asked with their words, and told that is the go-ahead.
+  await orm().insert(t.messages).values({ groupId: g0.id, channel: 'app', direction: 'in', kind: 'text', body: 'Book it', meta: { from: a.id } })
+  await events.take(a.id)
+  await tools.find((x) => x.name === 'ask_member_agent')!.run({ member: 'Alex', request: 'Book the SUV for four on Saturday, $84 for the day' })
+  const [ev] = await events.take(a.id)
+  assert.equal((ev!.payload as { own?: string }).own, 'Book it')
+  const told = describeEvent(ev!, 'UTC')
+  assert.match(told, /that is their yes to doing it/)
+  assert.match(told, /request_purchase_approval as always/)
 })

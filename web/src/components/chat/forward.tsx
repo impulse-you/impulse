@@ -1,6 +1,6 @@
 // "Forward to…", as WhatsApp asks: the person's chats with a tick beside each chosen one, and Send. The
 // message arrives in each as their own, marked Forwarded.
-import { ImpulseAvatar } from '@/components/chat/wa-icons'
+import { GroupPicture, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, SendHorizontal } from 'lucide-react'
@@ -9,7 +9,7 @@ import { Sheet } from '@/components/chat/sheet'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 
-interface Row { id: string; name: string; isGroup: boolean }
+interface Row { id: string; name: string; isGroup: boolean; picture?: string }
 
 export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: () => void; onSent?: () => void }) {
   const q = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Row[] }>('/chats') })
@@ -39,7 +39,7 @@ export function ForwardPicker({ id, onClose, onSent }: { id: string; onClose: ()
               <li key={c.id}>
                 <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--wa-press)]">
                   <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-lg font-medium text-paper">
-                    {c.isGroup ? c.name.slice(0, 1).toUpperCase() : <ImpulseAvatar className="size-full" />}
+                    {c.isGroup && c.picture ? <GroupPicture emoji={c.picture} className="text-2xl" /> : c.isGroup ? c.name.slice(0, 1).toUpperCase() : <ImpulseAvatar className="size-full" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[16px]">{c.name}</span>
                   <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border-2', on ? 'border-[var(--wa-green)] bg-[var(--wa-green)] text-white' : 'border-[#c4cdd3]')}>{on ? <Check className="size-4" strokeWidth={3} aria-hidden /> : null}</span>

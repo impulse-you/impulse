@@ -197,6 +197,13 @@
       "when": 1796246555631,
       "tag": "0027_app_group_trust",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796271503267,
+      "tag": "0028_group_picture",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@
 import type { ChatItem } from '@/lib/chat'
 import { warmItems } from '@/lib/warm'
 
-export interface ThreadInfoLike { title: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
+export interface ThreadInfoLike { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
 export interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfoLike; at: number }
 
 const PREFIX = 'impulse:chat-cache:'

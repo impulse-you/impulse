@@ -27,7 +27,7 @@ export interface Pending {
   again?: () => void
 }
 
-export interface ThreadInfo { title: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
+export interface ThreadInfo { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
 
 const POLL_MS = 2500
 
