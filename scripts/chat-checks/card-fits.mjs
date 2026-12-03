@@ -25,8 +25,13 @@ const r = await p.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(r))
     const c = card.getBoundingClientRect(), m = bub.firstElementChild.getBoundingClientRect()
     out.push(c.left >= m.left - 0.5 && c.right <= m.right + 0.5 ? 'inside' : `${Math.round(c.right - m.right)}px past`)
+    // And as a card alone, with no words under it (a message that is only a link).
+    bub.querySelectorAll('p').forEach((x) => x.remove())
+    await new Promise((r) => requestAnimationFrame(r))
+    const c2 = card.getBoundingClientRect(), m2 = bub.firstElementChild.getBoundingClientRect()
+    out.push(c2.left >= m2.left - 0.5 && c2.right <= m2.right + 0.5 ? 'alone inside' : `alone ${Math.round(c2.right - m2.right)}px past`)
   }
   return out
 })
-console.log(`link cards stay inside a narrow message (${r.join(', ')}):`, r.length > 0 && r.every((x) => x === 'inside'))
+console.log(`link cards stay inside a narrow message (${r.join(', ')}):`, r.length > 0 && r.every((x) => x.endsWith('inside')))
 await b.close()
