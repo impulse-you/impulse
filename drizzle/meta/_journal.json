@@ -204,6 +204,13 @@
       "when": 1796271503267,
       "tag": "0028_group_picture",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796291103623,
+      "tag": "0029_say_hi_done",
+      "breakpoints": true
     }
   ]
 }

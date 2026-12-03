@@ -242,6 +242,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     const ch = deps.channel(e.channel)
     if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
     await events.add(user.id, 'connection', { channel: e.channel })
+    // The person has written to Impulse: Settings stops offering "Say hi to Impulse", which asks for this message.
+    await users.touch(user.id, 'user')
     return { userId: user.id, action: 'linked' }
   }
 
