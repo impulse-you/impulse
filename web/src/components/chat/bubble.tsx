@@ -568,7 +568,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       onClick={(e) => (e.stopPropagation(), p.onReactions?.(item))}
       // WhatsApp's (the owner's Android screenshots, 2026-12-04): a round holder in the bubbles' own colour, ringed in
       // the background's, no shadow; a circle for one emoji, longer only for more.
-      className={cn('absolute top-[calc(100%-7px)] z-[1] flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1 ring-2 ring-[var(--chat-bg)]', mine ? 'right-2.5' : 'left-2.5')}
+      className={cn('absolute top-[calc(100%-4px)] z-[1] flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1 ring-2 ring-[var(--chat-bg)]', mine ? 'right-2.5' : 'left-2.5')}
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji, c]) => (
@@ -601,7 +601,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   return (
     <Starred.Provider value={!!item.starred}>
     <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
-      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-6' : '')}>
+      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-8' : '')}>
       {picture}
       <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
