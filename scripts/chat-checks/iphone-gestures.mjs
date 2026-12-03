@@ -43,8 +43,7 @@ console.log('the header buttons keep clear of the top edge:', await p.evaluate((
 // Touches, as the page receives them.
 const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => {
   const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes(sel))
-  // Where a finger lands on the message: on an iPhone that is the switch over its bubble (lib/switch-scroll.ts).
-  const el = row.querySelector('input[data-swipe-switch]') ?? row
+  const el = row
   const r = el.getBoundingClientRect()
   const x0 = r.left + 60, y0 = r.top + r.height / 2
   const ev = (type, x, y) => {
@@ -54,7 +53,6 @@ const drag = (sel, path, hold = 0) => p.evaluate(async ({ sel, path, hold }) => 
   }
   ev('touchstart', x0, y0)
   let mid = ''
-  // At a finger's pace: the phone follows the switch from 200 ms on, and only then does a swipe buzz and arm.
   for (const [dx, dy] of path) { ev('touchmove', x0 + dx, y0 + dy); await new Promise((r) => setTimeout(r, 25)); mid = row.style.transform }
   if (hold) await new Promise((r) => setTimeout(r, hold))
   ev('touchend', x0 + path.at(-1)[0], y0 + path.at(-1)[1])
@@ -68,14 +66,13 @@ await p.getByRole('button', { name: 'Cancel reply' }).click()
 await drag('Your flight 6E512', Array.from({ length: 12 }, (_, i) => [i * 2, 8 + i * 9]))
 await p.waitForTimeout(300)
 console.log('a vertical drag opens no reply:', await p.getByRole('button', { name: 'Cancel reply' }).count() === 0)
-// A quick flick of 90 px, lifted before the phone follows the switch, replies (its buzz is the phone's own tap on
-// the switch at the lift); a quick flick of 20 px is too short and does nothing.
+// A quick flick of 90 px replies; a quick flick of 20 px is too short and does nothing.
 for (const [step, want] of [[15, 1], [3.4, 0]]) {
   if (await p.getByRole('button', { name: 'Cancel reply' }).count()) await p.getByRole('button', { name: 'Cancel reply' }).click()
   await p.waitForTimeout(300)
   await p.evaluate(async (step) => {
     const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
-    const el = row.querySelector('input[data-swipe-switch]') ?? row
+    const el = row
     const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
     const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 8, target: el }] }); el.dispatchEvent(e) }
     ev('touchstart', x0)
@@ -85,44 +82,6 @@ for (const [step, want] of [[15, 1], [3.4, 0]]) {
   await p.waitForTimeout(450)
   const open = await p.getByRole('button', { name: 'Cancel reply' }).count()
   console.log(`a quick flick of ${Math.round(step * 6)} px ${want ? 'replies' : 'does nothing'}:`, open === want)
-  if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
-  await p.waitForTimeout(300)
-}
-// Past the arming point (the buzz), then drifting back before the lift: it buzzed, so it replies.
-{
-  await p.evaluate(async () => {
-    const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
-    const el = row.querySelector('input[data-swipe-switch]') ?? row
-    const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
-    const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 9, target: el }] }); el.dispatchEvent(e) }
-    ev('touchstart', x0)
-    for (let i = 1; i <= 12; i++) { ev('touchmove', x0 + i * 7); await new Promise((res) => setTimeout(res, 25)) }
-    for (let i = 1; i <= 4; i++) { ev('touchmove', x0 + 84 - i * 16); await new Promise((res) => setTimeout(res, 16)) }
-    ev('touchend', x0 + 20)
-  })
-  await p.waitForTimeout(450)
-  const open = await p.getByRole('button', { name: 'Cancel reply' }).count()
-  console.log('past the arming point, then drifting back before the lift: it replies:', open === 1)
-  if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
-  await p.waitForTimeout(300)
-}
-// A quick, short swipe that stops (as at the screen's edge) before the phone follows the switch: it arms at the
-// next small move after that, and replies.
-{
-  await p.evaluate(async () => {
-    const row = [...document.querySelectorAll('[data-swipe]')].find((e) => e.textContent.includes('Thanks! Can you tell'))
-    const el = row.querySelector('input[data-swipe-switch]') ?? row
-    const r = el.getBoundingClientRect(), x0 = r.left + 30, y0 = r.top + r.height / 2
-    const ev = (type, x) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: y0, identifier: 10, target: el }] }); el.dispatchEvent(e) }
-    ev('touchstart', x0)
-    for (let i = 1; i <= 4; i++) { ev('touchmove', x0 + i * 10); await new Promise((res) => setTimeout(res, 10)) }
-    await new Promise((res) => setTimeout(res, 220))
-    ev('touchmove', x0 + 37)
-    ev('touchend', x0 + 37)
-  })
-  await p.waitForTimeout(450)
-  const open = await p.getByRole('button', { name: 'Cancel reply' }).count()
-  console.log('a quick 40 px swipe that rests, then moves a little: it replies:', open === 1)
   if (open) await p.getByRole('button', { name: 'Cancel reply' }).click()
   await p.waitForTimeout(300)
 }
@@ -136,8 +95,6 @@ for (const [step, want] of [[15, 1], [3.4, 0]]) {
     ptr('pointerdown', x0, y0); touch('touchstart', x0, y0)
     await new Promise((res) => setTimeout(res, 650))
     const menu = !!document.querySelector('[role=dialog][aria-label="Message actions"]')
-    // The message is hidden under the menu's lifted copy; its switch must stay visible to the phone for the buzz.
-    window.__switchVisible = getComputedStyle(el.querySelector('input[data-swipe-switch]')).visibility === 'visible' && getComputedStyle(el.querySelector('[data-bubble]')).visibility === 'hidden'
     for (let i = 1; i <= 15; i++) { ptr('pointermove', x0 + i * 7, y0); touch('touchmove', x0 + i * 7, y0); await new Promise((res) => setTimeout(res, 16)) }
     ptr('pointerup', x0 + 105, y0); touch('touchend', x0 + 105, y0)
     return menu
@@ -145,7 +102,6 @@ for (const [step, want] of [[15, 1], [3.4, 0]]) {
   await p.waitForTimeout(450)
   const replied = await p.getByRole('button', { name: 'Cancel reply' }).count()
   console.log('held until the menu opened, then slid right: menu', opened, '| no reply as well:', opened && replied === 0)
-  console.log('under the open menu the held message is hidden but its switch is not:', await p.evaluate(() => window.__switchVisible))
   await p.keyboard.press('Escape').catch(() => {})
   await p.mouse.click(5, 300).catch(() => {})
   await p.waitForTimeout(400)
@@ -212,6 +168,7 @@ console.log('scrolled up 120, then the keyboard closes: distance from the bottom
 const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
 console.log('nothing scrolls sideways:', !(w[0] > w[1]))
 // The see-through text an iPhone's held finger selects (lib/haptics.ts holdBuzzArm) never outlives the touch.
+console.log('no switch lies over any message (the phone\'s own long press, the hold\'s buzz, needs the touch):', await p.evaluate(() => document.querySelectorAll('[data-bubble] input[switch]').length === 0))
 console.log('no hold text left behind:', await p.evaluate(() => ![...document.body.children].some((e) => e.hasAttribute('data-hold-buzz'))))
 await p.goto(base + '/chats', { waitUntil: 'networkidle' })
 await p.screenshot({ path: `${out}/wk-list.png` })

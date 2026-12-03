@@ -344,9 +344,6 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
 }
 
 /** One message. Memoised: the list redraws every few seconds while the chat is open. */
-/** React has no name for the switch attribute; it is set as the element arrives. */
-const asSwitch = (el: HTMLInputElement | null) => void el?.setAttribute('switch', '')
-
 export const Bubble = memo(function Bubble(p: BubbleProps) {
   const { item, first, label, status } = p
   const ios = habits() === 'ios'
@@ -539,11 +536,6 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
             Not sent. Tap to try again.
           </button>
         ) : null}
-        {/* On an iPhone, the phone's own switch over the message, see-through, so a swipe to reply buzzes
-            (lib/switch-scroll.ts). A voice note's play button and bar lie above it (voice.tsx). It stays visible to the phone while the
-            message menu hides the message under its lifted copy: WebKit does not turn a hidden switch on (the hold's
-            buzz). */}
-        {ios && !item.id.startsWith('p:') ? <input ref={asSwitch} type="checkbox" data-swipe-switch tabIndex={-1} aria-hidden className="visible absolute inset-0 z-[1] m-0 size-full opacity-[0.02]" /> : null}
       </div>
       {react}
       {/* The shortcut beside a picture, a video or a link: pass it on with the phone's own share sheet. */}

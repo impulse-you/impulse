@@ -26,7 +26,6 @@ import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
-import { useSwitchScroll } from '@/lib/switch-scroll'
 import { tick, tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
@@ -517,8 +516,6 @@ export function Conversation({ thread }: { thread: string }) {
     },
     [thread],
   )
-  // On an iPhone a swipe from a message buzzes through the phone's switch, and such touches are scrolled here.
-  useSwitchScroll(scroller)
   useSwipeToReply(scroller, (id) => {
     const i = allRef.current.find((x) => x.id === id)
     if (!i) return

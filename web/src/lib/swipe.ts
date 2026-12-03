@@ -9,8 +9,6 @@ import { holdBuzzArm, holdBuzzDisarm, tick } from './haptics.ts'
 
 /** How far the finger travels before a reply is armed, and the furthest a bubble follows. */
 export const ARM = 56
-/** On an iPhone's switch (lib/switch-scroll.ts) a shorter swipe arms it: the owner wanted even a little swipe to reply. */
-export const ARM_SWITCH = 32
 /** Touches starting this close to the left edge belong to the phone's swipe back (Telegram Web K keeps 30 px). */
 export const EDGE = 30
 const MAX = 96
@@ -39,9 +37,8 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       const hit = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-swipe]')
       // Held anywhere on a message, an iPhone buzzes (lib/haptics.ts), the voice note's bar and a video included.
       if (hit && e.touches[0]!.clientX >= EDGE) holdBuzzArm(e.touches[0]!.clientX, e.touches[0]!.clientY)
-      // A slider (the voice note's bar) keeps its own drag. The switch over a message on an iPhone is the swipe's
-      // own (lib/switch-scroll.ts).
-      if (!hit || (e.target as HTMLElement).closest('[role=slider], input:not([data-swipe-switch]), textarea, video')) return
+      // A slider (the voice note's bar) keeps its own drag.
+      if (!hit || (e.target as HTMLElement).closest('[role=slider], input, textarea, video')) return
       // A touch that starts at the left edge is the phone's own swipe back (iOS's edge swipe), never a reply.
       if (e.touches[0]!.clientX < EDGE) return
       row = hit
@@ -75,25 +72,21 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
         // The message's own press-and-hold must not fire in the middle of a swipe.
         row.dispatchEvent(new CustomEvent('swipestart', { bubbles: true }))
       }
-      // Ours now: the conversation must not scroll under a sideways swipe. Not on an iPhone's switch: the phone
-      // does not scroll a touch on it anyway, and stopping the move would stop the switch, and its buzz.
-      if (e.cancelable && !(e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')) e.preventDefault()
+      // Ours now: the conversation must not scroll under a sideways swipe.
+      if (e.cancelable) e.preventDefault()
       moved = follow(dx)
       row.style.transform = `translate3d(${moved}px, 0, 0)`
-      const onSwitch = !!(e.target as HTMLElement | null)?.matches?.('input[data-swipe-switch]')
-      const p = Math.min(1, moved / (onSwitch ? ARM_SWITCH : ARM))
+      const p = Math.min(1, moved / ARM)
       if (icon) {
         icon.style.opacity = String(p)
         icon.style.transform = `scale(${0.4 + 0.6 * p})`
       }
-      // On an iPhone's switch the reply is armed by the same thing as the buzz (lib/switch-scroll.ts): far enough,
-      // and the phone following the switch. A quick flick that the phone would not buzz for does not reply either.
-      // Once it has buzzed the reply stays armed to the lift, wherever the finger drifts back to.
-      const sw = e.target as HTMLElement | null
-      const now = sw?.matches?.('input[data-swipe-switch]') ? sw.dataset.swipeOn === '1' : moved >= ARM
+      const now = moved >= ARM
       if (now && !armed) {
-        // Android ticks as the reply arms, as WhatsApp does. An iPhone ticks only for a real tap on a switch, and a
-        // swipe is no tap: tried on the owner's iPhone (2026-12-03), a switch flipped from code never ticks.
+        // Android ticks as the reply arms, as WhatsApp does. An iPhone does not: a swipe can only buzz there through
+        // the phone's own switch laid over the message, and a touch that lands on a switch loses the phone's long
+        // press, which is the buzz for holding a message (lib/haptics.ts). Both were built and tried on the owner's
+        // iPhone (2026-12-03); he chose the hold.
         tick(20)
         if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' })
       }
@@ -103,8 +96,7 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       holdBuzzDisarm()
       const r = row
       const i = icon
-      // A short, quick swipe on an iPhone's switch is armed at its lift (lib/switch-scroll.ts, which runs first).
-      const fire = !cancel && locked && (armed || row?.querySelector<HTMLElement>('input[data-swipe-switch]')?.dataset.swipeOn === '1')
+      const fire = !cancel && locked && armed
       row = undefined
       icon = undefined
       if (!r || !locked) return
