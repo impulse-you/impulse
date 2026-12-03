@@ -414,7 +414,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="flex size-11 items-center justify-center rounded-full text-[#ea0038] active:bg-[var(--chat-press)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
-            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-green)] text-white', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
+            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', small ? 'size-10' : 'size-12')} aria-label="Send voice note">
               <SendHorizontal className={small ? 'size-[18px]' : 'size-5'} />
             </button>
           </div>
@@ -441,7 +441,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           disabled={disabled}
           title={error ?? 'Hold to record, release to send'}
           aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-12 bg-[var(--chat-green)] text-white', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? 'size-8 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]' : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)

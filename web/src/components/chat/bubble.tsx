@@ -371,7 +371,7 @@ function CallRow({ item, onOpen }: { item: ChatItem; onOpen?: (i: ChatItem) => v
   const mine = c.theyCalled
   return (
     <div className={cn('flex px-3', mine ? 'justify-end' : 'justify-start')}>
-      <button type="button" onClick={() => onOpen?.(item)} className={cn('relative flex min-w-56 items-center gap-3 rounded-lg px-3 py-2 text-left shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--chat-out)]' : 'bg-[var(--chat-in)]')}>
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('relative flex min-w-56 items-center gap-3 rounded-lg px-3 py-2 text-left shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]')}>
         <span className={cn('flex size-10 items-center justify-center rounded-full', l.missed ? 'bg-[#ea0038]/15 text-[#ea0038]' : 'bg-[var(--chat-press)] text-[var(--chat-meta)]')}>
           {c.medium === 'app' ? <Phone className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
         </span>
@@ -514,7 +514,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {emojiOnly ? (
           body
         ) : (
-          <div className={cn('relative px-2 pb-1.5 pt-1.5', ios ? 'rounded-[19.33px] px-[12.33px] pt-[6.5px] shadow-[0_0.67px_0_rgb(0_0_0/0.052)]' : 'rounded-lg shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--chat-out)]' : 'bg-[var(--chat-in)]', tail ? (ios ? (mine ? 'rounded-br-[5px]' : 'rounded-bl-[5px]') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
+          <div className={cn('relative px-2 pb-1.5 pt-1.5', ios ? 'rounded-[19.33px] px-[12.33px] pt-[6.5px] shadow-[0_0.67px_0_rgb(0_0_0/0.052)]' : 'rounded-lg shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)]' : 'bg-[var(--chat-in)]', tail ? (ios ? (mine ? 'rounded-br-[5px]' : 'rounded-bl-[5px]') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '', media.length && !item.text ? 'p-1' : '')}>
             {tail ? <Tail mine={mine} /> : null}
             {body}
           </div>

@@ -330,7 +330,7 @@ function Marked({ text, find }: { text: string; find: string }) {
 export function ChatFrame({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0">
-      <aside className="hidden w-[22rem] shrink-0 border-r border-[var(--chat-line)] sm:block lg:w-[26rem]">
+      <aside className="hidden w-[22rem] shrink-0 border-r border-line sm:block lg:w-[26rem]">
         <ChatList active={active} />
       </aside>
       <div className="relative min-w-0 flex-1">{children}</div>
