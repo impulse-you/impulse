@@ -180,21 +180,33 @@ export function RichText({ text, find }: { text: string; find?: string }) {
 }
 
 /** Pictures and videos: one fills the bubble; two to four make a grid; more show "+3" on the fourth. */
-function Gallery({ files, onOpen, meta, sending }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode; sending?: ReactNode }) {
+/**
+ * One picture's shape and width, as WhatsApp shows it (the owner's screenshots, 2026-12-04): whole, at its own shape
+ * from very wide to as tall as a phone's screenshot; a wide one the bubble's full width (288), a tall one up to 360
+ * high and as narrow as that makes it. Several make a square grid 288 wide.
+ */
+export function pictureSize(files: ChatFile[]): { width: number; ratio?: number } {
+  const f = files[0]
+  if (files.length !== 1 || !f?.w || !f?.h) return { width: 288 }
+  const ratio = Math.max(0.45, Math.min(2.4, f.w / f.h))
+  return { width: Math.round(Math.min(288, 360 * ratio)), ratio }
+}
+
+function Gallery({ files, onOpen, meta, sending, top, bottom }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode; sending?: ReactNode; /** First in the bubble, or last: it takes the bubble's edge there too. */ top?: boolean; bottom?: boolean }) {
   const shown = files.slice(0, 4)
   const extra = files.length - 4
   const one = files.length === 1
-  // One picture keeps its own shape, within what a bubble allows (WhatsApp shows nothing taller than 4:5 or wider than 16:9 whole).
-  const ratio = one && files[0]!.w && files[0]!.h ? Math.max(0.8, Math.min(1.78, files[0]!.w / files[0]!.h)) : undefined
+  const { ratio } = pictureSize(files)
   return (
-    <div className={cn('relative overflow-hidden rounded-[10px]', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it.
+    <div className={cn('relative -mx-[calc(1.5ch-3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(0.66rem-3px)]' : '', bottom ? '-mb-[calc(0.66rem-3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
           type="button"
           data-media={f.url}
           onClick={(e) => (e.stopPropagation(), onOpen(f))}
-          className={cn('relative block overflow-hidden bg-[var(--chat-press-strong)] bg-cover bg-center', one ? 'w-full sm:w-72' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5] max-h-80' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
+          className={cn('relative block overflow-hidden bg-[var(--chat-press-strong)] bg-cover bg-center', one ? 'w-full' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5]' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
           style={{ ...(one && ratio ? { aspectRatio: String(ratio) } : {}), ...(f.thumb ? { backgroundImage: `url(${f.thumb})` } : {}) }}
           aria-label={isVideo(f) ? 'Play video' : 'Open photo'}
         >
@@ -521,7 +533,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   } else if (item.kind === 'voice') {
     body = (
-      <div className="w-[min(18rem,72vw)]">
+      <div className="w-[18rem] max-w-full">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
         {item.audio ? <VoicePlayer meta={meta} face={mine ? <MyFace /> : <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} />} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-[13px] italic text-[var(--chat-meta)]">Voice note</div>}
@@ -552,7 +564,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   } else if (item.kind === 'email') {
     const long = item.text.length > 280
     body = (
-      <div className="w-[min(20rem,75vw)]">
+      <div className="w-[20rem] max-w-full">
         {name}
         <div className="mb-1 flex items-center gap-1.5 text-[12.5px] text-[var(--chat-meta)]">
           <Mail className="size-3.5" aria-hidden /> {item.email?.who ? (mine ? `From you to Impulse` : `To ${item.email.who}`) : 'Email'}
@@ -573,10 +585,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge. Never past
       // the message: a message is at most 85% of its row, less with the forward button beside it, so a width taken
       // from the screen ran its card past the edge (the owner's screenshot, 2026-12-04).
-      <div className={cn('max-w-full', media.length ? 'w-[18rem]' : item.preview ? 'w-[20rem]' : '')}>
+      <div className={cn('max-w-full', !media.length && item.preview ? 'w-[20rem]' : '')} style={media.length ? { width: `calc(${pictureSize(media).width}px - 3ch + 6px)` } : undefined}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
-        {media.length ? <Gallery files={media} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
+        {media.length ? <Gallery files={media} top={!name && !item.reply} bottom={!text && !docs.length && !item.preview} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} bleed={!name && !item.reply && !media.length && !docs.length} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
@@ -618,7 +630,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
   // elsewhere. Mine have none.
-  const picture = !mine ? (
+  // Only in a group, as WhatsApp: in a chat with one other, theirs start at the edge as mine do (the owner, 2026-12-04).
+  const picture = !mine && p.group ? (
     <span className={cn('shrink-0', ios ? 'size-[30px] self-end' : 'size-[28px] self-start')} aria-hidden>
       {/* A voice note shows its sender's picture inside it, as WhatsApp's does: not beside it as well. */}
       {(ios ? p.last : first) && item.kind !== 'voice' ? <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} /> : null}
@@ -640,7 +653,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
       first ? 'mt-3' : 'mt-1', counted.length ? 'mb-[30px]' : '')}>
       {picture}
-      <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>
+      {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
+      <div data-bubble className={cn('relative min-w-0', picture ? 'max-w-[min(80ch,85%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>
