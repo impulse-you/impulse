@@ -113,6 +113,7 @@ export function Composer(p: {
   const docs = useRef<HTMLInputElement>(null)
   const media = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
+  const heldFrom = useRef<number | undefined>(undefined)
   const docMedia = useRef<HTMLInputElement>(null)
 
   // A draft survives leaving the chat, as in WhatsApp.
@@ -309,8 +310,22 @@ export function Composer(p: {
             {emoji ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}
           </button>
         )
+        // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
+        // (a hold of 420 ms or more), since an iPhone opens the photo picker only from the person's own tap.
+        const holdForPhotos = coarse
+          ? {
+              onPointerDown: () => (heldFrom.current = performance.now()),
+              onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+              onClick: () => {
+                const held = heldFrom.current !== undefined && performance.now() - heldFrom.current >= 420
+                heldFrom.current = undefined
+                if (held) (setAttach(false), pick(media.current))
+                else toggleAttach()
+              },
+            }
+          : { onClick: toggleAttach }
         const plus = (
-          <button type="button" onClick={toggleAttach} className={cn(icon, 'text-[var(--chat-ink)]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+          <button type="button" {...holdForPhotos} className={cn(icon, 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
             {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Plus className={cn('size-6 transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.6} />}
           </button>
         )
@@ -354,7 +369,7 @@ export function Composer(p: {
                 <div className={cn(pill, 'min-h-11 rounded-[22px] px-1 pb-1')}>
                   {emojiButton}
                   {messageField}
-                  <button type="button" onClick={toggleAttach} className={icon} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                  <button type="button" {...holdForPhotos} className={cn(icon, '[-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
                     {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Paperclip className="size-[20px]" strokeWidth={1.75} />}
                   </button>
                   {camera}
