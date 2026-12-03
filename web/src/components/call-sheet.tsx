@@ -26,6 +26,17 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   // earpiece, as a phone call does, and the Speaker button moves it between the two.
   const [outputs, setOutputs] = useState<{ ear: string; speaker: string }>()
   const [loud, setLoud] = useState(false)
+  // On the earpiece the phone is at the ear: a web page cannot read the proximity sensor, so a few seconds into the
+  // call the screen goes dark and its buttons stop answering, until a finger is held on it (a cheek is not: its
+  // touch is wide, and it is ignored).
+  const [asleep, setAsleep] = useState(false)
+  const [nudge, setNudge] = useState(0)
+  const earpiece = !!outputs && !loud
+  useEffect(() => {
+    if (!earpiece || phase !== 'connected') return void setAsleep(false)
+    const t = window.setTimeout(() => setAsleep(true), 4000)
+    return () => window.clearTimeout(t)
+  }, [earpiece, phase, nudge])
   /*
    * A web page cannot ask for the earpiece by name; it can choose among the outputs the phone lists while the
    * microphone is on (setSinkId). WebKit plays a call on the iPhone's earpiece when the page has chosen the receiver,
@@ -60,6 +71,15 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     } catch {
       /* the phone kept the output it had */
     }
+    // The phone stops the call's playback as it moves it: started again here, with the sound engine behind it.
+    const l = live.current
+    await l?.ctx?.resume().catch(() => {})
+    await audio.play().catch(() => {})
+    window.setTimeout(() => void l?.ctx?.resume().catch(() => {}), 300)
+    window.setTimeout(() => {
+      const track = l?.stream?.getAudioTracks()[0]
+      void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call: 'switched', to: loud ? 'ear' : 'speaker', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted }), keepalive: true }).catch(() => {})
+    }, 1200)
   }
   const [small, setSmall] = useState(false)
   // Back shrinks a call to the bar at the top, as a phone's own call screen does; it never ends it.
@@ -133,6 +153,11 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       void audio.play().catch(() => {})
       void pickOutputs(audio)
       void ctx.resume()
+      // Moving the sound between the earpiece and the loudspeaker makes an iPhone pause the call's sound (its audio
+      // session changes); a call's sound is started again at once, whatever paused it (the owner, 2026-12-04).
+      ctx.onstatechange = () => {
+        if (ctx.state !== 'running' && ctx.state !== 'closed' && live.current?.ctx === ctx) void ctx.resume().catch(() => {})
+      }
       const ws = new WebSocket(socketUrl(location))
       l.ws = ws
       ws.onopen = () => ws.send(startMessage(id))
@@ -201,7 +226,9 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     )
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
+    <>
+    {asleep ? <Asleep onWake={() => (setAsleep(false), setNudge((n) => n + 1))} /> : null}
+    <div onPointerDown={() => setNudge((n) => n + 1)} role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />
@@ -244,6 +271,44 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
           </button>
         )}
       </div>
+    </div>
+    </>
+  )
+}
+
+/**
+ * The call's screen gone dark while the phone is at the ear. A finger held still on it for a moment brings the
+ * controls back; a cheek does not, as its touch is wide (a fingertip's is a few points across) or it moves.
+ */
+function Asleep({ onWake }: { onWake: () => void }) {
+  const hold = useRef<number | undefined>(undefined)
+  const from = useRef<{ x: number; y: number } | undefined>(undefined)
+  const stop = () => (window.clearTimeout(hold.current), (hold.current = undefined))
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label="Screen off for the earpiece. Hold a finger on it to show the controls."
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black pb-[max(2rem,env(safe-area-inset-bottom))] text-xs text-white/25 [touch-action:none]"
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onWake()}
+      onTouchStart={(e) => {
+        const t = e.touches[0]
+        stop()
+        const r = t as unknown as { radiusX?: number; radiusY?: number }
+        if (!t || e.touches.length > 1 || (r.radiusX || 0) > 22 || (r.radiusY || 0) > 22) return
+        from.current = { x: t.clientX, y: t.clientY }
+        hold.current = window.setTimeout(onWake, 700)
+      }}
+      onTouchMove={(e) => {
+        const t = e.touches[0]
+        if (t && from.current && Math.hypot(t.clientX - from.current.x, t.clientY - from.current.y) > 12) stop()
+      }}
+      onTouchEnd={stop}
+      onTouchCancel={stop}
+      onMouseDown={() => (stop(), (hold.current = window.setTimeout(onWake, 700)))}
+      onMouseUp={stop}
+    >
+      Hold to show the controls
     </div>
   )
 }
