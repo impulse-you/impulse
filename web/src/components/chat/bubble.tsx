@@ -572,7 +572,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji, c]) => (
-        <span key={emoji} className="inline-flex items-center gap-1 text-[17px] leading-none text-[var(--chat-ink)]">
+        <span key={emoji} className="inline-flex items-center gap-1 text-[15px] leading-none text-[var(--chat-ink)]">
           <span>{emoji}</span>
           {c.n > 1 ? <span className="text-[11.5px] tabular-nums opacity-70">{c.n}</span> : null}
         </span>
