@@ -213,6 +213,7 @@ test('another WhatsApp number joins the same account by sending its one-time cod
   const r = await handleInbound(text('+447700900123', `Connect ${token}`), deps)
   assert.deepEqual(r, { userId: u.id, action: 'linked' })
   assert.equal((await identities.find('whatsapp', '+447700900123'))!.userId, u.id)
+  assert.ok((await users.byId(u.id))!.lastUserMsgAt, 'the first message counts as having written, so "Say hi" goes away')
   assert.equal((await handleInbound(text('+447700900999', `Connect ${token}`), deps)).action, 'stranger', 'a code works once')
 })
 
