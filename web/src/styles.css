@@ -290,8 +290,10 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 html[data-theme='dark'] .chat {
   color-scheme: dark;
-  /* Mine is a step above theirs in dark, both on the app's dark paper. */
-  --chat-out: #34363b;
+  /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
+     screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
+  --chat-in: #26282c;
+  --chat-out: #3b3e44;
   --chat-out-ink: var(--color-ink);
   --chat-menu-dim: rgb(0 0 0 / 0.5);
   --chat-sender-0: #3cc870;
