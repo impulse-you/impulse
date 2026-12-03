@@ -566,9 +566,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     <button
       type="button"
       onClick={(e) => (e.stopPropagation(), p.onReactions?.(item))}
-      // WhatsApp's (the owner's Android screenshots, 2026-12-04): a holder with round ends in the bubbles' own colour,
-      // ringed in the background's, no shadow, a little wider than tall (32 by 28) for one emoji, longer for more.
-      className={cn('absolute top-[calc(100%-4px)] z-[1] flex h-7 min-w-8 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1.5 ring-2 ring-[var(--chat-bg)]', mine ? 'right-2.5' : 'left-2.5')}
+      // WhatsApp's, measured from the owner's Android screenshots (2026-12-04): a holder with round ends in the bubbles'
+      // own colour, ringed in the background's, no shadow, 24 tall and a little wider for one emoji, longer for more.
+      // It overlaps its message by 1 pixel, 10 in from the message's edge, and leaves 6 before the next message.
+      className={cn('absolute top-[calc(100%-1px)] z-[1] flex h-6 min-w-7 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1.5 ring-[1.5px] ring-[var(--chat-bg)]', mine ? 'right-2.5' : 'left-2.5')}
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji, c]) => (
@@ -601,7 +602,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   return (
     <Starred.Provider value={!!item.starred}>
     <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
-      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-8' : '')}>
+      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-[30px]' : '')}>
       {picture}
       <div data-bubble className={'relative min-w-0 max-w-[min(80ch,85%)]'}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
