@@ -70,7 +70,12 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   // The lifted copy of the message: where it was, moved only as far as the reactions and the menu need.
   useLayoutEffect(() => {
     if (target.mode) return
-    const r = el.getBoundingClientRect()
+    // The app's label over a message ("On WhatsApp") sits inside its box: WhatsApp lifts the message alone, and the label
+    // lifted with it sat over the dimmed messages behind (the owner, 2026-12-05). Placed by the message's own box.
+    const full = el.getBoundingClientRect()
+    const lab = el.querySelector<HTMLElement>(':scope > [data-chan]')
+    const cut = lab ? ((lab.nextElementSibling as HTMLElement | null)?.getBoundingClientRect().top ?? full.top) - full.top : 0
+    const r = { top: full.top + cut, left: full.left, right: full.right, width: full.width, height: full.height - cut }
     const vh = window.visualViewport?.height ?? window.innerHeight
     if (ios) {
       // As WhatsApp: reactions above, the menu below, the message enlarged and moved only as far as they need.
@@ -108,8 +113,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     copy.style.transform = place.scale === 1 ? '' : `scale(${place.scale})`
     copy.style.transformOrigin = mine ? 'top right' : 'top left'
     copy.style.width = `${place.width / (ios ? place.scale : 1)}px`
-    // WhatsApp lifts the message without its reactions.
+    // WhatsApp lifts the message without its reactions, and Impulse's without the app's label over it.
     if (ios) copy.querySelectorAll('[aria-label^="Reactions"]').forEach((n) => n.remove())
+    copy.querySelector(':scope > [data-chan]')?.remove()
     copy.style.maxWidth = 'none'
     copy.style.pointerEvents = 'none'
     copy.style.visibility = 'visible'
