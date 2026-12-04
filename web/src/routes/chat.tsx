@@ -261,9 +261,14 @@ export function Conversation({ thread }: { thread: string }) {
   const CAP = 300
   // Going to an older message draws them all until the person comes back down to the newest themselves: putting the
   // place back after the redraw reads as "at the bottom", which would cap the list again before the jump arrives.
+  const firstUnread = useMemo(() => (readMark ? all.find((i) => i.from !== 'me' && i.at > readMark && i.kind !== 'note') : undefined), [readMark, all])
   const uncapped = useRef(0)
-  const capped = atBottom && !uncapped.current && all.length > CAP + 20
-  const shown = useMemo(() => (capped ? all.slice(-CAP) : all), [all, capped])
+  // Never fewer than every message since the "new messages" line (and the one before it), so the line is drawn and
+  // the chat opens on it however many arrived while the person was away.
+  const unreadAt = firstUnread ? all.indexOf(firstUnread) : -1
+  const drawn = Math.max(CAP, unreadAt >= 0 ? all.length - unreadAt + 1 : 0)
+  const capped = atBottom && !uncapped.current && all.length > drawn + 20
+  const shown = useMemo(() => (capped ? all.slice(-drawn) : all), [all, capped, drawn])
   const days = useMemo(() => placeAll(shown), [shown])
   // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
   // the chat is closed (lib/voice-player.ts).
@@ -289,7 +294,6 @@ export function Conversation({ thread }: { thread: string }) {
     if (p) return p.failed ? 'failed' : 'sending'
     return i.at < lastImpulse || chat.busy ? 'read' : 'sent'
   }
-  const firstUnread = useMemo(() => (readMark ? all.find((i) => i.from !== 'me' && i.at > readMark && i.kind !== 'note') : undefined), [readMark, all])
   const unreadCount = firstUnread ? all.filter((i) => i.from !== 'me' && i.at >= firstUnread.at).length : 0
   const matches = useMemo(() => (find && find.length > 1 ? all.filter((i) => i.text.toLowerCase().includes(find.toLowerCase())) : []), [find, all])
 
@@ -984,7 +988,7 @@ export function Conversation({ thread }: { thread: string }) {
               <ul aria-label={`${matches.length} found`}>
                 {[...matches].reverse().map((m, n) => (
                   <li key={m.id}>
-                    <button type="button" onClick={() => setFindAt(n)} aria-current={findAt === n ? 'true' : undefined} className={cn('block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left hover:bg-[var(--chat-press)]', findAt === n ? 'bg-[var(--chat-selected)]' : '')}>
+                    <button type="button" onClick={() => (findAt === n ? jump(m.id) : setFindAt(n))} aria-current={findAt === n ? 'true' : undefined} className={cn('block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left hover:bg-[var(--chat-press)]', findAt === n ? 'bg-[var(--chat-selected)]' : '')}>
                       <span className="block text-[12px] text-[var(--chat-meta)]">{dayLabel(m.at)}, {timeLabel(m.at)}</span>
                       <span className="line-clamp-2 block text-[14px] leading-snug text-[var(--chat-ink)]">
                         {m.from === 'me' ? 'You: ' : isGroup ? `${names(m.from)}: ` : ''}
