@@ -31,3 +31,9 @@ test('Ctrl+Alt read as AltGr (Windows, a German keyboard) is still a shortcut wh
   // A key that types nothing extra with AltGr reports a dead or empty key: still the shortcut.
   assert.equal(shortcutOf(key('KeyM', { ctrl: true, alt: true, altGr: true, typed: 'Unidentified' }), false), 'M')
 })
+
+test('Ctrl+Alt read as AltGr on a Russian, Greek or Hindi keyboard, giving its own script\'s letter, is still a shortcut', () => {
+  assert.equal(shortcutOf(key('KeyU', { ctrl: true, alt: true, shift: true, altGr: true, typed: 'Г' }), false), 'shift+U')
+  assert.equal(shortcutOf(key('KeyN', { ctrl: true, alt: true, altGr: true, typed: 'ν' }), false), 'N')
+  assert.equal(shortcutOf(key('KeyE', { ctrl: true, alt: true, altGr: true, typed: 'ा' }), false), 'E')
+})

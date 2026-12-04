@@ -8,9 +8,10 @@ const mac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platf
 /** A shortcut pressed, as "N" or "shift+U", or nothing. Read from the key's place, which Alt does not change. */
 export function shortcutOf(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'code'> & { key?: string; getModifierState?: (key: string) => boolean }, onMac = mac()): string | undefined {
   // AltGr reports Ctrl and Alt both on Windows and Linux, and Windows reports Ctrl+Alt as AltGr on keyboards that have
-  // one. So AltGr alone says nothing: what matters is whether the key types something other than its own letter (€,
-  // ę, ń), which is typing. Ctrl+Alt+N that still gives "n" is the shortcut.
-  if (e.getModifierState?.('AltGraph') && e.key && e.key.length === 1 && e.key.toLowerCase() !== e.code.slice(3).toLowerCase()) return undefined
+  // one. So AltGr alone says nothing: what matters is whether the key types a sign (€, @) or a Latin letter other than
+  // its own (ę, ń), which is typing. Ctrl+Alt+N that still gives "n" is the shortcut, and so is one that gives the
+  // layout's own letter in another script (Г on a Russian keyboard, review of PR #243).
+  if (e.getModifierState?.('AltGraph') && e.key && [...e.key].length === 1 && (!/[\p{L}\p{M}]/u.test(e.key) || (/\p{Script=Latin}/u.test(e.key) && e.key.toLowerCase() !== e.code.slice(3).toLowerCase()))) return undefined
   const held = onMac ? e.metaKey && e.ctrlKey : e.ctrlKey && e.altKey
   if (!held || !e.code.startsWith('Key')) return undefined
   return (e.shiftKey ? 'shift+' : '') + e.code.slice(3)
