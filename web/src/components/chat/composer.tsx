@@ -263,7 +263,7 @@ export function Composer(p: {
     // WhatsApp on an iPhone shows the field empty, with no placeholder.
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent px-3 leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'py-[4px] text-[17px]' : 'py-[7px] text-[16px]')}
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[17px]' : 'px-3 py-[7px] text-[16px]')}
   />
   )
   return (
@@ -293,21 +293,24 @@ export function Composer(p: {
         // is typed; once the page's card is found, its picture, title, description and address. ✕ sends without it.
         // One height from the first letter to the found card, as WhatsApp's, so nothing over the field moves when
         // the card arrives (on an iPhone a move under a focused field leaves its cursor drawn in the old place).
-        <div className="-mx-2 -mt-1.5 mb-1.5 flex h-[58px] items-center gap-2.5 overflow-hidden border-b border-[var(--chat-line)] bg-[var(--chat-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--chat-press)]">
+        // WhatsApp's (the owner's screenshots, 2026-12-04): 70 tall over a hairline, the picture a 70 square flush at
+        // the left on a darker grey, the title 14, the description and address 12.5 in grey, 9 from the picture, and
+        // the reply strip's round cross 8 from the right.
+        <div className="-mx-2 -mt-1.5 mb-2 flex h-[71px] items-center gap-[9px] overflow-hidden border-b border-[var(--chat-line)] bg-[var(--chat-bar)] pr-2" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className="flex size-[70px] shrink-0 items-center justify-center overflow-hidden bg-black/[0.05] dark:bg-white/[0.06]">
             {shown?.image ? <img src={shown.image} alt="" className="size-full object-cover" /> : <Link2 className="size-5 text-[var(--chat-meta)]" aria-hidden />}
           </span>
           {shown ? (
             <span className="min-w-0 flex-1">
-              <span className="line-clamp-1 block text-[13.5px] font-semibold leading-tight text-[var(--chat-ink)]">{shown.title}</span>
-              {shown.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--chat-meta)]">{shown.description}</span> : null}
-              <span className="block truncate text-[12px] leading-snug text-[var(--chat-meta)]">{hostOf(shown.url)}</span>
+              <span className="line-clamp-1 block text-[14px] font-semibold leading-[18px] text-[var(--chat-ink)]">{shown.title}</span>
+              {shown.description ? <span className="block truncate text-[12.5px] leading-[18px] text-[var(--chat-meta)]">{shown.description}</span> : null}
+              <span className="block truncate text-[12.5px] leading-[18px] text-[var(--chat-meta)]">{hostOf(shown.url)}</span>
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--chat-meta)]">{typing}</span>
           )}
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--chat-ink-soft)] text-[var(--chat-ink-soft)]" aria-label="Remove link preview">
-            <X className="size-3" strokeWidth={3} />
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="relative flex size-[23px] shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-3" aria-label="Remove link preview">
+            <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         </div>
       ) : null}
@@ -337,7 +340,7 @@ export function Composer(p: {
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
         const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
         const emojiButton = (
-          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, where === 'ios' ? 'h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
             {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}
           </button>
@@ -357,8 +360,8 @@ export function Composer(p: {
             }
           : { onClick: toggleAttach }
         const plus = (
-          <button type="button" {...holdForPhotos} className={cn(icon, 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-            {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[34px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.3 : 1.6} />}
+          <button type="button" {...holdForPhotos} className={cn(icon, where === 'ios' ? 'w-[31px]' : '', 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+            {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[31.5px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.4 : 1.6} />}
           </button>
         )
         const camera = text.trim() ? null : (

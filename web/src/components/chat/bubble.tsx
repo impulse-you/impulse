@@ -4,7 +4,7 @@
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, Clock, Download, Forward, Link2, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User, Video } from 'lucide-react'
+import { ChevronDown, Clock, Download, Forward, Link, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User, Video } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
 import { MapThumb } from '@/components/chat/map'
@@ -317,40 +317,57 @@ function useShape(src?: string): 'wide' | 'square' {
 }
 
 /**
- * A link's card as WhatsApp draws it (the owner's screenshots, 2026-12-04): no border, on a panel a shade darker than
- * the bubble, with the title, a few lines of description, and the site under a link mark with the site's own icon at
- * its right. A wide picture opening the message (`bleed`) takes the block's top edge to edge, the panel under it
- * across the whole width; a square one (a logo) sits small at the left of the words. Without the top, or without a
- * wide picture, the panel sits 4px in from the block's edges, its corners rounded.
+ * A link's card as WhatsApp draws it (the owner's screenshots, 2026-12-04). Under my own message, opening it, the
+ * picture runs the bubble's width at its own shape, with the title, the description (up to four lines) and the site
+ * with its icon on a panel a shade darker than the bubble. Under theirs a square picture (107 on an iPhone) sits at the
+ * left of a grey panel with the title, two lines of description and the site, 4px in from the bubble's edges; a wide
+ * picture opening theirs takes the top as on mine. Sizes and colours are WhatsApp's on an iPhone, measured.
  */
 function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; mine: boolean; bleed?: boolean }) {
   const shape = useShape(p.image)
-  const panel = mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]'
+  const [ratio, setRatio] = useState<number>()
+  const panel = mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]'
   const host = hostOf(p.url)
-  const words = (
-    <>
-      <span className="line-clamp-2 block text-[13.5px] font-semibold leading-[18px]">{p.title}</span>
-      {p.description ? <span className={cn('mt-1 line-clamp-3 block text-[13px] leading-[18px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{p.description}</span> : null}
-      <span className={cn('mt-2.5 flex items-center gap-1.5 text-[12.5px] leading-[17px]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>
-        <Link2 className="size-3 shrink-0" strokeWidth={2.4} aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{host}</span>
-        {/* The site's own icon, from the site, as the preview's picture is; gone if the site has none. */}
-        <img src={`https://${host}/favicon.ico`} alt="" loading="lazy" className="size-[18px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} />
-      </span>
-    </>
+  const ink = mine ? 'text-[var(--chat-quote-ink-out)]' : 'text-[var(--chat-quote-ink)]'
+  const soft = mine ? 'text-[var(--chat-card-desc-out)]' : 'text-[var(--chat-card-desc)]'
+  const big = !!p.image && !!bleed && (mine || shape === 'wide')
+  const site = (icon: boolean) => (
+    <span className={cn('flex items-center gap-1.5 leading-[18px]', ink)}>
+      <Link className="size-3 shrink-0" strokeWidth={2.4} aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{host}</span>
+      {/* The site's own icon, from the site, as the preview's picture is; gone if the site has none. */}
+      {icon ? <img src={`https://${host}/favicon.ico`} alt="" loading="lazy" className="-mr-1 h-[17px] w-auto max-w-[26px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} /> : null}
+    </span>
   )
   const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
-  if (p.image && shape === 'wide' && bleed)
+  if (big && p.image)
     return (
-      <a {...open} className="-mx-[var(--bx)] -mt-[var(--by)] block overflow-hidden rounded-t-[0.66em]">
-        <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block aspect-[1.91/1] w-full bg-[var(--chat-press)] object-cover" />
-        <span className={cn('block px-[var(--bx)] py-3', panel)}>{words}</span>
+      <a {...open} className="-mx-[var(--bx)] -mt-[var(--by)] mb-1 block overflow-hidden rounded-t-[0.66em]">
+        <img
+          src={p.image}
+          alt=""
+          {...drawn(p.image)}
+          draggable={false}
+          onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || undefined)}
+          className="block w-full bg-white object-cover"
+          // Its own shape, never taller than square nor wider than a link card's usual 1.91 to 1.
+          style={{ aspectRatio: String(Math.min(1.91, Math.max(1, ratio ?? (shape === 'wide' ? 1.91 : 1)))) }}
+        />
+        <span className={cn('block pb-[10px] pl-[10px] pr-[10px] pt-[11px] text-[13.5px]', panel)}>
+          <span className={cn('line-clamp-2 font-semibold leading-[18px]', ink)}>{p.title}</span>
+          {p.description ? <span className={cn('mt-[4.5px] line-clamp-4 leading-[19px]', soft)}>{p.description}</span> : null}
+          <span className="mt-[12.5px] block">{site(true)}</span>
+        </span>
       </a>
     )
   return (
-    <a {...open} className={cn('-mx-[calc(var(--bx)_-_4px)] mb-1 flex overflow-hidden rounded-[7px]', bleed ? '-mt-[calc(var(--by)_-_4px)]' : 'mt-0.5', p.image && shape === 'wide' ? 'flex-col' : '', panel)}>
-      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className={cn('block shrink-0 bg-[var(--chat-press)] object-cover', shape === 'wide' ? 'aspect-[1.91/1] w-full' : 'w-[6.5rem] self-stretch')} /> : null}
-      <span className="block min-w-0 flex-1 px-2.5 py-2">{words}</span>
+    <a {...open} className={cn('-mx-[calc(var(--bx)_-_4px)] mb-1 flex overflow-hidden rounded-[7px]', bleed ? '-mt-[calc(var(--by)_-_4px)]' : 'mt-0.5', panel)}>
+      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block size-[107px] shrink-0 self-start bg-white object-cover" /> : null}
+      <span className="block min-h-[107px] min-w-0 flex-1 pb-[10px] pl-2 pr-2.5 pt-[9px] text-[13px]">
+        <span className={cn('line-clamp-2 text-[12.5px] font-semibold leading-[17px]', ink)}>{p.title}</span>
+        {p.description ? <span className={cn('mt-[2.5px] line-clamp-2 leading-[18.5px]', soft)}>{p.description}</span> : null}
+        <span className="mt-[13.5px] block">{site(false)}</span>
+      </span>
     </a>
   )
 }

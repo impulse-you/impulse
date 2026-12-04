@@ -17,7 +17,8 @@ await ctx.addInitScript(() => {
 const p = await ctx.newPage()
 await p.goto(CHAT_BASE + '/chat', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200)
 const r = await p.evaluate(async () => {
-  const cards = [...document.querySelectorAll('[data-bubble] a')].filter((a) => a.querySelector('img.aspect-\\[1\\.91\\/1\\]'))
+  // A link card is a link out with a picture in it.
+  const cards = [...document.querySelectorAll('[data-bubble] a[target="_blank"]')].filter((a) => a.querySelector('img'))
   const out = []
   for (const card of cards) {
     const bub = card.closest('[data-bubble]')

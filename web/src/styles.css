@@ -308,6 +308,9 @@ h1[tabindex="-1"]:focus { outline: none; }
    2026-12-04). Elsewhere, and in dark, the time's grey and the read ticks' blue. */
 .chat { --chat-quote-ink: var(--chat-meta); --chat-quote-ink-out: var(--chat-meta-out); --chat-quote-me: var(--chat-tick-read); }
 html:not([data-theme='dark']) .chat.chat-ios { --chat-quote-ink: #393939; --chat-quote-ink-out: #343832; --chat-quote-me: #367cb0; }
+/* A link card's description: WhatsApp's lighter grey on an iPhone (the owner's screenshots, 2026-12-04). */
+.chat { --chat-card-desc: var(--chat-meta); --chat-card-desc-out: var(--chat-meta-out); }
+html:not([data-theme='dark']) .chat.chat-ios { --chat-card-desc: #808080; --chat-card-desc-out: #727e6e; }
 html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
