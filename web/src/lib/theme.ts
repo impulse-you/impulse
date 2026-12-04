@@ -41,10 +41,11 @@ function apply(): void {
 // A page's own colour per theme, kept while it is open, so switching back and forth keeps both tags on it.
 let seen: Partial<Record<'light' | 'dark', string>> = {}
 
-export function paintBar(colour?: string): void {
+export function paintBar(colour?: string | { light: string; dark: string }): void {
   const choice = themeChoice()
   const t = resolvedTheme(choice)
-  if (colour) seen[t] = colour
+  if (typeof colour === 'object') (seen = { ...colour }), (colour = colour[t])
+  else if (colour) seen[t] = colour
   else seen = {}
   let tags = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
   if (!tags.length) {
@@ -55,7 +56,13 @@ export function paintBar(colour?: string): void {
   }
   for (const m of tags) {
     const own: 'light' | 'dark' = m.media.includes('dark') ? 'dark' : m.media.includes('light') ? 'light' : t
-    m.content = choice !== 'system' || own === t ? (colour ?? PAPER[t]) : (seen[own] ?? PAPER[own])
+    const content = choice !== 'system' || own === t ? (colour ?? PAPER[t]) : (seen[own] ?? PAPER[own])
+    if (m.content === content) continue
+    // A new tag in place of the old: an iPhone overlooks a changed colour on a tag it already read, so a fresh one is
+    // its best chance of noticing (unconfirmed on a phone; the launch colours in index.html are what is certain).
+    const fresh = m.cloneNode() as HTMLMetaElement
+    fresh.content = content
+    m.replaceWith(fresh)
   }
 }
 

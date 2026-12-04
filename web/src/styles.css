@@ -393,6 +393,12 @@ html[data-theme='dark'] .chat.chat-android {
 /* iPhone light from the owner's Display P3 screenshot converted to sRGB (a CSS colour is sRGB): #f5f1ea, and its
    message bar #f4f0ea. */
 .chat.chat-ios { --chat-wall: #f5f1ea; --chat-bar: #f4f0ea; }
+/* The colour behind the status bar on a chat, for each theme at once (lib/frame.ts useTopColour sets both theme-color
+   tags, since a phone may switch while the chat is open): WhatsApp's strip on an iPhone (its --chat-bar), its header
+   on Android (--chat-head), Impulse's paper on a computer. Kept equal to those. */
+.chat { --chat-top-light: #fbfbfa; --chat-top-dark: #111214; }
+.chat.chat-ios { --chat-top-light: #f4f0ea; --chat-top-dark: #101010; }
+.chat.chat-android { --chat-top-light: #ffffff; --chat-top-dark: #0b1014; }
 html[data-theme='dark'] .chat.chat-ios { --chat-wall: #0a0a0a; }
 .chat.chat-android { --chat-wall: #f5f2eb; --chat-head: #ffffff; }
 html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: #0b1014; }

@@ -16,8 +16,15 @@
         try { c = localStorage.getItem('impulse:theme') || 'system' } catch (e) {}
         var dark = c === 'dark' || (c !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-        // A choice made in Settings overrides the phone: both tags then carry that theme's colour.
-        if (c === 'light' || c === 'dark') document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', dark ? '#111214' : '#fbfbfa') })
+        // An iPhone keeps these colours from launch, and a Home Screen launch opens on the chat ("/" goes there), so
+        // there they are the chat's own (WhatsApp's strip, styles.css --chat-bar). A choice made in Settings overrides
+        // the phone: both tags then carry that theme's colour.
+        var chat = /iPhone/.test(navigator.userAgent) && (location.pathname === '/' || /^\/chat(\/|$)/.test(location.pathname))
+        var col = chat ? { light: '#f4f0ea', dark: '#101010' } : { light: '#fbfbfa', dark: '#111214' }
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          var own = m.media.indexOf('dark') >= 0 ? 'dark' : 'light'
+          m.setAttribute('content', c === 'light' || c === 'dark' ? col[c] : col[own])
+        })
       })()
     </script>
     <meta name="description" content="Your Impulse settings, vault and connections." />
