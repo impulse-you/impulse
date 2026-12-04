@@ -545,13 +545,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <Lock className="size-4" />
             </span>
           ) : null}
-          {/* On an iPhone, WhatsApp's own mic, measured on the owner's screenshots (2026-12-04): a solid capsule 6 wide
-              and 11.7 tall on a thin stand, 17.4 tall in all. */}
           {small && habits() === 'ios' ? (
-            <svg viewBox="0 0 12 18" width="12" height="18" aria-hidden>
-              <rect x="2.95" y="0" width="6.1" height="11.7" rx="3.05" fill="currentColor" />
-              <path d="M0.75 7.8A5.25 5.6 0 0 0 11.25 7.8M6 13.9V17.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
+            <IosMic />
           ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <SymbolMic className="size-[23.5px]" />}
         </button>
       )}
@@ -577,11 +572,31 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           onClick={(e) => e.stopPropagation()}
         />
       ) : null}
+      {apple() && !disabled && small && habits() === 'ios' && (phase === 'idle' || phase === 'holding') ? (
+        // The switch above shows faintly even nearly see-through (a lighter band across the green, the owner's
+        // screenshots). The mic is drawn again over it, letting every touch through to the switch beneath.
+        <span aria-hidden className={cn('pointer-events-none absolute right-0 flex items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-transform', phase === 'holding' ? 'scale-125' : '')} style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)` }}>
+          <IosMic />
+        </span>
+      ) : null}
       {error ? (
         <span role="alert" className="pointer-events-none absolute -top-9 right-0 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs text-paper">
           {error}
         </span>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * WhatsApp's mic on an iPhone, measured on the owner's screenshots (2026-12-04): a solid capsule 6.3 wide and 11.6 tall
+ * over a thin arc and stand drawn 1.4 thick, 12 by 17.7 in all.
+ */
+function IosMic() {
+  return (
+    <svg viewBox="0 0 12 18" width="12" height="18" aria-hidden>
+      <rect x="2.85" y="0" width="6.3" height="11.6" rx="3.15" fill="currentColor" />
+      <path d="M0.75 7.5A5.25 5.5 0 0 0 11.25 7.5M6 13V17" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   )
 }

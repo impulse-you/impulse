@@ -295,7 +295,9 @@ export function Conversation({ thread }: { thread: string }) {
       const target = firstUnread ? document.getElementById(`unread-${thread}`) : undefined
       if (target) target.scrollIntoView({ block: 'center' })
       else s.scrollTop = s.scrollHeight
-    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current ? 'smooth' : 'auto' })
+    // At the newest, the newest stays in full view. A message caught up in the first moments after opening goes there
+    // at once rather than gliding, so the last message is whole from the start (the owner, 2026-12-04).
+    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current && settled() ? 'smooth' : 'auto' })
     else if (count > prevCount.current) setNewCount((n) => n + (count - prevCount.current))
     prevCount.current = count
   }, [lastId, chat.loaded, chat.busy]) // eslint-disable-line react-hooks/exhaustive-deps
