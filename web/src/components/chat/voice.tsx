@@ -11,7 +11,6 @@ import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { hapticTap, slideSwitchFollow, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
-import { playSound } from '@/lib/sounds'
 import { claimSound, nextRate, play, seek, toggle, useVoicePlayer, type Note } from '@/lib/voice-player'
 import { realShape } from '@/lib/real-shape'
 
@@ -367,7 +366,6 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       setPaused(false)
       setAtMax(false)
       tick(20)
-      playSound('rec-start')
       return true
     } catch (e) {
       // Told apart, as Sendbird does: a microphone turned off for the app, and none at all.
@@ -386,7 +384,6 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     if (s) {
       s.cancel = cancel
       if (s.r.state !== 'inactive') s.r.stop()
-      playSound(cancel ? 'rec-cancel' : 'rec-stop')
     }
     setPhase('idle')
     setDx(0)
