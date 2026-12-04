@@ -246,7 +246,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
   return (
     // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it. Flush, it runs to the edges
     // and is rounded only where it meets the bubble's own corners.
-    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[0.66em]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[0.66em]' : '') : cn('-mx-[calc(var(--bx)_-_3px)] rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_3px)] rounded-[calc(var(--br)-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -368,7 +368,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
   const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
   if (big && p.image)
     return (
-      <a {...open} className="-mx-[var(--bx)] -mt-[var(--by)] mb-1 block overflow-hidden rounded-t-[0.66em]">
+      <a {...open} className="-mx-[var(--bx)] -mt-[var(--by)] mb-1 block overflow-hidden rounded-t-[var(--br)]">
         <img
           src={p.image}
           alt=""
@@ -404,9 +404,12 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
  */
 export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
   if (habits() === 'android') return <AndroidTail mine={mine} />
-  const d = foot ? 'M8 0C8 6 5.2 10.8 0 13H8Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
+  // An iPhone's at the foot, traced from the owner's screenshot of WhatsApp (2026-12-04): it rises 12.6 up the side and
+  // reaches 5.85 out at a rounded tip (it was a sharper hook, 13 tall and 7 out). One unit a point; the first overlaps.
+  const d = foot ? 'M8 0.0L7 0.0L6.95 0.6L6.84 1.3L6.7 1.9L6.55 2.6L6.35 3.3L6.17 3.9L5.96 4.6L5.66 5.3L5.33 5.9L5.0 6.6L4.66 7.3L4.33 7.9L3.95 8.6L3.53 9.3L3.0 9.9L2.51 10.6L1.92 11.3L1.4 11.9L1.15 12.25L1.25 12.5L1.5 12.6L8 12.6Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
+  const h = foot ? 12.6 : 13
   return (
-    <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
+    <svg viewBox={`0 0 8 ${h}`} width="8" height={h} aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
       <path d={d} />
     </svg>
   )
@@ -662,7 +665,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {name}
         {/* A tap opens it full screen. The button lies over the map rather than around it, so the map's credit line
             is not part of its name. */}
-        <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_3px)]')}>
+        <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(var(--br)-3px)]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_3px)]')}>
           {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={140} /> : <div className="h-[140px] bg-[var(--chat-press)]" />}
           <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label={named ? `Open ${l!.label}` : 'Open location'} />
         </div>
@@ -796,7 +799,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
               'relative px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
               // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
-              ios ? 'rounded-[0.66em] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[7.5px] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[0.66em] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
+              ios ? 'rounded-[var(--br)] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[var(--br)] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[var(--br)] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
               mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',

@@ -305,6 +305,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
    rule above, which would otherwise win. */
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
+/* A message's corners, as each platform's WhatsApp draws them (the owner's screenshots and WhatsApp Web, 2026-12-04):
+   19 on an iPhone (a one-line message is all but round at its ends), 10.56 on Android, 7.5 on a computer. */
+.chat { --br: 10.56px; }
+.chat.chat-ios { --br: 19px; }
+.chat.chat-web { --br: 7.5px; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
@@ -319,6 +324,24 @@ html:not([data-theme='dark']) .chat.chat-ios { --chat-quote-ink: #393939; --chat
 /* A link card's description: WhatsApp's lighter grey on an iPhone (the owner's screenshots, 2026-12-04). */
 .chat { --chat-card-desc: var(--chat-meta); --chat-card-desc-out: var(--chat-meta-out); }
 html:not([data-theme='dark']) .chat.chat-ios { --chat-card-desc: #808080; --chat-card-desc-out: #727e6e; }
+/* An iPhone's WhatsApp paints its colours in the phone's wider range (Display P3), and these were read from the owner's
+   P3 screenshots: as plain web colours the same numbers came out duller (the owner, 2026-12-04: "the green pops more
+   in WhatsApp"). So on an iPhone they are given as P3 colours, the very ones WhatsApp paints. Greys are the same either
+   way, and dark was read from plain sRGB screenshots. */
+html:not([data-theme='dark']) .chat.chat-ios {
+  --chat-out: color(display-p3 0.8745 0.9843 0.8392);
+  --chat-meta-out: color(display-p3 0.3529 0.3922 0.3373);
+  --chat-tick: color(display-p3 0.3529 0.3922 0.3373);
+  --chat-tick-read: color(display-p3 0.2078 0.4745 0.9529);
+  --chat-link: color(display-p3 0.2510 0.5216 0.3490);
+  --chat-link-out: color(display-p3 0.2510 0.5216 0.3490);
+  --chat-card-panel-out: color(display-p3 0.8588 0.9490 0.8235);
+  --chat-mic: color(display-p3 0.3137 0.6549 0.4078);
+  --chat-blue: color(display-p3 0.3255 0.7412 0.9216);
+  --chat-quote-me: color(display-p3 0.2118 0.4863 0.6902);
+  --chat-quote-ink-out: color(display-p3 0.2039 0.2196 0.1961);
+  --chat-card-desc-out: color(display-p3 0.4471 0.4941 0.4314);
+}
 html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
