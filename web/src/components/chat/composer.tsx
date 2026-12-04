@@ -15,7 +15,6 @@ import { api } from '@/lib/api'
 import { habits } from '@/lib/habits'
 import { keyboardRoom, keyboardSwap } from '@/lib/frame'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
-import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
@@ -24,6 +23,9 @@ import { cn } from '@/lib/utils'
 
 const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤗 🤭 🤔 🤨 😐 😑 😶 🙄 😏 😬 😌 😔 😪 😴 😷 🤒 🥵 🥶 😵 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😲 😳 🥺 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 👏 🙌 🙏 🤝 💪 👀 🧠 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 ✨ 🔥 🎉 🎂 🎁 ✅ ❌ ⚠️ ❓ ❗ ⭐ 🌟 ☀️ 🌧️ ⛅ 🌙 ☕ 🍕 🍔 🍣 🍜 🥗 🍰 🍷 🍺 ✈️ 🚗 🚕 🚆 🏠 🏥 🏦 🛒 💳 💰 📅 ⏰ 📞 📧 📎 📄 📍 🎵 ⚽ 🏏'.split(' ')
+
+/** What Document may pick on an iPhone: documents, not pictures, so Safari opens the file browser straight away. */
+const DOCUMENTS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.pages', '.numbers', '.key', '.odt', '.ods', '.odp', '.rtf', '.txt', '.md', '.csv', '.tsv', '.json', '.xml', '.html', '.eml', '.ics', '.vcf', '.epub', '.zip', '.rar', '.7z', '.gz', '.tar', '.mp3', '.m4a', '.wav', '.aac', '.ogg', '.opus', '.flac', 'application/pdf', 'text/plain'].join(',')
 
 export interface ReplyTo { id: string; text: string; from: string }
 
@@ -85,7 +87,6 @@ export function Composer(p: {
   }, [emoji])
   const [attach, setAttach] = useState(false)
   // WhatsApp's "Choose document": from files, or a photo or video sent as it is.
-  const [choosingDoc, setChoosingDoc] = useState(false)
   const [recording, setRecording] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   // The link card while typing, as WhatsApp shows it above the field: asked for once the link is complete.
@@ -131,7 +132,6 @@ export function Composer(p: {
   const media = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const heldFrom = useRef<number | undefined>(undefined)
-  const docMedia = useRef<HTMLInputElement>(null)
 
   // A draft survives leaving the chat, as in WhatsApp.
   useEffect(() => {
@@ -219,7 +219,7 @@ export function Composer(p: {
     { label: 'Photos', icon: ImageIcon, on: () => pick(media.current) },
     { label: 'Camera', icon: Camera, on: () => pick(cameraInput.current) },
     { label: 'Location', icon: MapPin, on: () => (setAttach(false), p.onLocation()) },
-    { label: 'Document', icon: FileText, on: () => (setAttach(false), coarse ? setChoosingDoc(true) : docs.current?.click()) },
+    { label: 'Document', icon: FileText, on: () => (setAttach(false), docs.current?.click()) },
   ]
   const pick = (input: HTMLInputElement | null) => {
     setAttach(false)
@@ -269,22 +269,10 @@ export function Composer(p: {
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
     <div ref={root} className="relative z-10 bg-[var(--chat-bar)] px-2 pt-1.5 sm:px-4">
-      <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+      {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
+          Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. */}
+      <input ref={docs} type="file" multiple accept={p.ios ? DOCUMENTS : undefined} hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
-      <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
-      {choosingDoc ? (
-        <Sheet title="Choose document" onClose={() => setChoosingDoc(false)}>
-          <p className="-mt-1 px-6 pb-3 text-center text-[13px] text-[var(--chat-meta)]">Send original files up to 64 MB in size.</p>
-          <div className="mx-4 mb-2 divide-y divide-[var(--chat-line)] overflow-hidden rounded-xl bg-[var(--chat-sheet)]">
-            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]">
-              <FileText className="size-5 text-[var(--chat-ink)]" strokeWidth={1.75} aria-hidden /> Choose from files
-            </button>
-            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]">
-              <ImageIcon className="size-5 text-[var(--chat-ink)]" strokeWidth={1.75} aria-hidden /> Choose photo or video
-            </button>
-          </div>
-        </Sheet>
-      ) : null}
       {/* The camera itself, as WhatsApp's button opens it. Android shows a chooser when a capture input takes photos and
           videos both, so there it asks for a photo; an iPhone's camera offers both. */}
       <input ref={cameraInput} type="file" accept={p.ios ? 'image/*,video/*' : 'image/*'} capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
