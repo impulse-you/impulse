@@ -408,8 +408,30 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
 // An iPhone's tail, traced from the owner's screenshots of WhatsApp (2026-12-04), in points: u out past the bubble's side,
 // v up from its foot. The outer edge flares from the side 12.6 up to the tip 5.85 out; the underside curves from the
 // tip back up into the bubble's round corner, 7 in and 4 up, leaving WhatsApp's curl under it.
-const HOOK_EDGE: Array<[number, number]> = [[0, 12.6], [0.05, 12], [0.16, 11.3], [0.3, 10.7], [0.45, 10], [0.65, 9.3], [0.83, 8.7], [1.04, 8], [1.34, 7.3], [1.67, 6.7], [2, 6], [2.34, 5.3], [2.67, 4.7], [3.05, 4], [3.47, 3.3], [4, 2.7], [4.49, 2], [5.08, 1.3], [5.6, 0.7], [5.85, 0.35], [5.8, 0.1], [5.5, 0], [5, 0], [4, 0], [3, 0.24], [2, 0.33], [1, 0.53], [0, 0.67], [-1, 1], [-2, 1.31], [-3, 1.67], [-4, 2], [-5, 2.63], [-6, 3.26], [-7, 3.97]]
-const hookPath = (pts: Array<[number, number]>, top: number) => pts.map(([u, v], n) => `${n ? 'L' : 'M'}${(6 - u).toFixed(2)} ${(top - v).toFixed(2)}`).join('')
+// Fewer of the traced points than were measured, joined by one smooth curve (the measured ones carried a pixel's
+// jitter, and straight pieces between them showed as a wobble under the hairline, the owner, 2026-12-05).
+const HOOK_EDGE: Array<[number, number]> = [[0, 12.6], [0.3, 10.7], [1.04, 8], [2, 6], [3.05, 4], [4.49, 2], [5.4, 0.9], [5.85, 0.35], [5.75, 0.08], [5.3, 0], [4, 0.02], [2, 0.33], [0, 0.67], [-2, 1.31], [-4, 2], [-5.5, 2.95], [-7, 3.97]]
+/**
+ * A smooth curve through points (Catmull-Rom, drawn as cubic Béziers), in an SVG's own units. `before` and `after` are
+ * the points the ends lead from and to, so a curve can leave a straight side along it.
+ */
+function smoothThrough(pts: Array<[number, number]>, before = pts[0]!, after = pts[pts.length - 1]!): string {
+  const at = (n: number) => (n < 0 ? before : n >= pts.length ? after : pts[n]!)
+  let d = ''
+  for (let n = 0; n < pts.length - 1; n++) {
+    const p0 = at(n - 1), p1 = at(n), p2 = at(n + 1), p3 = at(n + 2)
+    const f = (v: number) => v.toFixed(2)
+    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`
+  }
+  return d
+}
+// The hook in the SVG's units (x = 6 - u, y = top - v): down the side to 12.6 up, then the smooth curve round the tip
+// and back under to the corner. The curve leaves the side straight down.
+const hookPath = (top: number, start: Array<[number, number]>) => {
+  const xy = (p: [number, number]): [number, number] => [6 - p[0], top - p[1]]
+  const pts = HOOK_EDGE.map(xy)
+  return start.map(xy).map(([x, y], n) => `${n ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join('') + `L${pts[0]![0].toFixed(2)} ${pts[0]![1].toFixed(2)}` + smoothThrough(pts, xy([0, 14]))
+}
 
 export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean; corner?: number }) {
   if (habits() === 'android') return <AndroidTail mine={mine} />
@@ -420,8 +442,8 @@ export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean
   // the time and ticks there (the bubble isolates).
   if (foot) {
     const top = Math.min(19, corner)
-    const edge = hookPath([[0, top], ...HOOK_EDGE], top)
-    const fill = hookPath([[-8, top], [0, top], ...HOOK_EDGE, [-8, 5]], top) + 'Z'
+    const edge = hookPath(top, [[0, top]])
+    const fill = hookPath(top, [[-8, top], [0, top]]) + `L${(6 + 8).toFixed(2)} ${(top - 5).toFixed(2)}Z`
     return (
       <svg viewBox={`0 0 14 ${top}`} width="14" height={top} aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
         {/* WhatsApp's hairline round the hook's outside, as round the bubble: drawn first, so the fill covers its inner half. */}
@@ -433,7 +455,7 @@ export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean
   const d = 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
   const h = 13
   return (
-    <svg viewBox={`0 0 8 ${h}`} width="8" height={h} aria-hidden className={cn('absolute fill-current [filter:drop-shadow(var(--chat-tshadow))]', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
+    <svg viewBox={`0 0 8 ${h}`} width="8" height={h} aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
       <path d={d} />
     </svg>
   )
@@ -444,10 +466,18 @@ export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean
  * tip 6.85 out (an arc of 2.4), then an edge falling back into the bubble's side 11.4 down. A sharp wedge 6 out and 7
  * down before, which read as a different bubble. One unit is one pixel; the first unit overlaps the bubble.
  */
+// Android's in its SVG's units (x = 8 - out past the side, y = down from the top): flat along the top, round the tip
+// (an arc of 2.4 about 4.45 out), then the edge falling back into the side, through fewer of the traced points, smooth.
+const ANDROID_EDGE: Array<[number, number]> = [[3.55, 0], [2.35, 0.32], [1.47, 1.2], [1.15, 2.4], [1.47, 3.04], [2, 3.81], [2.81, 4.57], [3.42, 5.33], [4.02, 6.09], [4.64, 6.85], [5.21, 7.61], [5.89, 8.37], [6.66, 9.13], [7.25, 9.89], [7.71, 10.66], [8, 11.4]]
+const ANDROID_TAIL = `M9 0L3.55 0${smoothThrough(ANDROID_EDGE, [4.55, 0], [8.3, 12])}L9 11.4Z`
+// Its shadow: the same shape stopping at the bubble's side, drawn 1 lower. Drawn as a shape, not a blurred filter,
+// whose blur showed as a faint seam where the tail meets the bubble.
+const ANDROID_TAIL_SHADOW = `M8 0L3.55 0${smoothThrough(ANDROID_EDGE, [4.55, 0], [8.3, 12])}Z`
 function AndroidTail({ mine }: { mine: boolean }) {
   return (
-    <svg viewBox="0 0 9 11.4" width="9" height="11.4" aria-hidden className={cn('absolute top-0 fill-current [filter:drop-shadow(var(--chat-tshadow))]', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
-      <path d="M9 0L3.55 0L3.13 0.04L2.73 0.14L2.35 0.32L2.01 0.56L1.71 0.86L1.47 1.2L1.29 1.58L1.19 1.98L1.15 2.4L1.28 2.66L1.47 3.04L1.69 3.43L2.0 3.81L2.39 4.19L2.81 4.57L3.09 4.95L3.42 5.33L3.74 5.71L4.02 6.09L4.3 6.47L4.64 6.85L4.9 7.23L5.21 7.61L5.55 7.99L5.89 8.37L6.3 8.75L6.66 9.13L6.96 9.51L7.25 9.89L7.51 10.28L7.71 10.66L7.86 11.04L8 11.4L9 11.4Z" />
+    <svg viewBox="0 0 9 11.4" width="9" height="11.4" aria-hidden className={cn('absolute top-0 overflow-visible fill-current', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
+      <path d={ANDROID_TAIL_SHADOW} transform="translate(0 1)" fill="#000" opacity=".05" />
+      <path d={ANDROID_TAIL} />
     </svg>
   )
 }

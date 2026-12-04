@@ -318,14 +318,14 @@ h1[tabindex="-1"]:focus { outline: none; }
 .chat.chat-ios { --qi: 3.33px; }
 /* The faint shadow under a message, each platform's WhatsApp's: on a computer read from WhatsApp Web's page; on the
    phones fitted to the owner's screenshots (the rows under a white message: an iPhone's two 6 and 12 darker at 3x,
-   Android's three 13, 14 and 7 darker), part of why WhatsApp's messages stand out from the wall. Android's tail
-   carries it too (--chat-tshadow); WhatsApp Web's tail has its own. */
-.chat { --chat-bshadow: 0 0 #0000; --chat-tshadow: 0 0 #0000; }
+   Android's three 13, 14 and 7 darker), part of why WhatsApp's messages stand out from the wall. The tails draw
+   their own. */
+.chat { --chat-bshadow: 0 0 #0000; }
 .chat.chat-web { --chat-bshadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
 /* An iPhone's is not a shadow but a hairline all round, half a point at 5% black, on its top edge as on its foot (the
    owner's zoomed "Ok", 2026-12-04): it is what makes the green stand off the wall. The tail draws its own. */
 .chat.chat-ios { --chat-bshadow: 0 0 0 0.5px rgb(0 0 0 / 0.05); }
-.chat.chat-android { --chat-bshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); --chat-tshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); }
+.chat.chat-android { --chat-bshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
