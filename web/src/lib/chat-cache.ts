@@ -47,8 +47,10 @@ export function writeCache(thread: string, c: Omit<Cached, 'at'>): void {
 export function clearCaches(): void {
   mem.clear()
   try {
-    // Unsent drafts go too: the next person to sign in on this browser must not see them.
+    // Unsent drafts go too, and the message a reply was being written to: the next person to sign in on this browser
+    // must not see them, or send a reply to a message that is not theirs (review of PR #243).
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX) || k.startsWith('impulse:draft:')) localStorage.removeItem(k)
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('impulse:chat-reply:')) sessionStorage.removeItem(k)
   } catch {
     /* nothing kept */
   }
