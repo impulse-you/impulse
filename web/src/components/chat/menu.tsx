@@ -74,7 +74,8 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     const vh = window.visualViewport?.height ?? window.innerHeight
     if (ios) {
       // As WhatsApp: reactions above, the menu below, the message enlarged and moved only as far as they need.
-      const rows = 3 + (item.text ? 1 : 0) + (mine ? 1 : 0) + 1
+      // Reply, Forward, Star, Copy for text, Info (every message has it), Delete.
+      const rows = 3 + (item.text ? 1 : 0) + 1 + 1
       const menuH = extra ? IOS.padTop + IOS.row * 4 + IOS.padBottom : IOS.padTop + rows * IOS.row + IOS.rule + IOS.row + IOS.padBottom
       const top0 = (window.visualViewport?.offsetTop ?? 0) + IOS.above + IOS.barH + IOS.barGap
       const room = vh - top0 - IOS.menuGap - menuH - IOS.below
@@ -321,7 +322,8 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           {item.text ? <div className="h-[49px]" /> : null}
           {file ? <div className="h-[49px]" /> : null}
           {typeof navigator.share === 'function' ? <div className="h-[49px]" /> : null}
-          {mine ? <div className="h-[49px]" /> : null}
+          {/* Info (every message has it, the owner, 2026-12-05) and Delete. */}
+          <div className="h-[49px]" />
           <div className="h-[49px]" />
         </div>
       )}
