@@ -47,7 +47,8 @@ export function writeCache(thread: string, c: Omit<Cached, 'at'>): void {
 export function clearCaches(): void {
   mem.clear()
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k)
+    // Unsent drafts go too: the next person to sign in on this browser must not see them.
+    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX) || k.startsWith('impulse:draft:')) localStorage.removeItem(k)
   } catch {
     /* nothing kept */
   }
