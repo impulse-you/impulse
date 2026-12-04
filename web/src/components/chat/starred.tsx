@@ -17,6 +17,8 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
     } catch {
       /* opens the chat at its end */
     }
+    // The chat already open on it goes to it itself (routes/chat.tsx); another one opens and finds it.
+    window.dispatchEvent(new CustomEvent('impulse:find', { detail: { thread: i.thread, id: i.id } }))
     onClose()
     void navigate(i.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: i.thread } })
   }

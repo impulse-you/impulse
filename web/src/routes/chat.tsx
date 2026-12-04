@@ -314,7 +314,9 @@ export function Conversation({ thread }: { thread: string }) {
       else s.scrollTop = s.scrollHeight
     // At the newest, the newest stays in full view. A message caught up in the first moments after opening goes there
     // at once rather than gliding, so the last message is whole from the start (the owner, 2026-12-04).
-    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current && settled() ? 'smooth' : 'auto' })
+    // Not while it travels to an older message (`data-going`): pulled down a moment after, it never got there (the
+    // owner's iPhone, opening a starred message).
+    } else if ((atBottom && !s.hasAttribute('data-going')) || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current && settled() ? 'smooth' : 'auto' })
     else if (count > prevCount.current) setNewCount((n) => n + (count - prevCount.current))
     prevCount.current = count
   }, [lastId, chat.loaded, chat.busy]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -395,7 +397,7 @@ export function Conversation({ thread }: { thread: string }) {
       if (!f || f.thread !== thread) return
       sessionStorage.removeItem('impulse:find')
       if (f.q) setFind(f.q)
-      if (f.id) window.setTimeout(() => jump(f.id!), 350)
+      if (f.id) window.setTimeout(() => goTo(f.id!), 350)
     } catch {
       /* nothing to go to */
     }
@@ -416,6 +418,8 @@ export function Conversation({ thread }: { thread: string }) {
     const s = scroller.current
     s?.setAttribute('data-going', '')
     window.setTimeout(() => s?.removeAttribute('data-going'), 1500)
+    // Away from the newest at once, not only on the scroll event a frame later.
+    setAtBottom(false)
     // A message a few screens away glides there; one far back is gone to at once, as WhatsApp does, and its flash
     // shows where it is. (A long glide straight after drawing the older messages also stalls in WebKit.)
     const far = s ? Math.abs(el.getBoundingClientRect().top - s.getBoundingClientRect().top) > s.clientHeight * 3 : false
@@ -427,6 +431,32 @@ export function Conversation({ thread }: { thread: string }) {
     const m = matches[matches.length - 1 - findAt]
     if (m) jump(m.id)
   }, [findAt, matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Going to a message as soon as the chat has it, with the chat as it is then: called once on opening, the jump saw the
+  // chat as it was at first, before the message was drawn, and stayed at the end (the owner's iPhone, from Starred).
+  const jumpRef = useRef(jump)
+  jumpRef.current = jump
+  const itemsNow = useRef(all)
+  itemsNow.current = all
+  const goTo = (id: string, n = 0) => {
+    if (document.getElementById(`m-${id}`) || itemsNow.current.some((i) => i.id === id)) return jumpRef.current(id)
+    if (n < 30) window.setTimeout(() => goTo(id, n + 1), 100)
+  }
+  // A message picked in Starred in this very chat: no new chat opens to look for it, so this one goes to it (the owner,
+  // 2026-12-05: on a computer only another chat went to it).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ thread: string; id: string }>).detail
+      if (d?.thread !== thread) return
+      try {
+        sessionStorage.removeItem('impulse:find')
+      } catch {
+        /* nothing kept */
+      }
+      window.setTimeout(() => goTo(d.id), 150)
+    }
+    window.addEventListener('impulse:find', on)
+    return () => window.removeEventListener('impulse:find', on)
+  }, [thread]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
   // (so nothing unread is skipped), then to the newest message (Signal's rule).
