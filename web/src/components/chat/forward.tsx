@@ -1,7 +1,7 @@
 // "Forward to…", as WhatsApp asks: the person's chats with a tick beside each chosen one, and Send. The
 // message arrives in each as their own, marked Forwarded.
 import { GroupFace, ImpulseAvatar, MaterialSend } from '@/components/chat/wa-icons'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -15,13 +15,20 @@ export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose
   const q = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Row[] }>('/chats') })
   const [to, setTo] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  // Those already gone to these chats, so a retry after a failure part way sends only the rest, never a second copy.
+  const done = useRef(new Set<string>())
   const rows = q.data?.chats ?? []
   const send = async () => {
     if (!to.length || busy) return
     setBusy(true)
     try {
       // Several messages go one after another, in the order they were written.
-      for (const id of ids) await api('/chat/forward', { id, to })
+      for (const id of ids) {
+        const key = `${id}>${[...to].sort().join(',')}`
+        if (done.current.has(key)) continue
+        await api('/chat/forward', { id, to })
+        done.current.add(key)
+      }
       toast(ids.length > 1 ? `${ids.length} messages forwarded` : to.length === 1 ? 'Forwarded' : `Forwarded to ${to.length} chats`)
       onSent?.()
       onClose()
