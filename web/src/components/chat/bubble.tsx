@@ -487,9 +487,9 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
   const Icon = missed ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
-    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex gap-2', habits() === 'ios' ? 'px-4' : 'px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
-      {mine || !group ? null : <span className={cn('shrink-0', habits() === 'ios' ? 'w-[30px]' : 'w-[28px]')} aria-hidden />}
+      {mine || !group ? null : <span className="w-[28px] shrink-0" aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[0.66em] p-1 text-left', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
@@ -521,7 +521,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
       // never sits against the date over it; on an iPhone in the date pill's look.
       <div className="my-2 flex justify-center px-3">
-        <span className="rounded-full bg-[var(--chat-note)] px-3 py-1 text-center text-[12.5px] leading-snug text-[var(--chat-meta)]">{item.text}</span>
+        {/* WhatsApp's (the owner's group screenshots, 2026-12-04): a white rounded box with dark words. */}
+        <span className="rounded-[8px] bg-[var(--chat-in)] px-3 py-[5px] text-center text-[14px] leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]">{item.text}</span>
       </div>
     )
   const mine = item.from === 'me'
@@ -678,7 +679,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const tail = ios ? !!p.last : first
   // Only in a group, as WhatsApp: in a chat with one other, theirs start at the edge as mine do (the owner, 2026-12-04).
   const picture = !mine && p.group ? (
-    <span className={cn('shrink-0', ios ? 'size-[30px] self-end' : 'size-[28px] self-start')} aria-hidden>
+    // WhatsApp's on an iPhone (the owner's group screenshots, 2026-12-04): 28 across, 8 from the screen's edge, the
+    // message 45 in.
+    <span className={cn('shrink-0 size-[28px]', ios ? 'self-end' : 'self-start')} aria-hidden>
       {/* A voice note shows its sender's picture inside it, as WhatsApp's does: not beside it as well. */}
       {(ios ? p.last : first) && item.kind !== 'voice' ? <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} /> : null}
     </span>
@@ -696,7 +699,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center gap-2', ios ? 'px-4' : 'px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
+    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center', ios && picture ? 'gap-[9px] pl-2 pr-4' : ios ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
       first ? 'mt-3' : 'mt-1', counted.length ? 'mb-[30px]' : '')}>
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
