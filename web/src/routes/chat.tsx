@@ -38,7 +38,7 @@ import { PushAsk } from '@/components/chat/push-card'
 import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
+import { ImpulseAvatar, GroupFace, SymbolArrowDownRounded, SymbolDoubleDown } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
@@ -841,8 +841,21 @@ export function Conversation({ thread }: { thread: string }) {
       {!atBottom ? (
         // The press does not take focus, so an open keyboard stays open while it scrolls, as Send does (the owner). A
         // tick under the finger as it goes down, on Android and on an iPhone (the owner, 2026-12-05).
-        <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => (tick(20), toBottom())} className={cn('chat-hover-ring absolute z-20 flex size-10 items-center justify-center rounded-full after:absolute after:-inset-2 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', ios ? 'right-3' : 'right-4 sm:right-6', docked ? 'sm:right-[25.5rem]' : '', newCount ? 'chat-pulse' : '')} style={{ bottom: barHeight + 12 }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
-          <ChevronDown className="size-5" strokeWidth={2} />
+        <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => (tick(20), toBottom())} className={cn(
+            'absolute z-20 flex items-center justify-center rounded-full after:absolute after:-inset-2',
+            // Each as its WhatsApp draws it, measured from the owner's Android screenshots and his WhatsApp Web (2026-12-05):
+            // Android's 32 across, nearly white and a little see-through, with a soft shadow and no outline, 12 from the
+            // edge and 19 over the field; WhatsApp Web's 44, white (dark #242626) with its own shadow, 15 from the edge
+            // and 17 over the field, unchanged under the mouse.
+            habits() === 'android'
+              ? 'right-3 size-8 bg-[var(--chat-jump)] text-[var(--chat-icon)] shadow-[0_1px_2px_rgb(0_0_0/0.14),0_1px_5px_rgb(0_0_0/0.08)]'
+              : habits() === 'web'
+                ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] shadow-[0_1px_1px_rgb(10_10_10/0.06),0_2px_5px_rgb(10_10_10/0.2)]', docked ? 'sm:right-[calc(24rem+15px)]' : '')
+                : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
+            newCount ? 'chat-pulse' : '',
+          )}
+          style={{ bottom: barHeight + (habits() === 'android' ? 13 : habits() === 'web' ? 11 : 12) }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
+          {habits() === 'android' ? <SymbolDoubleDown className="size-[22px]" /> : habits() === 'web' ? <SymbolArrowDownRounded className="size-6" /> : <ChevronDown className="size-5" strokeWidth={2} />}
           {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
         </button>
       ) : null}

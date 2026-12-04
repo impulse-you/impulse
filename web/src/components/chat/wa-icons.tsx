@@ -42,6 +42,10 @@ export const SymbolCamera = symbol('M480-260q75 0 127.5-52.5T660-440q0-75-52.5-1
 /** The solid mic in the round button: capsule and stand with a 2 line, 14.1 by 19 at 24.2px (the owner's Android screenshots, 2026-12-04). */
 export const SymbolMic = symbol('M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Z', 'mic')
 /** WhatsApp Web's attach "+": two strokes 2 thick across 16 (the owner's WhatsApp Web, 2026-12-04). */
+/** The jump-down button's arrows on Android, as WhatsApp's: Material's "keyboard double arrow down" (Apache 2.0). */
+export const SymbolDoubleDown = symbol('M480-200 240-440l56-56 184 183 184-183 56 56-240 240Zm0-240L240-680l56-56 184 183 184-183 56 56-240 240Z', 'double-down')
+/** WhatsApp Web's jump-down arrow, rounded: Material's "keyboard arrow down", rounded (Apache 2.0). */
+export const SymbolArrowDownRounded = symbol('M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z', 'arrow-down-rounded')
 export const SymbolAdd = symbol('M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z', 'add')
 /** WhatsApp Web's mic: the capsule outlined, with its stand. */
 export const SymbolMicOutline = symbol('M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Zm40-360q17 0 28.5-11.5T520-520v-240q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v240q0 17 11.5 28.5T480-480Z', 'mic-outline')

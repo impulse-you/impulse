@@ -452,6 +452,12 @@ html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-
 .chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
 /* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
 html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
+/* The jump-down button: WhatsApp's on Android (light) is nearly white and a little see-through; WhatsApp Web's is white,
+   #242626 in dark, its arrow at 60% of black or white. */
+.chat { --chat-jump: var(--chat-float); }
+html:not([data-theme='dark']) .chat.chat-android { --chat-jump: rgb(247 248 246 / 0.93); }
+.chat.chat-web { --chat-jump: #fff; --chat-jump-ink: rgb(0 0 0 / 0.6); }
+html[data-theme='dark'] .chat.chat-web { --chat-jump: #242626; --chat-jump-ink: rgb(255 255 255 / 0.6); }
 html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1); }
 .chat.chat-web .chat-bar-btn { position: relative; }
 .chat.chat-web .chat-bar-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 9999px; pointer-events: none; }
