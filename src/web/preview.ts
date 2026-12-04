@@ -99,8 +99,10 @@ export function readTags(html: string, base: string): { title?: string; site?: s
   // The page's head, wherever it ends: some put their tags far in (Google Meet's sit past 300 KB, after its
   // scripts), so a fixed slice missed them and the link went without a card (issue #242). The fetch is already
   // capped at 1 MB.
-  const end = html.search(/<\/head>/i)
-  const head = end > 0 ? html.slice(0, end) : html
+  // Scripts go first: one may hold the text "</head>" well before the tags.
+  const page = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const end = page.search(/<\/head>/i)
+  const head = end > 0 ? page.slice(0, end) : page
   const meta = (name: string) => {
     for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
       const tag = m[0]

@@ -22,3 +22,8 @@ test("a card names the site's icon from the page, else its /favicon.ico, so the 
   const none = readTags('<html><head><title>B</title><link rel="stylesheet" href="/s.css"></head></html>', 'https://b.example/x/y')
   assert.equal(none.icon, 'https://b.example/favicon.ico')
 })
+
+test('a "</head>" inside an early script does not end the head (review of PR #243)', () => {
+  const t = readTags('<html><head><script>document.write("<\/head>")</script><script>var s = "</head>"</script><meta property="og:title" content="After the script"/></head></html>', 'https://c.example/')
+  assert.equal(t.title, 'After the script')
+})
