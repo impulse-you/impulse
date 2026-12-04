@@ -96,10 +96,18 @@ export function Conversation({ thread }: { thread: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   useBottomAnchor(scroller)
   useFloatingDates(scroller)
-  // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not.
+  // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not, nor
+  // what the server adds to the saved copy in the first moments (it is catching up, not arriving). A sliding message
+  // counts toward the chat's height in Safari, so one sliding as the chat opened left the newest messages a little
+  // high until it settled, and then they dropped (the owner's recording, 2026-12-04).
   const born = useRef<Set<string> | undefined>(undefined)
   const tail = useRef<Set<string>>(new Set())
-  const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id)
+  const opened = useRef(performance.now())
+  // Opening another chat in the same screen (a computer's list beside the chat) starts the moment again.
+  const openedFor = useRef(thread)
+  if (openedFor.current !== thread) (openedFor.current = thread), (opened.current = performance.now())
+  const settled = () => performance.now() - opened.current > 1200
+  const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id) && settled()
   // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
   const REPLY_KEY = `impulse:chat-reply:${thread}`
   const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
@@ -297,7 +305,7 @@ export function Conversation({ thread }: { thread: string }) {
     const first = !born.current
     const seen = (born.current ??= new Set())
     // WhatsApp's two small sounds in an open chat: one as a message of yours leaves, one as another arrives.
-    if (!first) {
+    if (!first && settled()) {
       const news = all.slice(-6).filter((i) => !seen.has(i.cid ?? i.id) && i.kind !== 'note' && i.kind !== 'call')
       if (news.some((i) => i.from === 'me' && i.id.startsWith('p:'))) playSound('sent')
       else if (news.some((i) => i.from !== 'me')) playSound('received')
@@ -801,7 +809,7 @@ export function Conversation({ thread }: { thread: string }) {
           // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
           // message arriving takes its place at once.
-          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={{ animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={settled() ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
             <div className={cn('relative flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[0.66em] bg-[var(--chat-in)] text-[length:var(--chat-text)]', ios ? 'rounded-bl-none' : 'rounded-tl-none')}>
               <Tail mine={false} foot={ios} />
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
