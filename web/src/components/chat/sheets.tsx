@@ -4,7 +4,7 @@
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { habits } from '@/lib/habits'
-import { ArrowLeft, X as Close, BellOff, ChevronLeft, ChevronRight, Smartphone, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeft, X as Close, BellOff, ChevronLeft, ChevronRight, Smartphone, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
@@ -100,12 +100,24 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
 export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: ChatItem; read: boolean; readAt?: string; bubble: React.ReactNode; onClose: () => void }) {
   const web = habits() === 'web'
   const when = (at?: string) => (at ? `${dayLabel(at)}, ${timeLabel(at)}` : '-')
-  const rows = [
-    { label: 'Read', status: 'read' as const, at: read ? readAt : undefined },
-    { label: 'Delivered', status: 'sent' as const, at: item.at },
-  ]
   // Which app it went through, which WhatsApp has no need to say (the owner, 2026-12-05).
   const via = item.channel === 'app' ? 'Impulse app' : (CHANNEL_NAME[item.channel] ?? item.channel)
+  // One's own message: Read and Delivered, as WhatsApp's. A message received has info too in Impulse, which WhatsApp's
+  // has not (the owner, 2026-12-05): when it came, and by which app.
+  const rows: Array<{ kind: 'read' | 'delivered' | 'received' | 'via'; label: string; at?: string }> = [
+    ...(item.from === 'me'
+      ? [{ kind: 'read' as const, label: 'Read', at: read ? readAt : undefined }, { kind: 'delivered' as const, label: 'Delivered', at: item.at }]
+      : [{ kind: 'received' as const, label: 'Received', at: item.at }]),
+    { kind: 'via', label: 'Sent from' },
+  ]
+  const icon = (kind: (typeof rows)[number]['kind'], size: string, scale: string, tone: string) =>
+    kind === 'read' || kind === 'delivered' ? (
+      <span className={cn('inline-flex origin-left', scale)}><Ticks status={kind === 'read' ? 'read' : 'sent'} /></span>
+    ) : kind === 'received' ? (
+      <ArrowDownLeft className={cn(size, tone)} strokeWidth={1.75} />
+    ) : (
+      <Smartphone className={cn(size, tone)} strokeWidth={1.75} />
+    )
   if (habits() === 'ios')
     // An iPhone, as WhatsApp's (the owner's recording, measured at 3x): the day and the message on the wallpaper, then a
     // rounded card 16 from the sides, its rows 51 tall: the ticks and Read or Delivered, the time at the right (three
@@ -117,12 +129,12 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
           {bubble}
         </div>
         <div className="mx-[16.3px] mt-4 overflow-hidden rounded-[26px] bg-[var(--chat-info-card-ios)]">
-          {[...rows.map((r) => ({ ...r, icon: <span className="inline-flex origin-left scale-[1.4]"><Ticks status={r.status} /></span> })), { label: 'Sent from', status: undefined, at: undefined, icon: <Smartphone className="size-[18px] text-[var(--chat-meta)]" strokeWidth={1.75} /> }].map((r, n) => (
+          {rows.map((r, n) => (
             <div key={r.label} className="flex h-[51px] items-center pl-5 pr-[18px]">
-              <span className="flex w-[30px] shrink-0 justify-start">{r.icon}</span>
+              <span className="flex w-[30px] shrink-0 justify-start">{icon(r.kind, 'size-[18px]', 'scale-[1.4]', 'text-[var(--chat-meta)]')}</span>
               <span className={cn('flex h-full flex-1 items-center justify-between', n ? 'border-t-[0.5px] border-[var(--chat-info-line)]' : '')}>
                 <span className="text-[17px] text-[var(--chat-ink)]">{r.label}</span>
-                {r.label === 'Sent from' ? (
+                {r.kind === 'via' ? (
                   <span className="text-[15px] text-[var(--chat-meta)]">{via}</span>
                 ) : r.at ? (
                   <span className="text-[15px] text-[var(--chat-ink)]"><span className="mr-1.5 text-[var(--chat-meta)]">{dayLabel(r.at).toLowerCase()}</span>{timeLabel(r.at)}</span>
@@ -142,27 +154,19 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
         <div className="pt-[52px]">
           {rows.map((r) => (
             <div key={r.label} className="h-[72px] pl-[44px]">
-              <div className="flex items-center gap-[9px] text-[16px] text-[var(--chat-ink)]"><Ticks status={r.status} />{r.label}</div>
-              <div className="mt-0.5 pl-0 text-[13px] text-[var(--chat-meta)]">{when(r.at)}</div>
+              <div className="flex items-center gap-[9px] text-[16px] text-[var(--chat-ink)]">{icon(r.kind, 'size-4', '', 'text-[var(--chat-meta)]')}{r.label}</div>
+              <div className="mt-0.5 text-[13px] text-[var(--chat-meta)]">{r.kind === 'via' ? via : when(r.at)}</div>
             </div>
           ))}
-          <div className="h-[72px] pl-[44px]">
-            <div className="flex items-center gap-[9px] text-[16px] text-[var(--chat-ink)]"><Smartphone className="size-4 text-[var(--chat-meta)]" strokeWidth={1.75} />Sent from</div>
-            <div className="mt-0.5 text-[13px] text-[var(--chat-meta)]">{via}</div>
-          </div>
         </div>
       ) : (
         <div className="mx-[11.8px] mt-[13px] rounded-[4px] bg-[var(--chat-info-card)] px-[11.4px] shadow-[0_1px_2px_rgb(0_0_0/0.14)]">
           {rows.map((r, n) => (
             <div key={r.label} className={cn('py-[13px]', n ? 'border-t border-[var(--chat-info-line)]' : '')}>
-              <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><span className="inline-flex origin-left scale-[1.3]"><Ticks status={r.status} /></span><span className="ml-1">{r.label}</span></div>
-              <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{when(r.at)}</div>
+              <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]">{icon(r.kind, 'size-[18px]', 'scale-[1.3]', 'text-[var(--chat-info-time)]')}<span className="ml-1">{r.label}</span></div>
+              <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{r.kind === 'via' ? via : when(r.at)}</div>
             </div>
           ))}
-          <div className="border-t border-[var(--chat-info-line)] py-[13px]">
-            <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><Smartphone className="size-[18px] text-[var(--chat-info-time)]" strokeWidth={1.75} />Sent from</div>
-            <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{via}</div>
-          </div>
         </div>
       )}
     </Panel>

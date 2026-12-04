@@ -199,11 +199,10 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                       <span className={icon}><Copy strokeWidth={1.6} aria-hidden /></span> Copy
                     </button>
                   ) : null}
-                  {mine ? (
-                    <button type="button" className={line} onClick={onInfo}>
-                      <span className={icon}><Info strokeWidth={1.6} aria-hidden /></span> Info
-                    </button>
-                  ) : null}
+                  {/* Every message has its info in Impulse, its app at least (the owner, 2026-12-05). */}
+                  <button type="button" className={line} onClick={onInfo}>
+                    <span className={icon}><Info strokeWidth={1.6} aria-hidden /></span> Info
+                  </button>
                   <button type="button" className={line} onClick={() => onStar(!item.starred)}>
                     <span className={icon}>{item.starred ? <StarOff strokeWidth={1.6} aria-hidden /> : <Star strokeWidth={1.6} aria-hidden />}</span> {item.starred ? 'Unstar' : 'Star'}
                   </button>
@@ -283,11 +282,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 Share <Share2 className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
               </button>
             ) : null}
-            {mine ? (
-              <button type="button" className={row} onClick={onInfo}>
-                Info <Info className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
-              </button>
-            ) : null}
+            <button type="button" className={row} onClick={onInfo}>
+              Info <Info className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
+            </button>
             <button type="button" className={row} onClick={onSelect}>
               Select <CheckSquare className="size-5 text-[var(--chat-ink-soft)]" aria-hidden />
             </button>
@@ -402,7 +399,7 @@ function DeskCard(p: {
             {target.item.text ? <button type="button" className={row} onClick={() => void navigator.clipboard?.writeText(target.item.text).finally(p.onClose)}><Copy className={icon} aria-hidden /> Copy</button> : null}
             <button type="button" className={row} onClick={() => p.onStar(!target.item.starred)}>{target.item.starred ? <StarOff className={icon} aria-hidden /> : <Star className={icon} aria-hidden />} {target.item.starred ? 'Unstar' : 'Star'}</button>
             {p.file ? <a className={row} href={p.file.url} download={p.file.name ?? ''} target="_blank" rel="noopener noreferrer" onClick={p.onClose}><Download className={icon} aria-hidden /> Download</a> : null}
-            {mine ? <button type="button" className={row} onClick={p.onInfo}><Info className={icon} aria-hidden /> Info</button> : null}
+            <button type="button" className={row} onClick={p.onInfo}><Info className={icon} aria-hidden /> Info</button>
             <button type="button" className={row} onClick={p.onSelect}><CheckSquare className={icon} aria-hidden /> Select messages</button>
             <div className="mx-2 my-1 h-px bg-[var(--chat-line)]" />
             <button type="button" className={cn(row, 'text-[var(--chat-menu-red)]')} onClick={p.onDelete}><Trash2 className="size-[18px] shrink-0" aria-hidden /> Delete</button>
