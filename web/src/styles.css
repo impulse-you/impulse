@@ -310,9 +310,14 @@ h1[tabindex="-1"]:focus { outline: none; }
 .chat { --br: 10.56px; }
 .chat.chat-ios { --br: 19px; }
 .chat.chat-web { --br: 7.5px; }
-/* The faint shadow under a message, each platform's WhatsApp's: on a computer read from WhatsApp Web's page. */
-.chat { --chat-bshadow: 0 0 #0000; }
+/* The faint shadow under a message, each platform's WhatsApp's: on a computer read from WhatsApp Web's page; on the
+   phones fitted to the owner's screenshots (the rows under a white message: an iPhone's two 6 and 12 darker at 3x,
+   Android's three 13, 14 and 7 darker), part of why WhatsApp's messages stand out from the wall. The phones' tails
+   carry it too (--chat-tshadow); WhatsApp Web's tail has its own. */
+.chat { --chat-bshadow: 0 0 #0000; --chat-tshadow: 0 0 #0000; }
 .chat.chat-web { --chat-bshadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+.chat.chat-ios { --chat-bshadow: 0 0.67px 0 rgb(0 0 0 / 0.04); --chat-tshadow: 0 0.67px 0 rgb(0 0 0 / 0.04); }
+.chat.chat-android { --chat-bshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); --chat-tshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
