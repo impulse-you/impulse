@@ -38,7 +38,7 @@ const symbol = (d: string, name: string) =>
 export const SymbolAttach = symbol('M720-330q0 104-73 177T470-80q-104 0-177-73t-73-177v-370q0-75 52.5-127.5T400-880q75 0 127.5 52.5T580-700v350q0 46-32 78t-78 32q-46 0-78-32t-32-78v-370h80v370q0 13 8.5 21.5T470-320q13 0 21.5-8.5T500-350v-350q-1-42-29.5-71T400-800q-42 0-71 29t-29 71v370q-1 71 49 120.5T470-160q70 0 119-49.5T640-330v-390h80v390Z', 'attach')
 /** The camera, 20 by 18 with a 2 line. */
 export const SymbolCamera = symbol('M480-260q75 0 127.5-52.5T660-440q0-75-52.5-127.5T480-620q-75 0-127.5 52.5T300-440q0 75 52.5 127.5T480-260Zm0-80q-42 0-71-29t-29-71q0-42 29-71t71-29q42 0 71 29t29 71q0 42-29 71t-71 29ZM160-120q-33 0-56.5-23.5T80-200v-480q0-33 23.5-56.5T160-760h126l74-80h240l74 80h126q33 0 56.5 23.5T880-680v480q0 33-23.5 56.5T800-120H160Zm0-80h640v-480H638l-73-80H395l-73 80H160v480Zm320-240Z', 'camera')
-/** The solid mic in the round button: capsule and stand with a 2 line, 12.9 by 17.9 at 23.5px. */
+/** The solid mic in the round button: capsule and stand with a 2 line, 14.1 by 19 at 24.2px (the owner's Android screenshots, 2026-12-04). */
 export const SymbolMic = symbol('M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Z', 'mic')
 /** WhatsApp Web's attach "+": two strokes 2 thick across 16 (the owner's WhatsApp Web, 2026-12-04). */
 export const SymbolAdd = symbol('M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z', 'add')

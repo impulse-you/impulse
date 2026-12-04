@@ -547,7 +547,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           ) : null}
           {small && habits() === 'ios' ? (
             <IosMic />
-          ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <SymbolMic className="size-[23.5px]" />}
+          ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <SymbolMic className="size-[24.2px]" />}
         </button>
       )}
       {apple() && !disabled ? (
