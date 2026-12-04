@@ -5,7 +5,6 @@
 // bounce. A conversation inside it keeps its newest message in place as the frame grows and shrinks, as
 // WhatsApp does when the keyboard opens.
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { paintBar } from '@/lib/theme'
 
 const PHONE = '(max-width: 639px)'
 /** The iPhone keyboard's own pace, near enough: about a third of a second, fast at first and settling. */
@@ -276,18 +275,20 @@ export function usePinnedPage(on = true): void {
  * dark or light. An iPhone takes the bar's colour from the page; it kept the chat's wallpaper colour over the
  * white Chats list after moving from one to the other.
  */
-export function useTopColour(el: RefObject<HTMLElement | null>, variable: string | [light: string, dark: string], on = true): void {
+export function useTopColour(el: RefObject<HTMLElement | null>, variable: string, on = true): void {
   useEffect(() => {
     const node = el.current
     if (!on || !node) return
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'theme-color'
+      document.head.append(meta)
+    }
     const set = () => {
-      const style = getComputedStyle(node)
-      const read = (v: string) => style.getPropertyValue(v).trim()
-      // A pair names the colour for each theme at once, so both theme-color tags carry the page's own.
-      const pair = Array.isArray(variable) ? { light: read(variable[0]), dark: read(variable[1]) } : null
-      const colour = pair ? pair[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'] : read(variable as string)
+      const colour = getComputedStyle(node).getPropertyValue(variable).trim()
       if (!colour) return
-      paintBar(pair && pair.light && pair.dark ? pair : colour)
+      meta!.content = colour
       document.documentElement.style.backgroundColor = colour
     }
     set()
@@ -297,7 +298,7 @@ export function useTopColour(el: RefObject<HTMLElement | null>, variable: string
     return () => {
       watch.disconnect()
       document.documentElement.style.backgroundColor = ''
-      paintBar()
+      meta!.content = document.documentElement.dataset.theme === 'dark' ? '#111214' : '#fbfbfa'
     }
-  }, [el, Array.isArray(variable) ? variable.join() : variable, on]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [el, variable, on])
 }
