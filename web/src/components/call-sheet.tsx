@@ -50,9 +50,11 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     const sink = (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.bind(audio)
     const outs = (await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[])).filter((d) => d.kind === 'audiooutput')
     void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call: 'outputs', sink: !!sink, outs: outs.map((d) => d.label || '(no label)') }), keepalive: true }).catch(() => {})
-    if (!sink) return
+    // Only a phone has an earpiece. A computer's outputs read "Speakers" and "Headphones", which would otherwise
+    // move its call to the headphones and darken its screen as if at an ear.
+    if (!sink || habits() === 'web') return
     const speaker = outs.find((d) => /speaker/i.test(d.label))
-    const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|phone/i.test(d.label))
+    const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|(?<!head)phone/i.test(d.label))
     if (!speaker || !ear) return
     try {
       await sink(ear.deviceId)
