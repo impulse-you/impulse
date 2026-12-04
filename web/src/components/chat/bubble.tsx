@@ -873,7 +873,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
       {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
-      <div data-bubble onClick={p.onInfo && mine ? (e) => (e.target as HTMLElement).closest('[data-meta]') && (e.stopPropagation(), p.onInfo!(item)) : undefined} className={cn('relative min-w-0', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
+      <div data-bubble onClick={p.onInfo && mine ? (e) => (e.target as HTMLElement).closest('[data-meta]') && (e.stopPropagation(), p.onInfo!(item)) : undefined} className={cn('relative min-w-0', p.onInfo && mine ? '[&_[data-meta]]:cursor-pointer' : '', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>
