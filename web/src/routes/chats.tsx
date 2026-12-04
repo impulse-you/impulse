@@ -64,9 +64,22 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   useBackClose(picked.length > 0, () => setPicked([]))
   const [leaving, setLeaving] = useState<ChatRow>()
   const [starred, setStarred] = useState(false)
-  // Back (and Esc on a computer, through the same history step) closes what is open over the list before anything
-  // else: the archive, starred messages, the new group dialog (issue #242; they used to leave the list).
+  // Back closes what is open over the list before anything else: the archive, starred messages, the new group dialog
+  // (issue #242; they used to leave the list). Starred and New group are dialogs, closed by Esc themselves.
   useBackClose(archived, () => setArchived(false))
+  // On a computer Esc closes the archive too, as WhatsApp Web's (review of PR #243): last, once nothing else took it. A
+  // dialog, a menu or a docked panel open when it was pressed is what it closes, and the chat beside the list marks the
+  // Esc it uses (a selection, a reply) as taken.
+  useEffect(() => {
+    if (!archived || habits() !== 'web') return
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const busy = !!document.querySelector('[role="dialog"], [role="menu"], [role="complementary"]')
+      window.setTimeout(() => !busy && !e.defaultPrevented && setArchived(false), 0)
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [archived])
   useBackClose(starred, () => setStarred(false))
   useBackClose(creating, () => (setCreating(false), setName('')))
   // WhatsApp Web's shortcut for a new group (lib/shortcuts.ts).
