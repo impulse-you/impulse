@@ -5,6 +5,7 @@
 // bounce. A conversation inside it keeps its newest message in place as the frame grows and shrinks, as
 // WhatsApp does when the keyboard opens.
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { paintBar } from '@/lib/theme'
 
 const PHONE = '(max-width: 639px)'
 /** The iPhone keyboard's own pace, near enough: about a third of a second, fast at first and settling. */
@@ -279,16 +280,10 @@ export function useTopColour(el: RefObject<HTMLElement | null>, variable: string
   useEffect(() => {
     const node = el.current
     if (!on || !node) return
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (!meta) {
-      meta = document.createElement('meta')
-      meta.name = 'theme-color'
-      document.head.append(meta)
-    }
     const set = () => {
       const colour = getComputedStyle(node).getPropertyValue(variable).trim()
       if (!colour) return
-      meta!.content = colour
+      paintBar(colour)
       document.documentElement.style.backgroundColor = colour
     }
     set()
@@ -298,7 +293,7 @@ export function useTopColour(el: RefObject<HTMLElement | null>, variable: string
     return () => {
       watch.disconnect()
       document.documentElement.style.backgroundColor = ''
-      meta!.content = document.documentElement.dataset.theme === 'dark' ? '#111214' : '#fbfbfa'
+      paintBar()
     }
   }, [el, variable, on])
 }

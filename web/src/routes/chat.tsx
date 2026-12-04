@@ -79,7 +79,7 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   // The status bar takes the colour at the top of the chat: its wallpaper's.
-  useTopColour(frame, habits() === 'ios' ? '--chat-wall' : habits() === 'android' ? '--chat-head' : '--chat-bg')
+  useTopColour(frame, habits() === 'ios' ? '--chat-bar' : habits() === 'android' ? '--chat-head' : '--chat-bg')
   const composer = useRef<{ focus(): void; emoji(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()
