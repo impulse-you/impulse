@@ -263,11 +263,15 @@ export function Composer(p: {
         p.onFiles(files)
       }
     }}
+    // The cursor is WhatsApp's green on every platform, its mic's (on a computer WhatsApp Web's own), as measured from the
+    // owner's screenshots and his WhatsApp Web (2026-12-05). On an iPhone it is 24 tall, 3 clear of the field's edge
+    // above and below and 9 in from its left: a 23 line centred in the 30 field, the field's outline inside those 30.
+    // Android's cannot be sized: Chrome draws it 1 wide and as tall as the text.
     // WhatsApp on an iPhone shows the field empty, with no placeholder.
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
     data-own-size
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[16px]' : habits() === 'android' ? 'py-[12px] pl-[7px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-[15px] pl-1 pr-3 text-[15px]' : 'px-3 py-[7px] text-[16px]')}
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'py-[3.5px] pl-[9px] pr-0.5 text-[16px] leading-[23px]' : habits() === 'android' ? 'py-[12px] pl-[6px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-[15px] pl-1 pr-3 text-[15px]' : 'px-3 py-[7px] text-[16px]')}
   />
   )
   return (
@@ -332,7 +336,7 @@ export function Composer(p: {
         const where = habits()
         // WhatsApp's field (the owner's screenshots, 2026-12-04): a hairline edge and nothing more while typing; on an
         // iPhone 30 tall.
-        const pill = cn('flex min-w-0 flex-1 items-end rounded-[20px] bg-[var(--chat-field)] ring-[var(--chat-field-line)] [@media(pointer:fine)]:focus-within:shadow-[0_0_0_3px_var(--chat-ring)]', where === 'ios' ? 'min-h-[30px] ring-[0.5px]' : 'min-h-9 ring-1')
+        const pill = cn('flex min-w-0 flex-1 items-end rounded-[20px] bg-[var(--chat-field)] ring-[var(--chat-field-line)] [@media(pointer:fine)]:focus-within:shadow-[0_0_0_3px_var(--chat-ring)]', where === 'ios' ? 'min-h-[30px] ring-[0.5px] ring-inset' : 'min-h-9 ring-1')
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
         const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
         const emojiButton = (

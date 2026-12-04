@@ -450,6 +450,8 @@ html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-
 /* WhatsApp Web's hover on the message bar's buttons (+, emoji, mic), read from its page (2026-12-05): a circle 40
    across behind the icon, 10% white in dark and its warm grey at 10% in light. Only where a mouse hovers. */
 .chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
+/* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
+html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
 html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1); }
 .chat.chat-web .chat-bar-btn { position: relative; }
 .chat.chat-web .chat-bar-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 9999px; pointer-events: none; }
