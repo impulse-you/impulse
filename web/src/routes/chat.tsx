@@ -161,7 +161,8 @@ export function Conversation({ thread }: { thread: string }) {
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
   const [forwarding, setForwarding] = useState<string[]>()
   const [deleting, setDeleting] = useState<string[]>()
-  // Several messages picked at once (WhatsApp's Select): their ids, in the order they were written.
+  // Several messages picked at once (WhatsApp's Select): their ids, in the order they were tapped (the bar below
+  // passes them on in the order they were written).
   const [selecting, setSelecting] = useState<string[]>()
   const toggle = (id: string) => setSelecting((s) => {
     if (!s) return s
@@ -178,11 +179,16 @@ export function Conversation({ thread }: { thread: string }) {
     setDeleting(undefined)
     setViewer(undefined)
     setSelecting(undefined)
-    // The server takes 100 a time, so a larger selection goes in batches.
+    // The server takes 100 a time, so a larger selection goes in batches. Each batch leaves the screen as soon as the
+    // server has deleted it, so a batch that fails leaves only its own messages showing, and says so.
     const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, n) => ids.slice(n * 100, n * 100 + 100))
-    void Promise.all(batches.map((b) => api('/chat/delete', { ids: b })))
-      .then(() => (chat.remove(ids), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
-      .catch(() => toast('That did not delete. Try again.', 'bad'))
+    void Promise.allSettled(batches.map((b) => api('/chat/delete', { ids: b }).then(() => chat.remove(b)))).then((done) => {
+      void qc.invalidateQueries({ queryKey: ['chats'] })
+      void qc.invalidateQueries({ queryKey: ['starred'] })
+      const gone = done.reduce((n, r, i) => n + (r.status === 'fulfilled' ? batches[i]!.length : 0), 0)
+      if (gone === ids.length) return
+      toast(gone ? `${gone} of ${ids.length} deleted. Try again for the rest.` : 'That did not delete. Try again.', 'bad')
+    })
   }
   // The phone's Back closes whatever is open over the chat before it leaves the chat.
   useBackClose(!!action, () => setAction(undefined))
@@ -858,10 +864,10 @@ export function Conversation({ thread }: { thread: string }) {
                 <button type="button" onClick={() => void navigator.clipboard?.writeText(picked.map((i) => i.text).filter(Boolean).join('\n\n')).then(() => (toast(picked.length > 1 ? `${picked.length} messages copied` : 'Copied'), setSelecting(undefined)))} className={btn} aria-label="Copy">
                   <Copy className="size-5" />
                 </button>
-                <button type="button" onClick={() => setForwarding(selecting)} className={btn} aria-label="Forward">
+                <button type="button" onClick={() => setForwarding(picked.map((i) => i.id))} className={btn} aria-label="Forward">
                   <Forward className="size-5" />
                 </button>
-                <button type="button" onClick={() => setDeleting(selecting)} className={cn(btn, 'text-bad')} aria-label="Delete">
+                <button type="button" onClick={() => setDeleting(picked.map((i) => i.id))} className={cn(btn, 'text-bad')} aria-label="Delete">
                   <Trash2 className="size-5" />
                 </button>
               </>
