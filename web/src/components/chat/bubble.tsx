@@ -414,7 +414,9 @@ export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
   // starts 8 inside the side and 19 up, where the corner begins, under the time and ticks there (the bubble isolates).
   if (foot) {
     return (
-      <svg viewBox="0 0 14 19" width="14" height="19" aria-hidden className={cn('absolute bottom-0 -z-[1] fill-current [filter:drop-shadow(var(--chat-tshadow))]', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
+      <svg viewBox="0 0 14 19" width="14" height="19" aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
+        {/* WhatsApp's hairline round the hook's outside, as round the bubble: drawn first, so the fill covers its inner half. */}
+        <path d="M6 0L6 6.4L5.95 7.0L5.84 7.7L5.7 8.3L5.55 9.0L5.35 9.7L5.17 10.3L4.96 11.0L4.66 11.7L4.33 12.3L4.0 13.0L3.66 13.7L3.33 14.3L2.95 15.0L2.53 15.7L2.0 16.3L1.51 17.0L0.92 17.7L0.4 18.3L0.15 18.65L0.2 18.9L0.5 19.0L1.0 19.0L2.0 19.0L3.0 18.76L4.0 18.67L5.0 18.47L6.0 18.33L7.0 18.0L8.0 17.69L9.0 17.33L10.0 17.0L11.0 16.37L12.0 15.74L13.0 15.03" fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" />
         <path d="M14 0L6 0L6 6.4L5.95 7.0L5.84 7.7L5.7 8.3L5.55 9.0L5.35 9.7L5.17 10.3L4.96 11.0L4.66 11.7L4.33 12.3L4.0 13.0L3.66 13.7L3.33 14.3L2.95 15.0L2.53 15.7L2.0 16.3L1.51 17.0L0.92 17.7L0.4 18.3L0.15 18.65L0.2 18.9L0.5 19.0L1.0 19.0L2.0 19.0L3.0 18.76L4.0 18.67L5.0 18.47L6.0 18.33L7.0 18.0L8.0 17.69L9.0 17.33L10.0 17.0L11.0 16.37L12.0 15.74L13.0 15.03L14 14Z" />
       </svg>
     )
