@@ -560,6 +560,68 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             <MaterialSend className="size-5 translate-x-px" />
           </button>
         </div>
+      ) : phase === 'locked' && habits() === 'android' ? (
+        // Android, as WhatsApp's (the owner's recording, 2026-12-05, measured at 2.625 px a dp): a white panel with round
+        // top corners rises over the bar, the whole width. Above, the time and the sound coming in at the right (paused:
+        // play, what was recorded with a green dot, its length); below, the bin in a pink circle, a wide Pause (paused: a
+        // green Resume) and Send, each 52.
+        <div className="relative -ml-2 -mr-2.5 w-[calc(100%+18px)] rounded-t-[28px] bg-[var(--rec-panel)] pb-[13px] shadow-[0_90px_0_var(--rec-panel)]">
+          {atMax ? <div className="absolute bottom-full left-3 mb-2 rounded-md bg-[var(--chat-surface)] px-2 py-1 text-[12.5px] text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          <div className="flex h-[77.7px] items-center pt-[2.3px]">
+            {paused ? (
+              <>
+                <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="ml-[20.4px] flex size-10 shrink-0 items-center justify-center text-[var(--chat-ink)] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
+                  {previewOn ? (
+                    <span className="flex gap-[4.2px]" aria-hidden><span className="h-[17px] w-[5.3px] rounded-[1.5px] bg-current" /><span className="h-[17px] w-[5.3px] rounded-[1.5px] bg-current" /></span>
+                  ) : (
+                    <svg viewBox="0 0 16 17" className="h-[17px] w-[16.4px]" fill="currentColor" aria-hidden><path d="M1.2 1.9c0-1.2 1.3-1.9 2.3-1.3l11.4 6.6c1 .6 1 2 0 2.6L3.5 16.4c-1 .6-2.3-.1-2.3-1.3z" /></svg>
+                  )}
+                </button>
+                {(() => {
+                  // What was recorded across the width, played part darker; a tap plays from there.
+                  const all = rec.current?.levels ?? []
+                  const n = 60
+                  const bars = Array.from({ length: n }, (_, i) => { const a = Math.floor((i * all.length) / n), b = Math.max(a + 1, Math.floor(((i + 1) * all.length) / n)); return all.length ? Math.max(...all.slice(a, b)) : 0 })
+                  const at = secs ? Math.min(1, previewAt / secs) : 0
+                  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+                    const box = e.currentTarget.getBoundingClientRect()
+                    const p = Math.min(1, Math.max(0, (e.clientX - box.left - 5.35) / (box.width - 5.35)))
+                    if (player.current && Number.isFinite(player.current.duration)) player.current.currentTime = p * player.current.duration
+                    else setPreviewAt(p * secs)
+                  }
+                  return (
+                    <div onClick={seek} className="relative ml-[8.2px] flex h-[30px] min-w-0 flex-1 items-center justify-between overflow-hidden pl-[5.35px]" role="slider" aria-label="Position in the recording" aria-valuemin={0} aria-valuemax={secs} aria-valuenow={Math.round(previewAt)}>
+                      {bars.map((v, i) => <span key={i} className={cn('w-[3px] shrink-0 rounded-full', i / n < at ? 'bg-[var(--rec-wave-played)]' : 'bg-[var(--rec-wave-off)]')} style={{ height: `${Math.max(3, Math.round(v * 30))}px` }} />)}
+                      <span className="absolute top-1/2 size-[10.7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--chat-mic)]" style={{ left: `calc(5.35px + ${at} * (100% - 5.35px))` }} aria-hidden />
+                    </div>
+                  )
+                })()}
+                <span className="ml-4 mr-[13.3px] shrink-0 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(previewOn || previewAt ? previewAt : secs)}</span>
+              </>
+            ) : (
+              <>
+                <span className="ml-[23.6px] shrink-0 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(secs)}</span>
+                {/* The sound as it is being recorded, newest at the right: 3 wide every 4.6, from a dot up to 30 tall. */}
+                <span className="ml-4 mr-[24.8px] flex h-[30px] min-w-0 flex-1 items-center justify-end gap-[1.57px] overflow-hidden" aria-hidden>
+                  {live.map((v, i) => <span key={i} className="w-[3px] shrink-0 rounded-full bg-[var(--rec-wave)]" style={{ height: `${Math.max(3, Math.round(v * 30))}px` }} />)}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex h-[52px] items-center gap-[8.4px] pl-[12.2px] pr-[16.4px]">
+            <button ref={hapticTap} type="button" onClick={() => stop(true)} className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--rec-bin)] text-[var(--rec-red)]" aria-label="Delete recording">
+              <SymbolDelete className="size-[27px]" />
+            </button>
+            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className={cn('flex h-[52px] min-w-0 flex-1 items-center justify-center rounded-full text-[14px] font-medium disabled:opacity-40', paused ? 'bg-[var(--rec-resume)] text-[var(--rec-resume-ink)]' : 'bg-[var(--rec-pill)] text-[var(--chat-ink)]')} aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
+              {paused ? <SymbolMicOutline className="size-[26px]" /> : <span className="flex gap-[2.7px]" aria-hidden><span className="h-[15.2px] w-[6.9px] rounded-[2px] border-2 border-current" /><span className="h-[15.2px] w-[6.9px] rounded-[2px] border-2 border-current" /></span>}
+              <span className="ml-[14.5px]">{paused ? 'Resume' : 'Pause'}</span>
+            </button>
+            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]" aria-label="Send voice note">
+              {/* WhatsApp's arrow here is 19.8 by 16.8, larger than the bar's 48 Send's. */}
+              <AndroidSend className="translate-x-[0.7px] scale-[1.16]" />
+            </button>
+          </div>
+        </div>
       ) : phase === 'locked' ? (
         // Locked: WhatsApp's two rows. Above, the time and the sound (paused: a player for what is recorded so
         // far); below, delete, pause or carry on, and send.
