@@ -194,6 +194,9 @@ export function Composer(p: {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useBackClose(attach, () => setAttach(false))
+  // The emoji panel in the keyboard's place on a phone: Back closes it and stays in the chat, as it does the keyboard
+  // (the owner, 2026-12-05: Android's Back left the chat with the emoji open).
+  useBackClose(emoji && coarse, () => setEmoji(false))
   useEffect(() => {
     if (!attach) return
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setAttach(false)
