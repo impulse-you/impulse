@@ -388,19 +388,13 @@ html[data-theme='dark'] .chat.chat-android {
   --chat-field: #1f272a;
   --chat-tick-read: #57bde5;
 }
-/* The conversation behind the messages in WhatsApp's own colour on each phone, without its doodles (the owner's
-   screenshots, 2026-12-04): its wallpaper's ground, light and dark, and on Android and computers its top bar. */
-/* iPhone light from the owner's Display P3 screenshot converted to sRGB (a CSS colour is sRGB): #f5f1ea, and its
-   message bar #f4f0ea. */
-.chat.chat-ios { --chat-wall: #f5f1ea; --chat-bar: #f4f0ea; }
-html[data-theme='dark'] .chat.chat-ios { --chat-wall: #0a0a0a; }
-.chat.chat-android { --chat-wall: #f5f2eb; --chat-head: #ffffff; }
-html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: #0b1014; }
-/* WhatsApp Web on a computer: its conversation ground and its header (read from WhatsApp Web, 2026-12-04). */
-.chat.chat-web { --chat-wall: #f5f1eb; --chat-head: #ffffff; --chat-out: #d9fdd3; }
-html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161717; --chat-field: var(--chat-in); }
+/* The chat's background, header and the colour behind the status bar are Impulse's own on every platform (the owner,
+   2026-12-04: WhatsApp's were tried and taken back). The message colours and the field follow WhatsApp Web's on a
+   computer, as they follow each phone's WhatsApp there. */
+.chat.chat-web { --chat-out: #d9fdd3; }
+html[data-theme='dark'] .chat.chat-web { --chat-field: var(--chat-in); }
 .chat-wallpaper {
-  /* A plain colour, no wallpaper (the owner, 2026-12-04). */
+  /* A plain colour of Impulse's, no wallpaper (the owner, 2026-12-04). */
   background-color: var(--chat-wall);
 }
 /* The tab bar's height under a page: WhatsApp's and the iPhone's own 49 there, the same as the chat's message bar, so
