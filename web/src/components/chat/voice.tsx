@@ -324,6 +324,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       let read: (() => number) | undefined
       try {
         meter = new (window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
+        // An iPhone may start it paused, outside the touch that began the recording: it reads silence until resumed.
+        void meter.resume?.().catch(() => {})
         const an = meter.createAnalyser()
         an.fftSize = 512
         meter.createMediaStreamSource(stream).connect(an)
@@ -344,7 +346,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         }
         if (read) {
           levels.push(read())
-          setLive(levels.slice(-30))
+          // Enough to fill the widest of the bars (the computer's 44, the iPhone's 67): with 30 they stopped midway.
+          setLive(levels.slice(-90))
         }
       }, 100) }
       r.onstop = () => {
