@@ -20,7 +20,22 @@ const TRAIL = /[)\].,;:!?"']+$/
 /** A length of time ("delayed by 45 minutes"), not a date. */
 const DURATION = /^(?:a|an|\d+(?:\.\d+)?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)$/i
 
+/**
+ * Results kept by text and send time: a chat redraws its messages often (each poll, the keyboard, scrolling past the
+ * bottom) and reading dates is the costly part of drawing a message. Oldest dropped first past a few thousand.
+ */
+const kept = new Map<string, When[]>()
 export function findWhens(text: string, sent: Date): When[] {
+  const key = `${sent.getTime()}|${text}`
+  const hit = kept.get(key)
+  if (hit) return hit
+  const found = readWhens(text, sent)
+  if (kept.size >= 4000) kept.delete(kept.keys().next().value!)
+  kept.set(key, found)
+  return found
+}
+
+function readWhens(text: string, sent: Date): When[] {
   const out: When[] = []
   let day: Date | undefined
   let evening: boolean | undefined
