@@ -166,7 +166,8 @@ export function Settings() {
         {numbers.call ? (
           <Row icon={<Phone />} title="Phone call" detail={fmt(numbers.call)}>
             <CopyButton value={numbers.call} what="phone number" />
-            <Button size="sm" variant="outline" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
+            {/* As wide as the Open buttons above, so its copy button lines up with theirs. */}
+            <Button size="sm" variant="outline" className="sm:min-w-[70px]" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
           </Row>
         ) : null}
         <Row icon={<BrandIcon id="telegram" />} title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
