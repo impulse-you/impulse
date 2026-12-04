@@ -32,3 +32,8 @@ test('a day with no time is a whole day', () => {
   assert.equal(w.allDay, true)
   assert.deepEqual([w.start.getMonth(), w.start.getDate()], [11, 9])
 })
+
+test('a bare number or range of numbers is not a time, as WhatsApp leaves "5 to 6" alone', () => {
+  const found = findWhens("I've put it in your calendar for 5 to 6, so you've still got time before the 8 PM dinner.", sent)
+  assert.deepEqual(found.map((w) => w.text), ['8 PM'])
+})

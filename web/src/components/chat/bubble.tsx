@@ -110,7 +110,7 @@ function Inline({ text, find }: { text: string; find?: string }) {
       out.push(s.slice(from, w.at))
       const open = (e: React.SyntheticEvent) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent<WhenTap>('chat-when', { detail: { when: w, message: dated!.text } })))
       out.push(
-        <span key={`${key}w${n}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)} className="cursor-pointer underline decoration-1 underline-offset-2">
+        <span key={`${key}w${n}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)} className="cursor-pointer underline decoration-1 underline-offset-2 [text-decoration-color:color-mix(in_srgb,currentColor_30%,transparent)]">
           {w.text}
         </span>,
       )

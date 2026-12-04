@@ -29,7 +29,8 @@ export function findWhens(text: string, sent: Date): When[] {
     let at = r.index
     for (let m = LEAD.exec(phrase); m; m = LEAD.exec(phrase)) (at += m[0].length), (phrase = phrase.slice(m[0].length))
     phrase = phrase.replace(TRAIL, '')
-    if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d+$/.test(phrase) || DURATION.test(phrase)) continue
+    // Bare numbers ("5", "5 to 6") are left alone, as WhatsApp leaves them: a time needs a colon, AM or PM, or a day.
+    if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d{1,2}(?:\s*(?:to|-|–|and)\s*\d{1,2})?$/i.test(phrase) || DURATION.test(phrase)) continue
     // Part of a longer word ("today's prices"): not a date to keep, and half a word underlined looks broken.
     if (/^['’]?\p{L}/u.test(text.slice(at + phrase.length))) continue
     const s = r.start
