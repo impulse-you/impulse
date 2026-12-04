@@ -430,6 +430,11 @@ html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: 
 /* WhatsApp Web on a computer: its conversation ground and its header (read from WhatsApp Web, 2026-12-04). */
 .chat.chat-web { --chat-wall: #f5f1eb; --chat-head: #ffffff; --chat-out: #d9fdd3; }
 html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161717; --chat-field: var(--chat-in); }
+/* WhatsApp Web's own light values where they differ from the iPhone's (read from its page, 2026-12-04): the time and
+   ticks on mine (60% black over its green), the green of links and mentions, and its notes' chip. */
+html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-tick: #576554; --chat-link: #1b8755; --chat-link-out: #1b8755; }
+.chat.chat-web { --chat-note-web: rgb(255 255 255 / 0.9); --chat-note-web-ink: rgb(0 0 0 / 0.6); }
+html[data-theme='dark'] .chat.chat-web { --chat-note-web: #1d1f1f; --chat-note-web-ink: rgb(255 255 255 / 0.6); }
 .chat-wallpaper {
   /* A plain colour, no wallpaper (the owner, 2026-12-04). */
   background-color: var(--chat-wall);

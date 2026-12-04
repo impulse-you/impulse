@@ -609,8 +609,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
       // never sits against the date over it; on an iPhone in the date pill's look.
       <div className="my-2 flex justify-center px-3">
-        {/* WhatsApp's (the owner's group screenshots, 2026-12-04): a white rounded box with dark words. */}
-        <span className="rounded-[8px] bg-[var(--chat-in)] px-3 py-[5px] text-center text-[14px] leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]">{item.text}</span>
+        {/* WhatsApp's (the owner's group screenshots, 2026-12-04): on a phone a white rounded box with dark words; on a
+            computer WhatsApp Web's, read from its page: small muted words on its date chip's colour, its message shadow. */}
+        <span className={cn('text-center', web ? 'rounded-[7.5px] bg-[var(--chat-note-web)] px-3 pb-[6px] pt-[5px] text-[12px] leading-[16px] text-[var(--chat-note-web-ink)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]' : 'rounded-[8px] bg-[var(--chat-in)] px-3 py-[5px] text-[14px] leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]')}>{item.text}</span>
       </div>
     )
   const mine = item.from === 'me'
@@ -643,7 +644,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       </button>
     </>
   ) : null
-  const who = p.group && !mine && first ? <span className={cn('truncate font-semibold', ios ? 'text-[15px]' : 'text-[0.8rem]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
+  // A member's name over their first message: WhatsApp Web sets it a step lighter (500) than the phones.
+  const who = p.group && !mine && first ? <span className={cn('truncate', web ? 'font-medium' : 'font-semibold', ios ? 'text-[15px]' : 'text-[0.8rem]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = who || item.forwarded ? (
     <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5', ios ? 'leading-[20px]' : 'leading-[1.5]', desk ? 'pr-6' : '')}>
       {who}
