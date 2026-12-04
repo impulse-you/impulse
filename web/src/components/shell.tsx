@@ -105,7 +105,7 @@ function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
   const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
+    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+env(safe-area-inset-bottom))] border-t pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--tab-lift)))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />

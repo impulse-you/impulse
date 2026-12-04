@@ -403,8 +403,10 @@ html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161
 }
 /* The tab bar's height under a page: WhatsApp's and the iPhone's own 49 there, the same as the chat's message bar, so
    the two line up when one slides over the other (the owner, 2026-12-04); 60 elsewhere. Plus the home indicator. */
-:root { --tab-h: 3.75rem; }
-html.on-iphone { --tab-h: 49px; }
+:root { --tab-h: 3.75rem; --tab-lift: 0px; }
+/* On an iPhone the items also take the top 10 of the home indicator's strip, so they sit 10 below the border rather
+   than 6 (the owner, 2026-12-04), while the bar's edge stays level with the chat's message bar. */
+html.on-iphone { --tab-h: 49px; --tab-lift: 10px; }
 @keyframes chat-flash {
   0% { filter: brightness(0.82); }
   100% { filter: none; }
