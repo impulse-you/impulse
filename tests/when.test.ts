@@ -43,3 +43,19 @@ test('a range takes the day and the evening of a time before it, its end too', (
   assert.deepEqual([drinks.start.getDate(), drinks.start.getHours(), drinks.start.getMinutes()], [4, 21, 30])
   assert.deepEqual([drinks.end?.getDate(), drinks.end?.getHours()], [4, 23])
 })
+
+test('a 24-hour time does not set the evening, and one with a leading zero is never moved (review of PR #243)', () => {
+  const sent = new Date(2026, 11, 3, 20, 6)
+  const at = (t: string, phrase: string) => findWhens(t, sent).find((w) => w.text === phrase)!.start
+  assert.equal(at('Call at 14:00 then lunch at 09:30.', '09:30').getHours(), 9)
+  assert.equal(at('Dinner at 8 PM, then breakfast at 07:30.', '07:30').getHours(), 7)
+  assert.equal(at('Tomorrow at 8 PM dinner, a cab for about 7:30', '7:30').getHours(), 19)
+})
+
+test('a day and month just gone keep their year; a bare weekday still looks ahead (review of PR #243)', () => {
+  const sent = new Date(2026, 11, 3, 20, 6)
+  const at = (t: string, phrase: string) => findWhens(t, sent).find((w) => w.text === phrase)!.start
+  assert.equal(at('Your order was delivered on Mon 30 Nov.', 'Mon 30 Nov').getFullYear(), 2026)
+  assert.equal(at('Back on 5 Jan', '5 Jan').getFullYear(), 2027)
+  assert.ok(at('See you Friday at 5 PM', 'Friday at 5 PM') > sent)
+})

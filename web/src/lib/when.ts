@@ -39,6 +39,9 @@ function readWhens(text: string, sent: Date): When[] {
   const out: When[] = []
   let day: Date | undefined
   let evening: boolean | undefined
+  // A date with its day and month ("Mon 30 Nov") takes the year nearest the message, not the next one: read once more
+  // without looking ahead, for those. A bare weekday or time ("Friday", "at 5") still means the next one.
+  let near: ReturnType<typeof casual.parse> | undefined
   for (const r of casual.parse(text, sent, { forwardDate: true })) {
     let phrase = r.text
     let at = r.index
@@ -48,7 +51,9 @@ function readWhens(text: string, sent: Date): When[] {
     if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d{1,2}(?:\s*(?:to|-|–|and)\s*\d{1,2})?$/i.test(phrase) || DURATION.test(phrase)) continue
     // Part of a longer word ("today's prices"): not a date to keep, and half a word underlined looks broken.
     if (/^['’]?\p{L}/u.test(text.slice(at + phrase.length))) continue
-    const s = r.start
+    const nearest = r.start.isCertain('day') && r.start.isCertain('month') && !r.start.isCertain('year') ? (near ??= casual.parse(text, sent)).find((q) => q.index === r.index) : undefined
+    const s = nearest?.start ?? r.start
+    const rEnd = nearest ? nearest.end : r.end
     const timed = s.isCertain('hour')
     const dated = s.isCertain('day') || s.isCertain('weekday')
     let start = s.date()
@@ -56,12 +61,16 @@ function readWhens(text: string, sent: Date): When[] {
       start = new Date(day)
       start.setHours(s.get('hour') ?? 0, s.get('minute') ?? 0, 0, 0)
     }
-    if (timed && !s.isCertain('meridiem') && evening && start.getHours() < 12) start = new Date(start.getTime() + 12 * 3600e3)
+    // A time written with AM or PM sets the half of the day for the times after it; a 24-hour time ("14:00") does not,
+    // and one with a leading zero ("07:30") is never moved.
+    const written = /\b[ap]\.?\s?m\b\.?/i.test(phrase)
+    const plain = !s.isCertain('meridiem') && !/(?:^|\D)0\d[:.]\d\d/.test(phrase) && (s.get('hour') ?? 0) < 12
+    if (timed && plain && evening && start.getHours() < 12) start = new Date(start.getTime() + 12 * 3600e3)
     if (dated) day = start
-    if (timed && s.isCertain('meridiem')) evening = s.get('meridiem') === 1
+    if (timed && written) evening = s.get('meridiem') === 1
     // A range's end moves with its start, to the same day and the same half of it ("9:30-11:00" after "6 PM").
     const moved = start.getTime() - s.date().getTime()
-    const end = r.end ? new Date(r.end.date().getTime() + moved) : undefined
+    const end = rEnd ? new Date(rEnd.date().getTime() + moved) : undefined
     out.push({ at, text: phrase, start, end, allDay: !timed })
   }
   return out
