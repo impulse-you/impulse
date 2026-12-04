@@ -3,7 +3,7 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { MaterialSend, SymbolMic, SymbolMicOutline } from '@/components/chat/wa-icons'
+import { AndroidSend, IosSend, MaterialSend, SymbolMic, SymbolMicOutline } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
@@ -505,7 +505,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               {paused ? <Mic className="size-6" /> : <span className="flex size-7 items-center justify-center rounded-full border-2 border-current"><Pause className="size-3.5 fill-current" /></span>}
             </button>
             <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', small ? 'size-9' : 'size-12')} aria-label="Send voice note">
-              <MaterialSend className={cn('translate-x-px', small ? 'size-5' : 'size-6')} />
+              {habits() === 'ios' && small ? <IosSend /> : !small ? <AndroidSend /> : <MaterialSend className="size-5 translate-x-px" />}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { useId } from 'react'
 // The composer's camera and mic as WhatsApp draws them on an iPhone, measured from the owner's screenshot at 3x
 // (2026-12-03), in points: a camera 23 x 17.4 with a bump on top, a lens of radius 5 and a flash dot.
 
@@ -90,3 +91,30 @@ export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'm
     </span>
   )
 }
+
+/**
+ * A paper plane fitted to WhatsApp's send glyph on the owner's screenshots, rendered and scored against its pixels
+ * until the two differ only on their anti-aliased edges (2026-12-04): a rounded triangle with a wedge cut into its
+ * back, drawn about the button's centre so it sits where WhatsApp's does.
+ */
+function plane(p: { box: number; lx: number; tx: number; h: number; cy: number; nx: number; r: number; nw: number }) {
+  return function Plane({ className }: { className?: string }) {
+    const id = useId()
+    const b = p.box / 2
+    return (
+      <svg viewBox={`${-b} ${-b} ${p.box} ${p.box}`} width={p.box} height={p.box} aria-hidden className={className}>
+        <defs>
+          <mask id={id}>
+            <rect x={-b} y={-b} width={p.box} height={p.box} fill="#fff" />
+            <path d={`M${p.lx - 2} ${p.cy - p.nw / 2}L${p.nx} ${p.cy}L${p.lx - 2} ${p.cy + p.nw / 2}Z`} fill="#000" />
+          </mask>
+        </defs>
+        <path mask={`url(#${id})`} d={`M${p.lx} ${p.cy - p.h}L${p.tx} ${p.cy}L${p.lx} ${p.cy + p.h}Z`} fill="currentColor" stroke="currentColor" strokeWidth={p.r} strokeLinejoin="round" />
+      </svg>
+    )
+  }
+}
+/** WhatsApp's send on an iPhone, in its 32 button. */
+export const IosSend = plane({ box: 30, lx: -5.3, tx: 8.95, h: 6.3, cy: 0.33, nx: 2.8, r: 1.6, nw: 2.2 })
+/** WhatsApp's send on Android, in its 48 button. */
+export const AndroidSend = plane({ box: 30.44, lx: -7.76, tx: 7.24, h: 6.4, cy: 0, nx: -1.16, r: 2.4, nw: 4.4 })
