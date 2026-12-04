@@ -428,16 +428,19 @@ export function Conversation({ thread }: { thread: string }) {
 
   // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
   // (so nothing unread is skipped), then to the newest message (Signal's rule).
+  // WhatsApp on Android and WhatsApp Web jump there at once, with no scroll through everything between (the owner,
+  // 2026-12-05); the iPhone keeps its glide.
   const toBottom = () => {
     const s = scroller.current
     if (!s) return
+    const behavior: ScrollBehavior = habits() === 'ios' ? 'smooth' : 'instant'
     const line = firstUnread ? document.getElementById(`unread-${thread}`) : null
     if (line) {
       const box = s.getBoundingClientRect()
       const at = line.getBoundingClientRect().top - box.top
-      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior: 'smooth' })
+      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior })
     }
-    s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
+    s.scrollTo({ top: s.scrollHeight, behavior })
     setNewCount(0)
   }
 
