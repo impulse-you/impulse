@@ -404,6 +404,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
  */
 export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
   if (habits() === 'android') return <AndroidTail mine={mine} />
+  if (habits() === 'web') return <WebTail mine={mine} />
   // An iPhone's at the foot, traced from the owner's screenshot of WhatsApp (2026-12-04): it rises 12.6 up the side and
   // reaches 5.85 out at a rounded tip (it was a sharper hook, 13 tall and 7 out). One unit a point; the first overlaps.
   const d = foot ? 'M8 0.0L7 0.0L6.95 0.6L6.84 1.3L6.7 1.9L6.55 2.6L6.35 3.3L6.17 3.9L5.96 4.6L5.66 5.3L5.33 5.9L5.0 6.6L4.66 7.3L4.33 7.9L3.95 8.6L3.53 9.3L3.0 9.9L2.51 10.6L1.92 11.3L1.4 11.9L1.15 12.25L1.25 12.5L1.5 12.6L8 12.6Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
@@ -424,6 +425,19 @@ function AndroidTail({ mine }: { mine: boolean }) {
   return (
     <svg viewBox="0 0 9 11.4" width="9" height="11.4" aria-hidden className={cn('absolute top-0 fill-current', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
       <path d="M9 0L3.55 0L3.13 0.04L2.73 0.14L2.35 0.32L2.01 0.56L1.71 0.86L1.47 1.2L1.29 1.58L1.19 1.98L1.15 2.4L1.28 2.66L1.47 3.04L1.69 3.43L2.0 3.81L2.39 4.19L2.81 4.57L3.09 4.95L3.42 5.33L3.74 5.71L4.02 6.09L4.3 6.47L4.64 6.85L4.9 7.23L5.21 7.61L5.55 7.99L5.89 8.37L6.3 8.75L6.66 9.13L6.96 9.51L7.25 9.89L7.51 10.28L7.71 10.66L7.86 11.04L8 11.4L9 11.4Z" />
+    </svg>
+  )
+}
+
+/**
+ * WhatsApp Web's tail, read from its page (2026-12-04): 8 by 13 beside the bubble's squared corner, its outer end
+ * rounded, with a copy 1 lower in black at 13% as its shadow, matching the bubble's own.
+ */
+function WebTail({ mine }: { mine: boolean }) {
+  return (
+    <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute top-0', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
+      <path d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z" fill="#000" opacity=".13" />
+      <path d="M1.533 2.568L8 11.193V0H2.812C1.042 0 .474 1.156 1.533 2.568z" fill="currentColor" />
     </svg>
   )
 }
@@ -797,7 +811,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // The inner spacing, which pictures, cards and quotes reach out to: WhatsApp's on an iPhone, measured on
               // the owner's screenshots (2026-12-04), 13 across, 6.5 at the top and 10 at the foot (the first line's
               // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
-              'relative px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
+              'relative px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)] shadow-[var(--chat-bshadow)]',
               // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
               ios ? 'rounded-[var(--br)] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[var(--br)] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[var(--br)] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',

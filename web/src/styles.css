@@ -310,6 +310,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .chat { --br: 10.56px; }
 .chat.chat-ios { --br: 19px; }
 .chat.chat-web { --br: 7.5px; }
+/* The faint shadow under a message, each platform's WhatsApp's: on a computer read from WhatsApp Web's page. */
+.chat { --chat-bshadow: 0 0 #0000; }
+.chat.chat-web { --chat-bshadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
