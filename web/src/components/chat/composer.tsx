@@ -346,17 +346,23 @@ export function Composer(p: {
           </button>
         )
         // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
-        // (a hold of 420 ms or more), since an iPhone opens the photo picker only from the person's own tap.
+        // (a hold of 420 ms or more), since a phone opens the photo picker only from the person's own touch, and on the
+        // lift itself: Chrome on Android sends no click after a long press (review of PR #243). A held lift sends no
+        // click either, so a tap alone opens the panel.
         const holdForPhotos = coarse
           ? {
-              onPointerDown: () => (heldFrom.current = performance.now()),
+              onTouchStart: () => (heldFrom.current = performance.now()),
+              onTouchCancel: () => (heldFrom.current = undefined),
               onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-              onClick: () => {
+              onTouchEnd: (e: React.TouchEvent) => {
                 const held = heldFrom.current !== undefined && performance.now() - heldFrom.current >= 420
                 heldFrom.current = undefined
-                if (held) (setAttach(false), pick(media.current))
-                else toggleAttach()
+                if (!held) return
+                e.preventDefault()
+                setAttach(false)
+                pick(media.current)
               },
+              onClick: toggleAttach,
             }
           : { onClick: toggleAttach }
         const plus = (

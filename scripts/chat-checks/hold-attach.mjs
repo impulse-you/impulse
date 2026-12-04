@@ -19,6 +19,11 @@ const attach = p.getByRole('button', { name: 'Attach' })
 await attach.tap(); await p.waitForTimeout(500)
 console.log('a tap opens the attach panel:', await p.getByRole('button', { name: 'Keyboard' }).first().getAttribute('aria-expanded') === 'true', '| no picker:', !chooser)
 await p.goBack(); await p.waitForTimeout(400)
-await attach.dispatchEvent('pointerdown'); await p.waitForTimeout(500); await attach.dispatchEvent('click'); await p.waitForTimeout(500)
-console.log('a hold opens the photos:', !!chooser, chooser ? '| accepts ' + (await chooser.element().getAttribute('accept')) : '')
+// A real held touch, as a finger: Chrome turns it into a long press and sends no click after it.
+const box = await attach.boundingBox()
+const cdp = await ctx.newCDPSession(p)
+const at = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }]
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at }); await p.waitForTimeout(1300)
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(600)
+console.log('a hold opens the photos:', !!chooser, chooser ? '| accepts ' + (await chooser.element().getAttribute('accept')) : '', '| and not the panel:', (await p.getByRole('button', { name: 'Keyboard' }).count()) === 0)
 await b.close()
