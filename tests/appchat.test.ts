@@ -360,6 +360,7 @@ test('unread counts only what alerts in the app, a muted chat stays quiet, and r
   assert.equal(c.unread, 1, 'the WhatsApp message alerted there and does not count')
   assert.equal(c.last.text, 'Sent on WhatsApp')
   assert.equal(pushed.at(-1)!.body.badge, 1, 'the icon carries the number unread')
+  assert.equal((await api('/api/chat/unread', cookie)).data.unread, 1, 'the Chats tab outside Chat asks for the total alone')
   // Muted: no notification, but still counted on its row.
   await api('/api/chat/state', cookie, { mute: true })
   const before = pushed.length
@@ -367,6 +368,7 @@ test('unread counts only what alerts in the app, a muted chat stays quiet, and r
   assert.equal(pushed.length, before, 'a muted chat does not notify')
   assert.equal((await list()).unread, 2)
   assert.equal((await list()).muted, true)
+  assert.equal((await api('/api/chat/unread', cookie)).data.unread, 0, 'a muted chat is left out of the total')
   await api('/api/chat/read', cookie, {})
   assert.equal((await list()).unread, 0)
   await api('/api/chat/state', cookie, { unread: true })

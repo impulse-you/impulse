@@ -497,6 +497,11 @@ route('GET', '/api/chats', async (_req, res, ctx) => {
   json(res, 200, { chats })
 })
 
+/** Only the unread total, for pages outside Chat that show it on the Chats tab (the whole list costs a query per chat). */
+route('GET', '/api/chat/unread', async (_req, res, ctx) => {
+  json(res, 200, { unread: await unreadTotal(me(ctx).id) })
+})
+
 /** Messages that contain what was typed in the list's search, across the person's chats, newest first. */
 route('GET', '/api/chat/search', async (_req, res, ctx) => {
   const u = me(ctx)

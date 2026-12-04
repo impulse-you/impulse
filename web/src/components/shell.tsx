@@ -92,11 +92,14 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * How many messages wait unread, counted as the app's icon counts them (not muted, not archived), from the chats
  * list Chat already keeps fresh. Shown on the Chats tab on a phone and before the tab's title on a computer.
  */
-function useUnread(): number {
-  // The same saved copy the Chats list starts from: this query is made first (the shell is drawn before the list),
-  // and a query takes its first data only from whoever makes it, so without it the list would wait on the server.
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat(), refetchInterval: 15_000, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
-  const n = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
+function useUnread(chatty: boolean): number {
+  // On Chat's own pages, the same saved copy the Chats list starts from: this query is made first (the shell is drawn
+  // before the list), and a query takes its first data only from whoever makes it, so without it the list would wait
+  // on the server. Elsewhere only the total is asked for, not the whole list (review of PR #243).
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat() && chatty, refetchInterval: 15_000, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
+  const total = useQuery({ queryKey: ['chat-unread'], queryFn: () => api<{ unread: number }>('/chat/unread'), enabled: canChat() && !chatty, refetchInterval: 15_000 })
+  const listed = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
+  const n = chatty ? listed : (total.data?.unread ?? listed)
   useEffect(() => setTitleCount(n), [n])
   return n
 }
@@ -196,9 +199,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   // as WhatsApp's is, and the list keeps only the bottom bar; on a computer it fills the space under the bar.
   const path = useRouterState({ select: (st) => st.location.pathname })
   const talking = /^\/chat(\/|$)/.test(path)
-  const unread = useUnread()
   const listing = path === '/chats'
   const chatty = talking || listing
+  const unread = useUnread(chatty)
   if (out || needsProfile) return null
   return (
     <div className={cn('min-h-dvh', chatty ? 'h-dvh overflow-hidden sm:flex sm:flex-col' : '')}>
