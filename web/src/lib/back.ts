@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
 
-interface Entry { close: () => void; popped: boolean; pushed: boolean; cancelled: boolean }
+interface Entry { close: () => void; popped: boolean; pushed: boolean; cancelled: boolean; /** The page its step was added on. */ path?: string }
 /** What is open over the chat, the newest last: Back closes the last one. */
 const stack: Entry[] = []
 /** Back steps we took ourselves (to tidy away the entry of something closed another way): not the person's. */
@@ -78,6 +78,7 @@ export function useBackClose(open: boolean, onClose: () => void): void {
       const here = router.history.location
       router.history.push(here.href, { ...here.state, overlay: true } as never)
       entry.pushed = true
+      entry.path = here.pathname
     })
     return () => {
       const at = stack.indexOf(entry)
@@ -85,6 +86,9 @@ export function useBackClose(open: boolean, onClose: () => void): void {
       if (entry.popped) return
       // Closed before its entry was even made: there is nothing to take back.
       if (!entry.pushed) return void (entry.cancelled = true)
+      // Closed because the person went to another page (another chat from Archived, Starred or the docked search):
+      // its step is behind them now, and a step back would take them back to where they came from.
+      if (router.history.location.pathname !== entry.path) return
       stepBack(() => router.history.back())
     }
   }, [open, router])
