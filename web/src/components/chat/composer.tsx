@@ -263,12 +263,15 @@ export function Composer(p: {
     // WhatsApp on an iPhone shows the field empty, with no placeholder.
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[17px]' : 'px-3 py-[7px] text-[16px]')}
+    data-own-size
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[16px]' : habits() === 'android' ? 'py-[12px] pl-[7px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : 'px-3 py-[7px] text-[16px]')}
   />
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
-    <div ref={root} className="relative z-10 bg-[var(--chat-bar)] px-2 pt-1.5 sm:px-4">
+    // On Android the field and the mic float over the chat with no bar of their own, as WhatsApp's (the owner's
+    // screenshots, 2026-12-04), 8 from the left and 10 from the right.
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : 'bg-[var(--chat-bar)]')}>
       {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
           Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. Chrome on
           Android adds Camera and Camcorder unless the types asked for leave out pictures and videos, and the generic
@@ -355,15 +358,15 @@ export function Composer(p: {
           </button>
         )
         const camera = text.trim() ? null : (
-          <button type="button" onClick={() => pick(cameraInput.current)} className={icon} aria-label="Camera">
-            <Camera className={where === 'ios' ? 'size-[27px]' : 'size-6'} strokeWidth={1.6} />
+          <button type="button" onClick={() => pick(cameraInput.current)} className={cn(icon, where === 'android' ? 'w-12' : '')} aria-label="Camera">
+            <Camera className={where === 'ios' ? 'size-[27px]' : where === 'android' ? 'size-[22px]' : 'size-6'} strokeWidth={where === 'android' ? 1.75 : 1.6} />
           </button>
         )
         const big = where === 'android'
         const action = (
           <div className={cn('relative flex', recording ? 'flex-1' : '')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-11' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-12' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
                 <MaterialSend className={cn('translate-x-px', big ? 'size-6' : 'size-5')} />
               </button>
             ) : (
@@ -390,13 +393,16 @@ export function Composer(p: {
           )
         if (where === 'android')
           return (
-            <div className="flex items-end gap-1.5">
+            // WhatsApp's on Android (the owner's screenshots, 2026-12-04): a field 48 tall, the emoji 24 in, the words
+            // 49 in at 18, the clip and the camera 49 apart and the camera 24 from the right, all in a soft grey; then
+            // the round mic, 48, 8 away.
+            <div className="flex items-end gap-2">
               {recording ? null : (
-                <div className={cn(pill, 'min-h-11 rounded-[22px] px-1 pb-1')}>
+                <div className={cn(pill, 'min-h-12 rounded-[24px] pl-1.5 [&>button]:h-12 [&>button]:text-[var(--chat-icon)]')}>
                   {emojiButton}
                   {messageField}
-                  <button type="button" {...holdForPhotos} className={cn(icon, '[-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                    {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Paperclip className="size-[20px]" strokeWidth={1.75} />}
+                  <button type="button" {...holdForPhotos} className={cn(icon, 'w-12 [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                    {attach && coarse ? <Keyboard className="size-[22px]" strokeWidth={1.75} /> : <Paperclip className="size-[22px] -rotate-[40deg]" strokeWidth={1.75} />}
                   </button>
                   {camera}
                 </div>
@@ -459,7 +465,7 @@ export function Composer(p: {
             </div>
           </div>
           {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
-          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : habits() === 'android' ? 'h-[max(5px,env(safe-area-inset-bottom))]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
         </>
       ) : (
         <>

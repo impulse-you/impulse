@@ -115,7 +115,8 @@ h1[tabindex="-1"]:focus { outline: none; }
  * trigger it, and pinch-zoom stays available to anyone who wants it.
  */
 @media (pointer: coarse) {
-  input, select, textarea { font-size: 16px !important; }
+  /* A field that sets its own size of 16px or more (the chat's message field, WhatsApp's 17 and 18) keeps it. */
+  input, select, textarea:not([data-own-size]) { font-size: 16px !important; }
 }
 
 /*
@@ -304,6 +305,10 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
    rule above, which would otherwise win. */
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
+/* The field's icons and its placeholder: WhatsApp's soft grey on Android (the owner's screenshots, 2026-12-04). */
+.chat { --chat-icon: var(--chat-ink); }
+.chat.chat-android { --chat-icon: #5d6266; }
+html[data-theme='dark'] .chat.chat-android { --chat-icon: #8d9598; }
 /* A quote's words and "You" in it: WhatsApp's colours on an iPhone, light theme (the owner's screenshots,
    2026-12-04). Elsewhere, and in dark, the time's grey and the read ticks' blue. */
 .chat { --chat-quote-ink: var(--chat-meta); --chat-quote-ink-out: var(--chat-meta-out); --chat-quote-me: var(--chat-tick-read); }
@@ -367,11 +372,13 @@ html[data-theme='dark'] .chat {
   --chat-bar: #f5f2eb;
   --chat-field-line: transparent;
   --chat-mic: #1dab61;
-  --chat-mic-ink: #0a0a0a;
+  /* The mic and Send glyphs: white on the green in light, near black in dark (the owner's screenshots). */
+  --chat-mic-ink: #ffffff;
   --chat-tick-read: #077bec;
 }
 html[data-theme='dark'] .chat.chat-android {
   --chat-mic: #21c063;
+  --chat-mic-ink: #0b1014;
   --chat-in: #1f272a;
   --chat-out: #134d37;
   --chat-bar: #0b1014;
