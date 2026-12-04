@@ -74,21 +74,30 @@ const Dated = createContext<{ sent: Date; text: string } | null>(null)
  * `corner` pins them to the corner of the block (the text leaves room for them with `Room`), `over` sits them on
  * a picture that has no text under it, and otherwise they are a row of their own at the bottom right.
  */
-function Meta({ at, status, over, corner }: { at: string; status?: Status; over?: boolean; corner?: boolean }) {
+function Meta({ at, status, over, corner, ghost }: { at: string; status?: Status; over?: boolean; corner?: boolean; ghost?: boolean }) {
   const starred = useContext(Starred)
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-1.5 right-[var(--bx)]' : '')}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-[var(--mb,6px)] right-[var(--mx,var(--bx))]' : '')}>
       {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
-      {status ? <Ticks status={status} /> : null}
+      {status ? (ghost ? (status === 'sending' ? <span className="size-3.5" /> : <TickMark read={status === 'read'} className="-ml-[0.67px]" />) : <Ticks status={status} />) : null}
     </span>
   )
 }
 
-/** Room at the end of the text for the time pinned in the corner, so the last line never runs under it. */
-function Room({ ticks }: { ticks: boolean }) {
-  const starred = useContext(Starred)
-  return <span aria-hidden className={cn('inline-block h-3 align-baseline', ticks ? (starred ? 'w-[6.1rem]' : 'w-[5.3rem]') : starred ? 'w-[4.9rem]' : 'w-[4.1rem]')} />
+/**
+ * Room at the end of the text for the time pinned in the corner, so the last line never runs under it: an unseen copy
+ * of the time, so it is exactly as wide as this time ("1:23" on a 24-hour phone is far narrower than "12:00 PM"), plus
+ * the gap WhatsApp leaves before it. Android's 6 (9 between the letters) is measured from the owner's screenshots (2026-12-04); the iPhone and
+ * computer keep the gap they had beside a time like "3:01 PM".
+ */
+function Room({ at, status }: { at: string; status?: Status }) {
+  const where = habits()
+  return (
+    <span aria-hidden className={cn('invisible inline-flex', where === 'ios' ? 'ml-[20.2px]' : where === 'web' ? 'ml-[19.5px]' : 'ml-[6px]')}>
+      <Meta at={at} status={status} ghost />
+    </span>
+  )
 }
 /** The time as a row of its own, at the bottom right of a block with no text to sit beside (WhatsApp's place). */
 const MetaRow = ({ at, status }: { at: string; status?: Status }) => (
@@ -673,13 +682,13 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {text ? (
           // On an iPhone the lines of text are 22 tall but the paragraph's own is 13: a time that does not fit beside the
           // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : web ? 'leading-[20px]' : 'leading-[1.4]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : web ? 'leading-[20px]' : 'leading-[18.7px]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
             <span className={ios ? 'leading-[22px]' : undefined}>
               <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
                 <RichText text={item.text} find={p.find} />
               </Dated.Provider>
             </span>
-            <Room ticks={mine} />
+            <Room at={item.at} status={mine ? status : undefined} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>
         ) : (docs.length || item.preview) ? metaRow : null}
@@ -757,7 +766,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
               'relative px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
               // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
-              ios ? 'rounded-[0.66em] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[7.5px] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[0.66em] [--bx:1.5ch] [--by:0.66rem] [--bb:0.66rem]',
+              ios ? 'rounded-[0.66em] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[7.5px] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[0.66em] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
               mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
