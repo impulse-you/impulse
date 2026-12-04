@@ -8,7 +8,8 @@
 // It refuses any database whose name does not say preview or test.
 // The database's own name only: a query string (?application_name=test) must not pass for it.
 const dbName = (() => { try { return decodeURIComponent(new URL(process.env.DATABASE_URL ?? '').pathname.slice(1)) } catch { return '' } })()
-if (!/(preview|test)/.test(dbName)) throw new Error('chat-seed.ts only seeds a preview or test database')
+// A whole word of the name, so impulse_latest or contest do not pass for it (review of PR #243).
+if (!/(^|[_-])(preview|test)([_-]|$)/.test(dbName)) throw new Error('chat-seed.ts only seeds a preview or test database')
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { q, closeDb } from '../src/db/pool.ts'

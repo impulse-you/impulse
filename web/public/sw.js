@@ -43,9 +43,10 @@ self.addEventListener('notificationclick', (e) => {
     e.waitUntil(
       (async () => {
         await post('/api/chat/read', m ? { thread: decodeURIComponent(m[1]) } : {}).catch(() => {})
-        const r = await fetch('/api/chats', { credentials: 'include' }).catch(() => undefined)
+        // The count alone, as the app's own badge reads it (muted and archived chats left out on the server).
+        const r = await fetch('/api/chat/unread', { credentials: 'include' }).catch(() => undefined)
         const d = r && r.ok ? await r.json().catch(() => undefined) : undefined
-        const left = d && d.chats ? d.chats.reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread || 0), 0) : undefined
+        const left = d && typeof d.unread === 'number' ? d.unread : undefined
         if (self.navigator.setAppBadge && left !== undefined) await (left ? self.navigator.setAppBadge(left) : self.navigator.clearAppBadge()).catch(() => {})
       })(),
     )

@@ -64,6 +64,12 @@ const stepBack = (back: () => void) =>
   ))
 
 /**
+ * Runs `fn` once every history step already asked for has happened. A page load started before a step back finishes
+ * is cancelled by that step (review of PR #243: Add to calendar's file, opened as its sheet closed).
+ */
+export const afterHistory = (fn: () => void): void => void (queue = queue.then(fn))
+
+/**
  * While `open`, Back closes it (calls `onClose`) and goes no further. Closing it any other way takes its
  * entry back out of the history, so Back never has to be pressed twice. Several can be open at once (a sheet
  * over a screen over the chat): Back closes the newest, and one closing never closes another.

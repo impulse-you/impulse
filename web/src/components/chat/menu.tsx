@@ -362,10 +362,11 @@ function DeskCard(p: {
   const { target, mine } = p
   const card = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ top: number; left: number }>()
-  const a = target.anchor ?? target.el.getBoundingClientRect()
   useLayoutEffect(() => {
     const c = card.current
     if (!c) return
+    // Worked out here, not on each render: a new rect every render would run this again for ever (review of PR #243).
+    const a = target.anchor ?? target.el.getBoundingClientRect()
     const w = c.offsetWidth
     const h = c.offsetHeight
     const vw = window.innerWidth
@@ -382,7 +383,7 @@ function DeskCard(p: {
     // Mine open towards the left of the button, theirs towards the right, as each sits on its side.
     const left = Math.min(vw - w - 8, Math.max(8, mine ? a.right - w : a.left))
     setAt({ top, left })
-  }, [a, mine, p.more])
+  }, [target, mine, p.more])
   const row = 'flex w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[14.5px] hover:bg-[var(--chat-press)]'
   const icon = 'size-[18px] shrink-0 text-[var(--chat-ink-soft)]'
   return (

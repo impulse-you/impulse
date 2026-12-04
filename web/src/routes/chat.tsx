@@ -822,6 +822,9 @@ export function Conversation({ thread }: { thread: string }) {
                   role={selecting && actable(item) ? 'checkbox' : undefined}
                   aria-checked={selecting && actable(item) ? selecting.includes(item.id) : undefined}
                   aria-label={selecting && actable(item) ? `${names(item.from)}: ${item.text || item.kind}` : undefined}
+                  // Reached with Tab and ticked with Space or Enter too, as a checkbox is (review of PR #243, R14.21).
+                  tabIndex={selecting && actable(item) ? 0 : undefined}
+                  onKeyDown={selecting && actable(item) ? (e) => (e.key === ' ' || e.key === 'Enter') && e.target === e.currentTarget && (e.preventDefault(), toggle(item.id)) : undefined}
                   className={cn('chat-row touch-pan-y select-none sm:select-text', selecting ? 'flex cursor-pointer items-center' : '')}
                 >
                   {selecting && actable(item) ? (

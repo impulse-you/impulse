@@ -3,6 +3,7 @@
 // the person's own chat with Impulse, so nothing is posted in a group), and Copy.
 import { CalendarDays, CalendarPlus, Copy, MessageSquarePlus, X } from 'lucide-react'
 import { Sheet } from '@/components/chat/sheet'
+import { afterHistory } from '@/lib/back'
 import type { When } from '@/lib/when'
 
 export interface WhenTap {
@@ -33,8 +34,11 @@ export function WhenSheet({ tap, onAsk, onClose }: { tap: WhenTap; onAsk?: (text
       if (when.end) q.set('e', when.end.toISOString())
     }
     onClose()
-    // The phone's own calendar takes it from here: an iPhone shows its "add event" screen.
-    window.location.href = `/api/chat/event.ics?${q}`
+    // The phone's own calendar takes it from here: an iPhone shows its "add event" screen. Closing the sheet steps back
+    // in history, which would cancel the file's load had it started first: it starts once that step is done (the step
+    // is asked for as the sheet goes, just after this).
+    const url = `/api/chat/event.ics?${q}`
+    window.setTimeout(() => afterHistory(() => void (window.location.href = url)), 0)
   }
   const row = 'flex w-full items-center gap-4 px-5 py-3.5 sm:px-3 sm:py-3 sm:text-[16px] text-left text-[17px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
   return (
