@@ -172,36 +172,42 @@ export async function makePreview(link: string, userId: string): Promise<Preview
   if (!/html/.test(page.type)) return undefined
   const tags = readTags(page.data.toString('utf8'), page.url)
   if (!tags.title) return undefined
-  let image: string | undefined
-  if (tags.image) {
+  // The picture and the site's icon are fetched together, not one after the other (review of PR #243: each may take
+  // up to 5 s on a slow site, and the card shown while typing waits for both).
+  const picture = async (): Promise<string | undefined> => {
+    if (!tags.image) return undefined
     try {
       const pic = await safeFetch(tags.image, { limit: 3 * 1024 * 1024, accept: 'image/*' })
       if (/^image\/(jpeg|png|webp|gif)$/.test(pic.type) && pic.data.length) {
         const key = `previews/${userId}/${randomUUID()}.${pic.type.split('/')[1]!.replace('jpeg', 'jpg')}`
         await putObject(key, pic.data, pic.type)
-        image = `r2:${key}`
+        return `r2:${key}`
       }
     } catch {
       /* the card goes without its picture */
     }
+    return undefined
   }
   // The site's icon is fetched here once and kept with the picture, so a reader's phone never asks the site for it
-  // (which would tell the site who read the message, and when).
-  let icon: string | undefined
-  if (tags.icon) {
+  // (which would tell the site who read the message, and when). Kept once per site for each person, named by its
+  // address, so every card from the same site shares one copy.
+  const siteIcon = async (): Promise<string | undefined> => {
+    if (!tags.icon) return undefined
     try {
       const pic = await safeFetch(tags.icon, { limit: 256 * 1024, accept: 'image/*' })
       const kind = /^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|webp|jpeg|gif)$/.exec(pic.type)?.[1]
       if (kind && pic.data.length) {
         const ext = { png: 'png', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico', 'svg+xml': 'svg', webp: 'webp', jpeg: 'jpg', gif: 'gif' }[kind]
-        const key = `previews/${userId}/${randomUUID()}.${ext}`
+        const key = `previews/${userId}/icon-${createHash('sha256').update(tags.icon).digest('hex').slice(0, 32)}.${ext}`
         await putObject(key, pic.data, pic.type)
-        icon = `r2:${key}`
+        return `r2:${key}`
       }
     } catch {
       /* the card goes without the icon */
     }
+    return undefined
   }
+  const [image, icon] = await Promise.all([picture(), siteIcon()])
   return { url: link, title: tags.title, site: tags.site ?? new URL(page.url).hostname.replace(/^www\./, ''), ...(image ? { image } : {}), ...(icon ? { icon } : {}), ...(tags.description ? { description: tags.description } : {}) }
 }
 
