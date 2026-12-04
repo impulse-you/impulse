@@ -136,7 +136,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (
     <MenuRoot>
-      <MenuTrigger className={cn(round, ios ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : 'text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)]')} aria-label="More options">
+      <MenuTrigger className={cn(round, ios ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : 'text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)] data-[popup-open]:bg-[var(--chat-press)] sm:size-10')} aria-label="More options">
         {ios ? <Ellipsis className="size-5" /> : <EllipsisVertical className="size-[22px]" />}
       </MenuTrigger>
       <MenuContent>
@@ -178,7 +178,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           <>
             <div className="flex h-11 items-center justify-between">
               {menu}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-ink)] text-[var(--chat-bg)]')} aria-label="New group">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-ink)] text-[var(--chat-bg)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)]')} aria-label="New group">
                 <Plus className="size-5" strokeWidth={2.25} />
               </button>
             </div>
@@ -187,11 +187,12 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
         ) : (
           <div className="flex h-12 items-center justify-between">
             <h1 className="font-serif text-[26px] text-[var(--chat-ink)]">Chats</h1>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 sm:gap-2">
               {menu}
               {/* On a computer the new chat is a round button at the top, where WhatsApp Web has it and its size (40,
-                  the "+" 24). Android's floats below. */}
-              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-ink)] text-[var(--chat-bg)] sm:flex" aria-label="New group">
+                  the "+" 24), with the menu beside it as large and 8 apart, its hover as large as the "+" (the owner,
+                  2026-12-05). Android's floats below. */}
+              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-ink)] text-[var(--chat-bg)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)] sm:flex" aria-label="New group">
                 <SymbolAdd className="size-6" />
               </button>
             </div>
@@ -211,7 +212,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             {term || searching ? null : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups'] as const).map((f) => (
-                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)]')}>
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
                     {f}
                   </button>
                 ))}
@@ -274,7 +275,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           chat buttons are in its ink rather than WhatsApp's green (the owner, 2026-12-04); only the conversation takes
           WhatsApp's colours. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(var(--tab-h)+1rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(var(--tab-h)+1rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
