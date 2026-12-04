@@ -47,11 +47,11 @@ export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; 
   return (
     <Sheet title="Forward to" onClose={onClose}>
       {out.empty ? null : canShareOut() ? (
-        <button type="button" disabled={!out.ready} onClick={() => void out.share().then((ok) => ok && onClose())} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--chat-press)] disabled:opacity-60">
+        <button type="button" disabled={!out.ready && !out.later} onClick={() => (out.later ? out.prepare() : void out.share().then((ok) => ok && onClose()))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--chat-press)] disabled:opacity-60">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink)]">
             <Share2 className="size-5" aria-hidden />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[16px]">{out.ready ? 'Share to another app' : 'Getting it ready…'}</span>
+          <span className="min-w-0 flex-1 truncate text-[16px]">{out.later ? 'Share to another app' : !out.ready ? 'Getting it ready…' : out.tapped ? 'Ready. Tap to share' : 'Share to another app'}</span>
         </button>
       ) : out.text ? (
         <div className="flex items-center gap-3.5 px-5 py-2.5">

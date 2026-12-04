@@ -39,7 +39,7 @@ const b = await chromium.launch()
   const p = await ctx.newPage()
   await p.goto(base + '/chat', { waitUntil: 'load' }); await p.waitForTimeout(2000)
   const hold = (pick) => p.evaluate(async (pick) => {
-    const el = [...document.querySelectorAll('[data-swipe]')].filter((e) => (pick === 'photo' ? e.querySelector('[data-media] img') : e.textContent.includes('Your flight 6E512'))).pop()
+    const el = [...document.querySelectorAll('[data-swipe]')].filter((e) => (pick === 'photo' ? e.querySelector('[data-media] img') : pick === 'video' ? e.querySelector('[data-media] video') : e.textContent.includes('Your flight 6E512'))).pop()
     el.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 300))
     const r = el.getBoundingClientRect()
     const o = { pointerType: 'touch', pointerId: 7, clientX: r.left + r.width / 2, clientY: r.top + Math.min(40, r.height / 2), bubbles: true, cancelable: true, isPrimary: true }
@@ -58,6 +58,21 @@ const b = await chromium.launch()
     const closed = (await p.getByRole('dialog', { name: 'Forward to' }).count()) === 0
     if (pick === 'text') console.log('android: the share sheet gets the message text, and Forward closes:', !!got && got.text?.startsWith('Your flight 6E512') && !got.files.length, closed)
     else console.log('android: the share sheet gets the picture itself:', !!got && got.files.length > 0 && got.files.every((f) => f.type.startsWith('image/') && f.size > 1000), closed, got && JSON.stringify(got.files))
+  }
+  // A video: nothing is downloaded as Forward opens (it is meant for one of the person's chats as often as not); the
+  // first tap fetches it, the second shares it (review of PR #243).
+  {
+    let fetched = 0
+    p.on('request', (r) => /\.mp4(\?|$)/.test(r.url()) && r.resourceType() === 'fetch' && fetched++)
+    await hold('video'); await p.waitForTimeout(800)
+    await p.getByRole('button', { name: 'Forward', exact: true }).first().click(); await p.waitForTimeout(1200)
+    const before = fetched
+    await p.getByRole('button', { name: 'Share to another app' }).click()
+    const ready = p.getByRole('button', { name: 'Ready. Tap to share' })
+    await ready.waitFor({ timeout: 10000 })
+    await ready.click(); await p.waitForTimeout(500)
+    const got = await p.evaluate(() => window.__shared.pop())
+    console.log('android: a video is not downloaded as Forward opens, only on the tap, and the next tap shares it:', before === 0 && fetched > 0, !!got && got.files.some((f) => f.type === 'video/mp4' && f.size > 1000))
   }
   await ctx.close()
 }

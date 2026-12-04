@@ -22,17 +22,24 @@ export function textOf(items: ChatItem[]): string {
 
 const nameOf = (f: { name?: string; mime: string }, n: number) => f.name ?? `impulse-${n + 1}.${(f.mime.split('/')[1] ?? 'bin').split(/[;+]/)[0]!.replace('jpeg', 'jpg')}`
 
+/** Fetched as Forward opens only up to this much, and no video: more is fetched on the person's own tap (below). */
+const AHEAD = 15 * 1024 * 1024
+
 /**
- * What the share sheet will carry, made ready as soon as the sheet with the button opens: a phone opens its share sheet
- * only from the tap itself, and a download in between (as the photos and files need) loses the tap on an iPhone.
+ * What the share sheet will carry, made ready before the tap that shares it: a phone opens its share sheet only from
+ * the tap itself, and a download in between (as the photos and files need) loses the tap on an iPhone. Small files are
+ * fetched as Forward opens; a video or more than 15 MB is fetched only once the person taps to share, and a second tap
+ * shares it (review of PR #243: forwarding six videos to a chat downloaded them all first).
  */
-export function useShareOut(items: ChatItem[]): { text: string; ready: boolean; empty: boolean; share: () => Promise<boolean> } {
+export function useShareOut(items: ChatItem[]): { text: string; ready: boolean; empty: boolean; later: boolean; tapped: boolean; prepare: () => void; share: () => Promise<boolean> } {
   const text = textOf(items)
   const want = items.flatMap((i) => [...(i.files ?? []), ...(i.audio ? [i.audio] : [])])
+  const later = want.some((f) => f.mime.startsWith('video/')) || want.reduce((n, f) => n + (f.size ?? 0), 0) > AHEAD
+  const [asked, setAsked] = useState(false)
   const [files, setFiles] = useState<File[] | undefined>(want.length ? undefined : [])
   const key = want.map((f) => f.url).join(' ')
   useEffect(() => {
-    if (!want.length || !canShareOut()) return
+    if (!want.length || !canShareOut() || (later && !asked)) return
     let live = true
     void Promise.all(want.map(async (f, n) => new File([await (await fetch(f.url)).blob()], nameOf(f, n), { type: f.mime })))
       .then((got) => live && setFiles(typeof navigator.canShare !== 'function' || navigator.canShare({ files: got }) ? got : []))
@@ -40,13 +47,17 @@ export function useShareOut(items: ChatItem[]): { text: string; ready: boolean; 
     return () => {
       live = false
     }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, asked]) // eslint-disable-line react-hooks/exhaustive-deps
   const ready = files !== undefined
   return {
     text,
     ready,
     // Nothing to pass on: no text, and its files could not be had or this device cannot share them.
     empty: ready && !text && !files.length,
+    // Waiting for the person's tap before fetching (`prepare` starts it), or fetched on that tap: the next one shares.
+    later: later && !asked,
+    tapped: later && asked,
+    prepare: () => setAsked(true),
     share: async () => {
       try {
         await navigator.share({ ...(text ? { text } : {}), ...(files?.length ? { files } : {}) })
