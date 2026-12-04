@@ -403,10 +403,24 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
  * corner it squares off: on an iPhone at the foot of the last message of a run, elsewhere at the top of the first.
  */
 export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
+  if (habits() === 'android') return <AndroidTail mine={mine} />
   const d = foot ? 'M8 0C8 6 5.2 10.8 0 13H8Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
   return (
     <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
       <path d={d} />
+    </svg>
+  )
+}
+
+/**
+ * Android's tail, traced from the owner's screenshot of WhatsApp (2026-12-04): flat along the bubble's top, a rounded
+ * tip 6.85 out (an arc of 2.4), then an edge falling back into the bubble's side 11.4 down. A sharp wedge 6 out and 7
+ * down before, which read as a different bubble. One unit is one pixel; the first unit overlaps the bubble.
+ */
+function AndroidTail({ mine }: { mine: boolean }) {
+  return (
+    <svg viewBox="0 0 9 11.4" width="9" height="11.4" aria-hidden className={cn('absolute top-0 fill-current', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
+      <path d="M9 0L3.55 0L3.13 0.04L2.73 0.14L2.35 0.32L2.01 0.56L1.71 0.86L1.47 1.2L1.29 1.58L1.19 1.98L1.15 2.4L1.28 2.66L1.47 3.04L1.69 3.43L2.0 3.81L2.39 4.19L2.81 4.57L3.09 4.95L3.42 5.33L3.74 5.71L4.02 6.09L4.3 6.47L4.64 6.85L4.9 7.23L5.21 7.61L5.55 7.99L5.89 8.37L6.3 8.75L6.66 9.13L6.96 9.51L7.25 9.89L7.51 10.28L7.71 10.66L7.86 11.04L8 11.4L9 11.4Z" />
     </svg>
   )
 }
