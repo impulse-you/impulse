@@ -3,10 +3,10 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { AndroidSend, IosSend, MaterialSend, SymbolDelete, SymbolMic, SymbolMicOutline, SymbolPlay } from '@/components/chat/wa-icons'
+import { AndroidSend, IosSend, MaterialSend, SymbolDelete, SymbolLock, SymbolLockOpen, SymbolMic, SymbolMicOutline, SymbolPlay } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronUp, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { hapticTap, slideSwitchFollow, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
@@ -263,6 +263,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   // Impulse's own question before the phone's, or how to allow a blocked microphone (Android, computers).
   const [ask, setAsk] = useState<'prompt' | 'denied' | 'system'>()
   const lockedAt = useRef(0)
+  // Android: locked by sliding up, WhatsApp's green lock shows a moment over the panel.
+  const [lockFlash, setLockFlash] = useState(false)
   const allow = async () => {
     try {
       const m = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -444,7 +446,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     setDx(e.clientX - o.x)
     setDy(e.clientY - o.y)
     if (e.clientX - o.x < -CANCEL_AT) (origin.current = undefined, binIt())
-    else if (e.clientY - o.y < -LOCK_AT) (origin.current = undefined, tick(20), setPhase('locked'))
+    else if (e.clientY - o.y < -LOCK_AT) (origin.current = undefined, tick(20), setLockFlash(true), window.setTimeout(() => setLockFlash(false), 600), setPhase('locked'))
   }
   function micUp() {
     const o = origin.current
@@ -498,7 +500,18 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         )}
       </Dialog>
       {preview ? <audio ref={player} src={preview} onPlay={() => (claimSound(player.current ?? undefined), setPreviewOn(true))} onPause={() => setPreviewOn(false)} onEnded={() => (setPreviewOn(false), setPreviewAt(0))} onTimeUpdate={(e) => setPreviewAt(e.currentTarget.currentTime)} /> : null}
-      {phase === 'holding' ? (
+      {phase === 'holding' && habits() === 'android' ? (
+        // Android, held, as WhatsApp's (the owner's recording, 2026-12-05, measured): the field stays, white, with a red
+        // mic blinking 23 in, the time at 48 in a soft grey, and "Slide to cancel" from 184, moving with the finger.
+        <div className="relative flex h-12 flex-1 items-center rounded-[24px] bg-[var(--chat-field)]">
+          <SymbolMic className={cn('ml-[12.2px] size-[22.5px] shrink-0 text-[var(--rec-red)]', cancelling ? '' : 'animate-[chat-blink_0.5s_ease-in-out_infinite_alternate]')} />
+          <span className="ml-[13.3px] shrink-0 text-[20px] tabular-nums text-[var(--rec-hold-ink)]" aria-live="off">{clock(secs)}</span>
+          <span className={cn('absolute left-[179px] top-1/2 flex -translate-y-1/2 items-center text-[16px] text-[var(--rec-hold-ink)]', cancelling ? 'text-[var(--rec-red)]' : '')} style={{ translate: `${Math.max(-120, Math.min(0, dx))}px 0` }}>
+            <ChevronLeft className="size-[14px]" strokeWidth={2} aria-hidden />
+            <span className="ml-2">Slide to cancel</span>
+          </span>
+        </div>
+      ) : phase === 'holding' ? (
         // Holding: WhatsApp's one row, the time and "Slide to cancel" moving with the finger.
         <div className="flex h-12 flex-1 items-center gap-3 px-2">
           <Mic className="size-5 shrink-0 animate-pulse text-bad" aria-hidden />
@@ -569,6 +582,11 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // play, what was recorded with a green dot, its length); below, the bin in a pink circle, a wide Pause (paused: a
         // green Resume) and Send, each 52.
         <div className="relative -ml-2 -mr-2.5 w-[calc(100%+18px)] rounded-t-[28px] bg-[var(--rec-panel)] pb-[13px] shadow-[0_90px_0_var(--rec-panel)]">
+          {lockFlash ? (
+            <span className="pointer-events-none absolute bottom-full right-[7.4px] mb-14 flex size-[53.3px] items-center justify-center rounded-full bg-[var(--rec-panel)] text-[var(--chat-mic)] shadow-[0_1px_3px_rgb(0_0_0/0.18)]" style={{ animation: 'chat-lock-flash 600ms ease-out both' }} aria-hidden>
+              <SymbolLock className="size-[22px]" />
+            </span>
+          ) : null}
           {atMax ? <div className="absolute bottom-full left-3 mb-2 rounded-md bg-[var(--chat-surface)] px-2 py-1 text-[12.5px] text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <div className="flex h-[77.7px] items-center pt-[2.3px]">
             {paused ? (
@@ -666,7 +684,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       ) : phase === 'trash' ? (
         // Slid away, as WhatsApp shows it: the red mic jumps, turns over and drops into a bin that rises to take
         // it and then goes away.
-        <div className="relative flex h-12 flex-1 items-center px-2" aria-label="Recording cancelled" role="status">
+        <div className={cn('relative flex h-12 flex-1 items-center px-2', habits() === 'android' ? 'rounded-[24px] bg-[var(--chat-field)]' : '')} aria-label="Recording cancelled" role="status">
           <span className="absolute left-2 top-1/2 -mt-2.5 text-bad" style={{ animation: 'chat-mic-drop 760ms cubic-bezier(0.3, 0.7, 0.4, 1) both' }} aria-hidden>
             <Mic className="size-5" />
           </span>
@@ -685,7 +703,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'chat-bar-btn size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'chat-bar-btn size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? (habits() === 'android' ? 'bg-transparent shadow-none' : 'scale-125') : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}
@@ -694,14 +712,25 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // send or delete, as Signal keeps an interrupted recording as a draft.
           onPointerCancel={micCancel}
         >
-          {phase === 'holding' ? (
+          {phase === 'holding' && habits() === 'android' ? (
+            <>
+              {/* WhatsApp's lock capsule (the owner's recording): 53 wide, white, from 151 over the mic's centre down
+                  behind it, its lock 21 from the top (opening near the lock point) and an arrow up at 87. */}
+              <span className="pointer-events-none absolute left-1/2 top-[-127px] h-[151px] w-[53.3px] -translate-x-1/2 rounded-full bg-[var(--rec-panel)] text-[var(--rec-lock-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.18)]" aria-hidden>
+                {dy < -LOCK_AT * 0.6 ? <SymbolLockOpen className="absolute left-1/2 top-[10px] size-[22px] -translate-x-1/2" /> : <SymbolLock className="absolute left-1/2 top-[10px] size-[22px] -translate-x-1/2" />}
+                <ChevronUp className={cn('absolute left-1/2 top-[80px] size-3 -translate-x-1/2 transition-opacity', dy < -20 ? 'opacity-0' : '')} strokeWidth={2.5} />
+              </span>
+              {/* The mic swollen to 91 round the same centre, following the finger up to the lock. */}
+              <span className="pointer-events-none absolute inset-0 scale-[1.94] rounded-full bg-[var(--chat-mic)]" style={{ translate: `0 ${Math.max(-LOCK_AT, Math.min(0, dy))}px` }} aria-hidden />
+            </>
+          ) : phase === 'holding' ? (
             <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-[var(--chat-surface)] p-2 text-[var(--chat-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
               <Lock className="size-4" />
             </span>
           ) : null}
           {small && habits() === 'ios' ? (
             <IosMic />
-          ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <SymbolMic className="size-[24.2px]" />}
+          ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <span className="relative" style={phase === 'holding' && habits() === 'android' ? { translate: `0 ${Math.max(-LOCK_AT, Math.min(0, dy))}px` } : undefined}><SymbolMic className="size-[24.2px]" /></span>}
         </button>
       )}
       {apple() && !disabled ? (

@@ -42,6 +42,9 @@ export const SymbolCamera = symbol('M480-260q75 0 127.5-52.5T660-440q0-75-52.5-1
 /** The solid mic in the round button: capsule and stand with a 2 line, 14.1 by 19 at 24.2px (the owner's Android screenshots, 2026-12-04). */
 export const SymbolMic = symbol('M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Z', 'mic')
 /** WhatsApp Web's attach "+": two strokes 2 thick across 16 (the owner's WhatsApp Web, 2026-12-04). */
+/** The lock over Android's held mic, shut and open: Material's "lock" and "lock open", filled (Apache 2.0). */
+export const SymbolLock = symbol('M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240Zm120-560h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80Z', 'lock')
+export const SymbolLockOpen = symbol('M240-640h360v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85h-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640Z', 'lock-open')
 /** WhatsApp Web's voice note bar: Material's "delete" and "play arrow" (Apache 2.0). */
 export const SymbolDelete = symbol('M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z', 'delete')
 export const SymbolPlay = symbol('M320-200v-560l440 280-440 280Z', 'play')
