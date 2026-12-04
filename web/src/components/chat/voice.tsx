@@ -543,8 +543,14 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <Lock className="size-4" />
             </span>
           ) : null}
-          {/* The iPhone keeps the outlined mic: the owner preferred it to a solid one (2026-12-03). */}
-          {small ? <Mic className={habits() === 'ios' ? 'size-[18px]' : 'size-5'} /> : <MaterialMic className="size-6" />}
+          {/* On an iPhone, WhatsApp's own mic, measured on the owner's screenshots (2026-12-04): a solid capsule 6 wide
+              and 11.7 tall on a thin stand, 17.4 tall in all. */}
+          {small && habits() === 'ios' ? (
+            <svg viewBox="0 0 12 18" width="12" height="18" aria-hidden>
+              <rect x="2.95" y="0" width="6.1" height="11.7" rx="3.05" fill="currentColor" />
+              <path d="M0.75 7.8A5.25 5.6 0 0 0 11.25 7.8M6 13.9V17.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          ) : small ? <Mic className="size-5" /> : <MaterialMic className="size-6" />}
         </button>
       )}
       {apple() && !disabled ? (

@@ -320,7 +320,7 @@ html[data-theme='dark'] .chat {
   --chat-bar: #101010;
   --chat-field: #282828;
   --chat-field-line: transparent;
-  --chat-mic: #21c063;
+  --chat-mic: #5bbd6c;
   --chat-mic-ink: #0a0a0a;
   --chat-share: #757778;
   --chat-share-ink: #e3e3e4;
@@ -361,6 +361,7 @@ html[data-theme='dark'] .chat {
   --chat-tick-read: #077bec;
 }
 html[data-theme='dark'] .chat.chat-android {
+  --chat-mic: #21c063;
   --chat-in: #1f272a;
   --chat-out: #134d37;
   --chat-bar: #0b1014;
