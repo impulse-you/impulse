@@ -470,6 +470,12 @@ html[data-theme='dark'] .chat.chat-ios { --rec-red: #fb8da0; --rec-wave-ios: #ae
    takes WhatsApp's dark surfaces and its dark red. */
 .chat.chat-android { --rec-hold-ink: #575757; --rec-lock-ink: #3c3c3c; --rec-panel: #fff; --rec-pill: #f5f5f2; --rec-resume: #d8fcd2; --rec-resume-ink: #065c2b; --rec-bin: #fce7e9; --rec-red: #ea0038; --rec-wave: #58575a; --rec-wave-played: #9a9a9a; --rec-wave-off: #d1d1d1; }
 html[data-theme='dark'] .chat.chat-android { --rec-hold-ink: #aeb0b0; --rec-lock-ink: #d1d7db; --rec-panel: #1d1f1f; --rec-pill: #2e2f2f; --rec-resume: #103529; --rec-resume-ink: #d9fdd3; --rec-bin: #3b2226; --rec-red: #fb8da0; --rec-wave: #aeb0b0; --rec-wave-played: #8d8f8f; --rec-wave-off: #4a4c4c; }
+/* The phones' quick reactions (components/chat/menu.tsx), from the owner's screenshots of WhatsApp: the iPhone's
+   "+" ink (its glass left out), and Android's pill and "+". */
+.chat.chat-ios { --chat-menu-plus-ink: #6a6c6c; }
+html[data-theme='dark'] .chat.chat-ios { --chat-menu-plus-ink: #959393; }
+.chat.chat-android { --chat-rx-bar: #fff; --chat-rx-plus: #e5e5e5; --chat-rx-plus-ink: #7b8083; }
+html[data-theme='dark'] .chat.chat-android { --chat-rx-bar: #1f272a; --chat-rx-plus: #6c757a; --chat-rx-plus-ink: #13181c; }
 /* WhatsApp Web's quick reactions (components/chat/menu.tsx), read from the owner's recording in dark. */
 .chat.chat-web { --chat-react-bar: #fff; --chat-react-ring: rgb(0 0 0 / 0.06); --chat-react-hover: rgb(0 0 0 / 0.06); }
 html[data-theme='dark'] .chat.chat-web { --chat-react-bar: #1c1e1e; --chat-react-ring: rgb(255 255 255 / 0.09); --chat-react-hover: rgb(255 255 255 / 0.1); }
