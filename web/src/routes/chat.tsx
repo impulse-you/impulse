@@ -111,6 +111,11 @@ export function Conversation({ thread }: { thread: string }) {
   if (openedFor.current !== thread) (openedFor.current = thread), (opened.current = performance.now())
   const settled = () => performance.now() - opened.current > 1200
   const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id) && settled()
+  // Whether the typing bubble eases in is decided once, as it appears: decided on every draw, a bubble already there
+  // when the chat opened started its rise on the next draw (opening "+", say), which moved the chat 16 up in Safari.
+  const typingRises = useRef<boolean | undefined>(undefined)
+  if (!chat.busy) typingRises.current = undefined
+  else typingRises.current ??= settled()
   // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
   const REPLY_KEY = `impulse:chat-reply:${thread}`
   const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
@@ -578,18 +583,21 @@ export function Conversation({ thread }: { thread: string }) {
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
   useEffect(() => {
     if (!desk) return
+    // A sheet or dialog open over the chat takes Esc for itself: closing it must not also drop the selection, the reply
+    // or the search underneath.
+    const over = !!(panel || action || viewer || forwarding || deleting || whenTap || reactionsOf || picked || calling || locating || placeOf)
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !panel && !action && !viewer) {
+      if (e.key === 'Escape' && !over) {
         if (selecting) (e.preventDefault(), setSelecting(undefined))
         else if (reply) (e.preventDefault(), setReply(undefined))
         else if (find !== undefined) (e.preventDefault(), setFind(undefined), setFindAt(0))
         return
       }
-      if (!panel && !action && !viewer && !selecting && startsTyping(e)) composer.current?.focus()
+      if (!over && !selecting && startsTyping(e)) composer.current?.focus()
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [desk, reply, find, panel, action, viewer, selecting])
+  }, [desk, reply, find, panel, action, viewer, selecting, forwarding, deleting, whenTap, reactionsOf, picked, calling, locating, placeOf])
 
   return (
     <DockPanels.Provider value>
@@ -814,7 +822,7 @@ export function Conversation({ thread }: { thread: string }) {
           // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
           // message arriving takes its place at once.
-          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={settled() ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
             <div className={cn('relative flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[0.66em] bg-[var(--chat-in)] text-[length:var(--chat-text)]', ios ? 'rounded-bl-none' : 'rounded-tl-none')}>
               <Tail mine={false} foot={ios} />
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
