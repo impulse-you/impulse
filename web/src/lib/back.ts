@@ -23,7 +23,11 @@ function onPop() {
   if (top) {
     top.popped = true
     top.close()
+    return
   }
+  // Back landed on a step a panel added on a page the person has since left (a chat opened from Starred): the panel
+  // is gone, so the step is passed over at once rather than taking a press of its own.
+  if ((window.history.state as { overlay?: boolean } | null)?.overlay) stepBack(() => window.history.back())
 }
 /**
  * History steps happen one after another, never together. A browser works out a step back from where it was
@@ -106,17 +110,29 @@ let edgeTouching = false
  * 2026-12-04).
  */
 export function watchEdgeSwipes(): void {
+  // A touch from the right edge counts only once it moves inwards, or once iOS cancels it (it takes the page's touches
+  // when it takes the swipe): a plain tap there (a chat row's time or unread count) still opens with the slide.
+  let fromRight: number | undefined
   window.addEventListener('touchstart', (e) => {
     const t = e.touches[0]
-    if (t && (t.clientX < 30 || t.clientX > window.innerWidth - 30)) (edgeTouching = true), (edgeTouchAt = Date.now())
+    fromRight = undefined
+    if (!t) return
+    if (t.clientX < 30) (edgeTouching = true), (edgeTouchAt = Date.now())
+    else if (t.clientX > window.innerWidth - 30) fromRight = t.clientX
   }, { passive: true })
-  const lifted = () => {
+  window.addEventListener('touchmove', (e) => {
+    const t = e.touches[0]
+    if (fromRight !== undefined && t && t.clientX < fromRight - 8) (edgeTouching = true), (edgeTouchAt = Date.now()), (fromRight = undefined)
+  }, { passive: true })
+  const lifted = (cancelled: boolean) => () => {
+    if (cancelled && fromRight !== undefined) edgeTouching = true
+    fromRight = undefined
     if (!edgeTouching) return
     edgeTouching = false
     edgeTouchAt = Date.now()
   }
-  window.addEventListener('touchend', lifted, { passive: true })
-  window.addEventListener('touchcancel', lifted, { passive: true })
+  window.addEventListener('touchend', lifted(false), { passive: true })
+  window.addEventListener('touchcancel', lifted(true), { passive: true })
 }
 
 /**

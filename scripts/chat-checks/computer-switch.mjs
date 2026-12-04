@@ -17,4 +17,9 @@ await p.keyboard.press('Control+Alt+Shift+F'); await p.waitForTimeout(800)
 await p.locator('a[href="/chat"]').first().click(); await p.waitForTimeout(1500)
 const at = new URL(p.url()).pathname
 console.log(`search open in a group, then Impulse from the list: on Impulse's chat and still there (${at}):`, at === '/chat')
+// One Back from there goes to the group, passing over the step the search added (it is gone with the search).
+await p.goBack(); await p.waitForTimeout(1200)
+const back = new URL(p.url()).pathname
+const onStep = await p.evaluate(() => !!(history.state && history.state.overlay))
+console.log(`then Back once: on the group's own step, past the search's (${back}, on the search's step: ${onStep}):`, back === `/chat/${CHAT_GROUP}` && !onStep)
 await b.close()
