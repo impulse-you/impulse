@@ -250,11 +250,11 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
         {outputs ? (
-          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker: tap for the earpiece' : 'On the earpiece: tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full', loud ? 'bg-white text-ink' : 'bg-white/10')}>
+          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full', loud ? 'bg-white text-ink' : 'bg-white/10')}>
             {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
           </button>
         ) : (
-          <button type="button" disabled aria-label="Speaker: uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
+          <button type="button" disabled aria-label="Speaker. It uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
             <Volume2 className="size-6" />
           </button>
         )}

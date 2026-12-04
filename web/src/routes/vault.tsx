@@ -23,7 +23,7 @@ interface Item {
 
 const SECTIONS = [
   { id: 'login', title: 'Logins', description: 'Sites Impulse can sign in to for you.', icon: KeyRound },
-  { id: 'card', title: 'Cards', description: 'Saving a card never authorises a purchase: you approve each one.', icon: CreditCard },
+  { id: 'card', title: 'Cards', description: 'Saving a card never authorises a purchase. You approve each one.', icon: CreditCard },
   { id: 'personal', title: 'Personal info', description: 'Addresses and details for forms and deliveries.', icon: UserRound },
   { id: 'agent', title: 'Agent items', description: 'Accounts Impulse created for you. They stay yours.', icon: Bot },
 ] as const
@@ -39,7 +39,7 @@ export function Vault() {
       <div>
         {/* On a phone the tab bar already names the page; the reassurance stays in view. */}
         <h1 className="font-serif text-3xl max-sm:sr-only">Vault</h1>
-        <p className="mt-1 leading-relaxed text-ink-soft">Encrypted. Impulse fills these into sites for you; it never sees or repeats them.</p>
+        <p className="mt-1 leading-relaxed text-ink-soft">Encrypted. Impulse fills these into sites for you, and it never sees or repeats them.</p>
       </div>
       {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
       {SECTIONS.map((s) => {

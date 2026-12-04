@@ -217,7 +217,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
         <button onClick={onClose} className="min-h-9 rounded-full border border-field px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="Joined" value={<span className="text-xl">{when(d.joined)}</span>} note={`First message: ${when(d.firstMessage)}`} />
+        <Tile label="Joined" value={<span className="text-xl">{when(d.joined)}</span>} note={`First message ${when(d.firstMessage)}`} />
         <Tile label="Last wrote" value={<span className="text-xl">{when(d.lastActive)}</span>} note={`${t.activeDays} active days in all`} />
         <Tile label="Messages" value={t.sent} note={`${t.received} from Impulse`} />
         <Tile label="Tasks" value={t.tasks} note={`${t.tasksDone} finished · ${t.tasksFailed} failed`} />
@@ -242,7 +242,7 @@ function People() {
   const list = useQuery({ queryKey: ['admin-people', q], queryFn: () => api<{ people: PersonRow[] }>(`/admin/people?q=${encodeURIComponent(q)}`), retry: false })
   const rows = list.data?.people ?? []
   return (
-    <Panel title="People" note="Pick someone to see how they use Impulse. Figures only: no message text, and phone numbers are masked.">
+    <Panel title="People" note="Pick someone to see how they use Impulse. Figures only. No message text, and phone numbers are masked.">
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-field bg-surface px-3 text-sm outline-none focus:border-ink/40" />
       {open ? <div className="mb-4"><Person id={open} onClose={() => setOpen(undefined)} /></div> : null}
       <div className="overflow-x-auto">
@@ -307,7 +307,7 @@ export function Admin() {
         <Panel title="Model spend per day"><Daily data={series('usd')} kind="columns" unit="$" label="Model spend per day" /></Panel>
       </div>
 
-      <Panel title="From sign-up to real use" note="Everyone who ever signed up. Each step is part of the one before; the percentage is how many carried on."><Funnel steps={d.funnel} /></Panel>
+      <Panel title="From sign-up to real use" note="Everyone who ever signed up. Each step is part of the one before, and the percentage is how many carried on."><Funnel steps={d.funnel} /></Panel>
       <Panel title="Retention by sign-up week" note="Of the people who joined in a week, the share who wrote to their Impulse in each week after."><Retention cohorts={d.cohorts} /></Panel>
 
       <Panel title="Channels" note={`Messages received in the last ${d.days} days.`}>

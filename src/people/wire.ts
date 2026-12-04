@@ -126,7 +126,7 @@ function peopleTools(me: User): Tool[] {
       input_schema: { type: 'object', properties: { person: { type: 'string' }, what: { type: 'string' }, in_reply_to: { type: 'string' } }, required: ['person', 'what'], additionalProperties: false },
       async run(i) {
         const { c, u } = await contactUser(me, String(i.person))
-        await messageAgent(me, u, `Sorry, I can't share that: it's outside what ${me.name?.split(' ')[0] ?? 'they'} allowed. I've let them know you asked.`, i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {}).catch(() => {})
+        await messageAgent(me, u, `Sorry, I can't share that. It's outside what ${me.name?.split(' ')[0] ?? 'they'} allowed. I've let them know you asked.`, i.in_reply_to ? { inReplyTo: String(i.in_reply_to) } : {}).catch(() => {})
         await reportProbe(me, c.name.split(' ')[0]!, String(i.what))
         return 'Refused and reported.'
       },

@@ -121,7 +121,7 @@ route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
   const to = `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=`
   if (!body.otherNumber) return json(res, 200, { link: to + encodeURIComponent('Hey Impulse!') })
   const token = (await createLink(u.id, 'connect_channel', { channel }, { ttlMs: 30 * 60_000 })).token
-  json(res, 200, { link: to + encodeURIComponent(`Hey Impulse! Connect me: ${token}`) })
+  json(res, 200, { link: to + encodeURIComponent(`Hey Impulse! Connect me ${token}`) })
 })
 
 route('GET', '/api/usage', async (_req, res, ctx) => {

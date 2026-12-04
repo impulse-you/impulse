@@ -980,7 +980,7 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
   if (isGroup)
     return (
       <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--chat-note)] p-4 text-center text-sm text-[var(--chat-ink-soft)]">
-        Say hello. Impulse reads the group and joins in when it can help: plans, bookings, splitting costs.
+        Say hello. Impulse reads the group and joins in when it can help with plans, bookings and splitting costs.
       </div>
     )
   const ideas = ['Book a table for two tomorrow at 8', 'Remind me to call Mum on Sunday', 'Find me the cheapest flight to Goa next month']

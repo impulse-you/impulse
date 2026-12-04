@@ -61,5 +61,5 @@ export function videoStepAt(seconds: number): number {
 
 /** Said under the recording when the person's browser is not the one it was made in. */
 export function demoNote(b: Browser): string | undefined {
-  return b === 'safari26' ? undefined : 'The video shows Safari on a newer iPhone. Yours starts a little differently: follow the steps below.'
+  return b === 'safari26' ? undefined : 'The video shows Safari on a newer iPhone. Yours starts a little differently, so follow the steps below.'
 }

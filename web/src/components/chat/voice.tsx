@@ -441,13 +441,13 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
       <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
         {ask === 'denied' ? (
-          <DialogContent title="The microphone is blocked" description="To send voice notes, allow the microphone for Impulse: hold the Impulse icon, then App info › Permissions › Microphone › Allow. In Chrome, tap the icon next to app.impulse.you › Permissions.">
+          <DialogContent title="The microphone is blocked" description="To send voice notes, allow the microphone for Impulse. Hold the Impulse icon, then App info › Permissions › Microphone › Allow. In Chrome, tap the icon next to app.impulse.you › Permissions.">
             <Button size="lg" className="w-full" onClick={() => setAsk(undefined)}>
               OK
             </Button>
           </DialogContent>
         ) : (
-          <DialogContent title="Allow the microphone?" description="To send voice notes, Impulse needs your microphone. Your phone asks next: tap Allow.">
+          <DialogContent title="Allow the microphone?" description="To send voice notes, Impulse needs your microphone. Your phone asks next, so tap Allow.">
             <div className="flex flex-col gap-2">
               <Button size="lg" className="w-full" onClick={() => void allow()}>
                 Continue
@@ -528,7 +528,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           disabled={disabled}
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
-          aria-label={phase === 'holding' ? 'Recording: release to send' : 'Record voice note'}
+          aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
           className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]') : 'size-11 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}

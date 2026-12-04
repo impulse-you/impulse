@@ -48,7 +48,7 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   }), [s.canPrompt, s.platform])
   return (
     <Dialog open={how} onOpenChange={setHow}>
-      <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
+      <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first. Tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
         <InstallGuide browser={browser()} />
       </DialogContent>
     </Dialog>

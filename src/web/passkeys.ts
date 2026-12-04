@@ -78,7 +78,7 @@ route('POST', '/api/passkeys/verify', async (_req, res, ctx) => {
   const c = await takeChallenge(`reg:${u.id}`)
   if (!c) throw new AuthError('That took too long. Try again.')
   const v = await verifyRegistrationResponse({ response: JSON.parse(ctx.raw), expectedChallenge: c.challenge, expectedOrigin: origin(), expectedRPID: rpID() }).catch((e) => {
-    throw new AuthError(`Passkey not saved: ${(e as Error).message}`)
+    throw new AuthError(`Passkey not saved. ${(e as Error).message}`)
   })
   if (!v.verified || !v.registrationInfo) throw new AuthError('Passkey not saved.')
   const cred = v.registrationInfo.credential

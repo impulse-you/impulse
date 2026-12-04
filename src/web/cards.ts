@@ -24,7 +24,7 @@ export async function linkCard(pathname: string): Promise<Card | undefined> {
   const trusted = /^\/c\/([^/]+)\/?$/.exec(pathname)
   if (trusted) {
     const who = first((await linkOwner(trusted[1]!))?.name)
-    return { title: who ? `Join ${who}’s trusted people on Impulse` : 'Join my trusted people on Impulse', text: 'So your Impulse and theirs can sort things out between them: find times, share plans, pass messages. Open the link to send a request.', image: '/brand/trusted-card.png', url: trustedLink(trusted[1]!) }
+    return { title: who ? `Join ${who}’s trusted people on Impulse` : 'Join my trusted people on Impulse', text: 'So your Impulse and theirs can sort things out between them. They find times, share plans and pass messages. Open the link to send a request.', image: '/brand/trusted-card.png', url: trustedLink(trusted[1]!) }
   }
   return undefined
 }

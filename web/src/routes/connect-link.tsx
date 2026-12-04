@@ -42,7 +42,7 @@ export function ConnectLink() {
     )
   if (signedOut(me.error))
     return (
-      <AuthShell title={`Connect with ${first}`} subtitle={`So your Impulse and ${first}'s can coordinate: find times, share plans, pass messages. Each of you decides what the other may see.`}>
+      <AuthShell title={`Connect with ${first}`} subtitle={`So your Impulse and ${first}'s can coordinate. They find times, share plans and pass messages. Each of you decides what the other may see.`}>
         <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/signin', search: { next: `/c/${token}?send=1` } })}>
           Sign in or sign up to continue
         </Button>
