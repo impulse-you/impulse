@@ -221,6 +221,8 @@ export function Conversation({ thread }: { thread: string }) {
   const [flash, setFlash] = useState<string>()
   const [newCount, setNewCount] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
+  // The jump-down button fading out while an iPhone's jump lands (below).
+  const [landing, setLanding] = useState(false)
   // The height of what is under the conversation, which grows with a reply, a link card, picked files or more lines.
   const [barHeight, setBarHeight] = useState(64)
   const bottomBar = useCallback((el: HTMLDivElement | null) => {
@@ -429,18 +431,32 @@ export function Conversation({ thread }: { thread: string }) {
   // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
   // (so nothing unread is skipped), then to the newest message (Signal's rule).
   // WhatsApp on Android and WhatsApp Web jump there at once, with no scroll through everything between (the owner,
-  // 2026-12-05); the iPhone keeps its glide.
+  // 2026-12-05). WhatsApp on an iPhone, from more than a screen up, empties the wall for a moment (its arrow fading),
+  // then slides the newest messages up from a screen below into place, easing out (the owner's recording, measured
+  // frame by frame: 170 ms empty, 85 ms of slide); nearer, it glides there.
   const toBottom = () => {
     const s = scroller.current
     if (!s) return
-    const behavior: ScrollBehavior = habits() === 'ios' ? 'smooth' : 'instant'
+    const ios = habits() === 'ios'
+    const behavior: ScrollBehavior = ios ? 'smooth' : 'instant'
     const line = firstUnread ? document.getElementById(`unread-${thread}`) : null
     if (line) {
       const box = s.getBoundingClientRect()
       const at = line.getBoundingClientRect().top - box.top
       if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior })
     }
-    s.scrollTo({ top: s.scrollHeight, behavior })
+    const far = s.scrollHeight - s.clientHeight - s.scrollTop > s.clientHeight
+    if (ios && far && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setLanding(true)
+      s.classList.add('chat-landing')
+      s.scrollTo({ top: s.scrollHeight, behavior: 'instant' })
+      window.setTimeout(() => {
+        s.style.setProperty('--land', `${s.clientHeight}px`)
+        s.classList.replace('chat-landing', 'chat-landed')
+        setLanding(false)
+        window.setTimeout(() => s.classList.remove('chat-landed'), 120)
+      }, 170)
+    } else s.scrollTo({ top: s.scrollHeight, behavior })
     setNewCount(0)
   }
 
@@ -841,7 +857,7 @@ export function Conversation({ thread }: { thread: string }) {
         {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-bad">{chat.error}</div> : null}
       </div>
 
-      {!atBottom ? (
+      {!atBottom || landing ? (
         // The press does not take focus, so an open keyboard stays open while it scrolls, as Send does (the owner). A
         // tick under the finger as it goes down, on Android and on an iPhone (the owner, 2026-12-05).
         <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => (tick(20), toBottom())} className={cn(
@@ -856,6 +872,7 @@ export function Conversation({ thread }: { thread: string }) {
                 ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] shadow-[0_1px_1px_rgb(10_10_10/0.06),0_2px_5px_rgb(10_10_10/0.2)]', docked ? 'sm:right-[calc(24rem+15px)]' : '')
                 : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
             newCount ? 'chat-pulse' : '',
+            landing ? 'pointer-events-none opacity-0 transition-opacity duration-150' : '',
           )}
           style={{ bottom: barHeight + (habits() === 'android' ? 13 : habits() === 'web' ? 11 : 12) }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
           {habits() === 'android' ? <SymbolDoubleDown className="size-[22px]" /> : habits() === 'web' ? <SymbolArrowDownRounded className="size-6" /> : <ChevronDown className="size-5" strokeWidth={2} />}
