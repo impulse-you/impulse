@@ -18,7 +18,7 @@ import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
-import { MaterialSend } from '@/components/chat/wa-icons'
+import { MaterialSend, SymbolAttach, SymbolCamera } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 
 const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
@@ -335,7 +335,7 @@ export function Composer(p: {
         const emojiButton = (
           <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
-            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className="size-[21px]" strokeWidth={1.75} />}
+            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className={where === 'android' ? 'size-[21.4px]' : 'size-[21px]'} strokeWidth={where === 'android' ? 2.2 : 1.75} />}
           </button>
         )
         // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
@@ -359,14 +359,14 @@ export function Composer(p: {
         )
         const camera = text.trim() ? null : (
           <button type="button" onClick={() => pick(cameraInput.current)} className={cn(icon, where === 'android' ? 'w-12' : '')} aria-label="Camera">
-            <Camera className={where === 'ios' ? 'size-[27px]' : where === 'android' ? 'size-[22px]' : 'size-6'} strokeWidth={where === 'android' ? 1.75 : 1.6} />
+            {where === 'android' ? <SymbolCamera className="size-6" /> : <Camera className={where === 'ios' ? 'size-[27px]' : 'size-6'} strokeWidth={1.6} />}
           </button>
         )
         const big = where === 'android'
         const action = (
           <div className={cn('relative flex', recording ? 'flex-1' : '')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-12' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-12 shadow-[0_1px_3px_rgb(0_0_0/0.3)]' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
                 <MaterialSend className={cn('translate-x-px', big ? 'size-6' : 'size-5')} />
               </button>
             ) : (
@@ -402,7 +402,7 @@ export function Composer(p: {
                   {emojiButton}
                   {messageField}
                   <button type="button" {...holdForPhotos} className={cn(icon, 'w-12 [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                    {attach && coarse ? <Keyboard className="size-[22px]" strokeWidth={1.75} /> : <Paperclip className="size-[22px] -rotate-[40deg]" strokeWidth={1.75} />}
+                    {attach && coarse ? <Keyboard className="size-[22px]" strokeWidth={1.75} /> : <SymbolAttach className="size-6" />}
                   </button>
                   {camera}
                 </div>

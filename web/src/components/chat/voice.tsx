@@ -3,7 +3,7 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { MaterialMic, MaterialSend } from '@/components/chat/wa-icons'
+import { MaterialSend, SymbolMic } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
@@ -530,7 +530,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]') : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]') : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}
@@ -551,7 +551,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <rect x="2.95" y="0" width="6.1" height="11.7" rx="3.05" fill="currentColor" />
               <path d="M0.75 7.8A5.25 5.6 0 0 0 11.25 7.8M6 13.9V17.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
-          ) : small ? <Mic className="size-5" /> : <MaterialMic className="size-6" />}
+          ) : small ? <Mic className="size-5" /> : <SymbolMic className="size-[23.5px]" />}
         </button>
       )}
       {apple() && !disabled ? (
