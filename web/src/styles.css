@@ -452,6 +452,10 @@ html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-
 .chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
 /* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
 html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
+/* WhatsApp's voice note on an iPhone (components/chat/voice.tsx), measured from the owner's recordings in light; dark
+   takes WhatsApp's dark surfaces and its dark red. */
+.chat.chat-ios { --rec-red: #f10037; --rec-wave-ios: #514d4c; --rec-wave-off-ios: #a6a6a6; --rec-pill-ios: #fff; --rec-pill-line-ios: #e1e1e1; --rec-capsule-ios: #fff; --rec-lock-ios: #555d52; }
+html[data-theme='dark'] .chat.chat-ios { --rec-red: #fb8da0; --rec-wave-ios: #aeb0b0; --rec-wave-off-ios: #5c5e5e; --rec-pill-ios: #1d1f1f; --rec-pill-line-ios: #2e2f2f; --rec-capsule-ios: #1d1f1f; --rec-lock-ios: #c4c8c8; }
 /* Android's held mic (components/chat/voice.tsx): the red mic blinking, and the green lock a moment after sliding up. */
 @keyframes chat-blink { from { opacity: 1; } to { opacity: 0.15; } }
 @keyframes chat-lock-flash { 0% { opacity: 0; transform: scale(0.8); } 25% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }

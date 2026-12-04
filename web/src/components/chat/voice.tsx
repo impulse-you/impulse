@@ -286,6 +286,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     const type = recordingType()
     if (!type || !navigator.mediaDevices?.getUserMedia) {
       setError("This browser can't record voice notes.")
+      origin.current = undefined
+      window.clearTimeout(pressTimer.current)
       setPhase('idle')
       return false
     }
@@ -369,7 +371,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       return true
     } catch (e) {
       // Told apart, as Sendbird does: a microphone turned off for the app, and none at all.
-      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') (origin.current = undefined, setAsk('denied'))
+      origin.current = undefined
+      window.clearTimeout(pressTimer.current)
+      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') setAsk('denied')
       else {
         setError(micProblem(e))
         window.setTimeout(() => setError(undefined), 4500)
@@ -519,9 +523,19 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         <div className="relative flex h-12 flex-1 items-center rounded-[24px] bg-[var(--chat-field)]">
           <SymbolMic className={cn('ml-[12.2px] size-[22.5px] shrink-0 text-[var(--rec-red)]', cancelling ? '' : 'animate-[chat-blink_0.5s_ease-in-out_infinite_alternate]')} />
           <span className="ml-[13.3px] shrink-0 text-[20px] tabular-nums text-[var(--rec-hold-ink)]" aria-live="off">{clock(secs)}</span>
-          <span className={cn('absolute left-[179px] top-1/2 flex -translate-y-1/2 items-center text-[16px] text-[var(--rec-hold-ink)]', cancelling ? 'text-[var(--rec-red)]' : '')} style={{ translate: `${Math.max(-120, Math.min(0, dx))}px 0` }}>
+          <span className={cn('absolute left-[179px] top-1/2 flex -translate-y-1/2 items-center text-[16px] text-[var(--rec-hold-ink)]', cancelling ? 'text-[var(--rec-red)]' : '')} style={{ transform: `translateX(${Math.max(-120, Math.min(0, dx))}px)` }}>
             <ChevronLeft className="size-[14px]" strokeWidth={2} aria-hidden />
             <span className="ml-2">Slide to cancel</span>
+          </span>
+        </div>
+      ) : phase === 'holding' && habits() === 'ios' ? (
+        // iPhone, held, as WhatsApp's (the owner's recording, 2026-12-05, measured at 3x): no field, a red mic blinking 20
+        // in, the time from 43, and "Slide to cancel" with its arrow after it from 130, moving with the finger.
+        <div className="relative h-8 flex-1">
+          <SymbolMic className={cn('absolute left-[-3.5px] top-1/2 size-[31px] -translate-y-1/2 text-[var(--rec-red)]', cancelling ? '' : 'animate-[chat-blink_0.5s_ease-in-out_infinite_alternate]')} />
+          <span className="absolute left-[35.3px] top-1/2 -translate-y-1/2 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(secs)}</span>
+          <span className={cn('absolute left-[122px] top-1/2 flex -translate-y-1/2 items-center gap-1 whitespace-nowrap text-[17px] text-[var(--chat-meta)]', cancelling ? 'text-[var(--rec-red)]' : '')} style={{ transform: `translateX(${Math.max(-110, Math.min(0, dx))}px)` }}>
+            Slide to cancel <ChevronLeft className="size-[18px]" strokeWidth={1.75} aria-hidden />
           </span>
         </div>
       ) : phase === 'holding' ? (
@@ -656,6 +670,69 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             </button>
           </div>
         </div>
+      ) : phase === 'locked' && habits() === 'ios' ? (
+        // iPhone, locked (a tap, or held and slid up), as WhatsApp's (the owner's recordings, measured at 3x): two rows,
+        // their centres 52 apart, the lower 7 under the bar's own. Above, the time 19 in and the sound coming in 14 from
+        // the right (paused: a white pill, outlined, with play, a green dot on what was recorded, and its length); below,
+        // the bin 32 in, a red ring with its bars (paused: a red mic) in the screen's middle, and Send 14 from the right.
+        <div className="relative flex w-full flex-col">
+          {atMax ? <div className="absolute bottom-full left-2 mb-2 rounded-md bg-[var(--chat-surface)] px-2 py-1 text-[12.5px] text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          <div className="relative mb-[13px] h-[38px]">
+            {paused ? (
+              <div className="absolute inset-y-0 left-[9px] right-[10px] flex items-center rounded-full bg-[var(--rec-pill-ios)] ring-1 ring-inset ring-[var(--rec-pill-line-ios)]">
+                <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="ml-[12px] flex size-8 shrink-0 items-center justify-center text-[var(--chat-ink)] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
+                  {previewOn ? (
+                    <span className="flex gap-[3.5px]" aria-hidden><span className="h-[15px] w-[4.3px] rounded-[1px] bg-current" /><span className="h-[15px] w-[4.3px] rounded-[1px] bg-current" /></span>
+                  ) : (
+                    <svg viewBox="0 0 14 16" className="h-4 w-[14px]" fill="currentColor" aria-hidden><path d="M1 1.7C1 .6 2.2-.1 3.1.5l10 6.3c.9.5.9 1.8 0 2.4l-10 6.3c-.9.6-2.1-.1-2.1-1.2z" /></svg>
+                  )}
+                </button>
+                {(() => {
+                  const all = rec.current?.levels ?? []
+                  const n = 52
+                  const bars = Array.from({ length: n }, (_, i) => { const a = Math.floor((i * all.length) / n), b = Math.max(a + 1, Math.floor(((i + 1) * all.length) / n)); return all.length ? Math.max(...all.slice(a, b)) : 0 })
+                  const at = secs ? Math.min(1, previewAt / secs) : 0
+                  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+                    const box = e.currentTarget.getBoundingClientRect()
+                    const p = Math.min(1, Math.max(0, (e.clientX - box.left - 6) / (box.width - 6)))
+                    if (player.current && Number.isFinite(player.current.duration)) player.current.currentTime = p * player.current.duration
+                    else setPreviewAt(p * secs)
+                  }
+                  return (
+                    <div onClick={seek} className="relative ml-[4px] flex h-[26px] min-w-0 flex-1 items-center justify-between overflow-hidden pl-[6px]" role="slider" aria-label="Position in the recording" aria-valuemin={0} aria-valuemax={secs} aria-valuenow={Math.round(previewAt)}>
+                      {bars.map((v, i) => <span key={i} className={cn('w-[2.5px] shrink-0 rounded-full', i / n < at ? 'bg-[var(--chat-ink)]' : 'bg-[var(--rec-wave-off-ios)]')} style={{ height: `${Math.max(2.5, Math.round(v * 26))}px` }} />)}
+                      <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--chat-mic)]" style={{ left: `calc(6px + ${at} * (100% - 6px))` }} aria-hidden />
+                    </div>
+                  )
+                })()}
+                <span className="ml-[18px] mr-[12.7px] shrink-0 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(previewOn || previewAt ? previewAt : secs)}</span>
+              </div>
+            ) : (
+              <>
+                <span className="absolute left-[11.3px] top-1/2 -translate-y-1/2 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(secs)}</span>
+                {/* The sound as it is being recorded, newest at the right: 2.5 wide every 4.33, up to 26 tall. */}
+                <span className="absolute inset-y-0 left-[90px] right-[4.7px] flex items-center justify-end gap-[1.83px] overflow-hidden" aria-hidden>
+                  {live.map((v, i) => <span key={i} className="w-[2.5px] shrink-0 rounded-full bg-[var(--rec-wave-ios)]" style={{ height: `${Math.max(2.5, Math.round(v * 26))}px` }} />)}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="relative -mb-[11px] h-10">
+            <button ref={hapticTap} type="button" onClick={() => stop(true)} className="absolute left-[3.8px] top-0 flex size-10 items-center justify-center text-[var(--chat-ink)]" aria-label="Delete recording">
+              <Trash2 className="h-[28px] w-[26.7px]" strokeWidth={1.35} />
+            </button>
+            <button type="button" disabled={atMax} onClick={() => (paused ? resume() : pause())} className="absolute left-1/2 top-0 flex size-10 -translate-x-1/2 items-center justify-center text-[var(--rec-red)] disabled:opacity-30" aria-label={paused ? 'Carry on recording' : 'Pause recording'}>
+              {paused ? (
+                <SymbolMicOutline className="h-[26.3px] w-[26.3px]" />
+              ) : (
+                <span className="flex size-[27px] items-center justify-center gap-[3.3px] rounded-full border-2 border-current" aria-hidden><span className="h-[10px] w-[2.7px] rounded-[1px] bg-current" /><span className="h-[10px] w-[2.7px] rounded-[1px] bg-current" /></span>
+              )}
+            </button>
+            <button key="send" ref={hapticTap} type="button" onClick={() => stop(false)} className="absolute right-[5px] top-0 flex size-10 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]" aria-label="Send voice note">
+              <IosSend />
+            </button>
+          </div>
+        </div>
       ) : phase === 'locked' ? (
         // Locked: WhatsApp's two rows. Above, the time and the sound (paused: a player for what is recorded so
         // far); below, delete, pause or carry on, and send.
@@ -768,10 +845,23 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           onClick={(e) => e.stopPropagation()}
         />
       ) : null}
+      {apple() && small && habits() === 'ios' && phase === 'holding' ? (
+        // WhatsApp's capsule round the held mic on an iPhone (the owner's recording, measured at 3x): 40 wide, white, from
+        // 84 over the mic's centre to 20 under it, an open lock 8 from its top and an arrow up 39 over the mic.
+        <span aria-hidden className="pointer-events-none absolute right-[-4px] w-10 rounded-full bg-[var(--rec-capsule-ios)] shadow-[0_0_0_0.5px_rgb(0_0_0/0.08),0_1px_4px_rgb(0_0_0/0.08)]" style={{ top: `calc(50% - 84.3px)`, height: 104.3 }}>
+          <svg viewBox="0 0 15 20" className="absolute left-1/2 top-2 h-5 w-[15px] -translate-x-1/2 text-[var(--rec-lock-ios)]" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden>
+            <rect x="0.75" y="9" width="13.5" height="10.25" rx="2.25" />
+            <path d="M3.6 9V5.4a3.9 3.9 0 0 1 7.6-1.3" strokeLinecap="round" />
+          </svg>
+          <svg viewBox="0 0 15 7.3" className="absolute left-1/2 h-[7.3px] w-[15px] -translate-x-1/2 text-[var(--rec-lock-ios)]" style={{ top: 84.3 - 39 - 3.65 }} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M1 6.4 7.5 1 14 6.4" />
+          </svg>
+        </span>
+      ) : null}
       {apple() && !disabled && small && habits() === 'ios' && (phase === 'idle' || phase === 'pressing' || phase === 'holding') ? (
         // The switch above shows faintly even nearly see-through (a lighter band across the green, the owner's
         // screenshots). The mic is drawn again over it, letting every touch through to the switch beneath.
-        <span aria-hidden className={cn('pointer-events-none absolute right-0 flex items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-transform', phase === 'holding' ? 'scale-125' : '')} style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)` }}>
+        <span aria-hidden className={cn('pointer-events-none absolute right-0 flex items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-opacity', phase === 'holding' ? 'opacity-40' : '')} style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)` }}>
           <IosMic />
         </span>
       ) : null}
