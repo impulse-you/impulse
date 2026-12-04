@@ -18,7 +18,11 @@ export function hapticTap(el: HTMLElement | null | undefined): void {
   const label = document.createElement('label')
   label.setAttribute('data-haptic', '')
   label.setAttribute('aria-hidden', 'true')
-  Object.assign(label.style, { position: 'absolute', inset: '0', touchAction: 'manipulation' })
+  // Over anything else in the button, and as far out as a hit area its ::after draws past its edge (the jump-down
+  // button's): a touch there landed on that, not the label, and gave no tick (the owner, 2026-12-05).
+  const hit = getComputedStyle(el, '::after')
+  const out = hit.content !== 'none' && hit.position === 'absolute' && hit.top.startsWith('-') ? hit.top : '0'
+  Object.assign(label.style, { position: 'absolute', inset: out, zIndex: '1', touchAction: 'manipulation' })
   label.style.setProperty('-webkit-tap-highlight-color', 'transparent')
   const sw = document.createElement('input')
   sw.type = 'checkbox'
