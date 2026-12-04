@@ -72,12 +72,14 @@ const Dated = createContext<DatedText | null>(null)
 /**
  * A message's dates and times, read once over the whole text: a time with no day takes the day of one before it in the
  * message, even on another line or in bold (lib/when.ts), which reading each piece alone would lose. The pieces are
- * drawn in the text's order, so the n-th "7:30" drawn is the n-th found (`used` counts them per draw).
+ * drawn in the text's order, so the n-th "7:30" drawn is the n-th found (`used` counts them per draw). Each phrase keeps
+ * the place it was given (`given`, by the piece's own id), so drawing a piece again (React's StrictMode draws twice, a
+ * piece may redraw alone) counts nothing twice (review of PR #243).
  */
-interface DatedText { sent: Date; text: string; whens: () => When[]; used: Map<string, number> }
+interface DatedText { sent: Date; text: string; whens: () => When[]; used: Map<string, number>; given: Map<string, number> }
 function datedText(text: string, sent: Date): DatedText {
   let whens: When[] | undefined
-  return { sent, text, whens: () => (whens ??= findWhens(text, sent)), used: new Map() }
+  return { sent, text, whens: () => (whens ??= findWhens(text, sent)), used: new Map(), given: new Map() }
 }
 /**
  * The time and, on mine, the ticks, in the bubble's bottom corner as WhatsApp places them (the owner, 2026-12-04):
@@ -119,6 +121,7 @@ const MetaRow = ({ at, status }: { at: string; status?: Status }) => (
 /** Text as WhatsApp shows it: *bold*, _italic_, ~strike~, `code`, and links that can be tapped. */
 function Inline({ text, find }: { text: string; find?: string }) {
   const dated = useContext(Dated)
+  const self = useId()
   // Its dates and times underlined, as WhatsApp's: a tap offers to add one to a calendar (chat/when-sheet.tsx).
   const dates = (s: string, key: string): ReactNode => {
     const found = dated ? findWhens(s, dated.sent) : []
@@ -128,8 +131,13 @@ function Inline({ text, find }: { text: string; find?: string }) {
     found.forEach((w, n) => {
       out.push(s.slice(from, w.at))
       // The same phrase as read in the whole message: its day and time, and where it sits in the message.
-      const k = dated!.used.get(w.text) ?? 0
-      dated!.used.set(w.text, k + 1)
+      const slot = `${self}:${key}:${n}:${w.text}`
+      let k = dated!.given.get(slot)
+      if (k === undefined) {
+        k = dated!.used.get(w.text) ?? 0
+        dated!.used.set(w.text, k + 1)
+        dated!.given.set(slot, k)
+      }
       const whole = dated!.whens().filter((x) => x.text === w.text)[k]
       const when = whole ?? { ...w, at: -1 }
       const open = (e: React.SyntheticEvent) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent<WhenTap>('chat-when', { detail: { when, message: dated!.text } })))
