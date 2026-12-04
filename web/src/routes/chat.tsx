@@ -639,7 +639,7 @@ export function Conversation({ thread }: { thread: string }) {
       ) : (
       // On a computer WhatsApp Web's: 64 tall, on the conversation's own background with no line under it (the
       // owner's WhatsApp Web, measured 2026-12-04).
-      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-wall)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
+      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
         {find !== undefined && !desk ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
