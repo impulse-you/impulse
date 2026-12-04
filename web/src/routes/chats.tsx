@@ -213,7 +213,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
         )}
         {archived ? null : (
           <>
-            <label className="mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
+            {/* On a computer, as WhatsApp Web's: nothing about the box changes when it is clicked, and the filters stay
+                until something is typed (the owner, 2026-12-05: a ring pushed it out of line and the list jumped up). */}
+            <label className={cn('mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)]', habits() === 'web' ? '' : 'focus-within:shadow-[0_0_0_3px_var(--chat-ring)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
               <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
@@ -222,7 +224,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 </button>
               ) : null}
             </label>
-            {term || searching ? null : (
+            {term || (searching && habits() !== 'web') ? (
+              <div className="h-1.5" aria-hidden />
+            ) : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups'] as const).map((f) => (
                   <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
