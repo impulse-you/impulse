@@ -610,22 +610,25 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     )
   } else if (item.kind === 'location') {
     const l = item.location
+    // WhatsApp's (the owner's screenshots, 2026-12-04): the map 3 inside the bubble's edge, as a picture is, in its
+    // 1.83 to 1 shape; under it the place's name and address when it has one, and otherwise only the time.
+    const named = !!l?.label && l.label !== 'Location'
     body = (
-      <div className="w-64">
+      <div style={{ width: 'calc(256px - 2 * var(--bx) + 6px)' }} className="max-w-full">
         {name}
-        {/* The map, then the place by name as WhatsApp writes it; a tap opens it full screen. */}
-        {/* The button lies over the map rather than around it, so the map's credit line is not part of its name. */}
-        <div className="relative overflow-hidden rounded-[10px]">
-          {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={144} /> : <div className="h-36 bg-[var(--chat-press)]" />}
-          <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label="Open location" />
+        {/* A tap opens it full screen. The button lies over the map rather than around it, so the map's credit line
+            is not part of its name. */}
+        <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_3px)]')}>
+          {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={140} /> : <div className="h-[140px] bg-[var(--chat-press)]" />}
+          <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label={named ? `Open ${l!.label}` : 'Open location'} />
         </div>
-        <div className="mt-1 flex items-end gap-2">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px] font-medium">{l?.label ?? 'Location'}</span>
+        {named ? (
+          <div className="mt-1.5">
+            <span className="line-clamp-2 block text-[15px] font-medium leading-snug">{l!.label}</span>
             {l?.address ? <span className="line-clamp-2 block text-[13px] leading-snug text-[var(--chat-meta)]">{l.address}</span> : null}
-          </span>
-          {meta}
-        </div>
+          </div>
+        ) : null}
+        {metaRow}
       </div>
     )
   } else if (item.kind === 'email') {
