@@ -165,7 +165,9 @@ export function Conversation({ thread }: { thread: string }) {
     setDeleting(undefined)
     setViewer(undefined)
     setSelecting(undefined)
-    void api('/chat/delete', { ids })
+    // The server takes 100 a time, so a larger selection goes in batches.
+    const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, n) => ids.slice(n * 100, n * 100 + 100))
+    void Promise.all(batches.map((b) => api('/chat/delete', { ids: b })))
       .then(() => (chat.remove(ids), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
       .catch(() => toast('That did not delete. Try again.', 'bad'))
   }
@@ -238,7 +240,10 @@ export function Conversation({ thread }: { thread: string }) {
   // (Campfire keeps 300 in its page, 37signals, MIT; models/message_paginator.js). Scrolling up, or going to an
   // older message, draws them all again, keeping the place on screen.
   const CAP = 300
-  const capped = atBottom && all.length > CAP + 20
+  // Going to an older message draws them all until the person comes back down to the newest themselves: putting the
+  // place back after the redraw reads as "at the bottom", which would cap the list again before the jump arrives.
+  const uncapped = useRef(0)
+  const capped = atBottom && !uncapped.current && all.length > CAP + 20
   const shown = useMemo(() => (capped ? all.slice(-CAP) : all), [all, capped])
   const days = useMemo(() => placeAll(shown), [shown])
   // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
@@ -321,6 +326,7 @@ export function Conversation({ thread }: { thread: string }) {
     const bottom = s.scrollHeight - s.scrollTop - s.clientHeight < 80
     // Leaving the newest with only the newest 300 drawn: the rest come back above without moving what is seen.
     if (!bottom && capped) keep.current = { h: s.scrollHeight, top: s.scrollTop }
+    if (bottom && uncapped.current && Date.now() - uncapped.current > 1500) uncapped.current = 0
     setAtBottom(bottom)
     if (bottom) setNewCount(0)
     if (s.scrollTop < 300 && chat.more) {
@@ -374,11 +380,19 @@ export function Conversation({ thread }: { thread: string }) {
     if (!el && capped && all.some((i) => i.id === id)) {
       const s = scroller.current
       if (s) keep.current = { h: s.scrollHeight, top: s.scrollTop }
+      uncapped.current = Date.now()
       setAtBottom(false)
       return void requestAnimationFrame(() => requestAnimationFrame(() => jump(id)))
     }
     if (!el) return toast('That message is further back. Scroll up to load it.')
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // The bottom anchor stands aside while it travels (lib/frame.ts).
+    const s = scroller.current
+    s?.setAttribute('data-going', '')
+    window.setTimeout(() => s?.removeAttribute('data-going'), 1500)
+    // A message a few screens away glides there; one far back is gone to at once, as WhatsApp does, and its flash
+    // shows where it is. (A long glide straight after drawing the older messages also stalls in WebKit.)
+    const far = s ? Math.abs(el.getBoundingClientRect().top - s.getBoundingClientRect().top) > s.clientHeight * 3 : false
+    el.scrollIntoView({ block: 'center', behavior: far ? 'auto' : 'smooth' })
     setFlash(id)
     setTimeout(() => setFlash(undefined), 1300)
   }

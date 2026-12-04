@@ -196,7 +196,9 @@ export function useBottomAnchor(scroller: RefObject<HTMLElement | null>): void {
       const now = s.querySelectorAll('[id^="m-"]').length
       const same = now === messages
       messages = now
-      if (same && fromBottom.current < 8) s.scrollTop = s.scrollHeight - s.clientHeight
+      // Not while the conversation is scrolling itself to an older message (`data-going`): its first scroll event
+      // comes a frame late, and the highlight on its way would pull it back down.
+      if (same && fromBottom.current < 8 && !s.hasAttribute('data-going')) s.scrollTop = s.scrollHeight - s.clientHeight
     })
     // Its parts come and go (the list once loaded, the typing bubble), so each new one is watched too.
     const watch = () => {
