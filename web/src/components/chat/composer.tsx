@@ -10,7 +10,7 @@
 // a swipe down on the panel or the phone's Back puts it away. On a computer it is a small menu over the button.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
-import { useBackClose } from '@/lib/back'
+import { handOff, useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
 import { habits } from '@/lib/habits'
 import { keyboardRoom, keyboardSwap } from '@/lib/frame'
@@ -221,7 +221,8 @@ export function Composer(p: {
   const OPTIONS = [
     { label: 'Photos', icon: ImageIcon, on: () => pick(media.current) },
     { label: 'Camera', icon: Camera, on: () => pick(cameraInput.current) },
-    { label: 'Location', icon: MapPin, on: () => (setAttach(false), p.onLocation()) },
+    // Once the panel has gone, so a swipe back from the map shows the chat, not the panel (back.ts).
+    { label: 'Location', icon: MapPin, on: () => handOff(() => setAttach(false), p.onLocation) },
     { label: 'Document', icon: FileText, on: () => (setAttach(false), docs.current?.click()) },
   ]
   const pick = (input: HTMLInputElement | null) => {

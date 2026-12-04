@@ -7,7 +7,7 @@ import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { listBeneath, useBackClose } from '@/lib/back'
+import { handOff, listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
@@ -992,11 +992,12 @@ export function Conversation({ thread }: { thread: string }) {
           onClose={() => setAction(undefined)}
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
           onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
-          onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
-          onForward={() => (setForwarding([action.item.id]), setAction(undefined))}
-          onSelect={() => (setSelecting([action.item.id]), setAction(undefined))}
+          // Each opens once the menu has gone, so an iPhone's swipe back from it shows the chat, not the menu (back.ts).
+          onInfo={() => handOff(() => setAction(undefined), () => setPanel({ kind: 'info', item: action.item }))}
+          onForward={() => handOff(() => setAction(undefined), () => setForwarding([action.item.id]))}
+          onSelect={() => handOff(() => setAction(undefined), () => setSelecting([action.item.id]))}
           onStar={(on) => (star(action.item.id, on), setAction(undefined))}
-          onDelete={() => (setDeleting([action.item.id]), setAction(undefined))}
+          onDelete={() => handOff(() => setAction(undefined), () => setDeleting([action.item.id]))}
         />
       ) : null}
       {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}

@@ -70,6 +70,18 @@ const stepBack = (back: () => void) =>
 export const afterHistory = (fn: () => void): void => void (queue = queue.then(fn))
 
 /**
+ * From one screen to the next (the message menu to Info, the attach panel to Location): the first closes, its step
+ * back is taken and the page is drawn without it, and only then does the next open. An iPhone keeps a picture of the
+ * page for its swipe back as the next screen's step is made, and the screen runs a frame behind the page: opened in
+ * the same moment, that picture still showed the menu over the chat (the owner's recording, 2026-12-05).
+ */
+export function handOff(close: () => void, open: () => void): void {
+  close()
+  // After the close's own step back, which it asks for as it goes, just after this.
+  window.setTimeout(() => afterHistory(() => void requestAnimationFrame(() => requestAnimationFrame(open))), 0)
+}
+
+/**
  * While `open`, Back closes it (calls `onClose`) and goes no further. Closing it any other way takes its
  * entry back out of the history, so Back never has to be pressed twice. Several can be open at once (a sheet
  * over a screen over the chat): Back closes the newest, and one closing never closes another.
