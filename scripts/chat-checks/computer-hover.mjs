@@ -25,8 +25,15 @@ console.log('cursor on Reply:', await card.getByRole('button', { name: 'Reply' }
 await p.screenshot({ path: `${OUT}/dh-card.png` })
 await p.keyboard.press('Escape'); await p.waitForTimeout(300)
 console.log('closed by Esc:', !(await card.isVisible().catch(() => false)))
+// A 🙏 left by an earlier run is taken back first, so the reaction below is a new one.
 await msg.hover(); await p.waitForTimeout(400)
 await msg.getByRole('button', { name: 'React', exact: true }).click(); await p.waitForTimeout(300)
+const left = p.getByRole('dialog', { name: 'React' }).getByRole('button', { name: 'Remove 🙏' })
+if (await left.count()) {
+  await left.click(); await p.waitForTimeout(3000)
+  await msg.hover(); await p.waitForTimeout(400)
+  await msg.getByRole('button', { name: 'React', exact: true }).click(); await p.waitForTimeout(300)
+}
 await p.getByRole('dialog', { name: 'React' }).getByRole('button', { name: 'React 🙏' }).click(); await p.waitForTimeout(3000)
 console.log('reaction landed:', await msg.getByLabel(/^Reactions:.*🙏/).count())
 await p.screenshot({ path: `${OUT}/dh-react.png` })

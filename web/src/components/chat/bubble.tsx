@@ -559,20 +559,24 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   // The small line at the top of the block: in a group the sender's name in their own colour on the first of their
   // run, and a message passed on from another chat says so. The time and ticks are in the bottom corner (Meta).
   const desk = habits() === 'web' && !!p.onMenu && !item.id.startsWith('p:')
-  // On a computer the hover arrow is in the block's top right corner (WhatsApp Web's place for it). The text leaves
-  // room for it at the start of its first line (`Corner`), and the name line at its end, so it never lands on a word.
+  // On a computer the hover arrow is in the block's top right corner (WhatsApp Web's place for it), fading what lies
+  // under it as WhatsApp's does; a sender's name keeps room at its end so the arrow never lands on it.
   const openMenu = (mode: 'actions' | 'react') => (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation()
     const el = e.currentTarget.closest('.chat-msg')?.querySelector<HTMLElement>('[data-bubble]')
     if (el) p.onMenu!(el, e.currentTarget.getBoundingClientRect(), mode)
   }
   const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
+  // WhatsApp Web's (the owner's, measured 2026-12-04, light and dark): a bare chevron, 24, in the text's colour at 60%,
+  // 7 from the top and 5 from the right, over a 42 by 27 fade in the bubble's own colour from the corner, so whatever
+  // lies under it (the end of the first line, or a short message's time) fades out beneath it.
   const arrow = desk ? (
-    // WhatsApp Web's small chevron, 16 across and 14 tall in the top corner, so a one-line message stays 34 tall with
-    // the arrow clear of the time under it.
-    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute right-1 top-0 z-[1] flex h-3.5 w-4 items-center justify-center rounded-full', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
-      <ChevronDown className="size-4" aria-hidden />
-    </button>
+    <>
+      <span aria-hidden className={cn(reveal, 'pointer-events-none absolute right-[5px] top-[5px] z-[1] h-[27px] w-[42px]')} style={{ background: `radial-gradient(at 100% 0%, var(${mine ? '--chat-out' : '--chat-in'}) 60%, transparent 80%)` }} />
+      <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute right-[5px] top-[7px] z-[1] flex h-[18px] w-6 items-start justify-center rounded-[4px]', mine ? 'text-[color-mix(in_srgb,var(--chat-out-ink)_60%,transparent)]' : 'text-[color-mix(in_srgb,var(--chat-in-ink)_60%,transparent)]')} aria-label="Message actions">
+        <ChevronDown className="size-6 shrink-0" strokeWidth={2} aria-hidden />
+      </button>
+    </>
   ) : null
   const who = p.group && !mine && first ? <span className={cn('truncate font-semibold', ios ? 'text-[15px]' : 'text-[0.8rem]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = who || item.forwarded ? (
@@ -585,8 +589,6 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       ) : null}
     </span>
   ) : null
-  // Room for the hover arrow at the start of the first line of text, when no name line above takes it.
-  const corner = desk && !name ? <span aria-hidden className="float-right h-5 w-5" /> : null
   const meta = <Meta at={item.at} status={mine ? status : undefined} />
   const metaRow = <MetaRow at={item.at} status={mine ? status : undefined} />
   // The message's own words, shown under what it carries (a message that is only a link with a pictured card shows
@@ -672,7 +674,6 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           // On an iPhone the lines of text are 22 tall but the paragraph's own is 13: a time that does not fit beside the
           // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : web ? 'leading-[20px]' : 'leading-[1.4]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
-            {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
             <span className={ios ? 'leading-[22px]' : undefined}>
               <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
                 <RichText text={item.text} find={p.find} />

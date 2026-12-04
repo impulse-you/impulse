@@ -3,7 +3,7 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { MaterialSend, SymbolMic } from '@/components/chat/wa-icons'
+import { MaterialSend, SymbolMic, SymbolMicOutline } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
@@ -552,7 +552,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <rect x="2.95" y="0" width="6.1" height="11.7" rx="3.05" fill="currentColor" />
               <path d="M0.75 7.8A5.25 5.6 0 0 0 11.25 7.8M6 13.9V17.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
-          ) : small && habits() !== 'web' ? <Mic className="size-5" /> : <SymbolMic className={small ? 'size-6' : 'size-[23.5px]'} />}
+          ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <SymbolMic className="size-[23.5px]" />}
         </button>
       )}
       {apple() && !disabled ? (

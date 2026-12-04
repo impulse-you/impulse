@@ -18,7 +18,7 @@ import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { gesture } from '@/lib/gesture'
 import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
-import { MaterialSend, SymbolAttach, SymbolCamera } from '@/components/chat/wa-icons'
+import { MaterialSend, SymbolAdd, SymbolAttach, SymbolCamera } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 
 const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
@@ -335,7 +335,7 @@ export function Composer(p: {
         const emojiButton = (
           <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
-            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className={where === 'android' ? 'size-[21.4px]' : 'size-[21px]'} strokeWidth={where === 'android' ? 2.2 : 1.75} />}
+            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className={where === 'android' ? 'size-[21.4px]' : where === 'web' ? 'size-[22px]' : 'size-[21px]'} strokeWidth={where === 'android' ? 2.2 : where === 'web' ? 2 : 1.75} />}
           </button>
         )
         // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
@@ -354,7 +354,7 @@ export function Composer(p: {
           : { onClick: toggleAttach }
         const plus = (
           <button type="button" {...holdForPhotos} className={cn(icon, where === 'ios' ? 'w-[31px]' : '', 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-            {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[31.5px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.4 : 1.6} />}
+            {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : where === 'web' ? <SymbolAdd className={cn('size-6 transition-transform duration-200', attach ? 'rotate-45' : '')} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[31.5px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.4 : 1.6} />}
           </button>
         )
         const camera = text.trim() ? null : (
@@ -415,7 +415,8 @@ export function Composer(p: {
         return (
           // WhatsApp Web's (the owner's, measured 2026-12-04): a field 52 tall with round ends, floating 12 from the
           // edges, "+" and the emoji at 26 and 66, the words from 92, the plain mic at the right.
-          <div data-bar className={cn(pill, 'min-h-[52px] items-end gap-1 rounded-[26px] px-2 [&>button]:h-[52px] [&>button]:text-[var(--chat-icon)]')}>
+          // No line around it and no ring when focused, only WhatsApp Web's soft shadow.
+          <div data-bar className={cn(pill, 'min-h-[52px] items-end gap-1 rounded-[26px] px-2 shadow-[0_1px_6px_rgb(0_0_0/0.12)] ring-0 [@media(pointer:fine)]:focus-within:shadow-[0_1px_6px_rgb(0_0_0/0.12)] [&>button]:h-[52px] [&>button]:text-[var(--chat-icon)]')}>
             {recording ? null : (
               <>
                 {plus}
