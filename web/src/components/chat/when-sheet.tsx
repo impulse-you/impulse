@@ -11,9 +11,9 @@ export interface WhenTap {
   message: string
 }
 
-/** The sentence the phrase sits in, short enough for a calendar title. */
-function sentenceOf(message: string, phrase: string): string {
-  const at = Math.max(0, message.indexOf(phrase))
+/** The sentence the phrase sits in, short enough for a calendar title: the one tapped, by its place in the message. */
+function sentenceOf(message: string, phrase: string, place: number): string {
+  const at = message.startsWith(phrase, place) ? place : Math.max(0, message.indexOf(phrase))
   const from = Math.max(...['.', '!', '?', '\n'].map((c) => message.lastIndexOf(c, at - 1))) + 1
   const ends = ['.', '!', '?', '\n'].map((c) => message.indexOf(c, at + phrase.length)).filter((i) => i >= 0)
   const s = message.slice(from, ends.length ? Math.min(...ends) : undefined).trim()
@@ -26,7 +26,7 @@ export function WhenSheet({ tap, onAsk, onClose }: { tap: WhenTap; onAsk?: (text
   const { when, message } = tap
   const title = when.text.charAt(0).toUpperCase() + when.text.slice(1)
   const addToCalendar = () => {
-    const q = new URLSearchParams({ t: sentenceOf(message, when.text), n: message.slice(0, 600) })
+    const q = new URLSearchParams({ t: sentenceOf(message, when.text, when.at) })
     if (when.allDay) q.set('d', ymd(when.start))
     else {
       q.set('s', when.start.toISOString())
@@ -53,7 +53,7 @@ export function WhenSheet({ tap, onAsk, onClose }: { tap: WhenTap; onAsk?: (text
           <CalendarPlus className="size-5 shrink-0" strokeWidth={1.75} aria-hidden /> Add to calendar
         </button>
         {onAsk ? (
-          <button type="button" className={row} onClick={() => (onAsk(`Please add ${when.text} to my calendar, from your message "${sentenceOf(message, when.text)}"`), onClose())}>
+          <button type="button" className={row} onClick={() => (onAsk(`Please add ${when.text} to my calendar, from your message "${sentenceOf(message, when.text, when.at)}"`), onClose())}>
             <MessageSquarePlus className="size-5 shrink-0" strokeWidth={1.75} aria-hidden /> Ask Impulse to add it
           </button>
         ) : null}

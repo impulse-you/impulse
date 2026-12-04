@@ -55,7 +55,7 @@ export interface ChatItem {
   email?: { subject: string; who: string }
   call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
   /** The picture card under a link (see web/preview.ts): undefined until it has been made, null when the page has none. */
-  preview?: { url: string; title: string; site: string; image?: string; description?: string } | null
+  preview?: { url: string; title: string; site: string; image?: string; description?: string; icon?: string } | null
   /** A link in it whose card can be asked for. */
   link?: string
 }
@@ -127,7 +127,9 @@ function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
   const url = String(p.url ?? ''), title = String(p.title ?? '')
   if (!url || !title) return null
   const image = typeof p.image === 'string' ? (p.image.startsWith('r2:') ? mediaUrl(p.image.slice(3)) : p.image) : undefined
-  return { url, title, site: String(p.site ?? ''), ...(image ? { image } : {}), ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}) }
+  // Only an icon in our storage is shown: a reader's phone never asks the linked site for anything.
+  const icon = typeof p.icon === 'string' && p.icon.startsWith('r2:') ? mediaUrl(p.icon.slice(3)) : undefined
+  return { url, title, site: String(p.site ?? ''), ...(image ? { image } : {}), ...(icon ? { icon } : {}), ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}) }
 }
 
 /** A call with Impulse as a row in the conversation. Calls Impulse made to a business are not here: it reports those in a message. */
@@ -676,24 +678,30 @@ const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
 const TILE_FRESH_MS = 7 * 86_400_000
 
 /**
- * A map tile, for location bubbles and the full-screen map. The server fetches it from OpenStreetMap when
- * someone first looks at that square and keeps it, so a phone never contacts the map provider itself (which
- * would tell it where the person is looking). OpenStreetMap's tile rules are followed: we name ourselves,
- * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
- * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
- */
-/**
  * A date or time tapped in a message, as a calendar event (lib/when.ts in the app): a standard calendar file, which
  * an iPhone opens in its own "add event" screen and an Android phone or a computer hands to its calendar. It carries
- * only what the app sends: the title, the time and the message as notes. Signed in only.
+ * only what the app sends: a short title and the time. An address the phone opens is what brings up that screen, so
+ * the title is in it; the message itself is not sent, to keep it out of request logs and history. Signed in only.
  */
 route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
   me(ctx)
   const sp = ctx.url.searchParams
-  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n')
+  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r\n|\r|\n/g, '\\n')
+  // A line longer than 75 bytes is folded onto the next with a leading space (RFC 5545 3.1), never inside a character.
+  const fold = (line: string) => {
+    const out: string[] = []
+    let cur = '', size = 0
+    for (const ch of line) {
+      const n = Buffer.byteLength(ch)
+      if (size + n > (out.length ? 74 : 75)) (out.push(cur), (cur = ''), (size = 0))
+      cur += ch
+      size += n
+    }
+    out.push(cur)
+    return out.join('\r\n ')
+  }
   const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const title = (sp.get('t') ?? '').trim().slice(0, 120) || 'Event'
-  const notes = (sp.get('n') ?? '').slice(0, 600)
   const day = sp.get('d')
   const start = new Date(sp.get('s') ?? '')
   if (!(day && /^\d{8}$/.test(day)) && Number.isNaN(start.getTime())) throw new AuthError('Bad request.')
@@ -707,11 +715,17 @@ route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
     lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`)
   }
   lines.push(`SUMMARY:${esc(title)}`)
-  if (notes) lines.push(`DESCRIPTION:${esc(notes)}`)
   lines.push('END:VEVENT', 'END:VCALENDAR')
-  res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="event.ics"', 'cache-control': 'no-store' }).end(lines.join('\r\n') + '\r\n')
+  res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="event.ics"', 'cache-control': 'no-store' }).end(lines.map(fold).join('\r\n') + '\r\n')
 })
 
+/**
+ * A map tile, for location bubbles and the full-screen map. The server fetches it from OpenStreetMap when
+ * someone first looks at that square and keeps it, so a phone never contacts the map provider itself (which
+ * would tell it where the person is looking). OpenStreetMap's tile rules are followed: we name ourselves,
+ * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
+ * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
+ */
 route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
   const u = me(ctx)
   const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]

@@ -40,7 +40,7 @@ export interface ChatItem {
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }
   call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
-  preview?: { url: string; title: string; site: string; image?: string; description?: string } | null
+  preview?: { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, from our storage. */ icon?: string } | null
   link?: string
 }
 

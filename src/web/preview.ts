@@ -21,7 +21,7 @@ import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
 import { linkCard } from './cards.ts'
 import { allow, windows } from '../safety/limits.ts'
 
-export interface Preview { url: string; title: string; site: string; image?: string; description?: string }
+export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
 
 /** Whether an address is one a fetch must never reach: private, local, link-local, shared or reserved. */
 export function privateAddress(ip: string): boolean {
@@ -95,7 +95,7 @@ export async function safeFetch(url: string, o: { limit: number; accept: string;
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ').trim()
 
 /** The card's words and picture from a page's tags (Open Graph, falling back to the title). */
-export function readTags(html: string, base: string): { title?: string; site?: string; image?: string; description?: string } {
+export function readTags(html: string, base: string): { title?: string; site?: string; image?: string; description?: string; icon?: string } {
   // The page's head, wherever it ends: some put their tags far in (Google Meet's sit past 300 KB, after its
   // scripts), so a fixed slice missed them and the link went without a card (issue #242). The fetch is already
   // capped at 1 MB.
@@ -117,7 +117,22 @@ export function readTags(html: string, base: string): { title?: string; site?: s
   } catch {
     abs = undefined
   }
-  return { ...(title ? { title: title.slice(0, 200) } : {}), ...(meta('og:site_name') ? { site: meta('og:site_name')!.slice(0, 80) } : {}), ...(abs ? { image: abs } : {}), ...((meta('og:description') ?? meta('description')) ? { description: (meta('og:description') ?? meta('description'))!.slice(0, 300) } : {}) }
+  // The site's icon: its own <link rel="icon">, else the usual /favicon.ico.
+  let icon: string | undefined
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    const rel = /rel\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1]?.toLowerCase() ?? ''
+    const href = /href\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1]
+    if (href && /(^|\s)(shortcut\s+)?icon(\s|$)/.test(rel)) {
+      icon = decode(href)
+      break
+    }
+  }
+  try {
+    icon = new URL(icon ?? '/favicon.ico', base).toString()
+  } catch {
+    icon = undefined
+  }
+  return { ...(icon ? { icon } : {}), ...(title ? { title: title.slice(0, 200) } : {}), ...(meta('og:site_name') ? { site: meta('og:site_name')!.slice(0, 80) } : {}), ...(abs ? { image: abs } : {}), ...((meta('og:description') ?? meta('description')) ? { description: (meta('og:description') ?? meta('description'))!.slice(0, 300) } : {}) }
 }
 
 /** The card for one of Impulse's own links, when it is one: a page it made, an invite, a trusted-people link. */
@@ -168,7 +183,24 @@ export async function makePreview(link: string, userId: string): Promise<Preview
       /* the card goes without its picture */
     }
   }
-  return { url: link, title: tags.title, site: tags.site ?? new URL(page.url).hostname.replace(/^www\./, ''), ...(image ? { image } : {}), ...(tags.description ? { description: tags.description } : {}) }
+  // The site's icon is fetched here once and kept with the picture, so a reader's phone never asks the site for it
+  // (which would tell the site who read the message, and when).
+  let icon: string | undefined
+  if (tags.icon) {
+    try {
+      const pic = await safeFetch(tags.icon, { limit: 256 * 1024, accept: 'image/*' })
+      const kind = /^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|webp|jpeg|gif)$/.exec(pic.type)?.[1]
+      if (kind && pic.data.length) {
+        const ext = { png: 'png', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico', 'svg+xml': 'svg', webp: 'webp', jpeg: 'jpg', gif: 'gif' }[kind]
+        const key = `previews/${userId}/${randomUUID()}.${ext}`
+        await putObject(key, pic.data, pic.type)
+        icon = `r2:${key}`
+      }
+    } catch {
+      /* the card goes without the icon */
+    }
+  }
+  return { url: link, title: tags.title, site: tags.site ?? new URL(page.url).hostname.replace(/^www\./, ''), ...(image ? { image } : {}), ...(icon ? { icon } : {}), ...(tags.description ? { description: tags.description } : {}) }
 }
 
 /**
@@ -176,8 +208,9 @@ export async function makePreview(link: string, userId: string): Promise<Preview
  * message are made by one fetch. "none" is kept too: a page with no card is not fetched again within the day.
  */
 export async function cardFor(link: string, userId: string): Promise<Preview | undefined> {
-  // v2: cards remembered as "none" before the head fix are not trusted (issue #242).
-  const key = `cards/v2/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
+  // v2: cards remembered as "none" before the head fix are not trusted (issue #242); v3: cards now carry the site's
+  // icon, kept in our storage.
+  const key = `cards/v3/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
   const kept = await getObject(key).catch(() => undefined)
   if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < 86_400_000) {
     const v = JSON.parse(Buffer.from(kept.data).toString('utf8')) as Preview | 'none'
@@ -189,7 +222,7 @@ export async function cardFor(link: string, userId: string): Promise<Preview | u
 }
 
 /** A saved card as the screen loads it: a picture in our storage becomes a signed link. */
-export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.startsWith('r2:') ? { image: mediaUrl(p.image.slice(3)) } : {}) })
+export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.startsWith('r2:') ? { image: mediaUrl(p.image.slice(3)) } : {}), ...(p.icon?.startsWith('r2:') ? { icon: mediaUrl(p.icon.slice(3)) } : { icon: undefined }) })
 
 const firstLink = (text: string) => text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?.replace(/[.,;:!?]+$/, '')
 

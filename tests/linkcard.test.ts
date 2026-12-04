@@ -14,3 +14,11 @@ test('a link card is read from the whole head, however far in its tags are (Goog
   const late = readTags('<html><head><title>Page</title></head><body><meta property="og:title" content="Body"/></body></html>', 'https://a.example/')
   assert.equal(late.title, 'Page')
 })
+
+test("a card names the site's icon from the page, else its /favicon.ico, so the server can keep it (issue #242)", () => {
+  // Readers load the icon from Impulse's storage: their phones never ask the linked site for it.
+  const own = readTags('<html><head><title>A</title><link rel="shortcut icon" href="/static/icon.png"></head></html>', 'https://a.example/page')
+  assert.equal(own.icon, 'https://a.example/static/icon.png')
+  const none = readTags('<html><head><title>B</title><link rel="stylesheet" href="/s.css"></head></html>', 'https://b.example/x/y')
+  assert.equal(none.icon, 'https://b.example/favicon.ico')
+})

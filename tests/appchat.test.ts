@@ -473,7 +473,7 @@ test('a link card never reaches a private address, for a message or for a link b
   await assert.rejects(checkAddress('http://public.example:22/'))
   await checkAddress('https://public.example/page')
   const tags = readTags('<html><head><title>Fallback</title><meta property="og:title" content="Dinner &amp; drinks"><meta property="og:image" content="/pic.jpg"><meta property="og:site_name" content="Bistro"></head></html>', 'https://bistro.example/menu')
-  assert.deepEqual(tags, { title: 'Dinner & drinks', site: 'Bistro', image: 'https://bistro.example/pic.jpg' })
+  assert.deepEqual(tags, { icon: 'https://bistro.example/favicon.ico', title: 'Dinner & drinks', site: 'Bistro', image: 'https://bistro.example/pic.jpg' })
   const a = await person()
   const b = await person('+12025550866')
   const id = await row({ userId: a.u.id, channel: 'app', direction: 'out', body: 'see https://inside.example/x', minutesAgo: 1 })

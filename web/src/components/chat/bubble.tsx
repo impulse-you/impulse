@@ -14,7 +14,7 @@ import { habits } from '@/lib/habits'
 import { isWarm } from '@/lib/warm'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@/lib/api'
-import { findWhens } from '@/lib/when'
+import { findWhens, type When } from '@/lib/when'
 import type { WhenTap } from '@/components/chat/when-sheet'
 
 /**
@@ -68,7 +68,17 @@ export function Ticks({ status }: { status: Status }) {
 /** Whether the message being drawn is starred: its time then carries a small star, as in WhatsApp. */
 const Starred = createContext(false)
 /** The message whose text is being drawn and when it was sent: its dates and times are marked (lib/when.ts). */
-const Dated = createContext<{ sent: Date; text: string } | null>(null)
+const Dated = createContext<DatedText | null>(null)
+/**
+ * A message's dates and times, read once over the whole text: a time with no day takes the day of one before it in the
+ * message, even on another line or in bold (lib/when.ts), which reading each piece alone would lose. The pieces are
+ * drawn in the text's order, so the n-th "7:30" drawn is the n-th found (`used` counts them per draw).
+ */
+interface DatedText { sent: Date; text: string; whens: () => When[]; used: Map<string, number> }
+function datedText(text: string, sent: Date): DatedText {
+  let whens: When[] | undefined
+  return { sent, text, whens: () => (whens ??= findWhens(text, sent)), used: new Map() }
+}
 /**
  * The time and, on mine, the ticks, in the bubble's bottom corner as WhatsApp places them (the owner, 2026-12-04):
  * `corner` pins them to the corner of the block (the text leaves room for them with `Room`), `over` sits them on
@@ -117,7 +127,12 @@ function Inline({ text, find }: { text: string; find?: string }) {
     let from = 0
     found.forEach((w, n) => {
       out.push(s.slice(from, w.at))
-      const open = (e: React.SyntheticEvent) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent<WhenTap>('chat-when', { detail: { when: w, message: dated!.text } })))
+      // The same phrase as read in the whole message: its day and time, and where it sits in the message.
+      const k = dated!.used.get(w.text) ?? 0
+      dated!.used.set(w.text, k + 1)
+      const whole = dated!.whens().filter((x) => x.text === w.text)[k]
+      const when = whole ?? { ...w, at: -1 }
+      const open = (e: React.SyntheticEvent) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent<WhenTap>('chat-when', { detail: { when, message: dated!.text } })))
       out.push(
         <span key={`${key}w${n}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)} className="cursor-pointer underline decoration-1 underline-offset-2 [text-decoration-color:color-mix(in_srgb,currentColor_30%,transparent)]">
           {w.text}
@@ -345,8 +360,9 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
     <span className={cn('flex items-center gap-1.5 leading-[18px]', ink)}>
       <Link className="size-3 shrink-0" strokeWidth={2.4} aria-hidden />
       <span className="min-w-0 flex-1 truncate">{host}</span>
-      {/* The site's own icon, from the site, as the preview's picture is; gone if the site has none. */}
-      {icon ? <img src={`https://${host}/favicon.ico`} alt="" loading="lazy" className="-mr-1 h-[17px] w-auto max-w-[26px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} /> : null}
+      {/* The site's own icon, fetched once by the server and kept with the card (never asked of the site by a reader's
+          phone, which would tell it who read the message); gone if the site has none. */}
+      {icon && p.icon ? <img src={p.icon} alt="" loading="lazy" className="-mr-1 h-[17px] w-auto max-w-[26px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} /> : null}
     </span>
   )
   const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
@@ -684,7 +700,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
           <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : web ? 'leading-[20px]' : 'leading-[18.7px]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
             <span className={ios ? 'leading-[22px]' : undefined}>
-              <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
+              <Dated.Provider value={datedText(item.text ?? '', new Date(item.at))}>
                 <RichText text={item.text} find={p.find} />
               </Dated.Provider>
             </span>
