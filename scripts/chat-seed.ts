@@ -6,7 +6,9 @@
 //   DATABASE_URL=<.../impulse_chat_preview> node --env-file-if-exists=.env scripts/chat-seed.ts
 //
 // It refuses any database whose name does not say preview or test.
-if (!/(preview|test)[^/]*$/.test(process.env.DATABASE_URL ?? '')) throw new Error('chat-seed.ts only seeds a preview or test database')
+// The database's own name only: a query string (?application_name=test) must not pass for it.
+const dbName = (() => { try { return decodeURIComponent(new URL(process.env.DATABASE_URL ?? '').pathname.slice(1)) } catch { return '' } })()
+if (!/(preview|test)/.test(dbName)) throw new Error('chat-seed.ts only seeds a preview or test database')
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { q, closeDb } from '../src/db/pool.ts'

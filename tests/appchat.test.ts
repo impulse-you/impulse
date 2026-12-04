@@ -535,7 +535,8 @@ test("the call's sound matches the server's conversion both ways", () => {
 
 test('the screen draws the conversation as a messenger does', () => {
   const item = (o: Partial<ChatItem>): ChatItem => ({ id: uuid(), at: new Date().toISOString(), from: 'me', channel: 'app', kind: 'text', text: 'x', ...o })
-  const t0 = Date.now()
+  // A fixed midday, so the half hour below never crosses midnight into a new day (a new day starts a new run).
+  const t0 = new Date(2026, 5, 1, 12, 0).getTime()
   const iso = (m: number) => new Date(t0 + m * 60_000).toISOString()
   const days = placeAll([
     item({ at: iso(0), channel: 'whatsapp' }),

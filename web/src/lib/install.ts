@@ -31,7 +31,6 @@ export function watchInstall() {
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
 }
 
-/** Already opened from the home screen. */
 /**
  * Where to land once signed in: the page asked for in ?next= (same site only), else the start of the app. In a
  * browser a chat address is not kept: a browser starts on Settings and only the installed app starts on Chat
@@ -42,6 +41,7 @@ export function afterSignIn(next: string | undefined, app = runningAsApp()): str
   if (!app && /^\/chats?(\/(?!join\/)|$|\?)/.test(next)) return '/'
   return next
 }
+/** Already opened from the home screen. */
 export const runningAsApp = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
 
 export type Platform = 'ios' | 'android' | 'other'

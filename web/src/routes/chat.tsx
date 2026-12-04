@@ -865,7 +865,8 @@ export function Conversation({ thread }: { thread: string }) {
                 <button type="button" onClick={() => (picked.forEach((i) => star(i.id, !allStarred)), setSelecting(undefined))} className={btn} aria-label={allStarred ? 'Unstar' : 'Star'}>
                   {allStarred ? <StarOff className="size-5" /> : <Star className="size-5" />}
                 </button>
-                <button type="button" onClick={() => void navigator.clipboard?.writeText(picked.map((i) => i.text).filter(Boolean).join('\n\n')).then(() => (toast(picked.length > 1 ? `${picked.length} messages copied` : 'Copied'), setSelecting(undefined)))} className={btn} aria-label="Copy">
+                {/* Copy only when there are words to copy: photos alone would empty the clipboard and still say copied. */}
+                <button type="button" disabled={!picked.some((i) => i.text)} onClick={() => void navigator.clipboard?.writeText(picked.map((i) => i.text).filter(Boolean).join('\n\n')).then(() => (toast(picked.length > 1 ? `${picked.length} messages copied` : 'Copied'), setSelecting(undefined)))} className={cn(btn, 'disabled:opacity-30')} aria-label="Copy">
                   <Copy className="size-5" />
                 </button>
                 <button type="button" onClick={() => setForwarding(picked.map((i) => i.id))} className={btn} aria-label="Forward">

@@ -213,22 +213,25 @@ export function RichText({ text, find }: { text: string; find?: string }) {
  * The size of a picture sent without one, read once it has loaded and kept for the visit: without it a tall
  * screenshot showed in a wide frame, cut off, where WhatsApp shows it whole (the owner's screenshots, 2026-12-04).
  */
-const measured = new Map<string, { w: number; h: number }>()
+const measured = new Map<string, { w: number; h: number } | 'failed'>()
 function useMeasuredShape(f: ChatFile | undefined): { url: string; w: number; h: number } | undefined {
   const need = !!f && !f.doc && isImage(f) && !(f.w && f.h)
   const [, redraw] = useState(0)
+  // Keyed by the address, not the file object (a new one each poll), and a picture that fails is not asked for again.
+  const url = f?.url
   useEffect(() => {
-    if (!need || !f || measured.has(f.url)) return
+    if (!need || !url || measured.has(url)) return
     const img = new Image()
     img.onload = () => {
-      if (!img.naturalWidth || !img.naturalHeight) return
-      measured.set(f.url, { w: img.naturalWidth, h: img.naturalHeight })
+      if (!img.naturalWidth || !img.naturalHeight) return void measured.set(url, 'failed')
+      measured.set(url, { w: img.naturalWidth, h: img.naturalHeight })
       redraw((n) => n + 1)
     }
-    img.src = f.url
-  }, [need, f])
-  const m = need && f ? measured.get(f.url) : undefined
-  return m && f ? { url: f.url, ...m } : undefined
+    img.onerror = () => void measured.set(url, 'failed')
+    img.src = url
+  }, [need, url])
+  const m = need && url ? measured.get(url) : undefined
+  return m && m !== 'failed' && url ? { url, ...m } : undefined
 }
 
 export function pictureSize(files: ChatFile[]): { width: number; ratio?: number } {

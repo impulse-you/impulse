@@ -704,10 +704,13 @@ route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
   const title = (sp.get('t') ?? '').trim().slice(0, 120) || 'Event'
   const day = sp.get('d')
   const start = new Date(sp.get('s') ?? '')
-  if (!(day && /^\d{8}$/.test(day)) && Number.isNaN(start.getTime())) throw new AuthError('Bad request.')
+  // A whole-day event's day must be a real one (20261399 is not): it is built and must read back the same.
+  const realDay = !!day && /^\d{8}$/.test(day) && new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8))).toISOString().slice(0, 10).replace(/-/g, '') === day
+  if (day && !realDay) throw new AuthError('Bad request.')
+  if (!realDay && Number.isNaN(start.getTime())) throw new AuthError('Bad request.')
   const endAt = new Date(sp.get('e') ?? '')
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Impulse//Chat//EN', 'BEGIN:VEVENT', `UID:${Date.now()}-${Math.random().toString(36).slice(2)}@impulse.you`, `DTSTAMP:${stamp(new Date())}`]
-  if (day && /^\d{8}$/.test(day)) {
+  if (realDay && day) {
     const next = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8) + 1)).toISOString().slice(0, 10).replace(/-/g, '')
     lines.push(`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${next}`)
   } else {
