@@ -22,7 +22,10 @@ export function hapticTap(el: HTMLElement | null | undefined): void {
   // button's): a touch there landed on that, not the label, and gave no tick (the owner, 2026-12-05).
   const hit = getComputedStyle(el, '::after')
   const out = hit.content !== 'none' && hit.position === 'absolute' && hit.top.startsWith('-') ? hit.top : '0'
-  Object.assign(label.style, { position: 'absolute', inset: out, zIndex: '1', touchAction: 'manipulation' })
+  Object.assign(label.style, { position: 'absolute', inset: out, touchAction: 'manipulation' })
+  // Raised over the button's own contents only where such a hit area would cover it: raised everywhere, the switches
+  // of a chat row's swipe actions, hidden under the row, came through it and took its taps.
+  if (out !== '0') label.style.zIndex = '1'
   label.style.setProperty('-webkit-tap-highlight-color', 'transparent')
   const sw = document.createElement('input')
   sw.type = 'checkbox'

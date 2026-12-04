@@ -134,7 +134,9 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
     else onAction(a)
   }
   const side = (list: RowAction[], right: boolean) => (
-    <div className={cn('absolute inset-y-0 flex', right ? 'right-0' : 'left-0')} aria-hidden={!open}>
+    // Hidden under the row until it is swiped open, they take no touches: a tap on the row's picture or name reached
+    // Unread or Pin underneath (the owner's recording, 2026-12-05).
+    <div className={cn('absolute inset-y-0 flex', right ? 'right-0' : 'left-0', open ? '' : 'pointer-events-none')} aria-hidden={!open}>
       {list.map((a) => {
         const A = ACTION[a]
         return (
