@@ -1,9 +1,12 @@
 // "Forward to…", as WhatsApp asks: the person's chats with a tick beside each chosen one, and Send. The
-// message arrives in each as their own, marked Forwarded.
+// message arrives in each as their own, marked Forwarded. Above them, the way out to another app (WhatsApp, Messages,
+// Telegram): the device's share sheet, or where it has none, the text to WhatsApp, Telegram or mail.
 import { GroupFace, ImpulseAvatar, MaterialSend } from '@/components/chat/wa-icons'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check } from 'lucide-react'
+import { Check, Share2 } from 'lucide-react'
+import type { ChatItem } from '@/lib/chat'
+import { canShareOut, shareLinks, useShareOut } from '@/lib/share-out'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
 import { toast } from '@/components/ui/toast'
@@ -11,7 +14,8 @@ import { cn } from '@/lib/utils'
 
 interface Row { id: string; name: string; isGroup: boolean; picture?: string }
 
-export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose: () => void; onSent?: () => void }) {
+export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; /** The same messages, for another app. */ items: ChatItem[]; onClose: () => void; onSent?: () => void }) {
+  const out = useShareOut(items)
   const q = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Row[] }>('/chats') })
   const [to, setTo] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -42,6 +46,28 @@ export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose
   }
   return (
     <Sheet title="Forward to" onClose={onClose}>
+      {out.empty ? null : canShareOut() ? (
+        <button type="button" disabled={!out.ready} onClick={() => void out.share().then((ok) => ok && onClose())} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--chat-press)] disabled:opacity-60">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink)]">
+            <Share2 className="size-5" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[16px]">{out.ready ? 'Share to another app' : 'Getting it ready…'}</span>
+        </button>
+      ) : out.text ? (
+        <div className="flex items-center gap-3.5 px-5 py-2.5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink)]" aria-hidden>
+            <Share2 className="size-5" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[16px]">Send to</span>
+          <span className="flex shrink-0 gap-2">
+            {shareLinks(out.text).map((l) => (
+              <a key={l.name} href={l.href} target="_blank" rel="noopener noreferrer" onClick={onClose} className="rounded-full bg-[var(--chat-chip)] px-3 py-1.5 text-[14px] font-medium text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))]">
+                {l.name}
+              </a>
+            ))}
+          </span>
+        </div>
+      ) : null}
       {rows.length ? (
         <ul className="max-h-[55vh] overflow-y-auto">
           {rows.map((c) => {

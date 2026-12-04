@@ -943,7 +943,7 @@ export function Conversation({ thread }: { thread: string }) {
           onDelete={(s) => s.id && setDeleting([s.id])}
         />
       ) : null}
-      {forwarding ? <ForwardPicker ids={forwarding} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
+      {forwarding ? <ForwardPicker ids={forwarding} items={forwarding.flatMap((id) => all.filter((i) => i.id === id))} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
       {deleting ? (
         <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
           <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
