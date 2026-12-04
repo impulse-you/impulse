@@ -95,7 +95,8 @@ const chatPath = (p: string) => /^\/chat(\/|$)/.test(p)
 let edgeTouchAt = 0
 let edgeTouching = false
 /**
- * Notes touches that start at the screen's left edge: iOS's own swipe back, which animates the screen itself. It
+ * Notes touches that start at the screen's left edge, iOS's own swipe back, or its right edge, its swipe forward (the
+ * owner's recording, 2026-12-04: forward to a chat slid it in twice): both animate the screen themselves. It
  * counts from the lift, not the landing: a slow swipe, or one held before letting go, took longer than the allowance
  * from its start, so the page's own slide played on top of the phone's and the screen flickered (the owner,
  * 2026-12-04).
@@ -103,7 +104,7 @@ let edgeTouching = false
 export function watchEdgeSwipes(): void {
   window.addEventListener('touchstart', (e) => {
     const t = e.touches[0]
-    if (t && t.clientX < 30) (edgeTouching = true), (edgeTouchAt = Date.now())
+    if (t && (t.clientX < 30 || t.clientX > window.innerWidth - 30)) (edgeTouching = true), (edgeTouchAt = Date.now())
   }, { passive: true })
   const lifted = () => {
     if (!edgeTouching) return
