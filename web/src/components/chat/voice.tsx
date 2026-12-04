@@ -172,14 +172,29 @@ export interface Recording { blob: Blob; mime: string; seconds: number; /** Its 
 /** An iPhone or iPad (iPadOS reports itself as a Mac with touch). */
 const apple = () => habits() === 'ios'
 
-/** What to tell the person when the microphone could not be opened: where to turn it on, on their phone. */
+/**
+ * Why the microphone would not open. On Android, Impulse records through Chrome, so the phone's own permission is
+ * Chrome's, not Impulse's (the installed app's App info has no Microphone at all), and with it off Chrome refuses at
+ * once without asking, saying "Permission denied by system" (the owner's Android phone, 2026-12-05: Continue led
+ * straight to "blocked", pointing at Impulse's App info). Otherwise it is the site's own permission in the browser.
+ */
+type MicRefusal = 'system' | 'denied' | 'dismissed' | 'other'
+function refusalOf(e: unknown): MicRefusal {
+  const { name, message } = (e ?? {}) as { name?: string; message?: string }
+  if (name === 'NotAllowedError' && /system/i.test(message ?? '')) return 'system'
+  if (name === 'NotAllowedError' && /dismiss/i.test(message ?? '')) return 'dismissed'
+  return name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'other'
+}
+/** What to tell the person when the microphone could not be opened: where to turn it on, on their device. */
 function micProblem(e: unknown): string {
-  const name = (e as { name?: string })?.name
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
+  const why = refusalOf(e)
+  if (why === 'system') return 'The microphone is off for Chrome on this phone. Allow it in Settings › Apps › Chrome › Permissions › Microphone, then record again.'
+  if (why === 'denied' || why === 'dismissed') {
     if (apple()) return 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.'
-    return 'The microphone is blocked for Impulse. Allow it in Impulse’s app info (Permissions › Microphone), then record again.'
+    return 'The microphone is not allowed for Impulse. Tap the mic to see how to allow it.'
   }
-  return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. Try again.'
+  const name = (e as { name?: string })?.name
+  return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. It may be in use by another app. Try again.'
 }
 
 export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
@@ -246,7 +261,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   useEffect(() => () => stop(true), [])
 
   // Impulse's own question before the phone's, or how to allow a blocked microphone (Android, computers).
-  const [ask, setAsk] = useState<'prompt' | 'denied'>()
+  const [ask, setAsk] = useState<'prompt' | 'denied' | 'system'>()
   const allow = async () => {
     try {
       const m = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -254,8 +269,13 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       setAsk(undefined)
       setError('The microphone is on. Hold the button to record.')
       window.setTimeout(() => setError(undefined), 4000)
-    } catch {
-      setAsk('denied')
+    } catch (e) {
+      // Each refusal says where to look, and one that is not a refusal at all (the microphone busy) is not called blocked.
+      const why = refusalOf(e)
+      if (why === 'system' || why === 'denied') return setAsk(why)
+      setAsk(undefined)
+      // The phone's question closed without an answer: the next tap on the mic asks again.
+      if (why === 'other') setError(micProblem(e))
     }
   }
   async function start(): Promise<boolean> {
@@ -443,7 +463,20 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
       <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
         {ask === 'denied' ? (
-          <DialogContent title="The microphone is blocked" description="To send voice notes, allow the microphone for Impulse. Hold the Impulse icon, then App info › Permissions › Microphone › Allow. In Chrome, tap the icon next to app.impulse.you › Permissions.">
+          <DialogContent
+            title="The microphone is blocked"
+            description={
+              habits() === 'android'
+                ? `To send voice notes, allow the microphone for Impulse in Chrome. Open Chrome, then ⋮ › Settings › Site settings › Microphone › ${location.host}, and choose Allow. Then tap the mic again.`
+                : `To send voice notes, allow the microphone for ${location.host} in your browser. Click the icon at the left of the address bar, turn on Microphone, then click the mic again.`
+            }
+          >
+            <Button size="lg" className="w-full" onClick={() => setAsk(undefined)}>
+              OK
+            </Button>
+          </DialogContent>
+        ) : ask === 'system' ? (
+          <DialogContent title="The microphone is off for Chrome" description="Impulse records through Chrome, and this phone has the microphone turned off for Chrome. Open your phone’s Settings › Apps › Chrome › Permissions › Microphone, and choose Allow. Then tap the mic again.">
             <Button size="lg" className="w-full" onClick={() => setAsk(undefined)}>
               OK
             </Button>
