@@ -59,3 +59,17 @@ test('a day and month just gone keep their year; a bare weekday still looks ahea
   assert.equal(at('Back on 5 Jan', '5 Jan').getFullYear(), 2027)
   assert.ok(at('See you Friday at 5 PM', 'Friday at 5 PM') > sent)
 })
+
+test('a time moved into the evening is moved by the clock, even on the day the clocks change', () => {
+  const was = process.env.TZ
+  process.env.TZ = 'America/New_York'
+  try {
+    // Saturday 31 Oct 2026 at noon; the clocks go back at 2 AM on Sunday, so 1:30 AM that day comes twice.
+    const [, cab] = findWhens('Sunday at 6 PM is the dinner, then the cab at 1:30.', new Date('2026-10-31T16:00:00Z'))
+    assert.equal(cab!.text, '1:30')
+    assert.deepEqual([cab!.start.getDate(), cab!.start.getHours(), cab!.start.getMinutes()], [1, 13, 30])
+  } finally {
+    process.env.TZ = was
+    if (was === undefined) delete process.env.TZ
+  }
+})

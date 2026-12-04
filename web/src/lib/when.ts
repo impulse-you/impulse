@@ -65,7 +65,8 @@ function readWhens(text: string, sent: Date): When[] {
     // and one with a leading zero ("07:30") is never moved.
     const written = /\b[ap]\.?\s?m\b\.?/i.test(phrase)
     const plain = !s.isCertain('meridiem') && !/(?:^|\D)0\d[:.]\d\d/.test(phrase) && (s.get('hour') ?? 0) < 12
-    if (timed && plain && evening && start.getHours() < 12) start = new Date(start.getTime() + 12 * 3600e3)
+    // By the clock, not by 12 hours of time: on the day the clocks change those differ by one (review of PR #243).
+    if (timed && plain && evening && start.getHours() < 12) (start = new Date(start)).setHours(start.getHours() + 12)
     if (dated) day = start
     if (timed && written) evening = s.get('meridiem') === 1
     // A range's end moves with its start, to the same day and the same half of it ("9:30-11:00" after "6 PM").
