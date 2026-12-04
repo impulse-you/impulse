@@ -3,6 +3,7 @@
 // newest message. On a phone it is its own screen; on a computer it is the left pane beside the open
 // conversation, as WhatsApp Web lays them out.
 import { useTitle } from '@/lib/page'
+import { SymbolAdd } from '@/components/chat/wa-icons'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
@@ -188,9 +189,10 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <h1 className="font-serif text-[26px] text-[var(--chat-ink)]">Chats</h1>
             <div className="flex items-center gap-1">
               {menu}
-              {/* On a computer the new chat is a round button at the top, as WhatsApp Web's; Android's floats below. */}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'chat-hover-ring hidden bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] sm:flex')} aria-label="New group">
-                <Plus className="size-5" strokeWidth={2.25} />
+              {/* On a computer the new chat is a round button at the top, as WhatsApp Web's (the owner's, measured
+                  2026-12-04): 40 across in its green, the "+" 24, unchanged on hover. Android's floats below. */}
+              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-new)] text-[var(--chat-new-ink)] sm:flex" aria-label="New group">
+                <SymbolAdd className="size-6" />
               </button>
             </div>
           </div>

@@ -307,6 +307,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
+/* WhatsApp Web's new chat button: its green, a white "+" in light and a near-black one in dark. */
+.chat { --chat-new: #1daa61; --chat-new-ink: #ffffff; }
+html[data-theme='dark'] .chat { --chat-new: #21c063; --chat-new-ink: #0a0a0a; }
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
 /* The field's icons and its placeholder: WhatsApp's soft grey on Android (the owner's screenshots, 2026-12-04). */
 .chat { --chat-icon: var(--chat-ink); }
