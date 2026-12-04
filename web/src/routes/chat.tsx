@@ -43,9 +43,6 @@ import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Recording } from '@/components/chat/voice'
 
-/** The colours behind the status bar on a chat, light and dark (styles.css). */
-const TOP: [string, string] = ['--chat-top-light', '--chat-top-dark']
-
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
 export function upload(file: Blob, name: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<{ key: string; url: string }> {
   return new Promise((resolve, reject) => {
@@ -82,7 +79,7 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   // The status bar takes the colour at the top of the chat: its wallpaper's.
-  useTopColour(frame, TOP)
+  useTopColour(frame, habits() === 'ios' ? '--chat-wall' : habits() === 'android' ? '--chat-head' : '--chat-bg')
   const composer = useRef<{ focus(): void; emoji(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()

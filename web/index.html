@@ -4,10 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
-    <!-- One colour per appearance: an iPhone picks between them itself when the phone switches light and dark, where it
-         keeps a single tag's colour from launch (the owner's screenshots, 2026-12-04). lib/theme.ts keeps them current. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbfa" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214" />
+    <meta name="theme-color" content="#fbfbfa" />
     <meta name="color-scheme" content="light dark" />
     <!-- Light or dark before the first paint, from the choice in Settings or the phone's (lib/theme.ts). -->
     <script>
@@ -16,15 +13,7 @@
         try { c = localStorage.getItem('impulse:theme') || 'system' } catch (e) {}
         var dark = c === 'dark' || (c !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-        // An iPhone keeps these colours from launch, and a Home Screen launch opens on the chat ("/" goes there), so
-        // there they are the chat's own (WhatsApp's strip, styles.css --chat-bar). A choice made in Settings overrides
-        // the phone: both tags then carry that theme's colour.
-        var chat = /iPhone/.test(navigator.userAgent) && (location.pathname === '/' || /^\/chat(\/|$)/.test(location.pathname))
-        var col = chat ? { light: '#f4f0ea', dark: '#101010' } : { light: '#fbfbfa', dark: '#111214' }
-        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-          var own = m.media.indexOf('dark') >= 0 ? 'dark' : 'light'
-          m.setAttribute('content', c === 'light' || c === 'dark' ? col[c] : col[own])
-        })
+        if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#111214')
       })()
     </script>
     <meta name="description" content="Your Impulse settings, vault and connections." />
