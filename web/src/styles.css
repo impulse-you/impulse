@@ -390,7 +390,9 @@ html[data-theme='dark'] .chat.chat-android {
 }
 /* The conversation behind the messages in WhatsApp's own colour on each phone, without its doodles (the owner's
    screenshots, 2026-12-04): its wallpaper's ground, light and dark, and on Android and computers its top bar. */
-.chat.chat-ios { --chat-wall: #f4f1eb; }
+/* iPhone light from the owner's Display P3 screenshot converted to sRGB (a CSS colour is sRGB): #f5f1ea, and its
+   message bar #f4f0ea. */
+.chat.chat-ios { --chat-wall: #f5f1ea; --chat-bar: #f4f0ea; }
 html[data-theme='dark'] .chat.chat-ios { --chat-wall: #0a0a0a; }
 .chat.chat-android { --chat-wall: #f5f2eb; --chat-head: #ffffff; }
 html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: #0b1014; }
