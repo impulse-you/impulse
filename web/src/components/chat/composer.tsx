@@ -333,7 +333,7 @@ export function Composer(p: {
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
         const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
         const emojiButton = (
-          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, 'chat-bar-btn', where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
             {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
             {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className={where === 'android' ? 'size-[21.4px]' : where === 'web' ? 'size-[22px]' : 'size-[21px]'} strokeWidth={where === 'android' ? 2.2 : where === 'web' ? 2 : 1.75} />}
           </button>
@@ -353,7 +353,7 @@ export function Composer(p: {
             }
           : { onClick: toggleAttach }
         const plus = (
-          <button type="button" {...holdForPhotos} className={cn(icon, where === 'ios' ? 'w-[31px]' : '', 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+          <button type="button" {...holdForPhotos} className={cn(icon, 'chat-bar-btn', where === 'ios' ? 'w-[31px]' : '', 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
             {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : where === 'web' ? <SymbolAdd className={cn('size-6 transition-transform duration-200', attach ? 'rotate-45' : '')} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[31.5px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.4 : 1.6} />}
           </button>
         )

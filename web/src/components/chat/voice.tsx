@@ -531,7 +531,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'chat-bar-btn size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}

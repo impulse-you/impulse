@@ -447,6 +447,13 @@ html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161
    ticks on mine (60% black over its green), the green of links and mentions, and its notes' chip. */
 html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-tick: #576554; --chat-link: #1b8755; --chat-link-out: #1b8755; }
 .chat.chat-web { --chat-note-web: rgb(255 255 255 / 0.9); --chat-note-web-ink: rgb(0 0 0 / 0.6); }
+/* WhatsApp Web's hover on the message bar's buttons (+, emoji, mic), read from its page (2026-12-05): a circle 40
+   across behind the icon, 10% white in dark and its warm grey at 10% in light. Only where a mouse hovers. */
+.chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
+html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1); }
+.chat.chat-web .chat-bar-btn { position: relative; }
+.chat.chat-web .chat-bar-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 9999px; pointer-events: none; }
+@media (hover: hover) { .chat.chat-web .chat-bar-btn:hover::after { background: var(--chat-bar-hover); } }
 html[data-theme='dark'] .chat.chat-web { --chat-note-web: #1d1f1f; --chat-note-web-ink: rgb(255 255 255 / 0.6); }
 .chat-wallpaper {
   /* A plain colour, no wallpaper (the owner, 2026-12-04). */
