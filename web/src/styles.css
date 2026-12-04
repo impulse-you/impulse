@@ -70,6 +70,8 @@ body {
   outline-offset: 2px;
 }
 :is(input, select, textarea):focus-visible { outline: none; }
+/* A menu's items show the one in reach by their highlight: the ring on top drew a white box round the first on opening. */
+:is([role='menu'], [role='menuitem'], [role='option']):focus-visible { outline: none; }
 /*
  * Anything that can be clicked shows the hand, as the web always has (owner, 2026-12-03). Tailwind v4 and the
  * latest shadcn stopped giving buttons a pointer by default; this puts it back across the whole app, and a
