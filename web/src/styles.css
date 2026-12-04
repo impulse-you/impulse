@@ -452,6 +452,10 @@ html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-
 .chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
 /* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
 html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
+/* WhatsApp Web's scrollbars, read from the owner's tab (2026-12-05): thin, the track see-through, the thumb black at
+   20% (white at 16% in dark). In Chat on a computer: the conversation, its panels and dialogs, and the list beside it. */
+.chat.chat-web, .chat.chat-web *, .chat-web-scroll { scrollbar-width: thin; scrollbar-color: rgb(0 0 0 / 0.2) transparent; }
+html[data-theme='dark'] :is(.chat.chat-web, .chat.chat-web *, .chat-web-scroll) { scrollbar-color: rgb(255 255 255 / 0.16) transparent; }
 /* An iPhone's jump to the newest from far up, as WhatsApp's (routes/chat.tsx): the wall empties, then the newest messages
    slide up from a screen below into place. */
 .chat-landing > * { visibility: hidden; }

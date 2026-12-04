@@ -236,7 +236,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       </div>
       {/* A voice note still playing after its chat was left, as WhatsApp shows it over the list. */}
       <MiniPlayer className="mt-1" />
-      <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
+      <div className={cn('mt-1 flex-1 overflow-y-auto overscroll-contain', habits() === 'web' ? 'chat-web-scroll' : '')}>
         {!term && !archived && archivedCount ? (
           <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--chat-press)] sm:mx-2 sm:w-[calc(100%-1rem)] sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
             <span className="flex w-[52px] justify-center text-[var(--chat-ink-soft)]">
