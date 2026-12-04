@@ -11,6 +11,7 @@ import { RATE, WORKLET, decode, encode, fromBase64, mediaMessage, socketUrl, sta
 import { clock } from '@/lib/chat'
 import { claimSound } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
+import { useMe } from '@/components/shell'
 
 type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
 
@@ -18,6 +19,11 @@ type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
 const ios = () => habits() === 'ios'
 
 export function CallSheet({ onClose }: { onClose: () => void }) {
+  // Only the owner's phone reports what it lists (the server answers anyone else's report with a 404).
+  const admin = !!useMe().data?.admin
+  const diag = (body: object) => {
+    if (admin) void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {})
+  }
   const [phase, setPhase] = useState<Phase>('asking')
   const [why, setWhy] = useState<string>()
   const [secs, setSecs] = useState(0)
@@ -49,12 +55,14 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const pickOutputs = async (audio: HTMLAudioElement) => {
     const sink = (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.bind(audio)
     const outs = (await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[])).filter((d) => d.kind === 'audiooutput')
-    void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call: 'outputs', sink: !!sink, outs: outs.map((d) => d.label || '(no label)') }), keepalive: true }).catch(() => {})
+    diag({ call: 'outputs', sink: !!sink, outs: outs.map((d) => d.label || '(no label)') })
     // Only a phone has an earpiece. A computer's outputs read "Speakers" and "Headphones", which would otherwise
     // move its call to the headphones and darken its screen as if at an ear.
     if (!sink || habits() === 'web') return
+    // With headphones or a Bluetooth headset connected the call is already where the person wants it: it stays there.
+    if (outs.some((d) => /airpods|bluetooth|headphone|headset|earphone|earbud|buds|wired|usb/i.test(d.label))) return
     const speaker = outs.find((d) => /speaker/i.test(d.label))
-    const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|(?<!head)phone/i.test(d.label))
+    const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|(?<!head|ear)phone/i.test(d.label))
     if (!speaker || !ear) return
     try {
       await sink(ear.deviceId)
@@ -80,7 +88,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     window.setTimeout(() => void l?.ctx?.resume().catch(() => {}), 300)
     window.setTimeout(() => {
       const track = l?.stream?.getAudioTracks()[0]
-      void fetch('/api/chat/diag', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call: 'switched', to: loud ? 'ear' : 'speaker', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted }), keepalive: true }).catch(() => {})
+      diag({ call: 'switched', to: loud ? 'ear' : 'speaker', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted })
     }, 1200)
   }
   const [small, setSmall] = useState(false)
