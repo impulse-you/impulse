@@ -11,6 +11,7 @@ import { Sheet } from '@/components/chat/sheet'
 import { Link } from '@tanstack/react-router'
 import { toast } from '@/components/ui/toast'
 import { callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { Ticks } from '@/components/chat/bubble'
 import { cn } from '@/lib/utils'
 
 /**
@@ -20,7 +21,7 @@ import { cn } from '@/lib/utils'
  */
 export const DockPanels = createContext(false)
 
-export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Panel({ title, onClose, children, headClass, className }: { title: string; onClose: () => void; children: React.ReactNode; /** The header's own look, where a panel draws it on the wallpaper (message info on a phone). */ headClass?: string; className?: string }) {
   const dock = useContext(DockPanels) && habits() === 'web'
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -34,14 +35,16 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
       aria-label={title}
       className={cn(
         'flex flex-col bg-[var(--chat-sheet)]',
+        className,
         dock ? 'absolute inset-y-0 right-0 z-30 w-full border-l border-[var(--chat-line)] sm:w-[24rem]' : 'fixed inset-0 z-50 sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:shadow-[var(--chat-shadow)]',
       )}
     >
-      <div className="flex items-center gap-3 border-b border-[var(--chat-line)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--chat-head-ink)]">
+      <div className={cn('flex items-center gap-3 border-b border-[var(--chat-line)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--chat-head-ink)]', headClass)}>
         <button type="button" onClick={onClose} className="chat-hover-ring flex size-10 items-center justify-center rounded-full" aria-label={dock ? 'Close' : 'Back'}>
           {dock ? <Close className="size-5" /> : <ArrowLeft className="size-6" strokeWidth={1.75} />}
         </button>
-        <h2 className="font-serif text-[19px]">{title}</h2>
+        {/* WhatsApp's own title text in the conversation's panels (the owner's recordings): 22 on Android, 16 on a computer. */}
+        <h2 className={habits() === 'web' ? 'text-[16px]' : habits() === 'ios' ? 'text-[17px] font-semibold' : 'text-[22px]'}>{title}</h2>
       </div>
       <div className="flex-1 overflow-y-auto">{children}</div>
     </div>
@@ -77,24 +80,42 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
   )
 }
 
-export function MessageInfo({ item, read, onClose }: { item: ChatItem; read: boolean; onClose: () => void }) {
+/**
+ * "Message info", as WhatsApp's (the owner's recordings of WhatsApp on Android and WhatsApp Web, 2026-12-05): the
+ * message itself, drawn as in the chat, on the wallpaper; then Read and Delivered, each with its ticks and its time,
+ * "-" where there is none. On a phone the header sits on the wallpaper too and the two rows are a white card on a
+ * light page; on a computer the panel docks beside the chat and the rows sit on it. Read is when Impulse first spoke
+ * after the message, which is when its ticks turn blue (routes/chat.tsx statusOf).
+ */
+export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: ChatItem; read: boolean; readAt?: string; bubble: React.ReactNode; onClose: () => void }) {
+  const web = habits() === 'web'
+  const when = (at?: string) => (at ? `${dayLabel(at)}, ${timeLabel(at)}` : '-')
+  const rows = [
+    { label: 'Read', status: 'read' as const, at: read ? readAt : undefined },
+    { label: 'Delivered', status: 'sent' as const, at: item.at },
+  ]
   return (
-    <Panel title="Message info" onClose={onClose}>
-      <div className="m-3 rounded-xl bg-[var(--chat-surface)] p-4 text-[15px]">
-        <p className="line-clamp-6 whitespace-pre-wrap">{item.text || (item.kind === 'voice' ? 'Voice note' : item.files?.length ? `${item.files.length} file${item.files.length > 1 ? 's' : ''}` : '')}</p>
-      </div>
-      <div className="m-3 divide-y divide-[var(--chat-line)] rounded-xl bg-[var(--chat-surface)]">
-        <div className="p-4">
-          <div className="text-sm font-medium text-[var(--chat-blue)]">Read</div>
-          <div className="text-sm text-[var(--chat-meta)]">{read ? 'Impulse has read it' : '—'}</div>
+    <Panel title="Message info" onClose={onClose} headClass={web ? '' : 'border-b-0 bg-[var(--chat-wall)]'} className={web ? '' : 'bg-[var(--chat-info-page)]'}>
+      <div className={cn('chat-wallpaper bg-[var(--chat-wall)] px-1', web ? 'pb-[35px] pt-6' : 'pb-[11px] pt-1')}>{bubble}</div>
+      {web ? (
+        <div className="pt-[52px]">
+          {rows.map((r) => (
+            <div key={r.label} className="h-[72px] pl-[44px]">
+              <div className="flex items-center gap-[9px] text-[16px] text-[var(--chat-ink)]"><Ticks status={r.status} />{r.label}</div>
+              <div className="mt-0.5 pl-0 text-[13px] text-[var(--chat-meta)]">{when(r.at)}</div>
+            </div>
+          ))}
         </div>
-        <div className="p-4">
-          <div className="text-sm font-medium">Delivered</div>
-          <div className="text-sm text-[var(--chat-meta)]">
-            {dayLabel(item.at)}, {timeLabel(item.at)}
-          </div>
+      ) : (
+        <div className="mx-[11.8px] mt-[13px] rounded-[4px] bg-[var(--chat-info-card)] px-[11.4px] shadow-[0_1px_2px_rgb(0_0_0/0.14)]">
+          {rows.map((r, n) => (
+            <div key={r.label} className={cn('py-[13px]', n ? 'border-t border-[var(--chat-info-line)]' : '')}>
+              <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><Ticks status={r.status} />{r.label}</div>
+              <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{when(r.at)}</div>
+            </div>
+          ))}
         </div>
-      </div>
+      )}
     </Panel>
   )
 }

@@ -990,7 +990,15 @@ export function Conversation({ thread }: { thread: string }) {
         </Sheet>
       ) : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
-      {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
+      {panel?.kind === 'info' && panel.item ? (
+        <MessageInfo
+          item={panel.item}
+          read={statusOf(panel.item) === 'read'}
+          readAt={all.find((i) => i.from !== 'me' && i.kind !== 'call' && i.kind !== 'note' && i.at > panel.item!.at)?.at}
+          bubble={<Bubble item={panel.item} first last status={statusOf(panel.item)} group={isGroup} thread={thread} names={names} slot={slot} onOpenMedia={openMedia} onJump={() => {}} />}
+          onClose={() => setPanel(undefined)}
+        />
+      ) : null}
       {panel?.kind === 'about' ? (
         <AboutPanel
           thread={thread}

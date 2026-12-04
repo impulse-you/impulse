@@ -452,6 +452,9 @@ html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-
 .chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
 /* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
 html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
+/* Message info on a phone (components/chat/sheets.tsx), WhatsApp's: a light page with a white card. */
+.chat { --chat-info-page: #f6f4f2; --chat-info-card: #fcfcfc; --chat-info-line: #e8e8e8; --chat-info-time: #5b5c5f; }
+html[data-theme='dark'] .chat { --chat-info-page: #0b1014; --chat-info-card: #1d1f1f; --chat-info-line: #2e2f2f; --chat-info-time: #a2a6a8; }
 /* WhatsApp's voice note on an iPhone (components/chat/voice.tsx), measured from the owner's recordings in light; dark
    takes WhatsApp's dark surfaces and its dark red. */
 .chat.chat-ios { --rec-red: #f10037; --rec-wave-ios: #514d4c; --rec-wave-off-ios: #a6a6a6; --rec-pill-ios: #fff; --rec-pill-line-ios: #e1e1e1; --rec-capsule-ios: #fff; --rec-lock-ios: #555d52; }
