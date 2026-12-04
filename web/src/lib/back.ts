@@ -14,6 +14,8 @@ const stack: Entry[] = []
 let ours = 0
 const waiting: Array<() => void> = []
 let listening = false
+/** Which way the history last moved (from TanStack's own reading of it, made just before ours): -1 back, 1 forward. */
+let moved = -1
 function onPop() {
   if (ours > 0) {
     ours--
@@ -26,8 +28,9 @@ function onPop() {
     return
   }
   // Back landed on a step a panel added on a page the person has since left (a chat opened from Starred): the panel
-  // is gone, so the step is passed over at once rather than taking a press of its own.
-  if ((window.history.state as { overlay?: boolean } | null)?.overlay) stepBack(() => window.history.back())
+  // is gone, so the step is passed over at once rather than taking a press of its own. Forward passes it the same way,
+  // onwards (review of PR #243: stepping back there sent Forward straight back, so the chat could not be reopened).
+  if ((window.history.state as { overlay?: boolean } | null)?.overlay) stepBack(() => (moved > 0 ? window.history.forward() : window.history.back()))
 }
 /**
  * History steps happen one after another, never together. A browser works out a step back from where it was
@@ -73,6 +76,12 @@ export function useBackClose(open: boolean, onClose: () => void): void {
     if (!open) return
     if (!listening) {
       listening = true
+      // TanStack reads each move as Back or Forward before this hears it (its listener came first).
+      router.history.subscribe(({ action }) => {
+        if (action.type === 'BACK') moved = -1
+        else if (action.type === 'FORWARD') moved = 1
+        else if (action.type === 'GO') moved = Math.sign(action.index ?? -1) || -1
+      })
       window.addEventListener('popstate', onPop)
     }
     const entry: Entry = { close: () => close.current(), popped: false, pushed: false, cancelled: false }
