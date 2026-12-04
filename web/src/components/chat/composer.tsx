@@ -270,8 +270,10 @@ export function Composer(p: {
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
     <div ref={root} className="relative z-10 bg-[var(--chat-bar)] px-2 pt-1.5 sm:px-4">
       {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
-          Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. */}
-      <input ref={docs} type="file" multiple accept={p.ios ? DOCUMENTS : undefined} hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+          Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. Chrome on
+          Android adds Camera and Camcorder unless the types asked for leave out pictures and videos, and the generic
+          type does that while still letting every file be picked (Chromium's SelectFileDialog.java). */}
+      <input ref={docs} type="file" multiple accept={p.ios ? DOCUMENTS : habits() === 'android' ? 'application/octet-stream' : undefined} hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {/* The camera itself, as WhatsApp's button opens it. Android shows a chooser when a capture input takes photos and
           videos both, so there it asks for a photo; an iPhone's camera offers both. */}
