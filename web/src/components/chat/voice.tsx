@@ -262,6 +262,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
 
   // Impulse's own question before the phone's, or how to allow a blocked microphone (Android, computers).
   const [ask, setAsk] = useState<'prompt' | 'denied' | 'system'>()
+  const lockedAt = useRef(0)
   const allow = async () => {
     try {
       const m = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -449,8 +450,10 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     const o = origin.current
     origin.current = undefined
     if (!o) return
-    // A quick tap locks it, as on a computer: record until Send or Delete.
-    if (Date.now() - o.t < 350) setPhase('locked')
+    // A quick tap locks it, as on a computer: record until Send or Delete. The locked bar is drawn under the finger at
+    // once, Send where the mic was, and the tap's own click would land on it and end the recording it just started (as
+    // it did on Android): clicks on it are let through only from a moment later.
+    if (Date.now() - o.t < 350) (lockedAt.current = Date.now(), setPhase('locked'))
     else stop(false)
   }
   function micCancel() {
@@ -460,7 +463,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     else stop(true)
   }
   return (
-    <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')}>
+    <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')} onClickCapture={(e) => Date.now() - lockedAt.current < 450 && (e.stopPropagation(), e.preventDefault())}>
       <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
         {ask === 'denied' ? (
           <DialogContent
