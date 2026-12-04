@@ -12,7 +12,7 @@ import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, MyFace, RichText, SenderPicture, type Status } from '@/components/chat/bubble'
+import { Bubble, memberSlots, MyFace, RichText, SenderPicture, Tail, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo, Panel } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
@@ -782,11 +782,13 @@ export function Conversation({ thread }: { thread: string }) {
           </div>
         ) : null}
         {chat.busy ? (
-          // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
-          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
-            <div className="ml-[36px] rounded-[11px] bg-[var(--chat-in)] px-3.5 py-2.5 text-[var(--chat-ink-soft)]">
-              {/* Campfire's three dots, drawn by a stepped mask (spinner.css). */}
-              <span className="chat-dots block w-7" aria-hidden />
+          // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
+          // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
+          // message arriving takes its place at once.
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={{ animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
+            <div className={cn('relative flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[0.66em] bg-[var(--chat-in)] text-[length:var(--chat-text)]', ios ? 'rounded-bl-none' : 'rounded-tl-none')}>
+              <Tail mine={false} foot={ios} />
+              {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
           </div>
         ) : null}

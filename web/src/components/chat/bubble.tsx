@@ -214,14 +214,15 @@ export function pictureSize(files: ChatFile[]): { width: number; ratio?: number 
   return { width: Math.round(Math.min(288, 360 * ratio)), ratio }
 }
 
-function Gallery({ files, onOpen, meta, sending, top, bottom }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode; sending?: ReactNode; /** First in the bubble, or last: it takes the bubble's edge there too. */ top?: boolean; bottom?: boolean }) {
+function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: ChatFile[]; onOpen: (f: ChatFile) => void; meta?: ReactNode; sending?: ReactNode; /** First in the bubble, or last: it takes the bubble's edge there too. */ top?: boolean; bottom?: boolean; /** Edge to edge with no rim (`flushMedia`). */ flush?: boolean }) {
   const shown = files.slice(0, 4)
   const extra = files.length - 4
   const one = files.length === 1
   const { ratio } = pictureSize(files)
   return (
-    // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it.
-    <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it. Flush, it runs to the edges
+    // and is rounded only where it meets the bubble's own corners.
+    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[0.66em]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[0.66em]' : '') : cn('-mx-[calc(var(--bx)_-_3px)] rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -376,7 +377,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
  * A message's tail, as WhatsApp draws it (the owner's screenshots, 2026-12-04), in the bubble's own colour on the
  * corner it squares off: on an iPhone at the foot of the last message of a run, elsewhere at the top of the first.
  */
-function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
+export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
   const d = foot ? 'M8 0C8 6 5.2 10.8 0 13H8Z' : 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
   return (
     <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
@@ -647,21 +648,24 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       </div>
     )
   } else {
+    // On an iPhone a picture with a name over it or words under it runs to the bubble's edges, as WhatsApp's (the
+    // owner's screenshots, 2026-12-04); alone in its bubble it keeps the thin rim.
+    const flushMedia = ios && !!media.length && !((!name && !item.reply) && !text && !docs.length && !item.preview)
     body = (
       // A bubble with a picture is WhatsApp's width: 289 pt on an iPhone (73.5% of the screen), edge to edge. Never past
       // the message: a message is at most 85% of its row, less with the forward button beside it, so a width taken
       // from the screen ran its card past the edge (the owner's screenshot, 2026-12-04).
-      <div className={cn('max-w-full', !media.length && item.preview ? 'w-[20rem]' : '')} style={media.length ? { width: `calc(${pictureSize(media).width}px - 2 * var(--bx) + 6px)` } : undefined}>
+      <div className={cn('max-w-full', !media.length && item.preview ? 'w-[20rem]' : '')} style={media.length ? { width: `calc(${pictureSize(media).width}px - 2 * var(--bx)${flushMedia ? '' : ' + 6px'})` } : undefined}>
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
-        {media.length ? <Gallery files={media} top={!name && !item.reply} bottom={!text && !docs.length && !item.preview} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
+        {media.length ? <Gallery flush={flushMedia} files={media} top={!name && !item.reply} bottom={!text && !docs.length && !item.preview} onOpen={p.onOpenMedia} meta={!text && !docs.length && !item.preview ? <Meta at={item.at} status={mine ? status : undefined} over /> : undefined} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} dark /> : undefined} /> : null}
         {docs.map((f) => <div key={f.url} className="mb-1"><Doc f={f} mine={mine} sending={status === 'sending' ? <Sending progress={p.progress} onCancel={p.onCancel} /> : undefined} /></div>)}
         {item.preview ? <LinkCard p={item.preview} mine={mine} bleed={!name && !item.reply && !media.length && !docs.length} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
         {text ? (
           // On an iPhone the lines of text are 22 tall but the paragraph's own is 13: a time that does not fit beside the
           // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : 'leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : 'leading-[1.4]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
             {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
             <span className={ios ? 'leading-[22px]' : undefined}>
               <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
@@ -730,7 +734,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       ios ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', !counted.length ? '' : !ios ? 'mb-[30px]' : reactions.length > 1 ? 'mb-[36px]' : 'mb-[27px]')}>
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
-      <div data-bubble className={cn('relative min-w-0', picture ? 'max-w-[min(80ch,85%)]' : 'max-w-[min(80ch,79%)]')}>
+      {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
+      <div data-bubble className={cn('relative min-w-0', picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>

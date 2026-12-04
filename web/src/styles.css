@@ -452,6 +452,10 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
 /* A floating day shows its chip only: the hairline belongs to its place between two days. */
 .chat [data-day][data-floating] .chat-day-line { visibility: hidden; }
 
+/* The typing bubble's dots brighten one after another, as WhatsApp's. */
+@keyframes chat-typing-dot { 0%, 60%, 100% { opacity: 0.4; } 30% { opacity: 0.85; } }
+.chat-typing-dot { animation: chat-typing-dot 1.2s infinite ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .chat-typing-dot { animation: none; opacity: 0.7; } }
 @keyframes chat-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 
 /* A recording slid away: the mic jumps, turns over and drops into a bin that rises and then sinks (WhatsApp). */
