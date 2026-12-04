@@ -454,6 +454,18 @@ html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1
 .chat.chat-web .chat-bar-btn { position: relative; }
 .chat.chat-web .chat-bar-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 9999px; pointer-events: none; }
 @media (hover: hover) { .chat.chat-web .chat-bar-btn:hover::after { background: var(--chat-bar-hover); } }
+/* Anything in Chat that darkens when pressed (rows in its dialogs and panels, the list's menu buttons, the mini player)
+   also lights up under a mouse, in the same shade (the owner, 2026-12-05: its dialogs had no hover on a computer). */
+@media (hover: hover) {
+  :where(button, a, [role='button'])[class*='active:bg-[var(--chat-press)]']:not(:disabled):hover { background-color: var(--chat-press); }
+}
+/* A dialog on a computer (components/chat/sheet.tsx): its rows sit 8 in from its edges with corners of 12, the
+   dialog's 20 less that, so each row's highlight follows the dialog's own curve; no lines between them. */
+@media (min-width: 640px) {
+  .chat-sheet { padding: 8px; }
+  .chat-sheet :where(button, a).w-full { border-radius: 12px; }
+  .chat-sheet :where(button, a).w-full.border-t { border-top-color: transparent; }
+}
 html[data-theme='dark'] .chat.chat-web { --chat-note-web: #1d1f1f; --chat-note-web-ink: rgb(255 255 255 / 0.6); }
 .chat-wallpaper {
   /* A plain colour, no wallpaper (the owner, 2026-12-04). */
