@@ -41,17 +41,28 @@ function readWhens(text: string, sent: Date): When[] {
   let evening: boolean | undefined
   // A date with its day and month ("Mon 30 Nov") takes the year nearest the message, not the next one: read once more
   // without looking ahead, for those. A bare weekday or time ("Friday", "at 5") still means the next one.
+  // Read sentence by sentence: chrono joins a time and a day across a full stop ("8 PM. On Friday at 10:00"), giving the
+  // first the second's day (review of PR #243). A sentence ends at . ! or ? before a capital letter, so "Dec. 10" and
+  // "8 a.m. on Friday" stay whole.
+  const parts: Array<[number, string]> = []
+  let from = 0
+  for (const m of text.matchAll(/[.!?]\s+(?=\p{Lu})/gu)) {
+    parts.push([from, text.slice(from, m.index + 1)])
+    from = m.index + m[0].length
+  }
+  parts.push([from, text.slice(from)])
+  for (const [off, part] of parts) {
   let near: ReturnType<typeof casual.parse> | undefined
-  for (const r of casual.parse(text, sent, { forwardDate: true })) {
+  for (const r of casual.parse(part, sent, { forwardDate: true })) {
     let phrase = r.text
-    let at = r.index
+    let at = off + r.index
     for (let m = LEAD.exec(phrase); m; m = LEAD.exec(phrase)) (at += m[0].length), (phrase = phrase.slice(m[0].length))
     phrase = phrase.replace(TRAIL, '')
     // Bare numbers ("5", "5 to 6") are left alone, as WhatsApp leaves them: a time needs a colon, AM or PM, or a day.
     if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d{1,2}(?:\s*(?:to|-|–|and)\s*\d{1,2})?$/i.test(phrase) || DURATION.test(phrase)) continue
     // Part of a longer word ("today's prices"): not a date to keep, and half a word underlined looks broken.
     if (/^['’]?\p{L}/u.test(text.slice(at + phrase.length))) continue
-    const nearest = r.start.isCertain('day') && r.start.isCertain('month') && !r.start.isCertain('year') ? (near ??= casual.parse(text, sent)).find((q) => q.index === r.index) : undefined
+    const nearest = r.start.isCertain('day') && r.start.isCertain('month') && !r.start.isCertain('year') ? (near ??= casual.parse(part, sent)).find((q) => q.index === r.index) : undefined
     const s = nearest?.start ?? r.start
     const rEnd = nearest ? nearest.end : r.end
     const timed = s.isCertain('hour')
@@ -65,14 +76,16 @@ function readWhens(text: string, sent: Date): When[] {
     // and one with a leading zero ("07:30") is never moved.
     const written = /\b[ap]\.?\s?m\b\.?/i.test(phrase)
     const plain = !s.isCertain('meridiem') && !/(?:^|\D)0\d[:.]\d\d/.test(phrase) && (s.get('hour') ?? 0) < 12
-    // By the clock, not by 12 hours of time: on the day the clocks change those differ by one (review of PR #243).
-    if (timed && plain && evening && start.getHours() < 12) (start = new Date(start)).setHours(start.getHours() + 12)
-    if (dated) day = start
+    // By the clock, not by 12 hours of time: on the day the clocks change those differ by one (review of PR #243). Only
+    // a time with no day of its own: "Tomorrow at 9:30" after "8 PM tonight" is the morning, and starts a new half-day.
+    if (timed && plain && !dated && evening && start.getHours() < 12) (start = new Date(start)).setHours(start.getHours() + 12)
+    if (dated) (day = start), (evening = undefined)
     if (timed && written) evening = s.get('meridiem') === 1
     // A range's end moves with its start, to the same day and the same half of it ("9:30-11:00" after "6 PM").
     const moved = start.getTime() - s.date().getTime()
     const end = rEnd ? new Date(rEnd.date().getTime() + moved) : undefined
     out.push({ at, text: phrase, start, end, allDay: !timed })
+  }
   }
   return out
 }

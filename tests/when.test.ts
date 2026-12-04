@@ -73,3 +73,21 @@ test('a time moved into the evening is moved by the clock, even on the day the c
     if (was === undefined) delete process.env.TZ
   }
 })
+
+test('a time with its own day is not moved into the evening, and starts a new half-day (review of PR #243)', () => {
+  const [dinner, standup, review] = findWhens('Dinner at 8 PM tonight. Tomorrow at 9:30 the standup. Then at 10:00 the review.', sent)
+  assert.deepEqual([dinner.start.getDate(), dinner.start.getHours()], [3, 20])
+  assert.deepEqual([standup.text, standup.start.getDate(), standup.start.getHours(), standup.start.getMinutes()], ['Tomorrow at 9:30', 4, 9, 30])
+  assert.deepEqual([review.start.getDate(), review.start.getHours()], [4, 10])
+})
+
+test('a phrase never runs across a full stop into the next sentence (review of PR #243)', () => {
+  const [dinner, dentist] = findWhens('Dinner at 8 PM. On Friday at 10:00 the dentist.', sent)
+  // Its own sentence only: no day taken from the next one (sent at 8:06 PM, a bare 8 PM is the next one, as before).
+  assert.equal(dinner.text, '8 PM')
+  assert.equal(dinner.start.getHours(), 20)
+  assert.equal(dentist.text, 'Friday at 10:00')
+  assert.deepEqual([dentist.start.getDate(), dentist.start.getHours()], [4, 10])
+  // An abbreviation's full stop is not a sentence's end.
+  assert.deepEqual(words('Renews on Dec. 10 at 5 PM.'), ['Dec. 10 at 5 PM'])
+})
