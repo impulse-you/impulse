@@ -3,7 +3,7 @@
 // locks on a slide up (or a tap) so it can be finished hands-free.
 import { habits } from '@/lib/habits'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { AndroidSend, IosSend, MaterialSend, SymbolMic, SymbolMicOutline } from '@/components/chat/wa-icons'
+import { AndroidSend, IosSend, MaterialSend, SymbolDelete, SymbolMic, SymbolMicOutline, SymbolPlay } from '@/components/chat/wa-icons'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Lock, Mic, Pause, Play, Trash2 } from 'lucide-react'
@@ -503,6 +503,62 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           <span className={cn('ml-auto flex items-center gap-1 text-sm text-[var(--chat-meta)]', cancelling ? 'text-bad' : '')} style={{ transform: `translateX(${Math.max(-80, Math.min(0, dx))}px)` }}>
             <ChevronLeft className="size-4" aria-hidden /> Slide to cancel
           </span>
+        </div>
+      ) : phase === 'locked' && habits() === 'web' ? (
+        // A computer, as WhatsApp Web (the owner's recording, 2026-12-05, measured at 2x): one row inside the bar, at its
+        // right. Recording: the bin, a red dot, the time, the sound 187 wide coming in at the right, a red pause, Send.
+        // Paused: the bin, play, what was recorded with a green dot to play it from, its length, a red mic to carry on,
+        // Send. Send sits 6 from the bar's round end; each is placed as measured from there.
+        <div className="relative flex h-[52px] w-full items-center justify-end">
+          {atMax ? <div className="absolute bottom-full right-0 mb-2 rounded-md bg-[var(--chat-surface)] px-2 py-1 text-[12.5px] text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          <button type="button" onClick={() => stop(true)} className="chat-bar-btn flex size-10 shrink-0 items-center justify-center text-[var(--chat-ink)]" aria-label="Delete recording">
+            <SymbolDelete className="size-6" />
+          </button>
+          {paused ? (
+            <>
+              <button type="button" disabled={!preview} onClick={() => (previewOn ? player.current?.pause() : void player.current?.play().catch(() => {}))} className="chat-bar-btn ml-[28.5px] flex size-10 shrink-0 items-center justify-center text-[var(--chat-ink)] disabled:opacity-40" aria-label={previewOn ? 'Pause playback' : 'Listen to the recording'}>
+                {previewOn ? <span className="flex gap-[3px]" aria-hidden><span className="h-3 w-[3.5px] rounded-[1px] bg-current" /><span className="h-3 w-[3.5px] rounded-[1px] bg-current" /></span> : <SymbolPlay className="size-5" />}
+              </button>
+              {(() => {
+                // What was recorded, squeezed to 27 bars over 114, played part brighter; a click plays from there.
+                const all = rec.current?.levels ?? []
+                const n = 27
+                const bars = Array.from({ length: n }, (_, i) => { const a = Math.floor((i * all.length) / n), b = Math.max(a + 1, Math.floor(((i + 1) * all.length) / n)); return all.length ? Math.max(...all.slice(a, b)) : 0 })
+                const at = secs ? Math.min(1, previewAt / secs) : 0
+                const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+                  const box = e.currentTarget.getBoundingClientRect()
+                  const p = Math.min(1, Math.max(0, (e.clientX - box.left - 6) / 114))
+                  if (player.current && Number.isFinite(player.current.duration)) player.current.currentTime = p * player.current.duration
+                  else setPreviewAt(p * secs)
+                }
+                return (
+                  <div onClick={seek} className="relative ml-[13px] flex h-6 w-[127.5px] shrink-0 cursor-pointer items-center gap-[1.25px] pl-[6px]" role="slider" aria-label="Position in the recording" aria-valuemin={0} aria-valuemax={secs} aria-valuenow={Math.round(previewAt)}>
+                    {bars.map((v, i) => <span key={i} className={cn('w-[3px] shrink-0 rounded-full', i / n < at ? 'bg-[var(--chat-rec-wave)]' : 'bg-[var(--chat-rec-wave-off)]')} style={{ height: `${Math.max(2, Math.round(v * 22))}px` }} />)}
+                    <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--chat-caret,var(--chat-mic))]" style={{ left: 6 + at * 114 }} aria-hidden />
+                  </div>
+                )
+              })()}
+              <span className="ml-[13.5px] shrink-0 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(previewOn || previewAt ? previewAt : secs)}</span>
+              <button type="button" disabled={atMax} onClick={resume} className="chat-bar-btn ml-[30.5px] flex size-10 shrink-0 items-center justify-center text-[var(--chat-rec)] disabled:opacity-30" aria-label="Carry on recording">
+                <SymbolMic className="size-6" />
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="ml-[12.5px] size-2.5 shrink-0 animate-pulse rounded-full bg-[var(--chat-rec)]" aria-hidden />
+              <span className="ml-[13px] shrink-0 text-[20px] tabular-nums text-[var(--chat-ink)]" aria-live="off">{clock(secs)}</span>
+              {/* The sound as it is being recorded, newest at the right: 3 wide every 4.25, from a dot up to 22 tall. */}
+              <span className="ml-[15px] flex h-6 w-[187.5px] shrink-0 items-center justify-end gap-[1.25px] overflow-hidden" aria-hidden>
+                {live.slice(-44).map((v, i) => <span key={i} className="w-[3px] shrink-0 rounded-full bg-[var(--chat-rec-wave)]" style={{ height: `${Math.max(2, Math.round(v * 22))}px` }} />)}
+              </span>
+              <button type="button" disabled={atMax} onClick={pause} className="chat-bar-btn ml-[14.5px] flex size-10 shrink-0 items-center justify-center text-[var(--chat-rec)] disabled:opacity-30" aria-label="Pause recording">
+                <span className="flex gap-1" aria-hidden><span className="h-3.5 w-1 rounded-[1px] bg-current" /><span className="h-3.5 w-1 rounded-[1px] bg-current" /></span>
+              </button>
+            </>
+          )}
+          <button key="send" type="button" onClick={() => stop(false)} className="-mr-0.5 ml-2 flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] hover:brightness-[1.08]" aria-label="Send voice note">
+            <MaterialSend className="size-5 translate-x-px" />
+          </button>
         </div>
       ) : phase === 'locked' ? (
         // Locked: WhatsApp's two rows. Above, the time and the sound (paused: a player for what is recorded so
