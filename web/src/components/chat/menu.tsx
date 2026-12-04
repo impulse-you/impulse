@@ -344,6 +344,13 @@ function DeskCard(p: {
     const h = c.offsetHeight
     const vw = window.innerWidth
     const vh = window.innerHeight
+    // The quick reactions, as WhatsApp Web's (the owner's recording, 2026-12-05): centred over the button that opened
+    // them, just above it (below where there is no room above).
+    if (target.mode === 'react' && !p.more) {
+      const over = a.top - 2 - h
+      setAt({ top: over < 8 ? a.bottom + 2 : over, left: Math.min(vw - w - 8, Math.max(8, a.left + a.width / 2 - w / 2)) })
+      return
+    }
     const below = a.bottom + 6
     const top = below + h > vh - 12 ? Math.max(8, a.top - 6 - h) : below
     // Mine open towards the left of the button, theirs towards the right, as each sits on its side.
@@ -356,23 +363,38 @@ function DeskCard(p: {
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={target.mode === 'react' ? 'React' : 'Message actions'} onMouseDown={p.onClose} onContextMenu={(e) => (e.preventDefault(), p.onClose())}>
       <div
         ref={card}
-        className="absolute rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]"
+        className={cn(
+          'absolute',
+          // WhatsApp Web's quick reactions: a pill 41 tall, its emoji 18 every 33.75, the one under the mouse grown on a
+          // grey circle, and a plain "+".
+          target.mode === 'react' && !p.more
+            ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-[3px] pr-[5px] shadow-[0_2px_5px_rgb(10_10_10/0.2),0_1px_1px_rgb(10_10_10/0.06)] ring-1 ring-[var(--chat-react-ring)]'
+            : 'rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
+        )}
         style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 160ms ease-out both' : undefined }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {target.mode === 'react' ? (
-          <div className={cn('flex flex-wrap items-center gap-0.5', p.more ? 'w-[17.5rem]' : '')}>
-            {(p.more ? [...QUICK, ...MORE] : QUICK).map((e) => (
+          p.more ? (
+          <div className="flex w-[17.5rem] flex-wrap items-center gap-0.5">
+            {[...QUICK, ...MORE].map((e) => (
               <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-[22px] transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
                 {e}
               </button>
             ))}
-            {p.more ? null : (
-              <button type="button" onClick={() => p.setMore(true)} className="flex size-8 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press-strong)]" aria-label="More reactions">
-                <Plus className="size-4" />
-              </button>
-            )}
           </div>
+          ) : (
+          <div className="flex items-center">
+            {QUICK.map((e) => (
+              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className="group flex h-[41px] w-[33.75px] items-center justify-center" aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
+                <span className={cn('flex size-7 items-center justify-center rounded-full text-[18px] leading-none transition-[font-size,background-color] duration-150 group-hover:text-[24px]', p.current === e ? 'bg-[var(--chat-react-hover)]' : 'group-hover:bg-[var(--chat-react-hover)]')}>{e}</span>
+              </button>
+            ))}
+            <button type="button" onClick={() => p.setMore(true)} className="group flex h-[41px] w-[33.75px] items-center justify-center text-[var(--chat-ink)]" aria-label="More reactions">
+              <span className="flex size-7 items-center justify-center rounded-full group-hover:bg-[var(--chat-react-hover)]"><Plus className="size-[18px]" strokeWidth={2} /></span>
+            </button>
+          </div>
+          )
         ) : (
           <div className="w-52">
             <button type="button" className={row} onClick={p.onReply}><Reply className={icon} aria-hidden /> Reply</button>
