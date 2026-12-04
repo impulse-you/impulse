@@ -178,7 +178,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           <>
             <div className="flex h-11 items-center justify-between">
               {menu}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')} aria-label="New group">
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-ink)] text-[var(--chat-bg)]')} aria-label="New group">
                 <Plus className="size-5" strokeWidth={2.25} />
               </button>
             </div>
@@ -189,9 +189,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <h1 className="font-serif text-[26px] text-[var(--chat-ink)]">Chats</h1>
             <div className="flex items-center gap-1">
               {menu}
-              {/* On a computer the new chat is a round button at the top, as WhatsApp Web's (the owner's, measured
-                  2026-12-04): 40 across in its green, the "+" 24, unchanged on hover. Android's floats below. */}
-              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-new)] text-[var(--chat-new-ink)] sm:flex" aria-label="New group">
+              {/* On a computer the new chat is a round button at the top, where WhatsApp Web has it and its size (40,
+                  the "+" 24). Android's floats below. */}
+              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-ink)] text-[var(--chat-bg)] sm:flex" aria-label="New group">
                 <SymbolAdd className="size-6" />
               </button>
             </div>
@@ -270,9 +270,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           </div>
         ) : null}
       </div>
-      {/* Android's round button for a new chat, where WhatsApp has it. */}
+      {/* Android's round button for a new chat, where WhatsApp has it. The list wears Impulse's own look, so the new
+          chat buttons are in its ink rather than WhatsApp's green (the owner, 2026-12-04); only the conversation takes
+          WhatsApp's colours. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}

@@ -188,7 +188,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
           draggable={false}
         >
           <span className="relative size-[52px] shrink-0">
-          {/* Selected on Android: WhatsApp's green tick on the picture. */}
+          {/* Selected on Android: a tick on the picture, as WhatsApp's, in Impulse's ink. */}
           {selected ? (
             <span className="absolute -bottom-0.5 -right-0.5 z-[1] flex size-[22px] items-center justify-center rounded-full border-2 border-[var(--chat-list)] bg-[var(--chat-ink)] text-[var(--chat-bg)]" aria-hidden>
               <Check className="size-3" strokeWidth={3.5} />
