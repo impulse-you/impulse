@@ -102,13 +102,14 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
   const when = (at?: string) => (at ? `${dayLabel(at)}, ${timeLabel(at)}` : '-')
   // Which app it went through, which WhatsApp has no need to say (the owner, 2026-12-05).
   const via = item.channel === 'app' ? 'Impulse app' : (CHANNEL_NAME[item.channel] ?? item.channel)
-  // One's own message: Read and Delivered, as WhatsApp's. A message received has info too in Impulse, which WhatsApp's
-  // has not (the owner, 2026-12-05): when it came, and by which app.
+  // One's own message: Read and Delivered, as WhatsApp's, and the app it was sent from. A message received has info too
+  // in Impulse, which WhatsApp's has not (the owner, 2026-12-05): when it came, and the app it came on, said as "Received
+  // on", as the chat's own "On WhatsApp" labels say it (a received message was never sent from anywhere of the person's).
   const rows: Array<{ kind: 'read' | 'delivered' | 'received' | 'via'; label: string; at?: string }> = [
     ...(item.from === 'me'
       ? [{ kind: 'read' as const, label: 'Read', at: read ? readAt : undefined }, { kind: 'delivered' as const, label: 'Delivered', at: item.at }]
       : [{ kind: 'received' as const, label: 'Received', at: item.at }]),
-    { kind: 'via', label: 'Sent from' },
+    { kind: 'via', label: item.from === 'me' ? 'Sent from' : 'Received on' },
   ]
   const icon = (kind: (typeof rows)[number]['kind'], size: string, scale: string, tone: string) =>
     kind === 'read' || kind === 'delivered' ? (
