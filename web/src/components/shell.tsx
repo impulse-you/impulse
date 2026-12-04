@@ -13,7 +13,7 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
-import { clearCaches } from '@/lib/chat-cache'
+import { clearCaches, readListCache } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
@@ -89,7 +89,9 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * list Chat already keeps fresh. Shown on the Chats tab on a phone and before the tab's title on a computer.
  */
 function useUnread(): number {
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat(), refetchInterval: 15_000 })
+  // The same saved copy the Chats list starts from: this query is made first (the shell is drawn before the list),
+  // and a query takes its first data only from whoever makes it, so without it the list would wait on the server.
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat(), refetchInterval: 15_000, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
   const n = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
   useEffect(() => setTitleCount(n), [n])
   return n
