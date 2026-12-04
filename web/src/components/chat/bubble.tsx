@@ -221,7 +221,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom }: { files: ChatFil
   const { ratio } = pictureSize(files)
   return (
     // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it.
-    <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--by)_-_3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(0.66em-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : '', one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -423,13 +423,17 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
   // WhatsApp's quote (the owner, 2026-12-04): a panel a shade darker than the bubble, 4px in from its edges, with a
   // bar and the name in the quoted sender's colour. Yours in the read ticks' blue, Impulse's in its own colour, a
   // group member's in theirs.
-  const colour = me ? 'var(--chat-tick-read)' : `var(--chat-sender-${group ? slot(r.from) : 2})`
+  const colour = me ? 'var(--chat-quote-me)' : `var(--chat-sender-${group ? slot(r.from) : 2})`
+  const ios = habits() === 'ios'
   return (
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_4px)] mb-1.5 flex w-[calc(100%_+_2*var(--bx)_-_8px)] overflow-hidden rounded-[7px] text-left', top ? '-mt-[calc(var(--by)_-_4px)]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+    // On an iPhone, WhatsApp's measured on the owner's screenshots (2026-12-04): corners of 10, 8.5 below a sender's
+    // name, the name's capitals 13 inside the top, the words 14 on lines of 18 (three at most) in a dark grey, 10 at
+    // the foot, and 7 to the message's own words.
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_4px)] flex w-[calc(100%_+_2*var(--bx)_-_8px)] overflow-hidden text-left', ios ? 'mb-[7px] rounded-[10px]' : 'mb-1.5 rounded-[7px]', top ? '-mt-[calc(var(--by)_-_4px)]' : ios ? 'mt-[8.5px]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]')}>
       <span className="w-1 shrink-0" style={{ background: colour }} />
-      <span className="min-w-0 px-2.5 py-1.5">
-        <span className="block text-[13px] font-semibold leading-[1.35]" style={{ color: colour }}>{names(r.from)}</span>
-        <span className={cn('line-clamp-3 block text-[13px] leading-snug', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{r.text}</span>
+      <span className={cn('min-w-0', ios ? 'pb-[10px] pl-[11px] pr-2.5 pt-[8.5px]' : 'px-2.5 py-1.5')}>
+        <span className={cn('block font-semibold', ios ? 'text-[15px] leading-[20px]' : 'text-[13px] leading-[1.35]')} style={{ color: colour }}>{names(r.from)}</span>
+        <span className={cn('line-clamp-3', ios ? 'mt-[2.5px] text-[14px] leading-[18px]' : 'text-[13px] leading-snug', mine ? 'text-[var(--chat-quote-ink-out)]' : 'text-[var(--chat-quote-ink)]')}>{r.text}</span>
       </span>
     </button>
   )
@@ -487,7 +491,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
   const Icon = missed ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
-    <div data-run={first ? 'start' : 'on'} className={cn(first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div data-run={first ? 'start' : 'on'} className={cn(habits() === 'ios' ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
       {mine || !group ? null : <span className="w-[28px] shrink-0" aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
@@ -549,9 +553,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <ChevronDown className="size-4" aria-hidden />
     </button>
   ) : null
-  const who = p.group && !mine && first ? <span className="truncate text-[0.8rem] font-semibold" style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
+  const who = p.group && !mine && first ? <span className={cn('truncate font-semibold', ios ? 'text-[15px]' : 'text-[0.8rem]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = who || item.forwarded ? (
-    <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5 leading-[1.5]', desk ? 'pr-6' : '')}>
+    <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5', ios ? 'leading-[20px]' : 'leading-[1.5]', desk ? 'pr-6' : '')}>
       {who}
       {item.forwarded ? (
         <span className="flex items-center gap-1 text-[12px] italic text-[var(--chat-meta)]">
@@ -638,11 +642,15 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {item.preview ? <LinkCard p={item.preview} mine={mine} bleed={!name && !item.reply && !media.length && !docs.length} /> : null}
         {/* A message that is only a link with a pictured card shows the card alone, as WhatsApp does. */}
         {text ? (
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[22px]' : 'leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
+          // On an iPhone the lines of text are 22 tall but the paragraph's own is 13: a time that does not fit beside the
+          // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : 'leading-[1.4]', media.length || item.preview ? 'pt-1.5' : '')}>
             {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
-            <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
-              <RichText text={item.text} find={p.find} />
-            </Dated.Provider>
+            <span className={ios ? 'leading-[22px]' : undefined}>
+              <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
+                <RichText text={item.text} find={p.find} />
+              </Dated.Provider>
+            </span>
             <Room ticks={mine} />
             <Meta at={item.at} status={mine ? status : undefined} corner />
           </p>
@@ -662,15 +670,16 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // WhatsApp's, measured from the owner's Android screenshots (2026-12-04): a holder with round ends in the bubbles'
       // own colour, ringed in the background's, no shadow, 24 tall and a little wider for one emoji, longer for more.
       // It overlaps its message by 1 pixel, 10 in from the message's edge, and leaves 6 before the next message.
-      className={cn('absolute top-[calc(100%-1px)] z-[1] flex h-6 min-w-7 items-center justify-center gap-0.5 rounded-full bg-[var(--chat-in)] px-1.5 ring-[1.5px] ring-[var(--chat-wall)]', mine ? 'right-2.5' : 'left-2.5')}
+      // On an iPhone (the owner's group screenshots, 2026-12-04): over the message's foot by 2.3, 10.5 in from its
+      // edge, 24 tall and 34 wide for one emoji, 27 tall when it carries a count. One count for all, as WhatsApp's
+      // ("👍🧡 2"), shown once there is more than one reaction.
+      className={cn('absolute z-[1] flex items-center justify-center rounded-full bg-[var(--chat-in)] ring-[var(--chat-wall)]', ios ? cn('top-[calc(100%-2.3px)] min-w-[34px] gap-[5px] px-[7.5px] ring-1', reactions.length > 1 ? 'h-[27px]' : 'h-6', mine ? 'right-[10.5px]' : 'left-[10.5px]') : cn('top-[calc(100%-1px)] h-6 min-w-7 gap-0.5 px-1.5 ring-[1.5px]', mine ? 'right-2.5' : 'left-2.5'))}
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
-      {counted.map(([emoji, c]) => (
-        <span key={emoji} className={cn('inline-flex items-center gap-1 leading-none text-[var(--chat-ink)]', APPLE_EMOJI ? '-translate-y-px text-[13px]' : 'text-[15px]')}>
-          <span>{emoji}</span>
-          {c.n > 1 ? <span className="text-[11.5px] tabular-nums opacity-70">{c.n}</span> : null}
-        </span>
+      {counted.map(([emoji]) => (
+        <span key={emoji} className={cn('leading-none text-[var(--chat-ink)]', APPLE_EMOJI ? (ios ? '-translate-y-px text-[14px]' : '-translate-y-px text-[13px]') : 'text-[15px]')}>{emoji}</span>
       ))}
+      {reactions.length > 1 ? <span className={cn('leading-none tabular-nums text-[var(--chat-meta)]', ios ? 'ml-[2px] text-[15.5px]' : 'ml-0.5 text-[11.5px]')}>{reactions.length}</span> : null}
     </button>
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
@@ -700,7 +709,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   return (
     <Starred.Provider value={!!item.starred}>
     <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center', ios && picture ? 'gap-[9px] pl-2 pr-4' : ios ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
-      first ? 'mt-3' : 'mt-1', counted.length ? 'mb-[30px]' : '')}>
+      // On an iPhone 13 and 4.5, and with reactions under it 27 to the next message, 36 when the pill has a count.
+      ios ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', !counted.length ? '' : !ios ? 'mb-[30px]' : reactions.length > 1 ? 'mb-[36px]' : 'mb-[27px]')}>
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
       <div data-bubble className={cn('relative min-w-0', picture ? 'max-w-[min(80ch,85%)]' : 'max-w-[min(80ch,79%)]')}>
@@ -714,9 +724,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
           <div
             className={cn(
               // The inner spacing, which pictures, cards and quotes reach out to: WhatsApp's on an iPhone, measured on
-              // the owner's screenshots (2026-12-04), 13 across and 8 at the top; elsewhere a little roomier.
-              'relative rounded-[0.66em] px-[var(--bx)] py-[var(--by)]',
-              ios ? '[--bx:13px] [--by:8px]' : '[--bx:1.5ch] [--by:0.66rem]',
+              // the owner's screenshots (2026-12-04), 13 across, 6.5 at the top and 10 at the foot (the first line's
+              // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
+              'relative rounded-[0.66em] px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
+              ios ? '[--bx:13px] [--by:6.5px] [--bb:10px]' : '[--bx:1.5ch] [--by:0.66rem] [--bb:0.66rem]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
               // On a computer a one-line bubble is a few pixels taller, so the hover arrow in its top corner never
               // touches the time in its bottom corner.

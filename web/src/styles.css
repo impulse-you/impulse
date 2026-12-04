@@ -301,6 +301,13 @@ h1[tabindex="-1"]:focus { outline: none; }
 @media (pointer: coarse) {
   .chat { --chat-text: 16px; }
 }
+/* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
+   rule above, which would otherwise win. */
+.chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
+/* A quote's words and "You" in it: WhatsApp's colours on an iPhone, light theme (the owner's screenshots,
+   2026-12-04). Elsewhere, and in dark, the time's grey and the read ticks' blue. */
+.chat { --chat-quote-ink: var(--chat-meta); --chat-quote-ink-out: var(--chat-meta-out); --chat-quote-me: var(--chat-tick-read); }
+html:not([data-theme='dark']) .chat.chat-ios { --chat-quote-ink: #393939; --chat-quote-ink-out: #343832; --chat-quote-me: #367cb0; }
 html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
