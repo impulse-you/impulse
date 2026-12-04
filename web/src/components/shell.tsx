@@ -1,3 +1,4 @@
+import { habits } from '@/lib/habits'
 import { useEffect, useState, type ReactNode } from 'react'
 import { setTitleCount } from '@/lib/page'
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
@@ -17,6 +18,9 @@ import { clearCaches, readListCache } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
+
+// The tab bar's height follows the phone (styles.css): set before the first paint so nothing moves.
+if (typeof document !== 'undefined' && habits() === 'ios') document.documentElement.classList.add('on-iphone')
 
 /** The wordmark. Its size is given, so the page does not shift when it loads. */
 export function Logo({ className }: { className?: string }) {
@@ -101,7 +105,7 @@ function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
   const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
+    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
@@ -263,7 +267,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       ) : null}
       {/* Under the last thing on a page there is the same 40px as between two sections (space-y-10 on each page),
           on every screen. Phones add the bottom bar: 60px plus the home-indicator inset. */}
-      <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-3.75rem-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
+      <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-var(--tab-h)-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+var(--tab-h)+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
         {u ? (
           <>
             {/* A voice note still playing after its chat was left (Chat's own screens show it themselves). */}

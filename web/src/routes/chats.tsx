@@ -274,7 +274,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           chat buttons are in its ink rather than WhatsApp's green (the owner, 2026-12-04); only the conversation takes
           WhatsApp's colours. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(var(--tab-h)+1rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
