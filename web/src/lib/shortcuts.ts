@@ -6,7 +6,9 @@ import { useEffect, useRef } from 'react'
 const mac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 /** A shortcut pressed, as "N" or "shift+U", or nothing. Read from the key's place, which Alt does not change. */
-export function shortcutOf(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'code'>, onMac = mac()): string | undefined {
+export function shortcutOf(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'code'> & { getModifierState?: (key: string) => boolean }, onMac = mac()): string | undefined {
+  // AltGr reports Ctrl and Alt both on Windows and Linux, and types letters (€, ę, ń): those are typing, not shortcuts.
+  if (e.getModifierState?.('AltGraph')) return undefined
   const held = onMac ? e.metaKey && e.ctrlKey : e.ctrlKey && e.altKey
   if (!held || !e.code.startsWith('Key')) return undefined
   return (e.shiftKey ? 'shift+' : '') + e.code.slice(3)
