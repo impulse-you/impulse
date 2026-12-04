@@ -204,6 +204,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   const origin = useRef<{ x: number; y: number; t: number } | undefined>(undefined)
   // The see-through switch over the mic on an iPhone (below): laid out from the finger as it lands, put back after.
   // Android's round mic is WhatsApp's 48 (the owner's screenshots, 2026-12-04).
+  // On a computer the mic is a plain icon in the field, as WhatsApp Web's, the same 36 as Send.
   const micSize = !small ? 48 : habits() === 'ios' ? 32 : 36
   const micSwitch = useCallback((sw: HTMLInputElement | null) => {
     if (!sw) return
@@ -530,7 +531,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]') : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? 'scale-125' : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}
@@ -551,7 +552,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <rect x="2.95" y="0" width="6.1" height="11.7" rx="3.05" fill="currentColor" />
               <path d="M0.75 7.8A5.25 5.6 0 0 0 11.25 7.8M6 13.9V17.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
-          ) : small ? <Mic className="size-5" /> : <SymbolMic className="size-[23.5px]" />}
+          ) : small && habits() !== 'web' ? <Mic className="size-5" /> : <SymbolMic className={small ? 'size-6' : 'size-[23.5px]'} />}
         </button>
       )}
       {apple() && !disabled ? (

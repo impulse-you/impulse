@@ -584,7 +584,7 @@ export function Conversation({ thread }: { thread: string }) {
       ref={frame}
       data-look={ios ? 'ios' : 'android'}
       // WhatsApp's message size on an iPhone, 17 (16 on Android, 15 with a mouse).
-      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', ios ? 'chat-ios' : '', habits() === 'android' ? 'chat-android' : '', docked ? 'sm:pr-[24rem]' : '')}
+      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', ios ? 'chat-ios' : '', habits() === 'android' ? 'chat-android' : '', desk ? 'chat-web' : '', docked ? 'sm:pr-[24rem]' : '')}
       // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
       onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
       onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
@@ -627,7 +627,9 @@ export function Conversation({ thread }: { thread: string }) {
           )}
         </header>
       ) : (
-      <header className="z-20 flex items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3">
+      // On a computer WhatsApp Web's: 64 tall, on the conversation's own background with no line under it (the
+      // owner's WhatsApp Web, measured 2026-12-04).
+      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-wall)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
         {find !== undefined && !desk ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">

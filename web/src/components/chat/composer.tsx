@@ -264,14 +264,14 @@ export function Composer(p: {
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
     data-own-size
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[16px]' : habits() === 'android' ? 'py-[12px] pl-[7px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : 'px-3 py-[7px] text-[16px]')}
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'pb-[5.5px] pl-[10px] pr-0.5 pt-[2.5px] text-[16px]' : habits() === 'android' ? 'py-[12px] pl-[7px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-[15px] pl-1 pr-3 text-[15px]' : 'px-3 py-[7px] text-[16px]')}
   />
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
     // On Android the field and the mic float over the chat with no bar of their own, as WhatsApp's (the owner's
     // screenshots, 2026-12-04), 8 from the left and 10 from the right.
-    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : 'bg-[var(--chat-bar)]')}>
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : habits() === 'web' ? 'bg-[var(--chat-wall)] sm:px-3' : 'bg-[var(--chat-bar)]')}>
       {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
           Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. Chrome on
           Android adds Camera and Camcorder unless the types asked for leave out pictures and videos, and the generic
@@ -364,7 +364,8 @@ export function Composer(p: {
         )
         const big = where === 'android'
         const action = (
-          <div className={cn('relative flex', recording ? 'flex-1' : '')}>
+          // On a computer the mic and Send sit centred in the field's last line, 52 tall.
+          <div className={cn('relative flex', recording ? 'flex-1' : '', where === 'web' ? 'h-[52px] items-center' : '')}>
             {text.trim() && !recording ? (
               <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-12 shadow-[0_1px_3px_rgb(0_0_0/0.3)]' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
                 <MaterialSend className={cn('translate-x-px', big ? 'size-6' : 'size-5')} />
@@ -412,7 +413,9 @@ export function Composer(p: {
           )
         // A computer, as WhatsApp Web: one bar with "+" and emoji on the left and the mic or Send inside it on the right.
         return (
-          <div data-bar className={cn(pill, 'items-end gap-0.5 px-1 py-0.5')}>
+          // WhatsApp Web's (the owner's, measured 2026-12-04): a field 52 tall with round ends, floating 12 from the
+          // edges, "+" and the emoji at 26 and 66, the words from 92, the plain mic at the right.
+          <div data-bar className={cn(pill, 'min-h-[52px] items-end gap-1 rounded-[26px] px-2 [&>button]:h-[52px] [&>button]:text-[var(--chat-icon)]')}>
             {recording ? null : (
               <>
                 {plus}
@@ -465,7 +468,7 @@ export function Composer(p: {
             </div>
           </div>
           {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
-          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : habits() === 'android' ? 'h-[max(5px,env(safe-area-inset-bottom))]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : habits() === 'android' ? 'h-[max(5px,env(safe-area-inset-bottom))]' : habits() === 'web' ? 'h-3' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
         </>
       ) : (
         <>

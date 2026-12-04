@@ -534,6 +534,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
 export const Bubble = memo(function Bubble(p: BubbleProps) {
   const { item, first, label, status } = p
   const ios = habits() === 'ios'
+  const web = habits() === 'web'
   const slotOf = p.slot ?? senderSlot
   const [open, setOpen] = useState(false)
   const shapeOf = useMeasuredShape(item.files?.length === 1 ? item.files[0] : undefined)
@@ -567,7 +568,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   }
   const reveal = 'opacity-0 transition-opacity duration-150 delay-150 group-hover:opacity-100 focus-visible:opacity-100'
   const arrow = desk ? (
-    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute right-0.5 top-0 z-[1] flex size-6 items-center justify-center rounded-full', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
+    // WhatsApp Web's small chevron, 16 across and 14 tall in the top corner, so a one-line message stays 34 tall with
+    // the arrow clear of the time under it.
+    <button type="button" onClick={openMenu('actions')} className={cn(reveal, 'absolute right-1 top-0 z-[1] flex h-3.5 w-4 items-center justify-center rounded-full', mine ? 'bg-[var(--chat-out)] text-[var(--chat-meta-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-meta)]')} aria-label="Message actions">
       <ChevronDown className="size-4" aria-hidden />
     </button>
   ) : null
@@ -668,7 +671,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {text ? (
           // On an iPhone the lines of text are 22 tall but the paragraph's own is 13: a time that does not fit beside the
           // last line wraps to a line 13 tall, as WhatsApp's (the owner's screenshots, 2026-12-04), not a full one.
-          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : 'leading-[1.4]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
+          <p className={cn('whitespace-pre-wrap break-words text-[length:var(--chat-text)]', ios ? 'leading-[13px]' : web ? 'leading-[20px]' : 'leading-[1.4]', media.length && ios ? 'pt-1' : media.length || item.preview ? 'pt-1.5' : '')}>
             {!item.reply && !media.length && !docs.length && !item.preview ? corner : null}
             <span className={ios ? 'leading-[22px]' : undefined}>
               <Dated.Provider value={{ sent: new Date(item.at), text: item.text ?? '' }}>
@@ -732,13 +735,13 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
 
   return (
     <Starred.Provider value={!!item.starred}>
-    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center', ios && picture ? 'gap-[9px] pl-2 pr-4' : ios ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
+    <div data-run={first ? 'start' : 'on'} className={cn('chat-msg group flex items-center', ios && picture ? 'gap-[9px] pl-2 pr-4' : ios ? 'gap-2 px-4' : web ? 'gap-2 px-3 sm:px-4 lg:px-[60px]' : 'gap-2 px-3 sm:px-4', mine ? 'flex-row-reverse' : '', // WhatsApp's spacing (the owner's screenshots, 2026-12-04): 4px within one sender's run, 12px where it changes.
       // On an iPhone 13 and 4.5, and with reactions under it 27 to the next message, 36 when the pill has a count.
       ios ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', !counted.length ? '' : !ios ? 'mb-[30px]' : reactions.length > 1 ? 'mb-[36px]' : 'mb-[27px]')}>
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
       {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
-      <div data-bubble className={cn('relative min-w-0', picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
+      <div data-bubble className={cn('relative min-w-0', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>
@@ -751,12 +754,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // The inner spacing, which pictures, cards and quotes reach out to: WhatsApp's on an iPhone, measured on
               // the owner's screenshots (2026-12-04), 13 across, 6.5 at the top and 10 at the foot (the first line's
               // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
-              'relative rounded-[0.66em] px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
-              ios ? '[--bx:13px] [--by:6.5px] [--bb:10px]' : '[--bx:1.5ch] [--by:0.66rem] [--bb:0.66rem]',
+              'relative px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)]',
+              // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
+              ios ? 'rounded-[0.66em] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[7.5px] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[0.66em] [--bx:1.5ch] [--by:0.66rem] [--bb:0.66rem]',
               tail ? (ios ? (mine ? 'rounded-br-none' : 'rounded-bl-none') : mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
-              // On a computer a one-line bubble is a few pixels taller, so the hover arrow in its top corner never
-              // touches the time in its bottom corner.
-              desk ? 'min-h-12' : '',
               mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
               p.highlighted ? 'chat-found' : '',

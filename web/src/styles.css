@@ -305,6 +305,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
    rule above, which would otherwise win. */
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
+/* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
+   incoming messages' colour, its icons in the text's own colour. */
+.chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
 /* The field's icons and its placeholder: WhatsApp's soft grey on Android (the owner's screenshots, 2026-12-04). */
 .chat { --chat-icon: var(--chat-ink); }
 .chat.chat-android { --chat-icon: #5d6266; }
