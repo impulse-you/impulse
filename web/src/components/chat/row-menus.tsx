@@ -37,7 +37,7 @@ export function MoreSheet({ c, onClose, onAct, onInfo, onLeave }: { c: ChatRow; 
     </button>
   )
   return (
-    <div className="fixed inset-0 z-50 flex items-end" role="dialog" aria-modal="true" aria-label={c.name}>
+    <div className="fixed inset-0 z-50 flex select-none items-end [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label={c.name}>
       <div className="absolute inset-0 bg-black/30" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
       <div className="relative w-full rounded-t-[38px] bg-[var(--chat-more-bg)] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[13px]" style={{ animation: 'chat-rise 280ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
         <div className="flex h-[44px] items-center gap-[17.67px]">

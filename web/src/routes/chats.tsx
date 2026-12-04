@@ -167,7 +167,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const top = useRef<HTMLDivElement>(null)
   useTopColour(top, '--chat-list', page)
   return (
-    <div ref={top} data-look={ios ? 'ios' : 'android'} className="chat flex h-full flex-col bg-[var(--chat-list)]">
+    // On a phone nothing in the list selects as text: a press held on a row went on, once its menu opened, to the
+    // iPhone's own selection of the whole page (the owner's recording, 2026-12-05), as WhatsApp's list never does.
+    <div ref={top} data-look={ios ? 'ios' : 'android'} className={cn('chat flex h-full flex-col bg-[var(--chat-list)]', habits() === 'web' ? '' : 'select-none [-webkit-touch-callout:none]')}>
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
         {!ios && picked.length ? (
           <SelectionBar
