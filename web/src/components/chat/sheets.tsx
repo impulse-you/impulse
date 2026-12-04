@@ -4,13 +4,13 @@
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { habits } from '@/lib/habits'
-import { ArrowLeft, X as Close, BellOff, ChevronRight, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
+import { ArrowLeft, X as Close, BellOff, ChevronLeft, ChevronRight, Smartphone, Copy, Download, FileText, Image as ImageIcon, Info, KeyRound, Link2, LogOut, Phone, Plus, Reply, Search, SendHorizontal, Settings, Share2, Star, Users, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
 import { Link } from '@tanstack/react-router'
 import { toast } from '@/components/ui/toast'
-import { callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { CHANNEL_NAME, callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Ticks } from '@/components/chat/bubble'
 import { cn } from '@/lib/utils'
 
@@ -39,6 +39,15 @@ export function Panel({ title, onClose, children, headClass, className }: { titl
         dock ? 'absolute inset-y-0 right-0 z-30 w-full border-l border-[var(--chat-line)] sm:w-[24rem]' : 'fixed inset-0 z-50 sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:shadow-[var(--chat-shadow)]',
       )}
     >
+      {habits() === 'ios' && !dock ? (
+        // An iPhone, as WhatsApp's (the owner's recording, 2026-12-05): the chat's round back button, the title centred.
+        <div className={cn('relative flex items-center px-[15.67px] pb-2 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]', headClass)}>
+          <button type="button" onClick={onClose} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back">
+            <ChevronLeft className="size-6" />
+          </button>
+          <h2 className="pointer-events-none absolute inset-x-0 text-center text-[17px] font-semibold">{title}</h2>
+        </div>
+      ) : (
       <div className={cn('flex items-center gap-3 border-b border-[var(--chat-line)] px-2 pb-2 pt-[max(0.5rem,var(--status-clear))] text-[var(--chat-head-ink)]', headClass)}>
         <button type="button" onClick={onClose} className="chat-hover-ring flex size-10 items-center justify-center rounded-full" aria-label={dock ? 'Close' : 'Back'}>
           {dock ? <Close className="size-5" /> : <ArrowLeft className="size-6" strokeWidth={1.75} />}
@@ -46,6 +55,7 @@ export function Panel({ title, onClose, children, headClass, className }: { titl
         {/* WhatsApp's own title text in the conversation's panels (the owner's recordings): 22 on Android, 16 on a computer. */}
         <h2 className={habits() === 'web' ? 'text-[16px]' : habits() === 'ios' ? 'text-[17px] font-semibold' : 'text-[22px]'}>{title}</h2>
       </div>
+      )}
       <div className="flex-1 overflow-y-auto">{children}</div>
     </div>
   )
@@ -94,6 +104,37 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
     { label: 'Read', status: 'read' as const, at: read ? readAt : undefined },
     { label: 'Delivered', status: 'sent' as const, at: item.at },
   ]
+  // Which app it went through, which WhatsApp has no need to say (the owner, 2026-12-05).
+  const via = item.channel === 'app' ? 'Impulse app' : (CHANNEL_NAME[item.channel] ?? item.channel)
+  if (habits() === 'ios')
+    // An iPhone, as WhatsApp's (the owner's recording, measured at 3x): the day and the message on the wallpaper, then a
+    // rounded card 16 from the sides, its rows 51 tall: the ticks and Read or Delivered, the time at the right (three
+    // small rings where there is none); and the app it went through.
+    return (
+      <Panel title="Message info" onClose={onClose} headClass="bg-[var(--chat-info-page-ios)]" className="bg-[var(--chat-info-page-ios)]">
+        <div className="chat-wallpaper bg-[var(--chat-wall)] px-1 pb-4 pt-3">
+          <div className="mb-3 flex justify-center"><span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(item.at)}</span></div>
+          {bubble}
+        </div>
+        <div className="mx-[16.3px] mt-4 overflow-hidden rounded-[26px] bg-[var(--chat-info-card-ios)]">
+          {[...rows.map((r) => ({ ...r, icon: <span className="inline-flex origin-left scale-[1.4]"><Ticks status={r.status} /></span> })), { label: 'Sent from', status: undefined, at: undefined, icon: <Smartphone className="size-[18px] text-[var(--chat-meta)]" strokeWidth={1.75} /> }].map((r, n) => (
+            <div key={r.label} className="flex h-[51px] items-center pl-5 pr-[18px]">
+              <span className="flex w-[30px] shrink-0 justify-start">{r.icon}</span>
+              <span className={cn('flex h-full flex-1 items-center justify-between', n ? 'border-t-[0.5px] border-[var(--chat-info-line)]' : '')}>
+                <span className="text-[17px] text-[var(--chat-ink)]">{r.label}</span>
+                {r.label === 'Sent from' ? (
+                  <span className="text-[15px] text-[var(--chat-meta)]">{via}</span>
+                ) : r.at ? (
+                  <span className="text-[15px] text-[var(--chat-ink)]"><span className="mr-1.5 text-[var(--chat-meta)]">{dayLabel(r.at).toLowerCase()}</span>{timeLabel(r.at)}</span>
+                ) : (
+                  <span className="flex gap-[3px]" aria-label="Not yet"><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /></span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+    )
   return (
     <Panel title="Message info" onClose={onClose} headClass={web ? '' : 'border-b-0 bg-[var(--chat-wall)]'} className={web ? '' : 'bg-[var(--chat-info-page)]'}>
       <div className={cn('chat-wallpaper bg-[var(--chat-wall)] px-1', web ? 'pb-[35px] pt-6' : 'pb-[11px] pt-1')}>{bubble}</div>
@@ -105,15 +146,23 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
               <div className="mt-0.5 pl-0 text-[13px] text-[var(--chat-meta)]">{when(r.at)}</div>
             </div>
           ))}
+          <div className="h-[72px] pl-[44px]">
+            <div className="flex items-center gap-[9px] text-[16px] text-[var(--chat-ink)]"><Smartphone className="size-4 text-[var(--chat-meta)]" strokeWidth={1.75} />Sent from</div>
+            <div className="mt-0.5 text-[13px] text-[var(--chat-meta)]">{via}</div>
+          </div>
         </div>
       ) : (
         <div className="mx-[11.8px] mt-[13px] rounded-[4px] bg-[var(--chat-info-card)] px-[11.4px] shadow-[0_1px_2px_rgb(0_0_0/0.14)]">
           {rows.map((r, n) => (
             <div key={r.label} className={cn('py-[13px]', n ? 'border-t border-[var(--chat-info-line)]' : '')}>
-              <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><Ticks status={r.status} />{r.label}</div>
+              <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><span className="inline-flex origin-left scale-[1.3]"><Ticks status={r.status} /></span><span className="ml-1">{r.label}</span></div>
               <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{when(r.at)}</div>
             </div>
           ))}
+          <div className="border-t border-[var(--chat-info-line)] py-[13px]">
+            <div className="flex items-center gap-[7px] text-[18px] text-[var(--chat-ink)]"><Smartphone className="size-[18px] text-[var(--chat-info-time)]" strokeWidth={1.75} />Sent from</div>
+            <div className="mt-[3px] text-[16px] text-[var(--chat-info-time)]">{via}</div>
+          </div>
         </div>
       )}
     </Panel>
