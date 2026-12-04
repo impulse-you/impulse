@@ -44,7 +44,10 @@ export function findWhens(text: string, sent: Date): When[] {
     if (timed && !s.isCertain('meridiem') && evening && start.getHours() < 12) start = new Date(start.getTime() + 12 * 3600e3)
     if (dated) day = start
     if (timed && s.isCertain('meridiem')) evening = s.get('meridiem') === 1
-    out.push({ at, text: phrase, start, end: r.end?.date(), allDay: !timed })
+    // A range's end moves with its start, to the same day and the same half of it ("9:30-11:00" after "6 PM").
+    const moved = start.getTime() - s.date().getTime()
+    const end = r.end ? new Date(r.end.date().getTime() + moved) : undefined
+    out.push({ at, text: phrase, start, end, allDay: !timed })
   }
   return out
 }

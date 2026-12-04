@@ -37,3 +37,9 @@ test('a bare number or range of numbers is not a time, as WhatsApp leaves "5 to 
   const found = findWhens("I've put it in your calendar for 5 to 6, so you've still got time before the 8 PM dinner.", sent)
   assert.deepEqual(found.map((w) => w.text), ['8 PM'])
 })
+
+test('a range takes the day and the evening of a time before it, its end too', () => {
+  const [, drinks] = findWhens('Tomorrow at 6 PM dinner, then drinks 9:30-11:00.', sent)
+  assert.deepEqual([drinks.start.getDate(), drinks.start.getHours(), drinks.start.getMinutes()], [4, 21, 30])
+  assert.deepEqual([drinks.end?.getDate(), drinks.end?.getHours()], [4, 23])
+})
