@@ -589,14 +589,15 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
 }
 
 /**
- * WhatsApp's mic on an iPhone, measured on the owner's screenshots (2026-12-04): a solid capsule 6.3 wide and 11.6 tall
- * over a thin arc and stand drawn 1.4 thick, 12 by 17.7 in all.
+ * WhatsApp's mic on an iPhone, fitted to the owner's screenshots at 3x until the two differ only on their anti-aliased
+ * edges (2026-12-04): a solid capsule 6.13 by 11.8 above the centre, a U 11.87 wide drawn 1.26 thick from just above
+ * the centre, and a stand to 8.9 below it. Drawn about the button's centre, so it sits where WhatsApp's does.
  */
 function IosMic() {
   return (
-    <svg viewBox="0 0 12 18" width="12" height="18" aria-hidden>
-      <rect x="2.85" y="0" width="6.3" height="11.6" rx="3.15" fill="currentColor" />
-      <path d="M0.75 7.5A5.25 5.5 0 0 0 11.25 7.5M6 13V17" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <svg viewBox="-6 -9.3 12 18.6" width="12" height="18.6" aria-hidden>
+      <rect x="-3.065" y="-8.63" width="6.13" height="11.8" rx="3.065" fill="currentColor" />
+      <path d="M-5.305 -0.52A5.305 5.6 0 0 0 5.305 -0.52M0 5.08V8.275" fill="none" stroke="currentColor" strokeWidth="1.26" strokeLinecap="round" />
     </svg>
   )
 }

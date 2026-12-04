@@ -271,7 +271,7 @@ export function Composer(p: {
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
     // On Android the field and the mic float over the chat with no bar of their own, as WhatsApp's (the owner's
     // screenshots, 2026-12-04), 8 from the left and 10 from the right.
-    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : habits() === 'web' ? 'bg-[var(--chat-wall)] sm:px-3' : 'bg-[var(--chat-bar)]')}>
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : habits() === 'web' ? 'bg-[var(--chat-wall)] sm:px-3' : habits() === 'ios' ? 'bg-[var(--chat-bar)] pr-[9px]' : 'bg-[var(--chat-bar)]')}>
       {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
           Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. Chrome on
           Android adds Camera and Camcorder unless the types asked for leave out pictures and videos, and the generic
