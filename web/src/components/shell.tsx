@@ -209,7 +209,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           bounces it at the top (the installed app does not), so in the browser it slid down with the content. */}
       <header ref={setHeader} className={cn('fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur', chatty ? 'hidden sm:block' : '')}>
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
-          <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg">
+          <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg transition-opacity hover:opacity-80">
             <Logo />
           </Link>
           <nav className="hidden flex-1 items-center gap-1 text-sm sm:flex" aria-label="Sections">
@@ -226,7 +226,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </Dialog>
           </nav>
           <MenuRoot>
-            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-sm font-medium text-paper" aria-label="Account menu">
+            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-sm font-medium text-paper transition-colors hover:bg-ink/90" aria-label="Account menu">
               <span aria-hidden>{(u?.name ?? '·').slice(0, 1).toUpperCase()}</span>
             </MenuTrigger>
             <MenuContent within={header}>

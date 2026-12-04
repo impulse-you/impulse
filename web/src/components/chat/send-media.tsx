@@ -89,12 +89,12 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
       />
       <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-[14px] bg-black text-white" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
         <div className="flex items-center gap-2 px-2 py-2">
-          <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full active:bg-white/10" aria-label="Cancel">
+          <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/10" aria-label="Cancel">
             <X className="size-[26px]" strokeWidth={1.75} />
           </button>
           <span className="min-w-0 flex-1 truncate text-center text-[15px] text-white/80">{list.length > 1 ? `${index + 1} of ${list.length}` : asDocument ? f.name : ''}</span>
           {list.length > 1 ? (
-            <button type="button" onClick={() => (setList((l) => l.filter((_, k) => k !== index)), setAt((n) => Math.max(0, n - 1)))} className="flex size-10 items-center justify-center rounded-full active:bg-white/10" aria-label="Remove this one">
+            <button type="button" onClick={() => (setList((l) => l.filter((_, k) => k !== index)), setAt((n) => Math.max(0, n - 1)))} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/10" aria-label="Remove this one">
               <Trash2 className="size-[22px]" strokeWidth={1.75} />
             </button>
           ) : (
@@ -120,13 +120,13 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         <div className="mx-auto flex w-fit max-w-full gap-1.5 overflow-x-auto px-3 pb-3 pt-3" aria-label="Chosen items">
           {list.length > 1 || !asDocument
             ? list.map((x, n) => (
-                <button key={urls[n]} type="button" onClick={() => setAt(n)} className={cn('size-11 shrink-0 overflow-hidden rounded-[6px] bg-white/10 transition-opacity', n === index ? 'outline outline-2 -outline-offset-2 outline-white' : 'opacity-60')} aria-label={`Show ${x.name}`} aria-current={n === index}>
+                <button key={urls[n]} type="button" onClick={() => setAt(n)} className={cn('size-11 shrink-0 overflow-hidden rounded-[6px] bg-white/10 transition-opacity', n === index ? 'outline outline-2 -outline-offset-2 outline-white' : 'opacity-60 hover:opacity-90')} aria-label={`Show ${x.name}`} aria-current={n === index}>
                   {!asDocument && isPhoto(x) ? <img src={urls[n]} alt="" className="size-full object-cover" /> : !asDocument && isVideo(x) ? <video src={`${urls[n]}#t=0.1`} muted preload="metadata" className="size-full object-cover" /> : <FileText className="m-auto size-6" aria-hidden />}
                 </button>
               ))
             : null}
           {list.length < 10 ? (
-            <button type="button" onClick={() => more.current?.click()} className="flex size-11 shrink-0 items-center justify-center rounded-[6px] bg-white/10 text-white/85" aria-label="Add more">
+            <button type="button" onClick={() => more.current?.click()} className="flex size-11 shrink-0 items-center justify-center rounded-[6px] bg-white/10 text-white/85 hover:bg-white/15" aria-label="Add more">
               <Plus className="size-6" strokeWidth={1.75} />
             </button>
           ) : null}
@@ -134,7 +134,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         {/* WhatsApp's: a round caption field and the green Send, with how many go when there are several. */}
         <div className="flex items-center gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Add a caption" aria-label="Caption" enterKeyHint="send" className="h-11 min-w-0 flex-1 rounded-full bg-white/[0.14] px-4 text-[17px] text-white outline-none placeholder:text-white/50" onKeyDown={(e) => e.key === 'Enter' && send()} />
-          <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] disabled:opacity-40" aria-label={`Send ${list.length > 1 ? `${list.length} items ` : ''}to ${to}`}>
+          <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] enabled:hover:brightness-[1.08] disabled:opacity-40" aria-label={`Send ${list.length > 1 ? `${list.length} items ` : ''}to ${to}`}>
             <MaterialSend className="size-6 translate-x-px" />
             {list.length > 1 ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--chat-mic)] px-1 text-[11px] font-semibold text-white ring-2 ring-black">{list.length}</span> : null}
           </button>

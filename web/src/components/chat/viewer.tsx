@@ -220,7 +220,7 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
       </div>
     )
   }
-  const bar = 'flex size-11 items-center justify-center rounded-full active:bg-white/15'
+  const bar = 'flex size-11 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/15'
   return (
     <div role="dialog" aria-modal="true" aria-label="Photo viewer" className="fixed inset-0 z-[60] text-white">
       <div ref={back} className="absolute inset-0 bg-black" />

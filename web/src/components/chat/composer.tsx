@@ -370,7 +370,7 @@ export function Composer(p: {
           // On a computer the mic and Send sit centred in the field's last line, 52 tall.
           <div className={cn('relative flex', recording ? 'flex-1' : '', where === 'web' ? 'h-[52px] items-center' : '')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]', big ? 'size-12 shadow-[0_1px_3px_rgb(0_0_0/0.3)]' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] hover:brightness-[1.08]', big ? 'size-12 shadow-[0_1px_3px_rgb(0_0_0/0.3)]' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
                 {where === 'ios' ? <IosSend /> : big ? <AndroidSend /> : <MaterialSend className="size-5 translate-x-px" />}
               </button>
             ) : (

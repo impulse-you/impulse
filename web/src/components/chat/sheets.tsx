@@ -110,7 +110,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
     <Panel title="Media, links and docs" onClose={onClose}>
       <div className="sticky top-0 flex bg-[var(--chat-head)]" role="tablist">
         {(['media', 'docs', 'links'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('flex-1 border-b-[3px] py-3 text-sm font-medium capitalize', tab === t ? 'border-[var(--chat-ink)] text-[var(--chat-ink)]' : 'border-transparent text-[var(--chat-meta)]')}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('flex-1 border-b-[3px] py-3 text-sm font-medium capitalize transition-colors hover:bg-[var(--chat-press)]', tab === t ? 'border-[var(--chat-ink)] text-[var(--chat-ink)]' : 'border-transparent text-[var(--chat-meta)] hover:text-[var(--chat-ink)]')}>
             {t}
           </button>
         ))}
@@ -192,11 +192,11 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
         <div className="text-center text-[14px] text-[var(--chat-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
         <div className="mt-4 flex gap-3">
           {p.onCall ? (
-            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--chat-sheet)] py-2.5 text-[13px] text-[var(--chat-ink)]">
+            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--chat-sheet)] py-2.5 text-[13px] text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
               <Phone className="size-5" aria-hidden /> Voice
             </button>
           ) : null}
-          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--chat-sheet)] py-2.5 text-[13px] text-[var(--chat-ink)]">
+          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-xl bg-[var(--chat-sheet)] py-2.5 text-[13px] text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
             <Search className="size-5" aria-hidden /> Search
           </button>
         </div>

@@ -65,7 +65,7 @@ export function ForwardPicker({ ids, onClose, onSent }: { ids: string[]; onClose
       {rows.length ? (
         <div className="flex items-center gap-3 px-5 pb-1 pt-3">
           <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--chat-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
-          <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] disabled:opacity-40" aria-label="Forward">
+          <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] enabled:hover:brightness-[1.08] disabled:opacity-40" aria-label="Forward">
             <MaterialSend className="size-6 translate-x-px" />
           </button>
         </div>

@@ -230,7 +230,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   if (small && (phase === 'calling' || phase === 'connected'))
     return (
-      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-mic)] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-[var(--chat-mic-ink)]">
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-mic)] transition-[filter] hover:brightness-[1.05] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-[var(--chat-mic-ink)]">
         Tap to return to call · {status}
       </button>
     )
@@ -260,7 +260,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
         {outputs ? (
-          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full', loud ? 'bg-white text-ink' : 'bg-white/10')}>
+          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full transition-colors', loud ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
             {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
           </button>
         ) : (
@@ -268,15 +268,15 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
             <Volume2 className="size-6" />
           </button>
         )}
-        <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('flex size-14 items-center justify-center rounded-full', muted ? 'bg-white text-ink' : 'bg-white/10')}>
+        <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('flex size-14 items-center justify-center rounded-full transition-colors', muted ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
           {muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
         </button>
         {phase === 'ended' || phase === 'failed' ? (
-          <button type="button" onClick={onClose} aria-label="Close" className="flex size-14 items-center justify-center rounded-full bg-white/20">
+          <button type="button" onClick={onClose} aria-label="Close" className="flex size-14 items-center justify-center rounded-full bg-white/20 transition-colors hover:bg-white/25">
             <ChevronDown className="size-6" />
           </button>
         ) : (
-          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[var(--color-danger)]">
+          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[var(--color-danger)] transition-[filter] hover:brightness-110">
             <PhoneOff className="size-6" />
           </button>
         )}
