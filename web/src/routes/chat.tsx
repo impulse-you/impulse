@@ -580,14 +580,13 @@ export function Conversation({ thread }: { thread: string }) {
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
   useEffect(() => {
     if (!desk) return
-    // A sheet or dialog open over the chat takes Esc for itself: closing it must not also drop the selection, the reply
-    // or the search underneath.
-    const over = !!(panel || action || viewer || forwarding || deleting || whenTap || reactionsOf || picked || calling || locating || placeOf)
+    // A sheet or dialog open over the chat takes Esc for itself: closing it must not also drop the selection or the reply
+    // underneath. The docked search is one of them on a computer: its panel closes on Esc by itself.
+    const over = !!(panel || action || viewer || forwarding || deleting || whenTap || reactionsOf || picked || calling || locating || placeOf || find !== undefined)
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !over) {
         if (selecting) (e.preventDefault(), setSelecting(undefined))
         else if (reply) (e.preventDefault(), setReply(undefined))
-        else if (find !== undefined) (e.preventDefault(), setFind(undefined), setFindAt(0))
         return
       }
       if (!over && !selecting && startsTyping(e)) composer.current?.focus()
