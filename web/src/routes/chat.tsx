@@ -641,7 +641,7 @@ export function Conversation({ thread }: { thread: string }) {
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>
+              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
                 {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
               </span>
             </span>
@@ -683,7 +683,7 @@ export function Conversation({ thread }: { thread: string }) {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[16px] font-semibold leading-tight">{title}<span className="sr-only">, open info</span></span>
-                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>
+                <span className={cn('block truncate text-[13px] leading-tight', chat.busy || habits() === 'android' ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
                   {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
                 </span>
               </span>

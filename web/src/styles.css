@@ -200,7 +200,9 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-head: var(--color-paper);
   /* The message bar, its field and the round send button: WhatsApp's, sampled from the owner's iPhone. */
   --chat-bar: #f3f0eb;
-  --chat-head-ink: var(--color-ink);
+  /* The chat's header in WhatsApp's own ink on every platform (#0a0a0a; #fafafa in dark), a shade deeper than
+     Impulse's (the owner's screenshots and WhatsApp Web's page, 2026-12-04). */
+  --chat-head-ink: #0a0a0a;
   --chat-surface: var(--color-surface);
   --chat-panel: var(--color-surface);
   --chat-search: var(--color-mist);
@@ -427,6 +429,11 @@ html[data-theme='dark'] .chat.chat-android {
 html[data-theme='dark'] .chat.chat-ios { --chat-wall: #0a0a0a; }
 .chat.chat-android { --chat-wall: #f5f2eb; --chat-head: #ffffff; }
 html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: #0b1014; }
+/* Android's WhatsApp where it differs from the iPhone's, from the owner's Android screenshots (2026-12-04): its green
+   for links (WhatsApp Web's too), the grey of the time on theirs (its icons' grey), and a darker time and ticks on
+   mine. Its header's second line ("online") is in the title's ink, not grey. */
+html:not([data-theme='dark']) .chat.chat-android { --chat-link: #1b8755; --chat-link-out: #1b8755; --chat-meta: #5d6266; --chat-meta-out: #526054; --chat-tick: #526054; }
+html[data-theme='dark'] .chat { --chat-head-ink: #fafafa; }
 /* WhatsApp Web on a computer: its conversation ground and its header (read from WhatsApp Web, 2026-12-04). */
 .chat.chat-web { --chat-wall: #f5f1eb; --chat-head: #ffffff; --chat-out: #d9fdd3; }
 html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161717; --chat-field: var(--chat-in); }
