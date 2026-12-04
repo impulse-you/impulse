@@ -10,8 +10,8 @@ import { ChevronLeft, ChevronUp, Lock, Mic, Pause, Play, Trash2 } from 'lucide-r
 import { clock } from '@/lib/chat'
 import { level, toBars } from '@/lib/waveform'
 import { hapticTap, slideSwitchFollow, slideSwitchPlace, slideSwitchRest, tick } from '@/lib/haptics'
-import { playSound } from '@/lib/sounds'
 import { cn } from '@/lib/utils'
+import { playSound } from '@/lib/sounds'
 import { claimSound, nextRate, play, seek, toggle, useVoicePlayer, type Note } from '@/lib/voice-player'
 import { realShape } from '@/lib/real-shape'
 
@@ -198,7 +198,7 @@ function micProblem(e: unknown): string {
 }
 
 export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
-  const [phase, setPhase] = useState<'idle' | 'holding' | 'locked' | 'trash'>('idle')
+  const [phase, setPhase] = useState<'idle' | 'pressing' | 'holding' | 'locked' | 'trash'>('idle')
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   const [secs, setSecs] = useState(0)
@@ -246,7 +246,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     }
   }, [])
 
-  useEffect(() => onState(phase !== 'idle'), [phase, onState])
+  // A press not yet a hold changes nothing on screen: a tap goes straight to the locked bar.
+  useEffect(() => onState(phase !== 'idle' && phase !== 'pressing'), [phase, onState])
   // The app going to the background mid-recording: kept, paused, for when the person is back.
   useEffect(() => {
     const away = () => {
@@ -433,22 +434,36 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   // Slide this far left to cancel, this far up to lock.
   const CANCEL_AT = 110
   const LOCK_AT = 70
+  // A press records from the first touch, but shows nothing until it is held 350 ms or moved: a tap goes straight to
+  // the locked bar and a hold to the held one, as WhatsApp keeps them apart on both phones (the owner, 2026-12-05: a tap
+  // showed the held bar first).
+  const pressTimer = useRef<number | undefined>(undefined)
+  const becomeHeld = () => {
+    window.clearTimeout(pressTimer.current)
+    if (phaseRef.current !== 'pressing' || !origin.current) return
+    phaseRef.current = 'holding'
+    setPhase('holding')
+  }
   function micDown(e: React.PointerEvent<HTMLElement>) {
     e.currentTarget.setPointerCapture(e.pointerId)
     origin.current = { x: e.clientX, y: e.clientY, t: Date.now() }
-    phaseRef.current = 'holding'
-    setPhase('holding')
+    phaseRef.current = 'pressing'
+    setPhase('pressing')
+    window.clearTimeout(pressTimer.current)
+    pressTimer.current = window.setTimeout(becomeHeld, 350)
     void start()
   }
   function micMove(e: React.PointerEvent) {
     const o = origin.current
     if (!o) return
+    if (phaseRef.current === 'pressing' && Math.hypot(e.clientX - o.x, e.clientY - o.y) > 8) becomeHeld()
     setDx(e.clientX - o.x)
     setDy(e.clientY - o.y)
     if (e.clientX - o.x < -CANCEL_AT) (origin.current = undefined, binIt())
     else if (e.clientY - o.y < -LOCK_AT) (origin.current = undefined, tick(20), setLockFlash(true), window.setTimeout(() => setLockFlash(false), 600), setPhase('locked'))
   }
   function micUp() {
+    window.clearTimeout(pressTimer.current)
     const o = origin.current
     origin.current = undefined
     if (!o) return
@@ -459,13 +474,14 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     else stop(false)
   }
   function micCancel() {
+    window.clearTimeout(pressTimer.current)
     origin.current = undefined
-    if (phaseRef.current !== 'holding') return
+    if (phaseRef.current !== 'holding' && phaseRef.current !== 'pressing') return
     if (rec.current) (setPhase('locked'), pause())
     else stop(true)
   }
   return (
-    <div className={cn('relative flex items-center gap-2', phase !== 'idle' ? 'w-full' : '')} onClickCapture={(e) => Date.now() - lockedAt.current < 450 && (e.stopPropagation(), e.preventDefault())}>
+    <div className={cn('relative flex items-center gap-2', phase !== 'idle' && phase !== 'pressing' ? 'w-full' : '')} onClickCapture={(e) => Date.now() - lockedAt.current < 450 && (e.stopPropagation(), e.preventDefault())}>
       <Dialog open={!!ask} onOpenChange={(o) => !o && setAsk(undefined)}>
         {ask === 'denied' ? (
           <DialogContent
@@ -746,7 +762,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           aria-hidden
           className="absolute right-0 m-0 touch-none select-none rounded-full opacity-[0.02]"
           // The mic's own size: 32 on an iPhone (WhatsApp's), 36 on a Mac, 44 on Android.
-          style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)`, pointerEvents: phase === 'idle' || phase === 'holding' ? 'auto' : 'none' }}
+          style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)`, pointerEvents: phase === 'idle' || phase === 'pressing' || phase === 'holding' ? 'auto' : 'none' }}
           onPointerDown={micDown}
           onPointerMove={micMove}
           onPointerUp={micUp}
@@ -755,7 +771,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           onClick={(e) => e.stopPropagation()}
         />
       ) : null}
-      {apple() && !disabled && small && habits() === 'ios' && (phase === 'idle' || phase === 'holding') ? (
+      {apple() && !disabled && small && habits() === 'ios' && (phase === 'idle' || phase === 'pressing' || phase === 'holding') ? (
         // The switch above shows faintly even nearly see-through (a lighter band across the green, the owner's
         // screenshots). The mic is drawn again over it, letting every touch through to the switch beneath.
         <span aria-hidden className={cn('pointer-events-none absolute right-0 flex items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-transform', phase === 'holding' ? 'scale-125' : '')} style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)` }}>
