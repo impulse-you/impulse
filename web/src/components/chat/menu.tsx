@@ -14,6 +14,12 @@ export const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 /** On an iPhone WhatsApp's bar holds seven, the seventh partly under the "+" (the owner's screenshots). */
 const QUICK_IOS = [...QUICK, '👏']
 /**
+ * The width of each quick emoji on an iPhone: all seven end before the "+" (9.8 from the bar's end, 35.8 across, 3 clear
+ * of it). WhatsApp's row scrolls, so its last one may sit under the "+"; this one does not scroll, and the owner saw
+ * the clap covered (2026-12-05).
+ */
+const IOS_CELL = (335 - 3.8 - (9.8 + 35.8 + 3)) / 7
+/**
  * WhatsApp's press menu on an iPhone, measured from the owner's screenshots at 3x (2026-12-03), in points: the
  * reactions in a glass pill 335 x 54.67, 7.6 above the message; the message enlarged 3.6%; the menu 247.33 wide,
  * 11.3 below it, rows 40.33 apart (icon centred 34 in, label at 58.33, 17 pt), a hairline before "More...".
@@ -141,8 +147,8 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                     ref={hapticTap}
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
-                    className={cn('flex h-[42.8px] w-[42.8px] shrink-0 items-center justify-center rounded-full text-[30px] leading-none transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
-                    style={{ animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
+                    className={cn('flex h-[42.8px] shrink-0 items-center justify-center rounded-full text-[30px] leading-none transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
+                    style={{ width: IOS_CELL, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
                     {e}
