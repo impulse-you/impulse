@@ -14,16 +14,16 @@ export const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 /** On both phones WhatsApp's bar holds seven, the seventh partly under the "+" (the owner's screenshots). */
 const QUICK_PHONE = [...QUICK, '👏']
 /**
- * The width of each quick emoji on an iPhone: the first centred 25 in, as WhatsApp's, and all seven end before the "+"
- * (9.8 from the bar's end, 35.8 across). WhatsApp's row scrolls, so its last one sits under the "+"; Impulse's never
- * does, on any platform (the owner, 2026-12-05).
+ * The width of each quick emoji on an iPhone: the first centred 25 in, as WhatsApp's, and all seven end 4 before the
+ * "+" (9.8 from the bar's end, 35.8 across). WhatsApp's row scrolls, so its last one sits under the "+"; Impulse's never
+ * does, on any platform, nor the circle behind the one chosen (the owner, 2026-12-05).
  */
-const IOS_CELL = (335 - 4.5 - (9.8 + 35.8)) / 7
+const IOS_CELL = (335 - 4.5 - (9.8 + 35.8 + 4)) / 7
 /**
  * WhatsApp's reactions on Android, measured from the owner's screenshots at 2.625 px/dp (2026-12-05): a pill 365 x 61,
  * the emoji 34 wide, the first centred 30.5 in, and a "+" 32.4 across, 13.9 from the end. Here all seven end before it.
  */
-const AND = { bar: 365.3, barH: 61.3, pad: 8.2, plus: 32.4, plusEnd: 13.9 }
+const AND = { bar: 365.3, barH: 61.3, pad: 8.2, plus: 32.4, plusEnd: 13.9, clear: 4 }
 /**
  * WhatsApp's press menu on an iPhone, measured from the owner's screenshots at 3x (2026-12-03), in points: the
  * reactions in a glass pill 335 x 54.67, 7.6 above the message; the message enlarged 3.6%; the menu 247.33 wide,
@@ -56,6 +56,16 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   const [place, setPlace] = useState<{ top: number; left: number; width: number; height: number; scale: number; clipped?: boolean }>()
   const current = item.reactions?.find((r) => r.from === 'me')?.emoji
   const file = item.files?.[0] ?? item.audio
+  // The reactions sit just above the message. All of them (after "+") are taller, and above a message near the top of
+  // the screen they ran off it (the owner's recording, 2026-12-05): they then come down to stay on screen, in front.
+  const bar = useRef<HTMLDivElement>(null)
+  const [barTop, setBarTop] = useState<number>()
+  useLayoutEffect(() => {
+    if (!more || !place || !bar.current) return setBarTop(undefined)
+    setBarTop(place.top - (ios ? IOS.barGap : 8) - bar.current.offsetHeight)
+  }, [more, place, ios])
+  const barAt = (gap: number) =>
+    !place ? {} : barTop === undefined ? { bottom: `calc(100% - ${place.top - gap}px)` } : { top: `max(calc(env(safe-area-inset-top, 0px) + 8px), ${barTop}px)` }
 
   // The lifted copy of the message: where it was, moved only as far as the reactions and the menu need.
   useLayoutEffect(() => {
@@ -130,7 +140,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]'
   // On a narrower phone the pill narrows and its emoji close up, still all clear of the "+".
   const andBar = Math.min(AND.bar, window.innerWidth - 16)
-  const andCell = (andBar - AND.pad - (AND.plusEnd + AND.plus)) / 7
+  const andCell = (andBar - AND.pad - (AND.plusEnd + AND.plus + AND.clear)) / 7
   const side = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
   if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onSelect={onSelect} onClose={onClose} />
   if (ios) {
@@ -144,8 +154,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
         {place ? (
           <>
             <div
-              className={cn('absolute max-w-[calc(100vw-16px)] overflow-hidden rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap rounded-[28px] p-1.5' : 'h-[54.67px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-              style={{ width: IOS.bar, bottom: `calc(100% - ${place.top - IOS.barGap}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
+              ref={bar}
+              className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-[28px] p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+              style={{ width: IOS.bar, ...barAt(IOS.barGap), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className={cn('flex items-center', more ? 'flex-wrap' : 'h-full pl-[4.5px]')}>
@@ -155,11 +166,12 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                     ref={hapticTap}
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
-                    className={cn('flex h-[42.8px] shrink-0 items-center justify-center rounded-full text-[32px] leading-none transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
+                    className="flex h-[42.8px] shrink-0 items-center justify-center text-[32px] leading-none transition-transform active:scale-125"
                     style={{ width: IOS_CELL, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
-                    {e}
+                    {/* The one chosen sits on a circle that stays inside its own cell, clear of the "+". */}
+                    <span className={cn('flex size-[38px] items-center justify-center rounded-full', current === e ? 'bg-[var(--chat-press-strong)]' : '')}>{e}</span>
                   </button>
                 ))}
               </div>
@@ -236,8 +248,9 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
       {place ? (
         <>
           <div
-            className={cn('absolute flex max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[30.65px] bg-[var(--chat-rx-bar)] shadow-[0_2px_8px_rgb(0_0_0/0.16),0_0_1px_rgb(0_0_0/0.12)]', more ? 'p-1.5' : 'pl-[8.2px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-            style={{ width: andBar, minHeight: AND.barH, bottom: `calc(100% - ${place.top - 8}px)`, animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
+            ref={bar}
+            className={cn('absolute z-10 flex max-h-[60vh] max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[30.65px] bg-[var(--chat-rx-bar)] shadow-[0_2px_8px_rgb(0_0_0/0.16),0_0_1px_rgb(0_0_0/0.12)]', more ? 'overflow-y-auto p-1.5' : 'pl-[8.2px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            style={{ width: andBar, minHeight: AND.barH, ...barAt(8), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             {(more ? [...QUICK_PHONE, ...MORE.filter((m) => !QUICK_PHONE.includes(m))] : QUICK_PHONE).map((e, n) => (
@@ -246,11 +259,11 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 ref={hapticTap}
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
-                className={cn('flex h-[48px] shrink-0 items-center justify-center rounded-full text-[31px] leading-none transition-transform active:scale-125', current === e ? 'bg-[var(--chat-press-strong)]' : '')}
+                className="flex h-[48px] shrink-0 items-center justify-center text-[31px] leading-none transition-transform active:scale-125"
                 style={{ width: andCell, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
-                {e}
+                <span className={cn('flex size-10 items-center justify-center rounded-full', current === e ? 'bg-[var(--chat-press-strong)]' : '')}>{e}</span>
               </button>
             ))}
             {more ? null : (
