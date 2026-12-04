@@ -150,10 +150,20 @@ try {
   /* Back closes the app from here, as before */
 }
 
-// Scroll places are kept per page, not per history step. A panel that Back can close (lib/back.ts) adds a step for
-// the same page; per step, closing it restored the place from before it opened, so the conversation jumped up by the
-// panel's height and hid the last message (the owner's recording, 2026-12-04).
-export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: (location) => location.pathname, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
+// Scroll places are kept per history step, as the router does by default, except that a step a closable panel adds
+// for the same page (lib/back.ts, marked `overlay`) shares the place of the step it was opened from. Kept apart,
+// closing the panel restored the place from before it opened, so the conversation jumped up by the panel's height
+// and hid the last message (the owner's recording, 2026-12-04); kept per page instead, a page opened from a link
+// landed where it was last scrolled rather than at the top.
+const stepOf = new Map<string, string>()
+const scrollKey = (location: { pathname: string; href: string; state: unknown }) => {
+  const state = (location.state ?? {}) as { __TSR_key?: string; overlay?: boolean }
+  if (state.overlay) return stepOf.get(location.pathname) ?? location.pathname
+  const own = state.__TSR_key || location.href
+  stepOf.set(location.pathname, own)
+  return own
+}
+export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: scrollKey, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
 watchAndroidBack(router as never, habits() === 'android')
 
