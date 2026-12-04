@@ -3,7 +3,7 @@
 // and mine in ink, runs from one sender merged, reactions as pills inside. WhatsApp's habits stay: ticks by the
 // time (blue when read), a name colour per person in a group, the picture beside a run on each platform's side.
 // Only how it looks lives here; what happens on a tap is passed in.
-import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, memo, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { ChevronDown, Clock, Download, Forward, Link, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User, Video } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
@@ -434,6 +434,7 @@ const hookPath = (top: number, start: Array<[number, number]>) => {
 }
 
 export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean; corner?: number }) {
+  const clip = 'hook' + useId().replace(/[^a-zA-Z0-9]/g, '')
   if (habits() === 'android') return <AndroidTail mine={mine} />
   if (habits() === 'web') return <WebTail mine={mine} />
   // On an iPhone, at the foot: a hook laid over the bubble's corner, which stays round. Its straight side starts where
@@ -444,10 +445,19 @@ export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean
     const top = Math.min(19, corner)
     const edge = hookPath(top, [[0, top]])
     const fill = hookPath(top, [[-8, top], [0, top]]) + `L${(6 + 8).toFixed(2)} ${(top - 5).toFixed(2)}Z`
+    // The hairline stops where the bubble's own (its 0.5 ring) takes over: nowhere inside the ring's outer edge round the
+    // corner, a circle of the corner's radius and a half. Drawn there as well, the two showed darker where they met on the
+    // side, and the line ran on into the bubble past the notch under the hook instead of ending in its point (the owner,
+    // 2026-12-05).
+    const r = corner + 0.5, cx = 6 + corner, cy = top - corner
+    const outside = `M-20 -20H${cx + 40}V${top + 20}H-20Z M${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}Z`
     return (
       <svg viewBox={`0 0 14 ${top}`} width="14" height={top} aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
+        <clipPath id={clip}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
         {/* WhatsApp's hairline round the hook's outside, as round the bubble: drawn first, so the fill covers its inner half. */}
-        <path d={edge} fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" />
+        <path d={edge} fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" clipPath={`url(#${clip})`} />
         <path d={fill} />
       </svg>
     )
