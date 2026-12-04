@@ -89,7 +89,7 @@ function datedText(text: string, sent: Date): DatedText {
 function Meta({ at, status, over, corner, ghost }: { at: string; status?: Status; over?: boolean; corner?: boolean; ghost?: boolean }) {
   const starred = useContext(Starred)
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-[var(--mb,6px)] right-[var(--mx,var(--bx))]' : '')}>
+    <span data-meta className={cn('inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--chat-time)] leading-none tabular-nums', over ? 'absolute bottom-1.5 right-2 rounded-full bg-black/40 px-1.5 py-1 text-white' : status ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta-in)]', corner ? 'absolute bottom-[var(--mb,6px)] right-[var(--mx,var(--bx))]' : '')}>
       {starred ? <Star className="size-2.5 fill-current" aria-label="Starred" /> : null}
       {timeLabel(at)}
       {status ? (ghost ? (status === 'sending' ? <span className="size-3.5" /> : <TickMark read={status === 'read'} className="-ml-[0.67px]" />) : <Ticks status={status} />) : null}
@@ -622,6 +622,8 @@ export interface BubbleProps {
   onCancel?: () => void
   /** Offered where the device has a share sheet. */
   onShare?: (item: ChatItem) => void
+  /** On a computer, a click on one's own message's time, ticks or star opens its info, as on WhatsApp Web (the owner). */
+  onInfo?: (item: ChatItem) => void
   highlighted?: boolean
 }
 
@@ -871,7 +873,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       {picture}
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
       {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
-      <div data-bubble className={cn('relative min-w-0', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
+      <div data-bubble onClick={p.onInfo && mine ? (e) => (e.target as HTMLElement).closest('[data-meta]') && (e.stopPropagation(), p.onInfo!(item)) : undefined} className={cn('relative min-w-0', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>

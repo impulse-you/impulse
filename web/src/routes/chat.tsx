@@ -823,6 +823,7 @@ export function Conversation({ thread }: { thread: string }) {
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
                     onOpenLocation={setPlaceOf}
                     onShare={canShare && !selecting ? shareItem : undefined}
+                    onInfo={desk && !selecting ? (i) => setPanel({ kind: 'info', item: i }) : undefined}
                   />
                   </div>
                 </div>
