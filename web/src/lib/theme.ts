@@ -2,6 +2,8 @@
 // device as WhatsApp keeps its theme per phone. index.html applies it before the first paint; this keeps it
 // applied when the choice or the phone's setting changes. Every dark style keys off <html data-theme>.
 import { useSyncExternalStore } from 'react'
+import { habits } from '@/lib/habits'
+import { runningAsApp } from '@/lib/install'
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
 const KEY = 'impulse:theme'
@@ -67,6 +69,7 @@ export function paintBar(colour?: string | { light: string; dark: string }): voi
 }
 
 export function setThemeChoice(choice: ThemeChoice): void {
+  const was = resolvedTheme()
   try {
     if (choice === 'system') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, choice)
@@ -74,6 +77,11 @@ export function setThemeChoice(choice: ThemeChoice): void {
     /* applies for this visit */
   }
   apply()
+  // An iPhone's Home Screen app takes the colour behind its status bar only as the page loads: a change made here
+  // would leave the strip in the old theme (the owner, 2026-12-04). So a choice that turns light into dark, or back,
+  // loads the page again, where it is, and index.html starts the strip in the new colour. A switch of the phone's own
+  // appearance needs none of this: the light and dark tags in index.html follow it.
+  if (resolvedTheme() !== was && runningAsApp() && habits() === 'ios') window.setTimeout(() => window.location.reload(), 150)
 }
 
 /** Keeps the theme applied: follows the phone while the choice is System, and other tabs' changes. */
