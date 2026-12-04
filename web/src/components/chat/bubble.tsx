@@ -405,19 +405,28 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
  * A message's tail, as WhatsApp draws it (the owner's screenshots, 2026-12-04), in the bubble's own colour on the
  * corner it squares off: on an iPhone at the foot of the last message of a run, elsewhere at the top of the first.
  */
-export function Tail({ mine, foot }: { mine: boolean; foot: boolean }) {
+// An iPhone's tail, traced from the owner's screenshots of WhatsApp (2026-12-04), in points: u out past the bubble's side,
+// v up from its foot. The outer edge flares from the side 12.6 up to the tip 5.85 out; the underside curves from the
+// tip back up into the bubble's round corner, 7 in and 4 up, leaving WhatsApp's curl under it.
+const HOOK_EDGE: Array<[number, number]> = [[0, 12.6], [0.05, 12], [0.16, 11.3], [0.3, 10.7], [0.45, 10], [0.65, 9.3], [0.83, 8.7], [1.04, 8], [1.34, 7.3], [1.67, 6.7], [2, 6], [2.34, 5.3], [2.67, 4.7], [3.05, 4], [3.47, 3.3], [4, 2.7], [4.49, 2], [5.08, 1.3], [5.6, 0.7], [5.85, 0.35], [5.8, 0.1], [5.5, 0], [5, 0], [4, 0], [3, 0.24], [2, 0.33], [1, 0.53], [0, 0.67], [-1, 1], [-2, 1.31], [-3, 1.67], [-4, 2], [-5, 2.63], [-6, 3.26], [-7, 3.97]]
+const hookPath = (pts: Array<[number, number]>, top: number) => pts.map(([u, v], n) => `${n ? 'L' : 'M'}${(6 - u).toFixed(2)} ${(top - v).toFixed(2)}`).join('')
+
+export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean; corner?: number }) {
   if (habits() === 'android') return <AndroidTail mine={mine} />
   if (habits() === 'web') return <WebTail mine={mine} />
-  // An iPhone's at the foot, traced from the owner's screenshots of WhatsApp (2026-12-04): a hook laid over the
-  // bubble's corner, which stays round. Its outer edge runs down the side and flares 5.85 out to the tip; its underside
-  // curves from the tip back up into the corner, 7 in and 4 up, leaving WhatsApp's curl under it. One unit a point; it
-  // starts 8 inside the side and 19 up, where the corner begins, under the time and ticks there (the bubble isolates).
+  // On an iPhone, at the foot: a hook laid over the bubble's corner, which stays round. Its straight side starts where
+  // the bubble's own side is straight, `corner` up (19 on a message; 15.5 on the typing bubble, only 31 tall, whose
+  // side curves in above that, so a hook started at 19 stood out there in a step). It reaches 8 into the corner, under
+  // the time and ticks there (the bubble isolates).
   if (foot) {
+    const top = Math.min(19, corner)
+    const edge = hookPath([[0, top], ...HOOK_EDGE], top)
+    const fill = hookPath([[-8, top], [0, top], ...HOOK_EDGE, [-8, 5]], top) + 'Z'
     return (
-      <svg viewBox="0 0 14 19" width="14" height="19" aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
+      <svg viewBox={`0 0 14 ${top}`} width="14" height={top} aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
         {/* WhatsApp's hairline round the hook's outside, as round the bubble: drawn first, so the fill covers its inner half. */}
-        <path d="M6 0L6 6.4L5.95 7.0L5.84 7.7L5.7 8.3L5.55 9.0L5.35 9.7L5.17 10.3L4.96 11.0L4.66 11.7L4.33 12.3L4.0 13.0L3.66 13.7L3.33 14.3L2.95 15.0L2.53 15.7L2.0 16.3L1.51 17.0L0.92 17.7L0.4 18.3L0.15 18.65L0.2 18.9L0.5 19.0L1.0 19.0L2.0 19.0L3.0 18.76L4.0 18.67L5.0 18.47L6.0 18.33L7.0 18.0L8.0 17.69L9.0 17.33L10.0 17.0L11.0 16.37L12.0 15.74L13.0 15.03" fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" />
-        <path d="M14 0L6 0L6 6.4L5.95 7.0L5.84 7.7L5.7 8.3L5.55 9.0L5.35 9.7L5.17 10.3L4.96 11.0L4.66 11.7L4.33 12.3L4.0 13.0L3.66 13.7L3.33 14.3L2.95 15.0L2.53 15.7L2.0 16.3L1.51 17.0L0.92 17.7L0.4 18.3L0.15 18.65L0.2 18.9L0.5 19.0L1.0 19.0L2.0 19.0L3.0 18.76L4.0 18.67L5.0 18.47L6.0 18.33L7.0 18.0L8.0 17.69L9.0 17.33L10.0 17.0L11.0 16.37L12.0 15.74L13.0 15.03L14 14Z" />
+        <path d={edge} fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" />
+        <path d={fill} />
       </svg>
     )
   }
