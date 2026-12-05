@@ -89,7 +89,7 @@ test('the bank’s code is asked for in chat, within the page’s time, and the 
   assert.deepEqual([t.status, t.waitingFor], ['waiting_on_user', "the bank's code for ₹55 at QuickMart"])
   const [late] = await q<{ run_at: Date; payload: { taskId: string; approvalId: string } }>(`SELECT run_at, payload FROM jobs WHERE kind = 'bank_code_late'`)
   assert.ok(late, 'a check is queued for when the page’s time is up')
-  assert.ok(Math.abs(late!.run_at.getTime() - (Date.now() + 3 * 60_000)) < 10_000)
+  assert.ok(Math.abs(late!.run_at.getTime() - (Date.now() + 4 * 60_000)) < 10_000, 'the page’s time, and a minute for their message to reach Impulse')
   assert.deepEqual([late!.payload.taskId, late!.payload.approvalId], [task.id, yes])
   // Before anything was paid there is no bank code to ask for.
   const fresh = await toolsFor(user, await tasks.create(user.id, 'Another', null, 'whatsapp', 'x'))
@@ -105,7 +105,9 @@ test('the code they send is typed once, and the model never sees it', opts, asyn
   assert.equal(taken.resume, 'They said: the code is [the code they sent, which enter_bank_code types for you]')
   assert.deepEqual(await takeBankCode(task, 'Another 777111'), { resume: 'Another 777111' }, 'a code is taken once for each ask')
   const run = await toolsFor(user, task, '482913')
-  assert.match(String(await run.tools.enter_bank_code!.run({ target: '#otp' })), /Typed/)
+  // The code box here is in no form: the bank's button is named to send it, and nothing is used up until it is.
+  await assert.rejects(run.tools.enter_bank_code!.run({ target: '#otp' }), /in no form/)
+  assert.match(String(await run.tools.enter_bank_code!.run({ target: '#otp', submit: '#go' })), /Typed/)
   assert.equal(await page.inputValue('#otp'), '482913')
   await assert.rejects(run.tools.enter_bank_code!.run({ target: '#otp' }), /already used/, 'the same code is never typed twice')
 
@@ -118,6 +120,19 @@ test('the code they send is typed once, and the model never sees it', opts, asyn
   assert.match(m.shown(0), /\[the code they sent, which enter_bank_code types for you\]/)
   m.done()
   uninstall()
+})
+
+test('a bank page whose button says it confirms the payment still takes the code', opts, async () => {
+  const { user, task, tools } = await paid()
+  await page.setContent(`<html><head><title>BANK</title></head><body><form onsubmit="event.preventDefault(); document.title='PAID '+this.otp.value"><p>Enter the OTP. Valid for 3 minutes.</p><input id="otp" name="otp"><button>Confirm payment</button></form></body></html>`)
+  await tools.ask_bank_code!.run({ minutes: 3 })
+  const taken = await takeBankCode(task, 'The code for the ₹1250 payment is 482913')
+  assert.equal(taken.code, '482913', 'an amount is not the code')
+  assert.equal(taken.resume, 'The code for the ₹1250 payment is [the code they sent, which enter_bank_code types for you]')
+  const run = await toolsFor(user, task, taken.code)
+  await run.tools.enter_bank_code!.run({ target: '#otp' })
+  await page.waitForFunction(() => document.title !== 'BANK')
+  assert.equal(await page.title(), 'PAID 482913', 'typed and sent with the page\'s own form')
 })
 
 test('a code that does not come in time stops the task and tells them; one that came in time stops nothing', opts, async () => {
@@ -200,6 +215,9 @@ test('a bank’s payment code is never read from the inbox; a sign-in code still
   assert.doesNotMatch(hideBankCodes(bank), /482911/)
   assert.match(hideBankCodes(bank), /INR 1,250\.00/, 'the amount stays readable')
   assert.equal(hideBankCodes('Your sign-in code is 482913. It expires in 10 minutes.'), 'Your sign-in code is 482913. It expires in 10 minutes.')
+  // An ordinary order mail keeps its numbers: only a code for paying is hidden.
+  const order = 'Your order #48291 of ₹1,250 is confirmed. Paid with card ending 4242. Delivery code 4821, valid till 6 pm.'
+  assert.equal(hideBankCodes(order), order)
 })
 
 test('a finish the page shows done settles the payment, so the shop can be paid again later', opts, async () => {

@@ -296,6 +296,10 @@ test('spend without asking: only prepaid balances, only within the person\'s lim
   assert.equal(withinNoAskLimit('A$28.40', usd), false, 'A$ is not US$')
   assert.equal(withinNoAskLimit('€28', { country: 'DE', autopayLimit: 50, autopayCurrency: 'EUR' }), true)
   assert.equal(withinNoAskLimit('$28', { country: 'DE', autopayLimit: 50, autopayCurrency: 'EUR' }), false)
+  // A limit set before currencies were kept is held to the cap of the currency it is read in.
+  assert.equal(withinNoAskLimit('$5,000', { country: 'US', autopayLimit: 100_000, autopayCurrency: null }), false)
+  assert.equal(withinNoAskLimit('$900', { country: 'US', autopayLimit: 100_000, autopayCurrency: null }), true)
+  assert.equal(withinNoAskLimit('₹90,000', { country: 'IN', autopayLimit: 100_000, autopayCurrency: null }), true)
 })
 
 test('a burst of messages wakes the agent once, and the context marks what is new', async () => {

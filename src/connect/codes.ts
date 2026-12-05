@@ -7,8 +7,12 @@ const PAYMENT = /\b(transaction|payment|purchase|spent|debited|charged|card endi
 // A code beside the words that name it: "482911 is your OTP", "code: 482911".
 const CODE = /\b(\d{4,8})\b(?=[^\d]{0,80}(code|otp|verif|expire|valid))|(?:code|otp|pin)[^\d]{0,30}(\d{4,8})\b/gi
 
-/** Whether a mail is about paying for something. */
-export const aboutPayment = (text: string) => PAYMENT.test(text)
+// What a code for paying is called. An order mail has numbers beside "code" or "valid" too (a delivery code, a
+// card's last four), and those stay readable.
+const OTP = /\b(otp|one[- ]time (password|passcode|code|pin)|passcode|verification code|security code|secure code|authentication code)\b/i
+
+/** Whether a mail carries a bank's code for a payment: it is about paying, and it gives a one-time code. */
+export const aboutPayment = (text: string) => PAYMENT.test(text) && OTP.test(text)
 
 /** The first code in a text, if it has one. */
 export function codeIn(text: string): string | undefined {

@@ -36,7 +36,7 @@ import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
 import { aheadCovers } from './ahead.ts'
-import { currencyOfCountry, formatMoney, limitCurrency, moneyIn, priceOf } from '../money.ts'
+import { currencyInfo, currencyOfCountry, formatMoney, limitCurrency, moneyIn, priceOf } from '../money.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
 import { generalLessons, siteLessons } from '../improve/lessons.ts'
@@ -145,7 +145,8 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
   if (!user.autopayLimit) return false
   const currency = limitCurrency(user)
   const p = priceOf(total, currency)
-  return !!p && p.currency === currency && p.amount > 0 && p.amount <= user.autopayLimit
+  // A limit set before currencies were kept may be above the cap of the currency it is read in: the cap holds.
+  return !!p && p.currency === currency && p.amount > 0 && p.amount <= Math.min(user.autopayLimit, currencyInfo(currency).max)
 }
 
 /**
@@ -164,10 +165,10 @@ function chosenLabels(): string[] {
   return out
 }
 
-// A balance the person tops up themselves, and the ways to pay that are not one. "Gift card" is a balance, so a
-// card is named by its network, its last digits or the words "credit card" and "debit", never by "card" alone.
+// A balance the person tops up themselves, and the ways to pay that are not one: any card but a gift card, by
+// name or by its last digits, and the other ways a page offers.
 const BALANCE = /\b(wallet|balance|gift ?card|store credit)\b/i
-const NOT_BALANCE = /\b(visa|master ?card|amex|american express|rupay|discover|maestro|diners|debit|credit card|card ending|ending (in|with)|upi|net ?banking|paypal|klarna|afterpay|cash)\b|[*•x]{2,}\s?\d{4}/i
+const NOT_BALANCE = /(?<!\bgift\s?)\bcards?\b|\b(visa|master ?card|amex|american express|rupay|discover|maestro|diners|debit|ending (in|with)|upi|net ?banking|paypal|klarna|afterpay|apple pay|google pay|cash)\b|[*•x]{2,}\s?\d{4}/i
 
 /**
  * Whether the page has a store wallet or a gift card balance chosen as the way to pay, and nothing else that pays.
@@ -182,31 +183,49 @@ export async function paysFromBalance(page: Page): Promise<boolean> {
 /** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
 export const APPROVAL_HOLDS_MS = 30 * 60_000
 
-// Words that name the amount to be paid, in English and Hindi, and words beside them that name some other sum.
-const TOTAL_WORD = /\b(total|amount (payable|due|to pay)|to pay|you pay|payable)\b|कुल/gi
+// Words that name what is to be paid now, words that name a total that may be only part of it ("Item total"),
+// in English and Hindi, and words beside them that name some other sum.
+const PAYABLE = /\b(grand total|order total|total payable|total due|net payable|amount (payable|due|to pay)|to pay|you pay|payable|pay now)\b/gi
+const TOTAL_WORD = /\btotal\b|कुल/gi
 const NOT_TOTAL = /\b(sub-?\s?total|savings?|you save|saved|discount|mrp)\b/i
 
+/** Whether a line of the page holds an amount and nothing else (the page outline may name its role first). */
+function alone(line: string, currency: string): boolean {
+  const bare = line.replace(/^\s*-\s*[\w-]+(\s*\[[^\]]*\])*\s*:?\s*/, '')
+  return moneyIn(bare, currency).length === 1 && bare.replace(/[^\p{L}]/gu, '').length <= 3
+}
+
 /**
- * The totals a checkout page shows, in one currency: the amount written after each word that names a total, on its
- * line or on the next two (a summary often puts the amount in a column of its own), and any amount on the pay
- * button itself. A subtotal, a saving or a list price is not a total.
+ * The amounts `words` name on a page, in one currency: the one written after the word on its line, or one standing
+ * alone on either of the next two lines (a summary often puts it in a column of its own). A subtotal, a saving or
+ * a list price is not one.
  */
-export function totalsIn(text: string, currency: string): number[] {
+function named(lines: string[], words: RegExp, currency: string): number[] {
   const out: number[] = []
-  const lines = text.split('\n')
   lines.forEach((line, k) => {
-    for (const m of line.matchAll(TOTAL_WORD)) {
+    for (const m of line.matchAll(words)) {
       const start = m.index ?? 0
-      const after = [line.slice(start + m[0].length), lines[k + 1] ?? '', lines[k + 2] ?? '']
-      const at = after.findIndex((l) => moneyIn(l, currency).length)
-      if (at < 0) continue
-      const near = at === 0 ? line.slice(Math.max(0, start - 12)) : line
-      if (NOT_TOTAL.test(near.slice(0, 40))) continue
-      const [first] = moneyIn(after[at]!, currency)
-      if (first!.currency === currency) out.push(first!.amount)
+      const rest = line.slice(start + m[0].length)
+      const from = moneyIn(rest, currency).length ? rest : [lines[k + 1], lines[k + 2]].find((l) => l !== undefined && alone(l, currency))
+      if (!from) continue
+      if (NOT_TOTAL.test((from === rest ? line.slice(Math.max(0, start - 12)) : line).slice(0, 40))) continue
+      const [first] = moneyIn(from, currency)
+      if (first?.currency === currency) out.push(first.amount)
     }
   })
   return out
+}
+
+/**
+ * The total a checkout page asks to be paid, in one currency, or nothing when it shows none. What it says is to be
+ * paid ("To pay", "Grand total", the amount on the pay button) decides over a total of part of the bill, so a
+ * discount is counted. Of several, the highest decides.
+ */
+export function pageTotal(text: string, button: string, currency: string): number | undefined {
+  const lines = text.split('\n')
+  const payable = [...named(lines, PAYABLE, currency), ...moneyIn(button, currency).filter((m) => m.currency === currency).map((m) => m.amount)]
+  const all = payable.length ? payable : named(lines, TOTAL_WORD, currency)
+  return all.length ? Math.max(...all) : undefined
 }
 
 /** An amount with its currency, as the person reads it: "₹60", "€95.50", or "$45" for a dollar of no one country. */
@@ -598,9 +617,10 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // and one that cannot be read is not paid: a total nobody checked is a total nobody approved.
         // A yes given ahead of time is checked against the most they allowed.
         const approved = priceOf(String(meta.max ?? meta.total), currencyOfCountry(user.country))
-        const totals = approved ? [...totalsIn(await outline(page, session.secrets, 60_000), approved.currency), ...moneyIn(await controlLabel(el, false), approved.currency).filter((m) => m.currency === approved.currency).map((m) => m.amount)] : []
-        if (!approved || !totals.length) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
-        const now = Math.max(...totals)
+        const shown = approved ? pageTotal(await outline(page, session.secrets, 60_000), await controlLabel(el, false), approved.currency) : undefined
+        // A booking with nothing to pay (a table) may show no total at all; any total it shows is still checked.
+        if (!approved || (shown === undefined && approved.amount > 0)) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
+        const now = shown ?? 0
         // Within a unit of the currency is rounding, not a rise.
         if (now > approved.amount + 1) {
           const was = moneyText(approved.amount, approved.currency)
@@ -647,22 +667,32 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         await tasks.update(task.id, { status: 'waiting_on_user', waitingFor })
         await sendToUser(user, { kind: 'text', text: `Your bank is asking for the code it just sent you, for ${m.total} at ${m.seller}. Send it to me here within ${minutes} minute${minutes === 1 ? '' : 's'}.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         // When the page's time is up, a task still waiting for this code is stopped and they are told.
-        await jobs.add('bank_code_late', user.id, { taskId: task.id, approvalId: a.id, ask }, new Date(Date.now() + minutes * 60_000))
+        // A minute more than the page gives, for a code sent at the last moment to reach Impulse.
+        await jobs.add('bank_code_late', user.id, { taskId: task.id, approvalId: a.id, ask }, new Date(Date.now() + (minutes + 1) * 60_000))
         s.stop = true
         return 'Asked them for the code. Stop now; you are resumed when they send it.'
       },
     },
     {
       name: 'enter_bank_code',
-      description: "Type the bank's code the person sent into the code box on the bank's page, once. You are not shown the code. Then press the page's own button to submit it.",
-      input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The code box.' } }, required: ['target'], additionalProperties: false },
+      description: "Type the bank's code the person sent into the code box on the bank's page, once, and send it: with submit, the page's button that sends it (it may say Confirm payment or Pay); without, the code box's own form. You are not shown the code. Then look at the page.",
+      input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The code box.' }, submit: { type: 'string', description: "The bank page's button that sends the code, when the code box is in no form." } }, required: ['target'], additionalProperties: false },
       async run(i) {
         const code = s.bankCode
         if (!code) throw new Error("There is no code from them to type: it was already used, or none came. If the bank's page asks again, use ask_bank_code.")
+        const page = await session.page()
+        const box = locate(page, String(i.target))
+        // The bank's own button often says "Confirm payment", which the pay gate would refuse. Pressing it here is
+        // the step their yes and their code were given for, so it is sent from here rather than by a click.
+        const submit = typeof i.submit === 'string' && i.submit ? locate(page, i.submit) : undefined
+        if (!submit && !(await box.evaluate((n) => !!(n as HTMLInputElement).form, undefined, { timeout: 5000 }).catch(() => false))) throw new Error("The code box is in no form. Call enter_bank_code again with submit, the bank page's button that sends the code.")
         // Used once: a code that did not work is not tried again.
         delete s.bankCode
-        await locate(await session.page(), String(i.target)).fill(code, { timeout: 15_000 })
-        return 'Typed their code. Submit it with the page\'s own button, then look at the page.'
+        await box.fill(code, { timeout: 15_000 })
+        if (submit) await submit.click({ timeout: 20_000 })
+        else await box.evaluate((n) => (n as HTMLInputElement).form!.requestSubmit(), undefined, { timeout: 5000 })
+        await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
+        return 'Typed their code and sent it. Look at the page now.'
       },
     },
     {
@@ -1179,7 +1209,8 @@ export async function takeBankCode(task: Task, resume: string | undefined): Prom
   if (!resume) return { resume }
   const [a] = await questions.unsettled({ userId: task.userId, taskId: task.id })
   const m = (a?.meta ?? {}) as Record<string, unknown>
-  const code = resume.match(/\b\d{4,8}\b/)?.[0]
+  // The first run of four to eight digits that is not an amount ("the code for the ₹1250 payment is 482913").
+  const code = [...resume.matchAll(/\b\d{4,8}\b/g)].find((m) => !/([₹$€£¥]|\b(rs\.?|inr|usd|eur|gbp))\s?$/i.test(resume.slice(0, m.index)))?.[0]
   if (!a || !m.codeAsk || m.codeGiven || !code) return { resume }
   await questions.merge(a.id, { codeGiven: true })
   return { code, resume: resume.replace(new RegExp(`\\b${code}\\b`, 'g'), '[the code they sent, which enter_bank_code types for you]') }

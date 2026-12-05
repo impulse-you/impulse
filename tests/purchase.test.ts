@@ -311,6 +311,8 @@ test('no-ask holds only while the page has a balance chosen as the way to pay; a
     ['UPI is chosen', payWith(['Wallet', 'UPI'], 1), false],
     ['a gift card balance is chosen', payWith(['Gift card balance (₹900)', 'Credit card'], 0), true],
     ['a store credit balance is chosen', payWith(['Store credit', 'Debit card'], 0), true],
+    ['a balance box ticked beside a chosen card', `<html><body><p>Total ₹55</p><label><input type="checkbox" checked> Use wallet balance</label><label><input type="radio" name="m" checked> Card</label><label><input type="radio" name="m"> Apple Pay</label><button id="pay">Place order</button></body></html>`, false],
+    ['a saved card is chosen', payWith(['Wallet balance', 'Saved card'], 1), false],
   ]
   for (const [k, [why, html, free]] of cases.entries()) {
     await page.setContent(html)
@@ -327,4 +329,34 @@ test('a no-ask yes does not pay once the page has switched to a card', opts, asy
   await page.setContent(payWith(['QuickMart wallet', 'Visa ending 4242'], 1))
   await assert.rejects(tools.place_order!.run({ approval_id: approvalId(out), ...press }), /wallet or balance chosen/)
   assert.equal(await page.title(), 'Checkout')
+})
+
+test('a bill with a discount is read by what it says to pay, not by its larger item total', opts, async () => {
+  const { tools, state } = await setup()
+  const yes = approvalId(await tools.request_purchase_approval!.run({ ...order, total: '₹450' }))
+  await questions.answer(yes, true)
+  state.stop = false
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>Item total ₹500</p><p>Discount ₹80</p><p>Delivery ₹30</p><p>To pay</p><p>₹450</p>
+    <button id="pay" onclick="document.title='ORDERED'">Proceed to pay</button><p>You may also like a gift box for ₹999</p></body></html>`)
+  await tools.place_order!.run({ approval_id: yes, ...press })
+  assert.equal(await page.title(), 'ORDERED')
+})
+
+test('a booking with nothing to pay is placed with no total on the page, and asks again if one appears', opts, async () => {
+  const { tools, state } = await setup()
+  const table = { item: 'Table for 2 at 8 pm, Sat 13 Dec', seller: 'Olive Bistro', total: '₹0', payment: 'pay_at_property' }
+  const yes = approvalId(await tools.request_purchase_approval!.run(table))
+  await questions.answer(yes, true)
+  state.stop = false
+  await page.setContent(`<html><head><title>Reserve</title></head><body><p>Table for 2, 8 pm</p><button id="book" onclick="document.title='BOOKED'">Confirm booking</button></body></html>`)
+  await tools.place_order!.run({ approval_id: yes, target: '#book' })
+  assert.equal(await page.title(), 'BOOKED')
+  // The booking was seen made (its finish checks the page), so the place can be booked again.
+  await q(`UPDATE questions SET meta = meta || '{"outcome":"placed"}' WHERE id = $1`, [yes])
+  const again = approvalId(await tools.request_purchase_approval!.run(table))
+  await questions.answer(again, true)
+  state.stop = false
+  await page.setContent(`<html><head><title>Reserve</title></head><body><p>Deposit to pay now ₹500</p><button id="book" onclick="document.title='BOOKED'">Confirm booking</button></body></html>`)
+  assert.match(String(await tools.place_order!.run({ approval_id: again, target: '#book' })), /requested/)
+  assert.equal(await page.title(), 'Reserve')
 })
