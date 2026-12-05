@@ -715,7 +715,12 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           schema: { type: 'object', properties: { orders_page: { type: 'boolean' }, placed: { type: 'boolean' }, seen: { type: 'string' } }, required: ['orders_page', 'placed', 'seen'], additionalProperties: false },
         })
         if (!v.orders_page) return `This is not the orders page (${v.seen}). Open the site's list of orders or bookings, then call check_orders again.`
-        for (const a of these) await questions.merge(a.id, { outcome: v.placed ? 'placed' : 'not_placed' })
+        for (const a of these) {
+          await questions.merge(a.id, { outcome: v.placed ? 'placed' : 'not_placed' })
+          // Found placed, it goes in their past orders under the task that paid for it, once (one row per approval).
+          const paidBy = v.placed && a.taskId ? await tasks.byId(a.taskId) : undefined
+          if (paidBy) await recordPlaced(user, paidBy, a, { placed: true }, a.createdAt)
+        }
         return v.placed
           ? `It went through: ${v.seen}. Do not pay again. Finish with what the page shows.`
           : `It did not go through: ${v.seen}. Nothing was paid, so you may ask for their yes again with request_purchase_approval.`

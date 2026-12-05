@@ -193,6 +193,9 @@ test('a payment whose outcome is unknown is checked on the orders page before an
   }
   const [a] = await q<{ outcome: string }>(`SELECT meta->>'outcome' outcome FROM questions WHERE id = $1`, [yes])
   assert.equal(a!.outcome, 'placed')
+  // Found on the orders page, the order goes in their past orders once, under the purchase it was.
+  const recorded = await q<{ item: string; task_id: string }>(`SELECT item, task_id FROM orders WHERE approval_id = $1`, [yes])
+  assert.deepEqual(recorded.map((r) => [r.item, r.task_id]), [['2 × Cream wafers 52 g', task.id]])
   // Now known, the shop can be paid again (a second order is a new yes).
   await page.setContent(CHECKOUT)
   assert.match(String(await tools.request_purchase_approval!.run(order)), /requested/)
