@@ -41,7 +41,15 @@ export function useShareOut(items: ChatItem[]): { text: string; ready: boolean; 
   useEffect(() => {
     if (!want.length || !canShareOut() || (later && !asked)) return
     let live = true
-    void Promise.all(want.map(async (f, n) => new File([await (await fetch(f.url)).blob()], nameOf(f, n), { type: f.mime })))
+    void Promise.all(
+      want.map(async (f, n) => {
+        const r = await fetch(f.url)
+        // A refused or missing file answers with a page of its own (a 403, a 404), never to be passed on as the photo:
+        // the text goes alone.
+        if (!r.ok) throw new Error(`${r.status}`)
+        return new File([await r.blob()], nameOf(f, n), { type: f.mime })
+      }),
+    )
       .then((got) => live && setFiles(typeof navigator.canShare !== 'function' || navigator.canShare({ files: got }) ? got : []))
       .catch(() => live && setFiles([]))
     return () => {
