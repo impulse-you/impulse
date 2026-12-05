@@ -32,8 +32,11 @@ export function mayBeAboutThem(text: string): boolean {
   return ABOUT_THEM.test(text) || OTHER_SCRIPT.test(text)
 }
 
-/** Words that come with telling the assistant it got something wrong ("no, that's wrong", "not that one"). */
-const CORRECTING = /(?<![\p{L}])(?:no|nope|nah|wrong|incorrect|mistake|not (?:that|this|what|the one|it)|that'?s not|didn'?t (?:ask|want|mean)|i (?:said|asked|meant)|galat|nahi)(?![\p{L}])/iu
+/**
+ * Words that come with telling the assistant it got something wrong ("no, that's wrong", "not that one"). Not a bare
+ * "no", which comes with "no problem" and "no rush" far more often, and would ask a model for nothing.
+ */
+const CORRECTING = /(?<![\p{L}])(?:wrong|incorrect|mistake|not (?:that|this|what|the one|it)|that'?s not|didn'?t (?:ask|want|mean)|i (?:said|asked|meant)|galat)(?![\p{L}])/iu
 
 /** Whether a message may correct what the assistant just did, before any model is asked. */
 export function mayCorrect(text: string): boolean {
