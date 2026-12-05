@@ -1,5 +1,5 @@
-// Notifications for Chat: the switch on Settings' Notifications page, and the ask that appears in Chat until they
-// are answered.
+// Notifications for Chat: the switch on Settings' General page, and the ask that appears in Chat until they are
+// answered.
 // Once on, the subscription is renewed quietly on each open.
 import { useEffect, useState } from 'react'
 import { BellOff, BellRing, X } from 'lucide-react'

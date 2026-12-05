@@ -65,8 +65,8 @@ export function Row({ title, detail, children, clip, stack, wide, icon }: { titl
 }
 
 /**
- * A line of a card that opens a page of its own (Settings' Account, Usage and the rest): what it is, a line saying
- * what is inside ("3 scheduled", "Dark"), and a chevron. A real link, so Tab reaches it, a screen reader reads it
+ * A line of a card that opens a page of its own (Settings' Reminders and routines, General and the rest): what it
+ * is, a line saying what is inside ("3 things scheduled", "Asks before paying"), and a chevron. A real link, so Tab reaches it, a screen reader reads it
  * as a link and a middle click opens it in a new tab. It lights on hover like the app's other clickable rows, and
  * on a press on a phone. Put straight in a Card, so the first and last take its round corners.
  */
