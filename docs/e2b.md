@@ -45,10 +45,12 @@ Each user has up to two long-lived sandboxes, found by metadata
 - **Fast path:** the paused snapshot. The next task resumes with Chrome
   running and logged in.
 - **Durable copy:** on release, the primary's Chrome profile (caches
-  excluded) is exported to a `ProfileStore` (S3 in production) if the last
+  excluded) is exported to a `ProfileStore` (R2 in production) if the last
   copy is older than `profileEveryMs` (default 6 h). It is restored into any
   browser sandbox that has to be made fresh: the old one was lost, or a new
   template version is rolled out (a paused sandbox keeps its old Chrome).
+  R2 holds it sealed as the vault is (`profile:<userId>`); a copy saved before
+  sealing (plain gzip) is read as it is and sealed on the next save.
 - **Unresumable snapshot:** E2B refuses to resume with memory a snapshot
   taken while its guest agent was not answering (409
   `sandbox_snapshot_guest_agent_unresponsive`, or `envdUnresponsiveAtPause`

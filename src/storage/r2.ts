@@ -3,6 +3,7 @@
 import { AwsClient } from 'aws4fetch'
 import { config, need } from '../config.ts'
 import { safeKey } from './keys.ts'
+import { seal, unseal } from '../vault/kms.ts'
 import type { ProfileStore } from '../computer/e2b.ts'
 
 let client: AwsClient | undefined
@@ -68,14 +69,27 @@ export async function deletePrefix(prefix: string): Promise<number> {
   return keys.length
 }
 
-/** Chrome profiles of each user's primary browser, kept in R2. */
+/**
+ * Chrome profiles of each user's primary browser, kept in R2. A profile is every site the person is signed in to,
+ * with the live cookies as plain JSON inside (computer/e2b.ts), so it is sealed as the vault is (vault/kms.ts),
+ * for this person only. A profile saved before sealing is a plain gzip archive (it starts 1f 8b): it is read as it
+ * is, and the next save seals it.
+ */
 export class R2ProfileStore implements ProfileStore {
+  private readonly objects: { get: typeof getObject; put: typeof putObject }
+  /** `objects` stands in for R2 in tests. */
+  constructor(objects = { get: getObject, put: putObject }) {
+    this.objects = objects
+  }
   async get(userId: string) {
-    const o = await getObject(`profiles/${userId}.tgz`)
+    const o = await this.objects.get(`profiles/${userId}.tgz`)
     if (!o) return undefined
-    return { data: o.data, savedAt: new Date(Number(o.meta['saved-at'] ?? 0)) }
+    const plain = o.data[0] === 0x1f && o.data[1] === 0x8b
+    const data = plain ? o.data : new Uint8Array(Buffer.from((await unseal<{ data: string }>(o.data, `profile:${userId}`)).data, 'base64'))
+    return { data, savedAt: new Date(Number(o.meta['saved-at'] ?? 0)) }
   }
   async put(userId: string, data: Uint8Array, savedAt: Date) {
-    await putObject(`profiles/${userId}.tgz`, data, 'application/gzip', { 'saved-at': String(savedAt.getTime()) })
+    const sealed = await seal({ data: Buffer.from(data).toString('base64') }, `profile:${userId}`)
+    await this.objects.put(`profiles/${userId}.tgz`, sealed, 'application/octet-stream', { 'saved-at': String(savedAt.getTime()) })
   }
 }
