@@ -193,20 +193,36 @@ async function sayGaveUp(user: User, channel: string | undefined): Promise<void>
     .catch((e) => console.error(`[turn] ${user.id.slice(0, 8)} could not be told their message failed:`, String(e).slice(0, 200)))
 }
 
+/** How long a wake given up on waits before it is queued once more for what it held (see gaveUp). */
+export const AGAIN_AFTER_MS = 5 * 60_000
+
 /**
  * A wake that failed on its last try (the worker's TRIES) would leave someone who wrote waiting for ever. They are
  * told in one plain line, and their messages in that wake (those that arrived before its last try began) are let
  * go: they were asked to send them again, and one message that breaks every wake must not break the next ones too.
- * Everything else it held (a task's result, a reminder they set, an answer to a question) still waits for the next
- * wake, as before. Only when they wrote: a failed check-in has nothing to send again.
+ * Everything else it held (a task's result, a reminder they set, an answer to a question) gets one more wake, a
+ * few minutes on, rather than waiting unseen until they next write. If that one fails too (`again`), what it held
+ * is let go and the owner is told, so one event that breaks every wake can never loop for ever.
  */
-export async function gaveUp(userId: string, began: Date): Promise<void> {
+export async function gaveUp(userId: string, began: Date, o: { again?: boolean } = {}): Promise<void> {
   // Whether or not they wrote, a wake that failed every try is something broken: the owner hears, once an hour.
   console.error(`[turn] ${userId.slice(0, 8)}: a wake failed on its last try`)
   const { alertOwner } = await import('../safety/alerts.ts')
   await alertOwner('gave-up', 'A reply wake failed on every try and was given up on. The error is on its agent_turn job.', 3600_000)
-  const said = (await events.pending(userId)).filter((e) => e.kind === 'message' && e.createdAt <= began)
+  const all = await events.pending(userId)
   const user = await users.byId(userId)
+  const said = all.filter((e) => e.kind === 'message' && e.createdAt <= began)
+  // What waits on purpose for their next message (agentTurn holds it) is no reason to wake.
+  const rest = all.filter((e) => e.kind !== 'message' && e.kind !== 'held' && !(e.kind === 'connection' && (e.payload as { provider?: string }).provider))
+  if (user?.status === 'active' && rest.length) {
+    if (!o.again) await jobs.add('agent_turn', userId, { again: true }, new Date(Date.now() + AGAIN_AFTER_MS))
+    else {
+      const tried = rest.filter((e) => e.createdAt <= began)
+      await events.consume(tried.map((e) => e.id))
+      console.error(`[turn] ${userId.slice(0, 8)}: let go of ${tried.length} event(s) (${[...new Set(tried.map((e) => e.kind))].join(', ')}) after two wakes failed on them`)
+      await alertOwner('wake-dropped', `Two wakes in a row failed on the same events (${[...new Set(tried.map((e) => e.kind))].join(', ')}), so they were let go unseen. The errors are on the agent_turn jobs.`, 3600_000)
+    }
+  }
   if (!user || user.status !== 'active' || !said.length) return
   await sayGaveUp(user, (said.at(-1)!.payload as { channel?: string }).channel)
   await events.consume(said.map((e) => e.id))

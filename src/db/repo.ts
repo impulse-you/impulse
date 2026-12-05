@@ -910,9 +910,13 @@ export const events = {
    * one wake waits per user: events arriving while one waits join it.
    */
   async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
-    const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
-    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0)
-    return r!.id
+    // The event and its wake in one transaction: written apart, a failure between the two left an event that
+    // nothing would run until something else woke the person.
+    return tx(async (c) => {
+      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, $2, $3) RETURNING id`, [userId, kind, JSON.stringify(payload)])
+      await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0, c)
+      return r!.id
+    })
   },
   /**
    * add, for many people at once (schedules firing at the morning peak): their events in one statement and
@@ -938,15 +942,14 @@ export const events = {
   async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
     await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })
   },
-  async wake(userId: string, at?: Date, priority = 0) {
+  async wake(userId: string, at?: Date, priority = 0, c: Querier = db()) {
     // Only a wake that can still run counts; one that failed 5 times never will.
     // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
-    const waiting = first(
-      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, TRIES), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
-    )
-    if (!waiting) await jobs.add('agent_turn', userId, {}, at, priority)
+    const { rows: [waiting] } = await c.query<{ id: string }>(`SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at IS NULL
+        AND attempts < $2 AND run_at <= $3 LIMIT 1`, [userId, TRIES, at ?? new Date()])
+    if (!waiting) await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'agent_turn', $1, '{}', $2, $3)`, [userId, at ?? new Date(), priority])
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
-    else if (priority === 0) await orm().update(t.jobs).set({ priority: 0 }).where(eq(t.jobs.id, waiting.id))
+    else if (priority === 0) await c.query(`UPDATE jobs SET priority = 0 WHERE id = $1 AND priority <> 0`, [waiting.id])
   },
   /**
    * The event that told the agent of a message (by its provider id), if one was made: unconsumed, or consumed in the

@@ -60,7 +60,7 @@ export async function runJob(job: Job): Promise<void> {
   const started = new Date()
   // A wake on its last try that fails leaves the person who wrote with nothing: they are told (see gaveUp).
   const last = async (tries: number) => {
-    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
+    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started, { again: !!(job.payload as { again?: boolean } | null)?.again })
     // A message that came in and could not be handled in five tries never reaches the person's Impulse.
     if (job.kind === 'inbound' && tries >= TRIES) await deadInbound(job)
     // Any other job that has used its tries is work that will not happen: the owner hears, once an hour. A reply
@@ -285,7 +285,7 @@ export async function reportOrphans() {
   const dead = await jobs.closeDead()
   if (dead.length) await deadJobs(dead.length, dead[0]!.kind, 'their worker stopped on the last try')
   for (const job of dead) {
-    if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
+    if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt, { again: !!(job.payload as { again?: boolean } | null)?.again }).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
     if (job.kind === 'inbound') await deadInbound(job)
   }
 }
