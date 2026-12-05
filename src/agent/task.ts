@@ -35,7 +35,7 @@ import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
-import { siteLessons } from '../improve/lessons.ts'
+import { generalLessons, siteLessons } from '../improve/lessons.ts'
 import type { ElementHandle, Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
@@ -528,7 +528,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'save_site_know_how',
-      description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order.',
+      description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order. Leave out lessons learned from other tasks: those are kept apart and shown to you on the site anyway.',
       input_schema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s domain, e.g. blinkit.com' }, text: { type: 'string' } }, required: ['site', 'text'], additionalProperties: false },
       async run(i) {
         await memory.saveHowTo(user.id, siteKey(String(i.site)), String(i.text).slice(0, 1200))
@@ -912,7 +912,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       purpose: 'task',
       // Steps that pay, order or book run on the most careful model; finding things and filling a cart on a faster one.
       model: s.careful ? config.models.main : config.models.clicks,
-      system: TASK_SYSTEM,
+      // With what tasks have learned from what went wrong before (improve/lessons.ts).
+      system: TASK_SYSTEM + (await generalLessons((s.lessons ??= new Set()))),
       tools: await taskTools(user, task, session, s),
       computer: (() => {
         const act = computerFor(session, user.id)
