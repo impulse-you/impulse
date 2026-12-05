@@ -282,14 +282,20 @@ test('over the allowance, finished work and answers to approvals still reach the
   assert.equal(called, true, 'a finished task is reported even over the allowance, without waiting')
 })
 
-test('spend without asking: only prepaid balances, only within the person\'s limit (R6.13)', async () => {
-  const { amountOf, withinNoAskLimit } = await import('../src/agent/task.ts')
-  const inr = { country: 'IN', autopayLimit: 500 }
-  assert.equal(amountOf('₹412 incl. delivery', inr), 412)
-  assert.equal(amountOf('$12', inr), undefined, 'another currency never counts')
-  assert.equal(withinNoAskLimit('₹412', inr), true)
+test('spend without asking: only prepaid balances, only within the person\'s limit, only in its currency (R6.13)', async () => {
+  const { withinNoAskLimit } = await import('../src/agent/task.ts')
+  const inr = { country: 'IN', autopayLimit: 500, autopayCurrency: 'INR' }
+  assert.equal(withinNoAskLimit('₹412 incl. delivery', inr), true)
+  assert.equal(withinNoAskLimit('Rs. 412', inr), true)
   assert.equal(withinNoAskLimit('₹1,250', inr), false)
-  assert.equal(withinNoAskLimit('₹100', { country: 'IN', autopayLimit: 0 }), false, 'off by default')
+  assert.equal(withinNoAskLimit('$12', inr), false, 'a dollar total never counts against a rupee limit')
+  assert.equal(withinNoAskLimit('USD 12', inr), false)
+  assert.equal(withinNoAskLimit('₹100', { ...inr, autopayLimit: 0 }), false, 'off by default')
+  const usd = { country: 'US', autopayLimit: 50, autopayCurrency: 'USD' }
+  assert.equal(withinNoAskLimit('$28.40', usd), true)
+  assert.equal(withinNoAskLimit('A$28.40', usd), false, 'A$ is not US$')
+  assert.equal(withinNoAskLimit('€28', { country: 'DE', autopayLimit: 50, autopayCurrency: 'EUR' }), true)
+  assert.equal(withinNoAskLimit('$28', { country: 'DE', autopayLimit: 50, autopayCurrency: 'EUR' }), false)
 })
 
 test('a burst of messages wakes the agent once, and the context marks what is new', async () => {

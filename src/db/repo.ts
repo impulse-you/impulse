@@ -48,7 +48,7 @@ export type Querier = Pick<ReturnType<typeof db>, 'query'>
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit' | 'autopayCurrency'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,

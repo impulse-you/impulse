@@ -270,11 +270,23 @@ test('Settings changes the signed-in person’s own account, and checks what it 
   const b = await person({ name: 'Vikram Rao' })
   assert.equal((await api('/api/me', { body: { name: 'X' } })).status, 401)
   assert.deepEqual([(await api('/api/me', { cookie: a.cookie, body: { name: '   ' } })).status, (await api('/api/me', { cookie: a.cookie, body: { name: '  ' } })).data.error], [400, 'Name cannot be empty.'])
-  for (const limit of [-1, 100_001, 'lots']) assert.equal((await api('/api/me', { cookie: a.cookie, body: { autopayLimit: limit } })).data.error, 'Enter a limit between 0 and 100,000.', String(limit))
+  // The limit is in the currency of their country, capped at a sum that fits that currency.
+  for (const limit of [-1, 1_001, 'lots']) assert.equal((await api('/api/me', { cookie: a.cookie, body: { autopayLimit: limit } })).data.error, 'Enter a limit between 0 and $1,000.', String(limit))
   const ok = await api('/api/me', { cookie: a.cookie, body: { name: '  Asha R ', trainingOptIn: true, connectionsOn: false, timeZone: 'Asia/Kolkata', autopayLimit: 250.9 } })
   assert.equal(ok.status, 200)
   const now = (await users.byId(a.u.id))!
-  assert.deepEqual([now.name, now.trainingOptIn, now.connectionsOn, now.timeZone, now.autopayLimit], ['Asha R', true, false, 'Asia/Kolkata', 250])
+  assert.deepEqual([now.name, now.trainingOptIn, now.connectionsOn, now.timeZone, now.autopayLimit, now.autopayCurrency], ['Asha R', true, false, 'Asia/Kolkata', 250, 'USD'])
+  assert.deepEqual((await api('/api/me', { cookie: a.cookie })).data.user.currency, { code: 'USD', symbol: '$', name: 'US dollars', max: 1_000 }, 'Settings is told the currency, its symbol and its cap')
+  await q(`UPDATE users SET country = 'IN' WHERE id = $1`, [b.u.id])
+  assert.equal((await api('/api/me', { cookie: b.cookie, body: { autopayLimit: 100_001 } })).data.error, 'Enter a limit between 0 and ₹1,00,000.')
+  assert.equal((await api('/api/me', { cookie: b.cookie, body: { autopayLimit: 5_000 } })).status, 200)
+  assert.deepEqual([(await users.byId(b.u.id))!.autopayLimit, (await users.byId(b.u.id))!.autopayCurrency], [5_000, 'INR'])
+  // A country whose currency Impulse does not know yet always asks: no limit can be set there.
+  await q(`UPDATE users SET country = 'AQ' WHERE id = $1`, [b.u.id])
+  assert.equal((await api('/api/me', { cookie: b.cookie })).data.user.currency.code, 'INR', 'a limit already set is shown in its own currency')
+  assert.equal((await api('/api/me', { cookie: b.cookie, body: { autopayLimit: 0 } })).status, 200, 'turning it off always works')
+  assert.equal((await api('/api/me', { cookie: b.cookie })).data.user.currency, null)
+  assert.equal((await api('/api/me', { cookie: b.cookie, body: { autopayLimit: 10 } })).data.error, 'Spending without asking is not offered in your currency yet.')
   // A field it does not know about, or another person's id, changes nothing else.
   await api('/api/me', { cookie: a.cookie, body: { id: b.u.id, userId: b.u.id, phone: '+10000000000', status: 'deleted', name: 'Asha' } })
   assert.equal((await users.byId(a.u.id))!.phone, a.u.phone)

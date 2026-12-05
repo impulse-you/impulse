@@ -25,6 +25,7 @@ import { habits } from '@/lib/habits'
 import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
 import { Edit, useChange } from './settings-pages'
+import { shownMoney } from '@/lib/money'
 
 export { AccountManagementPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
 
@@ -176,7 +177,6 @@ export function Settings() {
   if (!me.data) return null
   const { user, numbers, channels } = me.data
   const wa = channels.find((c) => c.channel === 'whatsapp')
-  const cur = user.country === 'IN' ? '₹' : '$'
   // Each row marks the step it adds, so its page's arrow knows Settings is beneath (settings-pages.tsx).
   const opens = { state: { fromSettings: true } }
 
@@ -327,7 +327,7 @@ export function Settings() {
         <Card className="divide-y divide-line/70">
           <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled yet') : undefined} />
           <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing remembered yet') : undefined} />
-          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit ? `Pays up to ${cur}${user.autopayLimit.toLocaleString()} without asking` : `Asks before paying, ${choice} theme`} />
+          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit && user.currency ? `Pays up to ${shownMoney(user.autopayLimit, user.currency)} without asking` : `Asks before paying, ${choice} theme`} />
         </Card>
         <Card className="divide-y divide-line/70">
           <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail={user.trainingOptIn ? 'Helping improve Impulse' : 'Not helping improve Impulse'} />

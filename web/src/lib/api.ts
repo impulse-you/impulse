@@ -41,6 +41,8 @@ export interface Me {
     trainingOptIn: boolean
     connectionsOn: boolean
     autopayLimit: number
+    /** The currency the no-ask limit is in, with its symbol, its name in words and the highest limit; null where it is not offered. */
+    currency: { code: string; symbol: string; name: string; max: number } | null
   }
   channels: Array<{ channel: string; address: string }>
   numbers: { whatsapp?: string; telegram?: string; imessage?: string; call?: string }

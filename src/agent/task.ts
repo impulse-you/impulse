@@ -33,6 +33,7 @@ import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
+import { currencyOfCountry, limitCurrency, priceOf } from '../money.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
 import { generalLessons, siteLessons } from '../improve/lessons.ts'
@@ -132,18 +133,16 @@ export async function holdingSubmit(el: Locator, act: () => Promise<void>): Prom
   return held
 }
 
-/** The amount in a total like "₹412 incl. delivery" or "$28.40", if it is in the person's own currency. */
-export function amountOf(total: string, user: Pick<User, 'country'>): number | undefined {
-  const symbol = user.country === 'IN' ? /₹|rs\.?|inr/i : /\$|usd/i
-  const other = user.country === 'IN' ? /\$|usd|€|£/i : /₹|rs\.?|inr|€|£/i
-  if (!symbol.test(total) || other.test(total)) return undefined
-  const n = Number(total.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
-  return Number.isFinite(n) ? n : undefined
-}
-
-export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'autopayLimit'>): boolean {
-  const n = amountOf(total, user)
-  return !!user.autopayLimit && n !== undefined && n > 0 && n <= user.autopayLimit
+/**
+ * Whether a total may be paid without asking: within the person's per-purchase limit, and clearly in the limit's own
+ * currency. A total in another currency, or in two, or with a sign shared by several ("$" to someone who pays in
+ * rupees), is never counted.
+ */
+export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'autopayLimit' | 'autopayCurrency'>): boolean {
+  if (!user.autopayLimit) return false
+  const currency = limitCurrency(user)
+  const p = priceOf(total, currency)
+  return !!p && p.currency === currency && p.amount > 0 && p.amount <= user.autopayLimit
 }
 
 // A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
@@ -447,8 +446,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
         const terms = typeof i.terms === 'string' && i.terms.trim() ? i.terms.trim().replace(/\.$/, '') : undefined
         const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
-        const amount = (v: string) => Number(v.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
-        const moved = was ? `, ${amount(String(i.total)) < amount(was) ? 'down' : 'up'} from ${was} on your guide` : ''
+        const own = currencyOfCountry(user.country)
+        const moved = was ? `, ${(priceOf(String(i.total), own)?.amount ?? 0) < (priceOf(was, own)?.amount ?? 0) ? 'down' : 'up'} from ${was} on your guide` : ''
         // What they are agreeing to, one thing a line and no colons, as everything Impulse writes. A stay reads as
         // a booking, with its dates, room and cancellation, and its total against the guide's.
         let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
