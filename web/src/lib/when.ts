@@ -23,6 +23,11 @@ const DOTTED = /\p{L}\.\p{L}$/u
 const NAMES = 'Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun'
 const SHORT = new RegExp(`(?:^|\\P{L})(?:${NAMES})\\p{Ll}{0,2}$`, 'u')
 const NAME = new RegExp(`^(?:${NAMES})`, 'u')
+/**
+ * Where a part of a message ends: a sentence's . ! or ? before a capital, or a comma before a weekday with a time of
+ * its own ("7 PM, Sunday 10:30"). Written without the i flag, which would let \p{Lu} match small letters too.
+ */
+const ENDS = /[.!?]\s+(?=\p{Lu})|,\s+(?=(?:[Mm]on|[Tt]ue|[Ww]ed|[Tt]hu|[Ff]ri|[Ss]at|[Ss]un)\p{L}*\.?\s+(?:at\s+)?\d{1,2}(?:[:.]\d\d|\s?[AaPp]\.?[Mm]\b))/gu
 /** A length of time ("delayed by 45 minutes"), not a date. */
 const DURATION = /^(?:a|an|\d+(?:\.\d+)?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)$/i
 
@@ -50,10 +55,12 @@ function readWhens(text: string, sent: Date): When[] {
   // Read sentence by sentence: chrono joins a time and a day across a full stop ("8 PM. On Friday at 10:00"), giving the
   // first the second's day (review of PR #243). A sentence ends at . ! or ? before a capital letter, so "Dec. 10" and
   // "8 a.m. on Friday" stay whole. An abbreviation's stop before a month or weekday is no end either: "8 a.m. Friday" is
-  // one time, while "8 p.m. On Friday" is still two sentences.
+  // one time, while "8 p.m. On Friday" is still two sentences. chrono also joins a time to a weekday after a comma
+  // ("7 PM, Sunday"), which is right for "5 PM, Saturday" but not when that weekday has a time of its own: "Dinner at
+  // 7 PM, Sunday 10:30 brunch" is dinner at 7 and brunch on Sunday morning, so the comma ends a part there.
   const parts: Array<[number, string]> = []
   let from = 0
-  for (const m of text.matchAll(/[.!?]\s+(?=\p{Lu})/gu)) {
+  for (const m of text.matchAll(ENDS)) {
     const before = text.slice(0, m.index)
     if (m[0][0] === '.' && (DOTTED.test(before) || SHORT.test(before)) && NAME.test(text.slice(m.index + m[0].length))) continue
     parts.push([from, text.slice(from, m.index + 1)])

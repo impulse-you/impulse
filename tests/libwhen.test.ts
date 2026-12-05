@@ -58,7 +58,7 @@ test('"0:30" after an evening time is half past midnight, never half past noon',
   assert.deepEqual(read('Dinner at 8 PM, the last train at 0:30.'), ['8 PM 12/4 20:00', '0:30 12/4 00:30'])
 })
 
-test('"Sunday 10:30" after "7 PM" keeps its own morning', { todo: 'chrono reads "7 PM, Sunday" as one phrase, so "10:30" is left without its day and is moved into Sunday evening (when.ts:81)' }, () => {
+test('"Sunday 10:30" after "7 PM" keeps its own morning', () => {
   assert.deepEqual(read('Dinner at 7 PM, Sunday 10:30 brunch.'), ['7 PM 12/4 19:00', 'Sunday 10:30 12/6 10:30'])
 })
 
