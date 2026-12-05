@@ -102,7 +102,8 @@ route('POST', '/api/me/icloud', async (_req, res, ctx) => {
   const u = me(ctx)
   const email = String(body<{ email?: unknown }>(ctx).email ?? '').trim().toLowerCase()
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AuthError('Enter the email you use for iMessage.')
-  await identities.upsert(u.id, 'imessage', email)
+  // Nothing here proves the address is theirs, so one already linked to another account stays with it.
+  if (!(await identities.claim(u.id, 'imessage', email))) throw new AuthError('That address is already linked to another Impulse account.', 409)
   json(res, 200, { ok: true })
 })
 

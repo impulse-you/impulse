@@ -86,6 +86,19 @@ export const identities = {
         set: { userId: sql`excluded.user_id`, bsuid: sql`coalesce(excluded.bsuid, ${t.identities.bsuid})`, agentAddr: sql`coalesce(excluded.agent_addr, ${t.identities.agentAddr})` },
       })
   },
+  /**
+   * Links an address someone typed to their account, unless another account already has it, and says whether
+   * it is theirs now. Typing an address proves nothing, so one linked to someone else is never moved by it:
+   * that would send the other person's messages to whoever typed it.
+   */
+  async claim(userId: string, channel: string, externalId: string): Promise<boolean> {
+    const r = await orm()
+      .insert(t.identities)
+      .values({ userId, channel, externalId })
+      .onConflictDoUpdate({ target: [t.identities.channel, t.identities.externalId], set: { userId }, setWhere: eq(t.identities.userId, userId) })
+      .returning({ id: t.identities.id })
+    return r.length === 1
+  },
   /** A WhatsApp user changed number: their BSUID was regenerated; carry the account over. */
   relinkBsuid: (channel: string, previous: string, next: string) =>
     orm().update(t.identities).set({ bsuid: next }).where(and(eq(t.identities.channel, channel), eq(t.identities.bsuid, previous))),

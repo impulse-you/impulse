@@ -69,9 +69,9 @@ async function start(cookie: string, query = '') {
   assert.equal(r.status, 302)
   return new URL(r.headers.get('location')!)
 }
-/** Google sends the person back with these, and the server says where they go next. */
-async function callback(params: Record<string, string>) {
-  const r = await realFetch(`${base}/api/connect/google/callback?${new URLSearchParams(params)}`, { redirect: 'manual' })
+/** Google sends the person back with these, in their own browser, and the server says where they go next. */
+async function callback(params: Record<string, string>, cookie: string) {
+  const r = await realFetch(`${base}/api/connect/google/callback?${new URLSearchParams(params)}`, { redirect: 'manual', headers: { cookie } })
   assert.equal(r.status, 302)
   return r.headers.get('location')!
 }
@@ -84,7 +84,7 @@ test('a same-site back path is kept with the connect link, and a connection goes
   const state = to.searchParams.get('state')!
   assert.deepEqual((await findLink(state))?.meta, { provider: 'google', back }, 'kept beside the provider')
   // The step's own query is kept, and Google's answer is added to it.
-  assert.equal(await callback({ state, code: 'c0de' }), `${back}&connected=google`)
+  assert.equal(await callback({ state, code: 'c0de' }, cookie), `${back}&connected=google`)
   const [row] = await q<{ account: string }>(`SELECT account FROM connectors WHERE user_id = $1 AND provider = 'google'`, [u.id])
   assert.equal(row?.account, 'sam@example.com', 'the account is saved as from Settings')
   const [job] = await q<{ kind: string }>(`SELECT kind FROM jobs WHERE user_id = $1`, [u.id])
@@ -94,7 +94,7 @@ test('a same-site back path is kept with the connect link, and a connection goes
 test('a back path with no query of its own gets one', opts, async () => {
   const { cookie } = await person()
   const state = (await start(cookie, '?back=%2Fconnect-google')).searchParams.get('state')!
-  assert.equal(await callback({ state, code: 'c0de' }), '/connect-google?connected=google')
+  assert.equal(await callback({ state, code: 'c0de' }, cookie), '/connect-google?connected=google')
 })
 
 test('a back that could lead off the site is ignored, and the answer goes to Settings', opts, async () => {
@@ -102,37 +102,36 @@ test('a back that could lead off the site is ignored, and the answer goes to Set
   for (const bad of ['//evil.example', '/\\evil', 'https://evil.example', '/\t/evil.example', '/\n/evil.example', 'evil.example', '']) {
     const state = (await start(cookie, `?back=${encodeURIComponent(bad)}`)).searchParams.get('state')!
     assert.deepEqual((await findLink(state))?.meta, { provider: 'google' }, `not kept: ${JSON.stringify(bad)}`)
-    assert.equal(await callback({ state, code: 'c0de' }), '/settings?connected=google', `to Settings: ${JSON.stringify(bad)}`)
+    assert.equal(await callback({ state, code: 'c0de' }, cookie), '/settings?connected=google', `to Settings: ${JSON.stringify(bad)}`)
   }
   // Checked again on the way back, in case a link was saved with one before this check existed.
   const token = 'legacy-state'
   await q(`INSERT INTO secure_links (id, user_id, purpose, meta, expires_at) VALUES ($1, $2, 'connect', $3, now() + interval '30 minutes')`, [hashToken(token), u.id, JSON.stringify({ provider: 'google', back: '//evil.example' })])
-  assert.equal(await callback({ state: token, error: 'access_denied' }), '/settings?error=access_denied')
+  assert.equal(await callback({ state: token, error: 'access_denied' }, cookie), '/settings?error=access_denied')
 })
 
 test('without a back, Google\'s answer goes to Settings as it always has', opts, async () => {
   const { cookie } = await person()
   const state = (await start(cookie)).searchParams.get('state')!
   assert.deepEqual((await findLink(state))?.meta, { provider: 'google' })
-  assert.equal(await callback({ state, code: 'c0de' }), '/settings?connected=google')
-  assert.equal(await callback({ state: 'no-such-state', code: 'c0de' }), '/settings?error=expired')
-  // A failed exchange from Settings is still an error page, not a redirect.
+  assert.equal(await callback({ state, code: 'c0de' }, cookie), '/settings?connected=google')
+  assert.equal(await callback({ state: 'no-such-state', code: 'c0de' }, cookie), '/settings?error=expired')
+  // A failed exchange from Settings goes back there, told it did not connect.
   grant = null
   const again = (await start(cookie)).searchParams.get('state')!
-  const r = await realFetch(`${base}/api/connect/google/callback?${new URLSearchParams({ state: again, code: 'bad' })}`, { redirect: 'manual' })
-  assert.equal(r.status, 500)
+  assert.equal(await callback({ state: again, code: 'bad' }, cookie), '/settings?error=connect')
 })
 
 test('a refusal, a spent link or a failed exchange goes back to the page that asked, with what happened', opts, async () => {
   const { u, cookie } = await person()
   const back = '/connect-google?next=%2Fvault'
   const state = (await start(cookie, `?back=${encodeURIComponent(back)}`)).searchParams.get('state')!
-  assert.equal(await callback({ state, error: 'access_denied' }), `${back}&error=access_denied`, 'they said no on Google\'s screen')
-  assert.equal(await callback({ state, code: 'c0de' }), `${back}&connected=google`, 'a refusal leaves the link usable for another try')
-  assert.equal(await callback({ state, code: 'c0de' }), `${back}&error=expired`, 'a link works once')
+  assert.equal(await callback({ state, error: 'access_denied' }, cookie), `${back}&error=access_denied`, 'they said no on Google\'s screen')
+  assert.equal(await callback({ state, code: 'c0de' }, cookie), `${back}&connected=google`, 'a refusal leaves the link usable for another try')
+  assert.equal(await callback({ state, code: 'c0de' }, cookie), `${back}&error=expired`, 'a link works once')
   grant = null
   const next = (await start(cookie, `?back=${encodeURIComponent(back)}`)).searchParams.get('state')!
-  assert.equal(await callback({ state: next, code: 'bad' }), `${back}&error=failed`, 'Google refused the code')
+  assert.equal(await callback({ state: next, code: 'bad' }, cookie), `${back}&error=connect`, 'Google refused the code')
   assert.equal((await q(`SELECT 1 FROM connectors WHERE user_id = $1`, [u.id])).length, 1, 'only the one connection was saved')
 })
 

@@ -76,6 +76,9 @@ export async function requestConnection(from: User, phone: string, name?: string
   // If they had already asked us, this completes the link.
   if (theirs?.status === 'requested') {
     await accept(to, c!.id)
+    // accept() tells this asker. The other asked first and was told they would hear once it was accepted, so
+    // they hear it too: this request is that answer.
+    await events.add(to.id, 'connection_accepted', { byName: from.name ?? from.phone, byUserId: from.id })
     return { status: 'sent', connectionId: c!.id }
   }
   await events.add(to.id, 'connection_request', {
@@ -226,7 +229,9 @@ export async function newConnectLink(userId: string): Promise<string> {
 
 export async function linkOwner(token: string): Promise<User | undefined> {
   const [l] = await orm().select().from(t.connectLinks).where(and(eq(t.connectLinks.token, token), isNull(t.connectLinks.revokedAt)))
-  return l ? users.byId(l.userId) : undefined
+  const owner = l ? await users.byId(l.userId) : undefined
+  // Accounts deleted before their links were erased with them still have one: it answers as if it had expired.
+  return owner?.status === 'deleted' ? undefined : owner
 }
 
 /** When someone joins with this phone, requests made to the number before they joined reach them. */

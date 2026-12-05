@@ -5,7 +5,7 @@
 import { REPLICA, STARTED_AT } from './replica.ts'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, takeSlot, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, takeSlot, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged, uncount } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -215,8 +215,11 @@ route('POST', '/api/auth/code', async (req, res, ctx) => {
 route('POST', '/api/auth/verify', async (req, res, ctx) => {
   const b = body<{ phone: string; code: string; country?: string; timeZone?: string; invite?: string }>(ctx)
   // Guessing codes across many numbers from one place is cut off (each number also allows only a few tries).
+  // Each try is counted before its code is checked, so guesses sent all at once are each counted, and a right
+  // code is given back: only wrong ones count, so a busy shared network is not cut off for signing in.
   const from = clientAddress(req.headers, req.socket.remoteAddress)
-  if (from && !(await allow(`verify:addr:${from}`, ceilings.wrongCodesPerAddressPerHour(), windows.HOUR))) throw new AuthError('Too many tries. Please try again later.', 429)
+  const tries = `verify:addr:${from}`
+  if (from && !(await allow(tries, ceilings.wrongCodesPerAddressPerHour(), windows.HOUR))) throw new AuthError('Too many tries. Please try again later.', 429)
   // One browser creates an account or two a day, not hundreds.
   const device = readDevice(cookies(req)[DEVICE_COOKIE])
   const known = await users.byPhone(normalisePhone(String(b.phone ?? '')))
@@ -226,6 +229,7 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
     ...(b.invite ? { invite: b.invite } : {}),
   })
+  if (from) await uncount(tries)
   await codeEnteredBy(from, device?.id)
   if (r.isNew) await newAccountCounted(from, device?.id)
   json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, SESSION_TTL_S) })
@@ -322,6 +326,8 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
   if (!page) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   if (!page.isPublic && ctx.user?.id !== page.userId) {
+    // Someone else who is signed in is told so: the sign-in page would send them straight back here, for ever.
+    if (ctx.user) return send(res, 404, notFoundHtml('This page is private.', 'Only the person it was made for can open it.'), 'text/html; charset=utf-8')
     res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
     return void res.end()
   }

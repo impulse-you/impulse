@@ -257,19 +257,25 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
     res.end()
   }
   if (!l || l.purpose !== 'connect' || (l.meta as { provider?: string }).provider !== p.id || l.usedAt || l.expiresAt < new Date()) return back('error=expired')
+  // Only the person the link was made for finishes it. Someone else holding it (a forwarded chat link) would
+  // otherwise attach their own account to that person's Impulse. The link stays usable by its owner.
+  if (ctx.user?.id !== l.userId) return back('error=account')
   if (ctx.url.searchParams.get('error')) return back(`error=${encodeURIComponent(ctx.url.searchParams.get('error')!)}`)
-  await useLink(state)
+  // A state is used once: of two callbacks racing on it, only the first goes on.
+  if (!(await useLink(state))) return back('error=expired')
+  // A provider that will not give tokens (a stale code, an outage) sends them back to try again, to Settings or to
+  // the page that asked. The tokens are saved in one write, so nothing is half saved, and no read is started for an
+  // account that was not connected.
   let tokens: Tokens
+  let account: string | undefined
   try {
     tokens = await tokenRequest(p, { grant_type: 'authorization_code', code: ctx.url.searchParams.get('code') ?? '', redirect_uri: redirectUri(p.id) })
+    account = await p.account?.(tokens.access_token).catch(() => undefined)
+    await saveTokens(l.userId, p.id, tokens, account)
   } catch (err) {
-    // From Settings a failed exchange is an error, as it always was; a page that asked to come back hears it there.
-    if (to === '/settings') throw err
-    console.error(`[connect] ${p.id} token exchange:`, String(err).slice(0, 200))
-    return back('error=failed')
+    console.error(`[connect] ${p.id} not connected:`, String(err).slice(0, 200))
+    return back('error=connect')
   }
-  const account = await p.account?.(tokens.access_token).catch(() => undefined)
-  await saveTokens(l.userId, p.id, tokens, account)
   // Look at what the account shows, then tell the agent (R7.7): it offers something useful.
   await jobs.add('observe', l.userId, { provider: p.id, announce: true, ...(account ? { account: account.toLowerCase() } : {}) })
   back(`connected=${p.id}`)

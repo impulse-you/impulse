@@ -35,6 +35,12 @@ export async function allow(key: string, max: number, windowMs: number, amount =
   return count <= max
 }
 
+/** Takes back one that `allow` counted, for a try that turned out not to be what the ceiling is about. */
+export async function uncount(key: string): Promise<void> {
+  if (process.env.IMPULSE_LIMITS === '0') return
+  await orm().execute(sql`UPDATE limits SET count = count - 1 WHERE key = ${key} AND reset_at > now() AND count > 0`)
+}
+
 /** How many of `key` have been counted in its current window, without counting one more. */
 export async function used(key: string): Promise<number> {
   const rows = await orm().execute(sql`SELECT count FROM limits WHERE key = ${key} AND reset_at > now()`)

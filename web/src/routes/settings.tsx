@@ -1,7 +1,7 @@
 // Settings (R14.3 to R14.5): how to reach Impulse, the account, connectors,
 // data controls and account management.
 import { useState, type InputHTMLAttributes, type ReactNode, useEffect } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, Smartphone, SquareCheck, Table, User, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
@@ -22,6 +22,7 @@ import { AddToHomeScreen } from '@/components/install'
 import { NotificationsSection } from '@/components/chat/push-card'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { Moon, Sun } from 'lucide-react'
+import { connectError } from '@/lib/connect-error'
 
 interface Connector {
   id: string
@@ -122,6 +123,13 @@ export function Settings() {
   const [confirm, setConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string>()
+  // Back from connecting an account with an error: one plain line says what happened. It is read once and the
+  // address cleaned, so a reload does not say it again.
+  const navigate = useNavigate()
+  const [connectNotice] = useState(() => connectError(window.location.search))
+  useEffect(() => {
+    if (connectNotice) void navigate({ to: '/settings', search: {}, replace: true })
+  }, [connectNotice, navigate])
   if (!me.data) return null
   const { user, numbers, channels } = me.data
   const wa = channels.find((c) => c.channel === 'whatsapp')
@@ -143,6 +151,7 @@ export function Settings() {
     <div className="space-y-10 max-sm:[&>h1+*]:!mt-0">
       {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
       <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
+      {connectNotice ? <p role="alert" className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-soft">{connectNotice}</p> : null}
       {user.chatted ? null : <SayHi />}
       {/* First thing until Impulse has been installed on a phone once; then last, still there for another phone. */}
       {user.appInstalled ? null : <AddToHomeScreen />}
