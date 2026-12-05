@@ -15,7 +15,7 @@ import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 import { endedJob, holding, JobLost, lostJob } from './held.ts'
-import { drain, inParallel, runPass } from './passes.ts'
+import { closePassLocks, drain, inParallel, runPass } from './passes.ts'
 import { tx } from './db/pool.ts'
 
 const WORKER = REPLICA
@@ -619,6 +619,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   await stopLeading()
   await say()
   await Promise.allSettled(running)
+  await closePassLocks()
   await leave().catch(() => {})
 }
 

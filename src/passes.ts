@@ -1,51 +1,69 @@
 // Running the periodic passes: firing schedules, the check-ins, habits, reading mail. Each pass only claims a
-// bounded batch of what is due and queues jobs for it, which workers on every copy then run. Two rules keep a
-// pass cheap however many people there are:
+// bounded batch of what is due and queues jobs for it, which workers on every copy then run. Three rules keep a
+// pass cheap however many people there are, and as cheap as can be when there are few:
 //
-// - It never overlaps itself. A flag stops a second run on this copy, and a lease row in Postgres stops it on
-//   another copy: when the lead moves while a slow pass is still running, the new leader waits for it rather
-//   than claiming and paying for the same work a second time.
+// - It never overlaps itself. A flag stops a second run on this copy, and an advisory lock stops it on another:
+//   when the lead moves while a slow pass is still running, the new leader cannot take the lock until the old
+//   pass is done, rather than claiming and paying for the same work a second time. A lock is held by a
+//   connection, not written anywhere, so taking it costs no write, and a copy that dies lets go of it at once.
 // - It never walks everyone. Each statement takes at most a batch, and a pass stops after a time budget. What is
 //   left is taken by the next pass, seconds later.
-import { q } from './db/pool.ts'
-import { REPLICA } from './replica.ts'
+// - With nothing due, a pass is one read of the start of an index.
+import pg from 'pg'
+import { need } from './config.ts'
 
-/** How long a pass's hold lasts without being renewed. A copy that dies mid-pass holds it this long at most. */
-export const LEASE_MS = 60_000
 /** How long a pass keeps claiming batches before it leaves the rest to the next pass. */
 export const BUDGET_MS = 10_000
+/** The first half of every pass's advisory lock; the second is the pass's name, hashed by Postgres. */
+export const PASS_LOCKS = 7274003
 
 const running = new Set<string>()
 
+// The passes' locks live on one connection of their own, outside the pool: a pass holds its lock for as long as
+// it runs, and holding a pooled connection that long could leave the pass's own queries none to run on. It is a
+// different connection from the one that holds the lead (leader.ts), so a copy that loses the lead with a pass
+// still running keeps that pass's lock until it finishes.
+let locks: Promise<pg.Client> | undefined
+function lockConnection(): Promise<pg.Client> {
+  locks ??= (async () => {
+    const c = new pg.Client({ connectionString: need('DATABASE_URL') })
+    c.on('error', () => { locks = undefined })
+    c.on('end', () => { locks = undefined })
+    await c.connect()
+    return c
+  })().catch((err) => {
+    locks = undefined
+    throw err
+  })
+  return locks
+}
+
 /**
  * Runs `fn` as the pass `name`, unless that pass is already running on this copy or on another. Returns false
- * when it was skipped. While it runs, the hold is renewed, so a pass that takes longer than the lease still
- * keeps it; if this copy dies, the hold lapses within the lease and another copy can run the pass.
+ * when it was skipped.
  */
-export async function runPass(name: string, fn: () => Promise<unknown>, holder = REPLICA, leaseMs = LEASE_MS): Promise<boolean> {
-  const key = `${holder}\u0000${name}`
-  if (running.has(key)) return false
-  running.add(key)
+export async function runPass(name: string, fn: () => Promise<unknown>): Promise<boolean> {
+  if (running.has(name)) return false
+  running.add(name)
   try {
-    const got = await q(`INSERT INTO pass_leases (name, holder, until) VALUES ($1, $2, now() + $3 * interval '1 millisecond')
-      ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, until = excluded.until WHERE pass_leases.until <= now()
-      RETURNING name`, [name, holder, leaseMs])
-    if (!got.length) return false
-    const renew = setInterval(() => {
-      void q(`UPDATE pass_leases SET until = now() + $3 * interval '1 millisecond' WHERE name = $1 AND holder = $2`, [name, holder, leaseMs])
-        .catch((e) => console.error(`[pass] ${name}: lease not renewed:`, String(e).slice(0, 160)))
-    }, Math.max(1000, leaseMs / 3))
+    const c = await lockConnection()
+    if (!(await c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1, hashtext($2)) AS got', [PASS_LOCKS, name])).rows[0]?.got) return false
     try {
       await fn()
     } finally {
-      clearInterval(renew)
-      await q(`UPDATE pass_leases SET until = now() WHERE name = $1 AND holder = $2`, [name, holder])
-        .catch((e) => console.error(`[pass] ${name}: lease not released:`, String(e).slice(0, 160)))
+      await c.query('SELECT pg_advisory_unlock($1, hashtext($2))', [PASS_LOCKS, name]).catch((e) => console.error(`[pass] ${name}: lock not let go:`, String(e).slice(0, 160)))
     }
     return true
   } finally {
-    running.delete(key)
+    running.delete(name)
   }
+}
+
+/** Closes the passes' lock connection (a copy that is stopping, and tests). */
+export async function closePassLocks(): Promise<void> {
+  const c = locks
+  locks = undefined
+  if (c) await (await c).end().catch(() => {})
 }
 
 export interface Drained {

@@ -5,7 +5,8 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { stopLeading } from '../src/leader.ts'
-import { runPass } from '../src/passes.ts'
+import pg from 'pg'
+import { PASS_LOCKS, closePassLocks, runPass } from '../src/passes.ts'
 import { runQueued, waiting } from './helpers/jobs.ts'
 import '../src/routes.ts'
 
@@ -23,6 +24,7 @@ afterEach(async () => {
   await stopLeading()
 })
 after(async () => {
+  await closePassLocks()
   if (hasDb) await closeDb()
 })
 
@@ -53,29 +55,55 @@ function gate() {
   return { p, open }
 }
 
-test('a slow pass never overlaps itself, on this copy or on another, and a dead holder lets go', opts, async () => {
+test('a slow pass never overlaps itself, on this copy or on another, and a copy that dies lets go', opts, async () => {
   const slow = gate()
   let runs = 0
   const body = async () => {
     runs++
     await slow.p
   }
-  const first = runPass('test-pass', body, 'copy-a')
-  // The same copy asks again while it runs, and so does another copy that has just taken the lead.
-  assert.equal(await runPass('test-pass', body, 'copy-a'), false)
+  const first = runPass('test-pass', body)
+  assert.equal(await runPass('test-pass', body), false, 'this copy asks again while it runs')
   await new Promise((r) => setTimeout(r, 50))
-  assert.equal(await runPass('test-pass', body, 'copy-b'), false, 'another copy waits for it')
-  assert.equal(runs, 1)
-  slow.open()
-  assert.equal(await first, true)
-  assert.equal(await runPass('test-pass', async () => { runs++ }, 'copy-b'), true, 'once it is done, the next one runs')
-  assert.equal(runs, 2)
-  // A copy that died mid-pass holds it only until its lease runs out.
-  await q(`UPDATE pass_leases SET holder = 'dead', until = now() + interval '1 minute' WHERE name = 'test-pass'`)
-  assert.equal(await runPass('test-pass', async () => { runs++ }, 'copy-b'), false)
-  await q(`UPDATE pass_leases SET until = now() - interval '1 second' WHERE name = 'test-pass'`)
-  assert.equal(await runPass('test-pass', async () => { runs++ }, 'copy-b'), true)
-  assert.equal(runs, 3)
+  // Another copy, as far as the database can tell: its own connection asking for the same lock.
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await other.connect()
+  const otherTakes = async () => (await other.query<{ got: boolean }>(`SELECT pg_try_advisory_lock($1, hashtext('test-pass')) AS got`, [PASS_LOCKS])).rows[0]!.got
+  try {
+    assert.equal(await otherTakes(), false, 'another copy cannot run it while it runs here')
+    slow.open()
+    assert.equal(await first, true)
+    assert.equal(runs, 1)
+    // Now the other copy runs it, and this one is turned away until it is done.
+    assert.equal(await otherTakes(), true)
+    assert.equal(await runPass('test-pass', async () => { runs++ }), false)
+    // That copy dies mid-pass: nothing has to notice, the database lets the lock go with its connection.
+    await other.end()
+    assert.equal(await runPass('test-pass', async () => { runs++ }), true)
+    assert.equal(runs, 2)
+  } finally {
+    await other.end().catch(() => {})
+  }
+})
+
+test('a pass with nothing due is one read of an index and writes nothing', opts, async () => {
+  const { queueSchedules, queueInitiative, queueEvenings } = await import('../src/worker.ts')
+  const { queueHabitJobs } = await import('../src/memory/patterns.ts')
+  const { queueObservations } = await import('../src/connect/observe.ts')
+  const { queueMailWaits } = await import('../src/connect/mailwait.ts')
+  const ids = await people(50)
+  // Everyone has something, none of it due yet.
+  await q(`UPDATE users SET next_initiative_at = $1::timestamp + interval '1 hour', next_evening_at = $1::timestamp + interval '1 hour', next_habits_at = $1::timestamp + interval '1 hour'`, [T])
+  await q(`INSERT INTO schedules (id, user_id, kind, title, next_run_at, payload) SELECT gen_random_uuid()::text, id, 'reminder', 'Later', $2::timestamp + interval '1 hour', '{}' FROM unnest($1::text[]) id`, [ids, T])
+  await q(`INSERT INTO schedules (id, user_id, kind, title, payload, next_check_at) SELECT gen_random_uuid()::text, id, 'mail', 'A reply', '{}', $2::timestamp + interval '1 hour' FROM unnest($1::text[]) id`, [ids, T])
+  await q(`INSERT INTO connectors (id, user_id, provider, account, sealed, indexed_at) SELECT gen_random_uuid()::text, id, 'google', 'a@gmail.com', '\\x00', $2 FROM unnest($1::text[]) id`, [ids, T])
+  // Every row's version: an update, however small, gives a row a new one.
+  const versions = async () => q(`SELECT 'u' || xmin::text AS v FROM users UNION ALL SELECT 's' || xmin::text FROM schedules UNION ALL SELECT 'c' || xmin::text FROM connectors UNION ALL SELECT 'j' || count(*)::text FROM jobs`)
+  const before = await versions()
+  for (const pass of [() => queueSchedules(T), () => queueInitiative(T), () => queueEvenings(T), () => queueHabitJobs(T), () => queueObservations(T), () => queueMailWaits(T)]) {
+    assert.equal(await runPass('quiet', pass), true)
+  }
+  assert.deepEqual(await versions(), before, 'nothing written')
 })
 
 test('the worker does not start a pass again while the last run is still going', opts, async () => {

@@ -561,17 +561,6 @@ export const browserLeases = pgTable("browser_leases", {
 	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
-/**
- * Which copy is running a periodic pass, and until when its hold lasts (renewed while it runs). A pass that is
- * still running when the lead moves to another copy keeps the new leader from starting it a second time.
- * One row per pass name, so it never grows.
- */
-export const passLeases = pgTable("pass_leases", {
-	name: text().primaryKey().notNull(),
-	holder: text().notNull(),
-	until: timestamp({ precision: 3, mode: 'date' }).notNull(),
-});
-
 /** A passkey challenge waiting for its answer. Removed when used, so it works once. */
 export const passkeyChallenges = pgTable("passkey_challenges", {
 	key: text().primaryKey().notNull(),
