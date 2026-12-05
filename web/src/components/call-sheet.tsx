@@ -43,13 +43,16 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   // fingertip's quick tap, not the cheek (lib/cheek.ts).
   const [asleep, setAsleep] = useState(false)
   const [nudge, setNudge] = useState(0)
+  // Minimised to the bar at the top, the call's screen is gone and the person is looking at the chat: nothing goes
+  // dark meanwhile, and brought back, the screen is a new one, with the cheek's guard put on it afresh.
+  const [small, setSmall] = useState(false)
   useEffect(() => {
-    if (!earpiece || phase !== 'connected') return void setAsleep(false)
+    if (!earpiece || phase !== 'connected' || small) return void setAsleep(false)
     const t = window.setTimeout(() => setAsleep(true), 4000)
     return () => window.clearTimeout(t)
-  }, [earpiece, phase, nudge])
+  }, [earpiece, phase, nudge, small])
   const sheet = useRef<HTMLDivElement>(null)
-  useCheekProof(sheet, earpiece && phase === 'connected', diag)
+  useCheekProof(sheet, earpiece && phase === 'connected' && !small, diag)
   /*
    * A web page cannot ask for the earpiece by name; it can choose among the outputs the phone lists while the
    * microphone is on (setSinkId). WebKit plays a call on the iPhone's earpiece when the page has chosen the receiver,
@@ -157,7 +160,6 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       diag({ call: 'switched', ok, to: want ? 'speaker' : 'ear', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted })
     }, 1200)
   }
-  const [small, setSmall] = useState(false)
   // Back shrinks a call to the bar at the top, as a phone's own call screen does; it never ends it.
   useBackClose(!small, () => setSmall(true))
   const live = useRef<{ ws?: WebSocket; ctx?: AudioContext; stream?: MediaStream; node?: AudioWorkletNode; src?: MediaStreamAudioSourceNode; audio?: HTMLAudioElement; lock?: { release(): Promise<void> }; timer?: number; hidden?: number; started?: number } | undefined>(undefined)
