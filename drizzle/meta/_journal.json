@@ -253,6 +253,13 @@
       "when": 1796478224978,
       "tag": "0035_stranded_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796484392727,
+      "tag": "0036_live_calls",
+      "breakpoints": true
     }
   ]
 }

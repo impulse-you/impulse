@@ -433,6 +433,9 @@ export const calls = pgTable("calls", {
 }, (table) => [
 	// A person's calls today and lately (minutes used, recent calls in the context), every turn.
 	index("calls_user_id_started_at").on(table.userId, table.startedAt),
+	// Live calls by their last heartbeat, for the sweep that closes calls whose copy died (voice/calls.ts
+	// closeStaleCalls). Only calls going on now are in it, so it stays small however many calls there have been.
+	index("calls_live").on(sql`coalesce(${table.endedAt}, ${table.startedAt})`).where(sql`status IN ('connected', 'connecting')`).concurrently(),
 ]);
 
 export const identities = pgTable("identities", {
