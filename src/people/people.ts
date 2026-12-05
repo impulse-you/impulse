@@ -226,7 +226,9 @@ export async function newConnectLink(userId: string): Promise<string> {
 
 export async function linkOwner(token: string): Promise<User | undefined> {
   const [l] = await orm().select().from(t.connectLinks).where(and(eq(t.connectLinks.token, token), isNull(t.connectLinks.revokedAt)))
-  return l ? users.byId(l.userId) : undefined
+  const owner = l ? await users.byId(l.userId) : undefined
+  // Accounts deleted before their links were erased with them still have one: it answers as if it had expired.
+  return owner?.status === 'deleted' ? undefined : owner
 }
 
 /** When someone joins with this phone, requests made to the number before they joined reach them. */

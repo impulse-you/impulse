@@ -168,13 +168,18 @@ test('a deleted person is no longer in anyone’s contacts, and a request to the
   assert.equal((await requestConnection(a.u, b.u.phone)).status, 'invite')
 })
 
-test('a deleted person’s connect link no longer answers', { ...opts, todo: 'deleteAccount leaves connect_links (src/web/account.ts), so GET /api/c/:token still answers 200 for a deleted owner (src/people/wire.ts:210) and POST makes a request to the tombstone’s “deleted:” number' }, async () => {
+test('a deleted person’s connect link no longer answers', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   const b = await person()
   const token = tokenOf(await connectLink(a.u.id))
   await deleteAccount(a.u.id)
   assert.equal((await api(`/api/c/${token}`)).status, 404)
   assert.equal((await api(`/api/c/${token}`, { cookie: b.cookie, body: {} })).status, 410)
+  // An account deleted before deletion erased its links still has one: it does not answer either.
+  await q(`INSERT INTO connect_links (token, user_id) VALUES ($1, $2)`, [token, a.u.id])
+  assert.equal((await api(`/api/c/${token}`)).status, 404)
+  assert.equal((await api(`/api/c/${token}`, { cookie: b.cookie, body: {} })).status, 410)
+  assert.equal((await q(`SELECT 1 FROM connections WHERE from_user_id = $1`, [b.u.id])).length, 0, 'no request is made to the tombstone')
 })
 
 test('connection requests are rationed per person, not across everyone', opts, async () => {
