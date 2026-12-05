@@ -12,6 +12,7 @@
 import pg from 'pg'
 import { databaseUrls } from './config.ts'
 import { PASS_LOCKS } from './db/locks.ts'
+import { oneAtATime } from './db/serial.ts'
 
 export { PASS_LOCKS }
 
@@ -26,6 +27,8 @@ const running = new Set<string>()
 // different connection from the one that holds the lead (leader.ts), so a copy that loses the lead with a pass
 // still running keeps that pass's lock until it finishes.
 let locks: Promise<pg.Client> | undefined
+/** Passes start and end in the same moment (runDue starts every due one at once): their locks go one at a time. */
+const inTurn = oneAtATime()
 function lockConnection(): Promise<pg.Client> {
   locks ??= (async () => {
     // Probed when idle and limited per query, like the pool's: a connection that died without a word must not
@@ -62,7 +65,7 @@ export async function runPass(name: string, fn: () => Promise<unknown>, deadline
   running.add(name)
   try {
     const c = await lockConnection()
-    if (!(await c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1, hashtext($2)) AS got', [PASS_LOCKS, name])).rows[0]?.got) {
+    if (!(await inTurn(() => c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1, hashtext($2)) AS got', [PASS_LOCKS, name]))).rows[0]?.got) {
       passEnded.set(name, Date.now())
       return false
     }
@@ -83,7 +86,7 @@ export async function runPass(name: string, fn: () => Promise<unknown>, deadline
     } finally {
       clearTimeout(timer)
       if (ended) passEnded.set(name, Date.now())
-      await c.query('SELECT pg_advisory_unlock($1, hashtext($2))', [PASS_LOCKS, name]).catch((e) => console.error(`[pass] ${name}: lock not let go:`, String(e).slice(0, 160)))
+      await inTurn(() => c.query('SELECT pg_advisory_unlock($1, hashtext($2))', [PASS_LOCKS, name])).catch((e) => console.error(`[pass] ${name}: lock not let go:`, String(e).slice(0, 160)))
     }
     return true
   } finally {
