@@ -132,6 +132,23 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   assert.doesNotMatch(html, /cyrillic/)
 })
 
+test("Settings' own pages are pages of the workspace, each sent with Settings' data and code", opts, async () => {
+  const { cookie } = await person()
+  const where = async (path: string, c?: string) => { const r = await get(path, c); return [r.status, r.headers.get('location')] }
+  // Signed out, sign-in comes first and brings them back to the page they asked for.
+  assert.deepEqual(await where('/settings/account'), [302, '/signin?next=%2Fsettings%2Faccount'])
+  assert.deepEqual(await where('/settings/account-management', cookie), [200, null])
+  // A profile not yet finished is finished first, with the page kept to go on to.
+  const half = await person({ name: null, email: null, phone: '+12025550712' })
+  assert.deepEqual(await where('/settings/payments', half.cookie), [302, '/profile?next=%2Fsettings%2Fpayments'])
+  // Each carries what Settings carries, so going back to Settings, or on to another of its pages, asks for nothing.
+  const html = await (await get('/settings/memory', cookie)).text()
+  assert.deepEqual(Object.keys(bootOf(html)!).sort(), ['connectors', 'invites', 'me', 'memories', 'passkeys', 'schedules', 'usage'])
+  assert.deepEqual([...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]), ['/assets/settings-s1.js', '/assets/card-c1.js'])
+  // Only one plain word under Settings is a page of it.
+  for (const p of ['/settings/a/b', '/settings/Account', '/settings/x_y', '/settings/-a']) assert.equal((await get(p, cookie)).status, 404, p)
+})
+
 test('a page is sent with its own code already on the way; files that never change are kept, others are checked cheaply', opts, async () => {
   const { cookie } = await person()
   const preloads = (html: string) => [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1])
