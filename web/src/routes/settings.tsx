@@ -21,6 +21,7 @@ import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
 import { NotificationsSection } from '@/components/chat/push-card'
 import { DownloadRow, KnowsSection, RemindersSection } from '@/components/your-data'
+import { usageNote } from '@/lib/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { Moon, Sun } from 'lucide-react'
 import { connectError } from '@/lib/connect-error'
@@ -110,7 +111,7 @@ export function Settings() {
   const me = useMe()
   const qc = useQueryClient()
   const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
-  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean }>('/usage') })
+  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; slowSeconds?: number }>('/usage') })
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   const [editing, setEditing] = useState<'name' | 'icloud' | 'limit'>()
   const [addingPasskey, setAddingPasskey] = useState(false)
@@ -351,11 +352,11 @@ export function Settings() {
 
       <KnowsSection />
 
-      <Section title="Usage" description="Resets at your midnight.">
+      <Section title="Usage" description="Resets at your midnight. Past it, replies slow down but never stop.">
         <div className="space-y-2 p-4">
           <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
           <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
-          {usage.data?.over ? <p className="text-sm text-ink-soft">Paused until midnight. Messages you send now are answered then.</p> : null}
+          {usage.data && usageNote(usage.data) ? <p className="text-sm text-ink-soft">{usageNote(usage.data)}</p> : null}
         </div>
       </Section>
 

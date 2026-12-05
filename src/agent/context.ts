@@ -8,6 +8,7 @@ import { callNumber } from '../gateway/numbers.ts'
 import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
 import { paceLine, prefsOf } from './pace.ts'
+import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { known, noteLine } from '../memory/recall.ts'
 
@@ -155,6 +156,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : i.channel)).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
   lines.push(paceLine(prefsOf(user)))
+  // Today's usage, so "how much have I used?" is answered from the real count, with the calls allowance when calls are on.
+  const calls = callNumber() ? await (await import('../voice/calls.ts')).callTime(user, now) : undefined
+  lines.push(usageLine(await usage(user, now), tz, now, calls))
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)
   const seen = await messages.lastLocation(user.id)
