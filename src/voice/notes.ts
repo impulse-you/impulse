@@ -205,7 +205,7 @@ export async function sendVoiceNote(person: User, text: string, o: NoteOptions):
     const file = `voice/${user.id}/${randomUUID()}.${format}`
     try {
       await voiceIO.put(file, n.data, mime)
-      last = await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(file), mime, seconds: Math.round(n.seconds) }, transcript: n.words }, { ...send, channel: to })
+      last = await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(file), mime, seconds: Math.round(n.seconds), size: n.data.length }, transcript: n.words }, { ...send, channel: to })
     } catch (err) {
       // Nothing went yet: the error is the agent's to see, as any failed send is. Some went: say how many, so the
       // whole note is not sent again.

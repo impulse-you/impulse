@@ -4,7 +4,7 @@
 import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
-import { deliver, errorCode, tooFast } from '../gateway/deliver.ts'
+import { deliver, errorCode, fitsVoice, tooFast } from '../gateway/deliver.ts'
 import type { Attachment, Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
@@ -247,6 +247,10 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
   const kind = id.channel as ChannelKind
   const ch = channels().get(kind)
   if (!ch) throw new Error(`channel ${kind} is not configured`)
+  // A voice note made for another channel, that comes here because that one refused it or its 24 hours ran out,
+  // goes as its words when this channel plays another format or a smaller file (an OGG note is no voice memo on
+  // iMessage). Reading it again here would take minutes for a long note, in the middle of a send or a webhook.
+  if (message.kind === 'voice_note' && !fitsVoice(message.audio, ch.capabilities)) message = { kind: 'text', text: message.transcript }
   const counts = await unpromptedCounts(user, now)
   const text = message.kind === 'text' ? message.text : ''
   const verdict = mayDeliver({

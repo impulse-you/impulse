@@ -10,8 +10,9 @@ export interface Attachment {
   url: string
   mime: string
   name?: string
-  /** A voice note's length in seconds, when it is known. */
+  /** A voice note's length in seconds, and its size in bytes, when they are known. */
   seconds?: number
+  size?: number
 }
 
 interface InboundBase {

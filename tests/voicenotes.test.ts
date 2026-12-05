@@ -13,6 +13,7 @@ import { identities, users, type User } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { CAPABILITIES, type Capabilities, type ChannelKind, type Outbound } from '../src/gateway/types.ts'
+import { fitsVoice } from '../src/gateway/deliver.ts'
 import { WhatsAppChannel } from '../src/gateway/adapters/whatsapp.ts'
 import { keyOfLink, mediaUrl } from '../src/storage/media.ts'
 import { mainTools } from '../src/agent/tools.ts'
@@ -268,6 +269,39 @@ test('a note that stops part way is reported as sent in part, so it is not sent 
   assert.match(said, /^Sent 1 of \d+ voice notes/)
   assert.match(said, /Do not send the note again/)
   assert.equal(notesSent('telegram').length, 1)
+})
+
+test('a voice note WhatsApp refuses goes on to iMessage in a form iMessage takes: its words, since its sound is OGG', opts, async () => {
+  TEXT = longText(1_200)
+  const wa = channel('whatsapp')
+  wa.send = async (_thread, m) => {
+    if (m.kind === 'voice_note') throw new Error('WhatsApp 123/messages 400: (#131042) Business eligibility payment issue')
+    return { messageId: 'wamid.x' }
+  }
+  channel('imessage')
+  const u = await person('whatsapp')
+  await identities.upsert(u.id, 'imessage', '+447700900300')
+  const r = await sendVoiceNote(u, TEXT, { origin: 'reply', channel: 'whatsapp' })
+  assert.equal(calls.length > 0, true, 'the note was made for WhatsApp, as OGG')
+  assert.equal(r.sent, true)
+  assert.deepEqual([r.channel, r.refused?.channel], ['imessage', 'whatsapp'])
+  const got = ch.imessage!.sent.map((s) => s.message).filter((m) => m.kind !== 'contact_card')
+  assert.ok(got.every((m) => m.kind === 'text'), 'no OGG file reaches iMessage, which plays MP3 only')
+  assert.deepEqual(words(got.map((m) => (m.kind === 'text' ? m.text : '')).join(' ')), words(TEXT), 'every word of it arrives')
+})
+
+test('a voice note fits a channel only in the format it plays and within its size', () => {
+  const ogg = { url: 'https://app.impulse.you/m/voice/a.ogg?s=1', mime: 'audio/ogg', size: 2_000_000 }
+  const mp3 = { ...ogg, mime: 'audio/mpeg' }
+  assert.equal(fitsVoice(ogg, CAPABILITIES.whatsapp), true)
+  assert.equal(fitsVoice(ogg, CAPABILITIES.telegram), true)
+  assert.equal(fitsVoice(ogg, CAPABILITIES.imessage), false, 'Linq takes MP3, not OGG')
+  assert.equal(fitsVoice(ogg, CAPABILITIES.app), false, 'the app plays MP3')
+  assert.equal(fitsVoice(mp3, CAPABILITIES.imessage), true)
+  assert.equal(fitsVoice(mp3, CAPABILITIES.whatsapp), false, 'WhatsApp plays only OGG/Opus as a voice message')
+  assert.equal(fitsVoice({ ...mp3, size: 11 * 2 ** 20 }, CAPABILITIES.imessage), false, 'too big for a voice memo')
+  assert.equal(fitsVoice(ogg, CAPABILITIES.sms), true, 'SMS takes its words already (fit)')
+  assert.equal(fitsVoice({ ...ogg, mime: 'audio/webm' }, CAPABILITIES.imessage), true, 'a sound Impulse did not make is left as it is')
 })
 
 test('the parts of one person\'s notes are read a few at a time, even two notes at once', opts, async () => {
