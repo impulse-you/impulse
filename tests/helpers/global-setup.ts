@@ -9,8 +9,7 @@
 // the run ends. A run that was killed leaves its databases behind, so each run first drops those of runs whose
 // process is gone; a run still going (in another checkout, say) keeps its own.
 import pg from 'pg'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { applyMigrations } from '../../src/db/migrations.ts'
 
 const url = process.env.TEST_DATABASE_URL
 const hasDb = !!url && !url.includes('REPLACE_ME')
@@ -67,7 +66,8 @@ export async function globalSetup() {
   const c = new pg.Client({ connectionString: onDatabase(template) })
   await c.connect()
   try {
-    await migrate(drizzle(c), { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname })
+    // The same way the app applies them (scripts/migrate.ts), concurrent index builds included.
+    await applyMigrations(c, new URL('../../drizzle', import.meta.url).pathname, { log: () => {} })
   } finally {
     await c.end()
   }

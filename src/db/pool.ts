@@ -15,6 +15,24 @@ let typed: NodePgDatabase<typeof schema> | undefined
 pg.types.setTypeParser(1114, (s: string) => new Date(s.replace(' ', 'T') + 'Z'))
 pg.defaults.parseInputDatesAsUTC = true
 
+/**
+ * How long one statement may run, how long it may wait for a lock, and how long a transaction may sit idle, set
+ * on every session the pool opens. Without them a query stuck behind a lock (a transaction a stalled process left
+ * open) waited for ever, and the worker or the pass that ran it stopped with nothing said while /health stayed
+ * green. A job that legitimately needs longer sets its own limit for its own transaction (SET LOCAL). The
+ * migrations open their own connection with their own limits (db/migrations.ts).
+ */
+export const LIMITS = {
+  statementMs: Number(process.env.IMPULSE_DB_STATEMENT_MS) || 30_000,
+  lockMs: Number(process.env.IMPULSE_DB_LOCK_MS) || 5_000,
+  idleInTransactionMs: 60_000,
+}
+/**
+ * The client's own limit on one query, above the database's: the database cancels a slow statement first and says
+ * why, and this only ends a wait on a connection that died without either end being told.
+ */
+const QUERY_MS = LIMITS.statementMs + 10_000
+
 export function db(): pg.Pool {
   if (pool) return pool
   // A new connection costs several round trips to the database (about half a second when it is far away), and
@@ -32,7 +50,8 @@ export function db(): pg.Pool {
     keepAlive: true,
     keepAliveInitialDelayMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    options: '-c timezone=UTC',
+    query_timeout: QUERY_MS,
+    options: `-c timezone=UTC -c statement_timeout=${LIMITS.statementMs} -c lock_timeout=${LIMITS.lockMs} -c idle_in_transaction_session_timeout=${LIMITS.idleInTransactionMs}`,
   })
   // A connection dropped while idle (the database restarted, the network blinked) must not take the process down.
   pool.on('error', (err) => console.error('[db] idle connection lost:', String(err.message ?? err).slice(0, 160)))

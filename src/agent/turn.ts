@@ -192,16 +192,36 @@ async function sayGaveUp(user: User, channel: string | undefined): Promise<void>
     .catch((e) => console.error(`[turn] ${user.id.slice(0, 8)} could not be told their message failed:`, String(e).slice(0, 200)))
 }
 
+/** How long a wake given up on waits before it is queued once more for what it held (see gaveUp). */
+export const AGAIN_AFTER_MS = 5 * 60_000
+
 /**
  * A wake that failed on its last try (the worker's TRIES) would leave someone who wrote waiting for ever. They are
  * told in one plain line, and their messages in that wake (those that arrived before its last try began) are let
  * go: they were asked to send them again, and one message that breaks every wake must not break the next ones too.
- * Everything else it held (a task's result, a reminder they set, an answer to a question) still waits for the next
- * wake, as before. Only when they wrote: a failed check-in has nothing to send again.
+ * Everything else it held (a task's result, a reminder they set, an answer to a question) gets one more wake, a
+ * few minutes on, rather than waiting unseen until they next write. If that one fails too (`again`), what it held
+ * is let go and the owner is told, so one event that breaks every wake can never loop for ever.
  */
-export async function gaveUp(userId: string, began: Date): Promise<void> {
-  const said = (await events.pending(userId)).filter((e) => e.kind === 'message' && e.createdAt <= began)
+export async function gaveUp(userId: string, began: Date, o: { again?: boolean } = {}): Promise<void> {
+  // Whether or not they wrote, a wake that failed every try is something broken: the owner hears, once an hour.
+  console.error(`[turn] ${userId.slice(0, 8)}: a wake failed on its last try`)
+  const { alertOwner } = await import('../safety/alerts.ts')
+  await alertOwner('gave-up', 'A reply wake failed on every try and was given up on. The error is on its agent_turn job.', 3600_000)
+  const all = await events.pending(userId)
   const user = await users.byId(userId)
+  const said = all.filter((e) => e.kind === 'message' && e.createdAt <= began)
+  // What waits on purpose for their next message (agentTurn holds it) is no reason to wake.
+  const rest = all.filter((e) => e.kind !== 'message' && e.kind !== 'held' && !(e.kind === 'connection' && (e.payload as { provider?: string }).provider))
+  if (user?.status === 'active' && rest.length) {
+    if (!o.again) await jobs.add('agent_turn', userId, { again: true }, new Date(Date.now() + AGAIN_AFTER_MS))
+    else {
+      const tried = rest.filter((e) => e.createdAt <= began)
+      await events.consume(tried.map((e) => e.id))
+      console.error(`[turn] ${userId.slice(0, 8)}: let go of ${tried.length} event(s) (${[...new Set(tried.map((e) => e.kind))].join(', ')}) after two wakes failed on them`)
+      await alertOwner('wake-dropped', `Two wakes in a row failed on the same events (${[...new Set(tried.map((e) => e.kind))].join(', ')}), so they were let go unseen. The errors are on the agent_turn jobs.`, 3600_000)
+    }
+  }
   if (!user || user.status !== 'active' || !said.length) return
   await sayGaveUp(user, (said.at(-1)!.payload as { channel?: string }).channel)
   await events.consume(said.map((e) => e.id))
@@ -279,7 +299,16 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     did.push(`${tl.name} ${JSON.stringify(i).slice(0, 200)}`)
     return out
   } })
-  const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
+  // Whether these events were already answered is read from what is on record, not from this wake's tries: a try
+  // handed back while the model was busy (worker.ts pauseFor) looks like a first one, though its reply went out, and
+  // a new wake may take up the events of one put back for later.
+  const since = evs.reduce((a, e) => (e.createdAt < a ? e.createdAt : a), now)
+  const already = await messages.sentByOpenWakes(userId, since)
+  const said = already.map((m) => `- ${m.kind === 'text' ? String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 300) : `(${m.kind}${m.body ? ` ${String(m.body).slice(0, 40)}` : ''})`}`)
+  const retry = attempt > 1 || already.length > 0
+    ? `## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.${said.length ? `\nYou already sent them this in this wake, and they have it:\n${said.join('\n')}\nDo not send it again.` : ''}\n\n`
+    : ''
+  const context = retry + (await buildContext(user, evs, now))
   const ownAddresses = new Set((await identities.forUser(userId)).filter((i) => i.channel === 'email').map((i) => bareEmail(i.externalId)))
   const reviewed = guardFor(async () => ({ userId, request: monitorRequest(evs, user.timeZone, await monitorBackground(userId, evs)), rules: (await memory.rules(userId)).map((r) => r.text) }))
   const once = async (input: string) => run({
@@ -308,7 +337,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // A voice note or file that already carries its 🎧 or 👀, and was acted on, has had its answer.
   const seen = async (e: AgentEvent) => { const p = e.payload as { ack?: string; providerId?: string }; return !!p.ack || (!!p.providerId && (await messages.acked(userId, p.providerId))) }
   const acknowledged = did.length > 0 && (await Promise.all(theirs.map(seen))).every(Boolean)
-  if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
+  // What an earlier try of this wake sent counts: they have had their answer, and asking again would send it twice.
+  if (state.sent === 0 && !already.length && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
     console.warn(`[turn] ${userId.slice(0, 8)} ended a wake holding their message without sending anything; running it again`)
     state.ended = false
     const first = r.usd
@@ -318,9 +348,9 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   }
   // They wrote, and every way to reach them refused what was said: one plain line by whatever still reaches them,
   // email included, rather than nothing.
-  if (theirs.length && state.sent === 0 && state.undelivered) await sayGaveUp(user, state.channel)
+  if (theirs.length && state.sent === 0 && !already.length && state.undelivered) await sayGaveUp(user, state.channel)
   // A reply wake that sent nothing would leave the person hanging; say so plainly.
-  else if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
+  else if (origin === 'reply' && state.sent === 0 && !already.length && (r.refused || r.stopReason === 'max_tokens')) {
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
   await consume()

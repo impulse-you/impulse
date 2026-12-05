@@ -7,7 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
-import { THREAD_LOCKS } from './locks.ts'
+import { THREAD_LOCKS, TURN_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -42,7 +42,7 @@ const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.
 
 const first = <T>(rows: T[]): T | undefined => rows[0]
 /** The pool, or one connection holding a transaction open. */
-type Querier = Pick<ReturnType<typeof db>, 'query'>
+export type Querier = Pick<ReturnType<typeof db>, 'query'>
 
 // ---- Users -----------------------------------------------------------------
 
@@ -223,6 +223,18 @@ export const messages = {
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
   /** When the person last wrote on a channel. */
+  /**
+   * What this person's reply wakes still open have sent them since `since`, oldest first: what a wake run again,
+   * or a new wake that took over the events of one put back for later, has already said (turn.ts). Each send
+   * carries the job that made it (outbox.ts recorded); a wake that has finished is not counted, so another wake's
+   * reply sent meanwhile is not taken for an answer to these events. Notices (a capacity line, the line saying a
+   * turn failed) are not replies. Served by messages_user_id_created_at_idx and jobs_open_user.
+   */
+  sentByOpenWakes: async (userId: string, since: Date, limit = 10) =>
+    (await q<{ body: string | null; kind: string; createdAt: Date }>(`SELECT body, kind, created_at AS "createdAt" FROM messages
+       WHERE user_id = $1 AND created_at >= $2 AND direction = 'out' AND meta->>'notice' IS NULL
+         AND meta->>'job' IN (SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL)
+       ORDER BY created_at LIMIT $3`, [userId, since, limit])),
   async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
   },
@@ -386,7 +398,9 @@ const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_b
        RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`
 
 export const jobs = {
-  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0): Promise<string> {
+  /** Queues a job. In the caller's transaction when given one (`c`), so it is queued only if the rest is written. */
+  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0, c?: Querier): Promise<string> {
+    if (c) return (await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id`, [kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])).rows[0]!.id
     const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date(), priority }).returning({ id: t.jobs.id })
     return r!.id
   },
@@ -396,11 +410,34 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}, c?: Querier): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
-    return one<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])
+    const job = (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])).rows[0]
+    if (job?.kind !== 'agent_turn' || !job.userId) return job
+    // One wake per person at a time. CLAIMABLE says so, but its check cannot see a claim another copy is making at
+    // the same moment, and two of one person's wakes could run side by side and both answer. So the person's
+    // claims are checked again one at a time, under a lock, each seeing every claim made before it.
+    const alone = async (t: Querier) => {
+      await t.query(`SELECT pg_advisory_xact_lock(${TURN_LOCKS}, hashtext($1))`, [job.userId])
+      const { rows } = await t.query(`SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND id <> $2
+          AND locked_at IS NOT NULL AND heartbeat_at >= now() - interval '2 minutes' LIMIT 1`, [job.userId, job.id])
+      if (!rows.length) return true
+      // Another of their wakes runs: this one waits its turn, its try handed back.
+      await t.query(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, attempts = greatest(attempts - 1, 0) WHERE id = $1 AND locked_by = $2`, [job.id, job.holder])
+      return false
+    }
+    // In the caller's transaction when given one (the lock is then held until it commits), else in one of its own.
+    if (c) return (await alone(c)) ? job : undefined
+    try {
+      return (await tx(alone)) ? job : undefined
+    } catch (err) {
+      // The check could not be made (the database blinked): the job is handed back at once rather than left
+      // claimed by nobody until its heartbeat goes stale.
+      await jobs.later(job.id, String(err), 0, job.holder).catch(() => {})
+      throw err
+    }
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
@@ -420,6 +457,14 @@ export const jobs = {
   async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), upTo = 0): Promise<{ count: number; oldestMs: number }> {
     const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority <= $3`, ['-', tasksAtOnce, upTo])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
+  },
+  /**
+   * How long the oldest job a free worker could take now has waited, in ms (0 when none waits). Read from the
+   * start of jobs_done_at_run_at_idx, open jobs oldest first, so it costs a few rows however long the queue is.
+   */
+  async oldestWaitingMs(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<number> {
+    const r = await one<{ ms: string }>(`SELECT extract(epoch FROM now() - j.run_at) * 1000 AS ms FROM jobs j WHERE j.done_at IS NULL AND ${CLAIMABLE} ORDER BY j.run_at LIMIT 1`, ['-', tasksAtOnce])
+    return Math.max(0, Number(r?.ms ?? 0))
   },
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
   async heartbeat(id: string, holder?: string): Promise<boolean> {
@@ -487,6 +532,9 @@ export const jobs = {
 export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
 export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful' | 'instructions'>>
 
+/** What a person is told of a task that stopped with nothing running it (see tasks.failStranded and task.ts reportOrphan). */
+export const STRANDED = 'It was interrupted partway. Before starting it again, check whether anything was already ordered or booked (orders page or confirmation email).'
+
 export const tasks = {
   async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = true): Promise<Task> {
     const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions, careful }).returning()
@@ -499,6 +547,39 @@ export const tasks = {
   update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
   /** Appends a line to the task's working notes. `own`: the task wrote it about its own progress (not something the person added, which is passed `false`). */
   note: (id: string, line: string, own = true) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date(), ...(own ? { progressAt: new Date() } : {}) }).where(eq(t.tasks.id, id)),
+  /**
+   * Resumes a task waiting on its person, once: it is moved to running and its run queued together, only while it
+   * is still waiting, so the same answer taken twice (two copies at once, a job run again) starts one run, and a
+   * failure between the two never leaves it running with nothing to run it. `job` is the run's payload beside the
+   * task id (what it resumes with). In the caller's transaction when given one. True when this call resumed it.
+   */
+  async resume(id: string, job: Record<string, unknown>, c?: Querier): Promise<boolean> {
+    const go = async (t: Querier) => {
+      const { rows: [task] } = await t.query<{ user_id: string }>(`UPDATE tasks SET status = 'running', waiting_for = NULL, updated_at = now() WHERE id = $1 AND status = 'waiting_on_user' RETURNING user_id`, [id])
+      if (!task) return false
+      await t.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'task_run', $1, $2, now(), 0)`, [task.user_id, JSON.stringify({ taskId: id, ...job })])
+      return true
+    }
+    return c ? go(c) : tx(go)
+  },
+  /**
+   * Fails running tasks that nothing is running: no open run of theirs in the queue, and no change for `graceMs`
+   * (a task is made a moment before its first run is queued). A run that ended without finishing or handing on
+   * left them "running" for good, the person waiting on work no one was doing. A bounded batch, oldest first, taken
+   * and marked in one statement, and the person told in the same transaction (task_failed, with its wake). Served by
+   * tasks_running, and jobs_open_user for each one's runs.
+   */
+  failStranded: (graceMs: number, limit = BATCH) =>
+    tx(async (c) => {
+      const { rows } = await c.query<{ id: string; userId: string; title: string; startedBy: string | null }>(`UPDATE tasks t SET status = 'failed', result = 'interrupted', updated_at = now()
+        WHERE t.id IN (SELECT s.id FROM tasks s WHERE s.status = 'running' AND s.updated_at < now() - $1 * interval '1 millisecond'
+            AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.user_id = s.user_id AND j.kind = 'task_run' AND j.done_at IS NULL AND j.payload->>'taskId' = s.id)
+          ORDER BY s.updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+          AND t.status = 'running'
+        RETURNING t.id, t.user_id AS "userId", t.title, t.started_by AS "startedBy"`, [graceMs, limit])
+      await events.addMany(rows.map((t) => ({ userId: t.userId, kind: 'task_failed', payload: { taskId: t.id, title: t.title, error: STRANDED, replyTo: t.startedBy } })), c)
+      return rows
+    }),
   /** Cancels an open task of this person. */
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
@@ -877,9 +958,13 @@ export const events = {
    * one wake waits per user: events arriving while one waits join it.
    */
   async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
-    const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
-    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0)
-    return r!.id
+    // The event and its wake in one transaction: written apart, a failure between the two left an event that
+    // nothing would run until something else woke the person.
+    return tx(async (c) => {
+      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, $2, $3) RETURNING id`, [userId, kind, JSON.stringify(payload)])
+      await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0, c)
+      return r!.id
+    })
   },
   /**
    * add, for many people at once (schedules firing at the morning peak): their events in one statement and
@@ -905,15 +990,14 @@ export const events = {
   async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
     await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })
   },
-  async wake(userId: string, at?: Date, priority = 0) {
+  async wake(userId: string, at?: Date, priority = 0, c: Querier = db()) {
     // Only a wake that can still run counts; one that failed 5 times never will.
     // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
-    const waiting = first(
-      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, TRIES), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
-    )
-    if (!waiting) await jobs.add('agent_turn', userId, {}, at, priority)
+    const { rows: [waiting] } = await c.query<{ id: string }>(`SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at IS NULL
+        AND attempts < $2 AND run_at <= $3 LIMIT 1`, [userId, TRIES, at ?? new Date()])
+    if (!waiting) await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'agent_turn', $1, '{}', $2, $3)`, [userId, at ?? new Date(), priority])
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
-    else if (priority === 0) await orm().update(t.jobs).set({ priority: 0 }).where(eq(t.jobs.id, waiting.id))
+    else if (priority === 0) await c.query(`UPDATE jobs SET priority = 0 WHERE id = $1 AND priority <> 0`, [waiting.id])
   },
   /**
    * The event that told the agent of a message (by its provider id), if one was made: unconsumed, or consumed in the

@@ -15,7 +15,8 @@ import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 import { endedJob, holding, JobLost, lostJob } from './held.ts'
-import { closePassLocks, drain, inParallel, runPass } from './passes.ts'
+import { closePassLocks, deadlineFor, drain, inParallel, runPass } from './passes.ts'
+import * as liveness from './liveness.ts'
 import { tx } from './db/pool.ts'
 
 const WORKER = REPLICA
@@ -59,9 +60,12 @@ export async function runJob(job: Job): Promise<void> {
   const started = new Date()
   // A wake on its last try that fails leaves the person who wrote with nothing: they are told (see gaveUp).
   const last = async (tries: number) => {
-    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
+    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started, { again: !!(job.payload as { again?: boolean } | null)?.again })
     // A message that came in and could not be handled in five tries never reaches the person's Impulse.
     if (job.kind === 'inbound' && tries >= TRIES) await deadInbound(job)
+    // Any other job that has used its tries is work that will not happen: the owner hears, once an hour. A reply
+    // given up on is said by gaveUp, a task by the person's own news of it.
+    else if (job.kind !== 'agent_turn' && job.kind !== 'task_run' && tries >= TRIES) await deadJobs(1, job.kind, String(job.id))
   }
   // Every send made for this job first checks the job is still this claim's (held.ts): one that stalled and lost
   // it to another worker must not send again what that worker sends.
@@ -155,11 +159,12 @@ export async function fireDue(ids: string[], now = new Date()) {
       kind: 'timer',
       payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions },
     })), c)
+    // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
+    // kept under. Queued in the same transaction, so a firing whose turn could not be queued is not moved on.
+    const { groupDue } = await import('./groups/groups.ts')
+    for (const s of fired.filter((s) => s.kind === 'group')) await groupDue(s, c)
     return fired
   })
-  // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
-  // kept under.
-  for (const s of fired.filter((s) => s.kind === 'group')) await (await import('./groups/groups.ts')).groupDue(s)
   return fired.length
 }
 
@@ -250,6 +255,37 @@ async function deadInbound(job: Job) {
   await alertOwner('inbound-dead', `an incoming message could not be handled in ${TRIES} tries and was given up on (job ${job.id}). Its error is on the job row.`, 3600_000)
 }
 
+/** Tells the owner, once an hour, that jobs were closed with their work undone. */
+async function deadJobs(n: number, kind: string, detail: string) {
+  console.error(`[worker] ${n} ${kind} job(s) closed undone: ${detail}`)
+  const { alertOwner } = await import('./safety/alerts.ts')
+  await alertOwner('jobs-dead', `${n === 1 ? 'A job' : `${n} jobs`} (${kind}${n === 1 ? `, ${detail}` : ', and maybe others'}) used up ${n === 1 ? 'its' : 'their'} tries and ${n === 1 ? 'was' : 'were'} closed with the work undone. The error is on each job row.`, 3600_000)
+}
+
+/** How long work may wait for a free worker before the owner hears: the autoscaler should have added copies by then. */
+export const QUEUE_ALERT_MS = 5 * 60_000
+
+/** Tells the owner, once an hour, when the oldest job that could run has waited too long. Returns its age. */
+export async function watchQueue(): Promise<number> {
+  const ms = await jobs.oldestWaitingMs()
+  if (ms > QUEUE_ALERT_MS) {
+    console.error(`[worker] the oldest waiting job has waited ${Math.round(ms / 1000)} s`)
+    const { alertOwner } = await import('./safety/alerts.ts')
+    await alertOwner('queue-old', `Work is waiting too long: the oldest job a worker could take has waited ${Math.round(ms / 60_000)} min. Check the workers and the autoscaler.`, 3600_000)
+  }
+  return ms
+}
+
+/** How long a running task may go without a change and without a run before it is taken as stranded. */
+export const STRANDED_AFTER_MS = 10 * 60_000
+
+/** Fails running tasks nothing is running, and tells their people (see tasks.failStranded). Returns how many. */
+export async function sweepStranded(): Promise<number> {
+  const stuck = await tasks.failStranded(STRANDED_AFTER_MS)
+  if (stuck.length) console.warn(`[worker] ${stuck.length} running task(s) had nothing running them; failed and their people told`)
+  return stuck.length
+}
+
 export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
     // Closed first, and only by one caller, so the person is told once.
@@ -257,8 +293,10 @@ export async function reportOrphans() {
   }
   // Any other job whose worker died on its last try is closed too. A reply that ends that way leaves the person
   // who wrote with nothing, so they are told, as when the last try fails (see gaveUp).
-  for (const job of await jobs.closeDead()) {
-    if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
+  const dead = await jobs.closeDead()
+  if (dead.length) await deadJobs(dead.length, dead[0]!.kind, 'their worker stopped on the last try')
+  for (const job of dead) {
+    if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt, { again: !!(job.payload as { again?: boolean } | null)?.again }).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
     if (job.kind === 'inbound') await deadInbound(job)
   }
 }
@@ -536,8 +574,10 @@ export async function runDue(passes: Pass[], now = Date.now(), leads: () => Prom
   const due = passes.filter((p) => now - p.last >= p.everyMs)
   if (!due.length) return []
   for (const p of due) p.last = now
-  if (!(await leads())) return []
-  for (const p of due) void runPass(p.name, p.run).catch((e) => console.error(`[${p.name}]`, e))
+  const lead = await leads()
+  liveness.leads(lead, passes, now)
+  if (!lead) return []
+  for (const p of due) void runPass(p.name, p.run, deadlineFor(p.everyMs)).catch((e) => console.error(`[${p.name}]`, e))
   return due.map((p) => p.name)
 }
 
@@ -559,6 +599,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     pass('nudges', 15_000, () => sendNudges()),
     pass('let-go', 15_000, () => letGo()),
     pass('orphans', 15_000, () => reportOrphans()),
+    pass('queue-age', 60_000, () => watchQueue()),
+    pass('stranded-tasks', 60_000, () => sweepStranded()),
     ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', INITIATIVE_EVERY_MS, () => queueInitiative()), pass('evening', EVENING_EVERY_MS, () => queueEvenings())] : []),
     pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
     pass('zones', 6 * 3600_000, () => reportUnknownZones()),
@@ -603,9 +645,12 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   // error here once took the whole process down, and with it every page and call. It is logged, the loop
   // waits a little longer each time (up to five seconds), and carries on when the database is back.
   let failures = 0
+  liveness.loopTurned()
   while (!stopping) {
     try {
-      if (await turn()) continue
+      const took = await turn()
+      liveness.loopTurned()
+      if (took) continue
       failures = 0
     } catch (err) {
       failures++
@@ -625,6 +670,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
 
 export function stopWorker() {
   stopping = true
+  liveness.loopStopping()
   leaving.now = true
 }
 

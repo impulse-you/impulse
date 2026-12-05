@@ -462,6 +462,11 @@ route('GET', '/m/*', async (req, res, ctx) => {
 
 route('GET', '/health', async (req, res) => {
   await one('SELECT 1')
+  // A copy whose background work has stopped is not well, though it answers: the host is told, so it can be
+  // replaced, and so is whoever looks.
+  const { unwell } = await import('./liveness.ts')
+  const why = unwell()
+  if (why) return json(res, 503, { ok: false, why, replica: REPLICA.slice(0, 8) })
   // `edge` says whether this request came through our Cloudflare edge: a yes or no, to check the edge is set
   // up right before it is made the only door.
   json(res, 200, { ok: true, edge: fromEdge(req.headers), replica: REPLICA.slice(0, 8), up: Math.round((Date.now() - STARTED_AT) / 1000) })

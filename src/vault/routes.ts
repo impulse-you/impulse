@@ -52,11 +52,8 @@ route('DELETE', '/api/vault/:id', async (_req, res, ctx) => {
 /** After the person saves something a task was waiting for, the task carries on. */
 async function continueAfterSave(userId: string, taskId: string | null, what: string, channel: string | null) {
   const t = taskId ? await tasks.byId(taskId) : undefined
-  if (t && t.userId === userId && t.status === 'waiting_on_user') {
-    await tasks.update(t.id, { status: 'running', waitingFor: null })
-    await jobs.add('task_run', userId, { taskId: t.id, resume: `The person saved ${what} in the vault. Use it with fill_from_vault.` })
-    return
-  }
+  // Only while it is still waiting: a save sent twice at once resumes the task once.
+  if (t && t.userId === userId && t.status === 'waiting_on_user' && (await tasks.resume(t.id, { resume: `The person saved ${what} in the vault. Use it with fill_from_vault.` }))) return
   await events.add(userId, 'vault_saved', { what, channel })
 }
 
