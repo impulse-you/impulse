@@ -3,7 +3,7 @@
 // public, and what its link's card shows. A page is edited in place: same
 // link, new version. The look is put on when the page is opened, so every
 // page, old or new, gets the current design.
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
@@ -16,8 +16,10 @@ import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
 import { identities, messages, users, type User } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
-import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type Reach } from './guide.ts'
+import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type GuideMap, type GuideOption, type Reach } from './guide.ts'
 import type { Listing } from '../agent/listing.ts'
+import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
+import { drawMap, type TileSource } from './staticmap.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -280,6 +282,63 @@ async function keepPicture(userId: string, pageId: string, fileId: string): Prom
   return key
 }
 
+// ---- A guide's places and map -----------------------------------------------------
+
+/** A stay found by name must be this close to the others, or it is some other place of the same name. */
+const NEAR_ENOUGH = 15_000
+
+type Placed = Omit<GuideOption, 'n'>
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
+
+/**
+ * Where each stay is: from its own page, else from the guide this replaces (the same listing), else by its name
+ * near the others, and only if that is within 15 km of them. The public place the distances are measured from
+ * is found the same way. A stay that cannot be placed is left off the map and says so.
+ */
+async function locate(userId: string, d: Draft, options: Placed[], old: Guide | undefined): Promise<{ options: Placed[]; anchor?: Guide['anchor'] }> {
+  const out = options.map((o) => {
+    if (o.lat !== undefined) return o
+    const was = old?.options.find((b) => b.link === o.link && b.lat !== undefined)
+    return was ? { ...o, lat: was.lat!, lon: was.lon! } : o
+  })
+  let anchor: Guide['anchor'] = d.anchor ? (old?.anchor?.name === d.anchor && old.anchor.lat !== undefined ? old.anchor : { name: d.anchor }) : undefined
+  const known = out.filter((o) => o.lat !== undefined && o.lon !== undefined)
+  const missing = out.some((o) => o.lat === undefined) || (anchor && anchor.lat === undefined)
+  if (!missing) return { options: out, ...(anchor ? { anchor } : {}) }
+  // What a place found by name is judged against: the middle of the stays placed from their own pages, else the town.
+  const ref = known.length ? { lat: median(known.map((o) => o.lat!)), lon: median(known.map((o) => o.lon!)) } : await findPlace(userId, d.place)
+  if (!ref) return { options: out, ...(anchor ? { anchor } : {}) }
+  const near = async (words: string) => {
+    const p = await findPlace(userId, words, ref).catch(() => undefined)
+    return p && metresBetween(p, ref) <= NEAR_ENOUGH ? p : undefined
+  }
+  if (anchor && anchor.lat === undefined) anchor = { name: anchor.name, ...(await near(`${anchor.name}, ${d.place}`)) }
+  for (const [k, o] of out.entries()) {
+    if (o.lat !== undefined) continue
+    const p = await near(`${o.name}, ${o.area ? `${o.area}, ` : ''}${d.place}`)
+    if (p) out[k] = { ...o, ...p }
+  }
+  return { options: out, ...(anchor ? { anchor } : {}) }
+}
+
+/**
+ * The guide's map, made once with it from OpenStreetMap's tiles: through the shared cache and the owner's daily
+ * tiles, at most 12 of them. The same pins as the guide it replaces keep that map. Without one, the guide goes out
+ * without a map.
+ */
+async function mapFor(id: string, g: Guide, old: Guide | undefined, tiles: TileSource): Promise<GuideMap | undefined> {
+  const placed = g.options.filter((o) => o.lat !== undefined && o.lon !== undefined)
+  if (!placed.length) return undefined
+  const spot = g.anchor?.lat !== undefined && g.anchor.lon !== undefined ? { lat: g.anchor.lat, lon: g.anchor.lon } : undefined
+  const points = [...placed.map((o) => ({ lat: o.lat!, lon: o.lon! })), ...(spot ? [spot] : [])]
+  const key = `pages/${id}/map-${createHash('sha256').update(JSON.stringify(points)).digest('hex').slice(0, 12)}.jpg`
+  if (old?.map?.key === key) return { ...old.map, pins: placed.map((o, k) => ({ n: o.n, x: old.map!.pins[k]?.x ?? 0, y: old.map!.pins[k]?.y ?? 0 })) }
+  const drawn = await drawMap(points, tiles).catch((err) => (console.warn('[guide] map', String(err).slice(0, 160)), undefined))
+  if (!drawn) return undefined
+  await putObject(key, drawn.jpeg, 'image/jpeg')
+  return { key, pins: placed.map((o, k) => ({ n: o.n, ...drawn.at[k]! })), ...(spot ? { anchor: drawn.at[placed.length]! } : {}) }
+}
+
 // ---- Making and changing --------------------------------------------------------
 
 export type PageOptions = {
@@ -327,14 +386,13 @@ export const pages = {
    * priority's order and numbered, and each price is stamped with when it was read. Public by link until the
    * start of check-in day where the owner lives; it carries no name.
    */
-  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date; listings?: Array<Listing | undefined> } = {}): Promise<{ id: string; url: string; guide: Guide }> {
+  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date; listings?: Array<Listing | undefined>; tiles?: TileSource } = {}): Promise<{ id: string; url: string; guide: Guide }> {
     const now = o.now ?? new Date()
     const before = o.id ? await pages.byId(o.id) : undefined
     if (o.id && (!before || before.userId !== user.id || before.kind !== 'guide')) throw new Error(`There is no guide ${o.id} of theirs to replace.`)
     const old = before ? await pages.guide(before) : undefined
     const id = before?.id ?? randomBytes(6).toString('base64url')
     const times = stamp(d.options, old, now)
-    const anchor = d.anchor ? { name: d.anchor } : undefined
     // Each listing's picture is copied under the guide (pages/<id>/), where it is erased with the guide's owner.
     const placed = await Promise.all(d.options.map(async ({ listing: _l, ...x }, k) => {
       const l = o.listings?.[k]
@@ -345,8 +403,12 @@ export const pages = {
       }
       return { ...x, checkedAt: times[k]!, ...(photo ? { photo } : {}), ...(l?.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}) }
     }))
-    const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, placed, d.pick)
+    const located = await locate(user.id, d, placed, old)
+    const anchor = located.anchor
+    const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, located.options, d.pick)
     const guide: Guide = { place: d.place, checkIn: d.checkIn, checkOut: d.checkOut, guests: d.guests, priority: d.priority, intro: d.intro, currency: d.currency, pick, ...(anchor ? { anchor } : {}), options }
+    const map = await mapFor(id, guide, old, o.tiles ?? ((z, x, y) => keptTile(user.id, z, x, y)))
+    if (map) guide.map = map
     const r2Key = `pages/${id}.json`
     await putObject(r2Key, JSON.stringify(guide), 'application/json')
     const summary = d.summary ?? `${options.length} places to stay in ${d.place}, ${stayDates(d)}.`
@@ -356,7 +418,7 @@ export const pages = {
     if (before) {
       await orm().update(table).set({ title: d.title, summary, publicUntil, imageKey, version: sql`${table.version} + 1`, updatedAt: now }).where(and(eq(table.id, id), eq(table.userId, user.id)))
       // Pictures of options the new guide dropped.
-      const kept = new Set(options.flatMap((x) => (x.photo ? [x.photo] : [])))
+      const kept = new Set([...options.flatMap((x) => (x.photo ? [x.photo] : [])), ...(map ? [map.key] : [])])
       for (const k of await listKeys(`pages/${id}/`).catch(() => [])) if (!kept.has(k)) await deleteObject(k).catch(() => {})
     } else {
       await orm().insert(table).values({ id, userId: user.id, title: d.title, isPublic: true, r2Key, summary, kind: 'guide', publicUntil, imageKey })

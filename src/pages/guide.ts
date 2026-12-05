@@ -52,6 +52,17 @@ export interface Guide {
   /** A public place the distances are measured from (never a private address). */
   anchor?: { name: string; lat?: number; lon?: number }
   options: GuideOption[]
+  map?: GuideMap
+}
+
+/** The guide's map: a still picture made with the guide, and where its pins sit on it. */
+export interface GuideMap {
+  /** A JPEG we keep under pages/<id>/. */
+  key: string
+  /** Each option on the map, by its number, in percent of the picture's width and height. */
+  pins: Array<{ n: number; x: number; y: number }>
+  /** The public place the distances are measured from, when it is on the map. */
+  anchor?: { x: number; y: number }
 }
 
 const DAY = 86_400_000
@@ -346,7 +357,14 @@ export const GUIDE_CSS = `
 .stay .site{font-size:14px;color:var(--soft)}
 .stay .tell{font-size:14px;color:var(--soft);margin:0}
 @media(min-width:640px){.stay{display:grid;grid-template-columns:42% 1fr}.stay .ph{aspect-ratio:auto;min-height:100%}}
-@media print{.stay{break-inside:avoid}.stay .acts{display:none}}
+.map{margin:0 0 24px}.map .frame{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--mist)}
+.map .frame img{display:block;width:100%;height:auto;border-radius:0}
+.map .pin{position:absolute;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.map .pin.pick{background:#1f6f4a}.map .spot{background:#b4461f;font-size:13px}
+.map figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint);margin-top:8px}
+.map figcaption a{color:inherit}
+@media(min-width:720px){.map.big{margin-left:-22px;margin-right:-22px}}
+@media print{.stay{break-inside:avoid}.stay .acts{display:none}.map{break-inside:avoid}}
 `
 
 /** The line that matters most for this guide's priority, shown first on each card. */
@@ -373,6 +391,7 @@ function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest
   const meta = [
     g.priority !== 'rating' && o.rating !== undefined ? rating(o) : '',
     g.priority !== 'location' && m !== undefined ? `${distance(m)} from ${g.anchor!.name} in a straight line` : '',
+    g.map && !g.map.pins.some((p) => p.n === o.n) ? 'Not on the map' : '',
   ].filter(Boolean)
   const age = ago(new Date(o.checkedAt), v.now)
   const tags = [o.n === g.pick ? '<span class="tag pick">My pick</span>' : '', g.priority === 'cost' && o.n === cheapest ? '<span class="tag">Cheapest</span>' : ''].join('')
@@ -397,9 +416,18 @@ function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest
     + `</div></article>`
 }
 
+/** The map with its numbered pins over it, credited to OpenStreetMap as its licence asks. */
+function mapFigure(g: Guide, m: GuideMap, v: GuideView, big: boolean): string {
+  const pin = (p: GuideMap['pins'][number]) => `<a class="pin${p.n === g.pick ? ' pick' : ''}" href="#o${p.n}" style="left:${p.x}%;top:${p.y}%">${p.n}</a>`
+  const spot = m.anchor && g.anchor ? `<span class="pin spot" style="left:${m.anchor.x}%;top:${m.anchor.y}%">★</span>` : ''
+  return `<figure class="map${big ? ' big' : ''}"><div class="frame"><img src="${esc(v.picture(m.key))}" alt="Map of the stays in ${esc(g.place)}" width="720" height="480">${m.pins.map(pin).join('')}${spot}</div>`
+    + `<figcaption><span>${spot ? `★ ${esc(g.anchor!.name)}` : ''}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></figcaption></figure>`
+}
+
 /**
  * The guide's page body. One renderer: the priority sets the order (fixed when the guide was made), the line
- * each card leads with, and nothing else. The prices show their age, since the page never reads them again.
+ * each card leads with, and where the map goes (first and large when location matters most, after the cards
+ * otherwise). The prices show their age, since the page never reads them again.
  */
 export function renderGuide(g: Guide, title: string, v: GuideView): string {
   const oldest = g.options.reduce((a, o) => Math.min(a, Date.parse(o.checkedAt)), Number.POSITIVE_INFINITY)
@@ -415,7 +443,9 @@ export function renderGuide(g: Guide, title: string, v: GuideView): string {
   return `<h1>${esc(title)}</h1><p class="lede">${esc(g.intro)}</p>`
     + `<p class="trip">${esc([g.place, stayDates(g), nightsWord(nights), g.guests].join(' · '))}</p>`
     + `<p class="checked">Prices checked ${shownAge}</p>${note}`
+    + (g.map && g.priority === 'location' ? mapFigure(g, g.map, v, true) : '')
     + `<div class="stays">${g.options.map((o) => card(g, o, v, shownAge, cheapest)).join('')}</div>`
+    + (g.map && g.priority !== 'location' ? mapFigure(g, g.map, v, false) : '')
 }
 
 /** The start of a day where the owner lives: a guide closes to everyone else from the start of its check-in day. */

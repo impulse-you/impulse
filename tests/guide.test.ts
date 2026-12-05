@@ -29,6 +29,7 @@ import { deleteAccount } from '../src/web/account.ts'
 import { listKeys, getObject } from '../src/storage/r2.ts'
 import { pagePdf } from '../src/pages/pdf.ts'
 import { setMachines } from '../src/computer/machines.ts'
+import { answer, resetStandIn, restoreFetch, standIn, unexpected } from './helpers/chat.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 
@@ -49,6 +50,9 @@ before(async () => {
   forgetNumbers()
   for (const k of ['whatsapp', 'telegram', 'imessage'] as const) providers[k] = async () => { throw new Error(`a provider was asked for its ${k} address`) }
   setChannels({ get: (k) => (k === 'telegram' ? tg : undefined) })
+  // Photon and the map's tiles are stood in for: Photon knows no place, and no tile can be had (a fake tile
+  // must never be kept under a real square's key in the shared storage). The map has its own tests.
+  standIn()
   server = createServer((req, res) => void handle(req, res))
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -56,12 +60,16 @@ before(async () => {
 beforeEach(async () => {
   if (hasDb) await wipe()
   tg.sent.length = 0
+  answer((url) => (url.hostname === 'photon.komoot.io' ? Response.json({ features: [] }) : new Response('down', { status: 503 })))
 })
 afterEach(async () => {
+  resetStandIn()
   await Promise.all([...made].map((k) => deleteObject(k).catch(() => {})))
   made.clear()
+  assert.deepEqual(unexpected.splice(0), [], 'nothing reached a map service unanswered')
 })
 after(async () => {
+  restoreFetch()
   setChannels(undefined)
   await new Promise<void>((r) => server.close(() => r()))
   if (hasDb) await closeDb()
@@ -413,7 +421,9 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   assert.equal(byName('Amet Haveli').photo, undefined)
   assert.equal(row.imageKey, byName('Jagat Niwas').photo, 'the link’s card shows the pick')
   assert.ok((await middle(byName('Jagat Niwas').photo!)).rgb[2]! > 150, 'the pick’s own blue picture')
-  assert.deepEqual((await listKeys(`pages/${id}/`)).sort(), [byName('Lakend').photo!, byName('Jagat Niwas').photo!].sort())
+  // (A map is drawn only from tiles already kept for these points: none is fetched here.)
+  const photos = async () => (await listKeys(`pages/${id}/`)).filter((k) => !k.includes('/map-')).sort()
+  assert.deepEqual(await photos(), [byName('Lakend').photo!, byName('Jagat Niwas').photo!].sort())
   const html = render(row, JSON.stringify(g), {})
   assert.match(html, new RegExp(`<img src="[^"]+/m/pages/${id}/listing-${ids[0]}\\.jpg\\?s=[^"]+" alt="Lakend"`))
   assert.match(html, new RegExp(`og:image" content="[^"]+/m/pages/${id}/listing-${ids[1]}\\.jpg`))
@@ -436,7 +446,7 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   const fewer = sent()
   fewer.options = [{ ...fewer.options[0]!, listing: ids[0] }, fewer.options[1]!, fewer.options[2]!] as typeof fewer.options
   await pages.saveGuide(owner, readGuide(fewer), { id, listings: [await listingOf(u.id, ids[0]!), undefined, undefined] })
-  assert.deepEqual(await listKeys(`pages/${id}/`), [`pages/${id}/listing-${ids[0]}.jpg`])
+  assert.deepEqual(await photos(), [`pages/${id}/listing-${ids[0]}.jpg`])
   await deleteAccount(u.id)
   assert.deepEqual(await listKeys(`pages/${id}/`), [], 'erased with the account')
 })

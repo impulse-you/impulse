@@ -43,7 +43,7 @@ export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; 
   const inside = new Map<string, string>()
   if (page.kind === 'guide') {
     const g = JSON.parse(stored) as Guide
-    for (const key of g.options.flatMap((o) => (o.photo ? [o.photo] : []))) {
+    for (const key of [...g.options.flatMap((o) => (o.photo ? [o.photo] : [])), ...(g.map ? [g.map.key] : [])]) {
       const o = await getObject(key).catch(() => undefined)
       if (o) inside.set(key, inline(o))
     }

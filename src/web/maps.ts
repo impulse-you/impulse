@@ -8,12 +8,7 @@ import { AuthError } from './auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { me, open } from './chat.ts'
-import { metresBetween } from '../place/osm.ts'
-
-/** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
-const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
-/** A kept tile is checked against the map again after this long (OpenStreetMap asks for at least seven days). */
-const TILE_FRESH_MS = 7 * 86_400_000
+import { keptTile, metresBetween, OSM_AGENT, photonBase, photonTurn, spaced, TileRefused } from '../place/osm.ts'
 
 /**
  * A date or time tapped in a message, as a calendar event (lib/when.ts in the app): a standard calendar file, which
@@ -64,64 +59,19 @@ route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
 
 /**
  * A map tile, for location bubbles and the full-screen map. The server fetches it from OpenStreetMap when
- * someone first looks at that square and keeps it, so a phone never contacts the map provider itself (which
- * would tell it where the person is looking). OpenStreetMap's tile rules are followed: we name ourselves,
- * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
- * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
+ * someone first looks at that square and keeps it (place/osm.ts), so a phone never contacts the map provider
+ * itself, which would tell it where the person is looking.
  */
 route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
   const u = open(ctx)
   const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]
   if (z < 3 || z > 18 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
-  const key = `tiles/${z}/${x}/${y}.png`
-  const headers = { 'content-type': 'image/png', 'cache-control': 'private, max-age=604800' }
-  const kept = await getObject(key).catch(() => undefined)
-  const age = kept ? Date.now() - Number(kept.meta.fetched ?? 0) : Infinity
-  if (kept && age < TILE_FRESH_MS) return void res.writeHead(200, headers).end(Buffer.from(kept.data))
-  const serveKept = () => void res.writeHead(200, headers).end(Buffer.from(kept!.data))
-  // New squares are rationed per person and overall: a map that is moved about needs many, a scraper needs more.
-  // The overall 20,000 is OpenStreetMap's fair-use rule for its free tile server, the one total across everyone kept on purpose.
-  if (!(await allow(`tiles:${u.id}`, ceilings.tilesPerPersonPerDay(), windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
-    if (kept) return serveKept()
-    throw new AuthError('Too many maps today.', 429)
-  }
-  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': OSM_AGENT, referer: 'https://app.impulse.you/', ...(kept?.meta.etag ? { 'if-none-match': kept.meta.etag } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => undefined)
-  if (kept && r?.status === 304) {
-    await putObject(key, kept.data, 'image/png', { fetched: String(Date.now()), ...(kept.meta.etag ? { etag: kept.meta.etag } : {}) }).catch(() => {})
-    return serveKept()
-  }
-  if (!r?.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) {
-    if (kept) return serveKept()
-    throw new AuthError('The map is not available right now.', 502)
-  }
-  const data = Buffer.from(await r.arrayBuffer())
-  if (data.length > 512 * 1024) {
-    if (kept) return serveKept()
-    throw new AuthError('The map is not available right now.', 502)
-  }
-  const etag = r.headers.get('etag')
-  await putObject(key, data, 'image/png', { fetched: String(Date.now()), ...(etag ? { etag } : {}) }).catch(() => {})
-  res.writeHead(200, headers).end(data)
+  const data = await keptTile(u.id, z, x, y).catch((err) => {
+    if (err instanceof TileRefused) throw new AuthError(err.message, err.why === 'limit' ? 429 : 502)
+    throw err
+  })
+  res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=604800' }).end(Buffer.from(data))
 })
-
-/**
- * Asks of a free service at most once every `ms`: each request waits its turn, and one whose turn is more than 4 s
- * away is not made at all (an empty answer is better than a person kept waiting). A request refused takes no turn,
- * so the queue only ever holds requests that are made: under steady demand the service is asked once every `ms`
- * and the rest are refused, rather than every turn going to a request that is then refused. The turns are kept in
- * memory, so the spacing holds for each copy of the server, not across them: two copies may each ask once a second.
- */
-function spaced(ms: number): () => Promise<boolean> {
-  let last = 0
-  return async () => {
-    const now = Date.now()
-    const turn = Math.max(now, last + ms)
-    if (turn - now > 4000) return false
-    last = turn
-    if (turn > now) await new Promise((r) => setTimeout(r, turn - now))
-    return true
-  }
-}
 
 /**
  * Places by name for the "Send location" screen, as WhatsApp lists them: what is around a point, or what
@@ -131,8 +81,6 @@ function spaced(ms: number): () => Promise<boolean> {
  * type. As with tiles, our server asks and keeps the answer; the phone never contacts the provider, and who
  * asked is never sent. When Photon is slow, refuses or is gone, the list is simply empty.
  */
-const photonTurn = spaced(1000)
-const photonBase = () => (process.env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/+$/, '')
 export interface NamedPlace { lat: number; lon: number; label: string; address: string; kind: string; metres?: number }
 interface PhotonFeature { geometry?: { coordinates?: [number, number] }; properties?: Record<string, string | number | undefined> }
 function namedPlace(f: PhotonFeature, near?: { lat: number; lon: number }): NamedPlace | undefined {
