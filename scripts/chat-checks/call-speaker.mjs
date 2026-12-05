@@ -48,7 +48,9 @@ for (const [scheme, headset] of [['dark', false], ['light', false], ['light', tr
     await p.waitForTimeout(2000)
     const off = call.locator('[aria-label^="Speaker"]')
     const label = await off.getAttribute('aria-label')
-    console.log(`with a Bluetooth headset: Speaker is off ("${label}"):`, (await off.count()) === 1 && (await off.isDisabled()) && label !== 'Speaker')
+    // On a call that is going (a call that failed shows the same button).
+    const going = await call.getByText('Calling…').isVisible().catch(() => false)
+    console.log(`with a Bluetooth headset: on a call that is going, Speaker is off ("${label}"):`, going && (await off.count()) === 1 && (await off.isDisabled()) && label !== 'Speaker')
     console.log(`with a Bluetooth headset: no other microphone is opened (${(await mics()).join(', ')}):`, JSON.stringify(await mics()) === JSON.stringify(['default']))
   } else {
     const speaker = call.locator('[aria-label="Speaker"]')

@@ -20,10 +20,10 @@ await ctx.addInitScript(() => {
   const look = () => [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].map((d) => (d.getAttribute('aria-label') === 'Message actions' ? 'menu' : d.getAttribute('aria-label') || 'dialog')).join('+') || 'chat'
   window.__frames = []
   window.__pushes = []
-  const tick = () => { window.__frames = [...window.__frames.slice(-3), look()]; requestAnimationFrame(tick) }
+  const tick = () => { window.__frames = [...window.__frames.slice(-5), look()]; requestAnimationFrame(tick) }
   requestAnimationFrame(tick)
   const push = history.pushState.bind(history)
-  history.pushState = (...a) => { window.__pushes.push({ before: window.__frames.slice(-3), now: look() }); return push(...a) }
+  history.pushState = (...a) => { window.__pushes.push({ before: window.__frames.slice(-4), now: look() }); return push(...a) }
 })
 const p = await ctx.newPage()
 await p.goto(CHAT_BASE + '/chat', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200)
@@ -51,8 +51,11 @@ for (const [action, opens] of [['Info', 'Message info'], ['Forward', 'Forward to
   const step = pushes.find((x) => x.now.split('+').includes(opens))
   const open = await p.locator(`[role=dialog][aria-label="${opens}"]`).count()
   console.log(`iPhone: ${action} from the menu opens "${opens}", with a history step (${pushes.length} made; the frame drawn at the tap held ${held.seen}):`, held.row && held.seen === 'menu' && open === 1 && !!step)
-  // The last of them may be the new screen's own first frame; none may hold the menu.
-  console.log(`iPhone: the frames before its step held the chat without the menu (${step ? step.before.join(' | ') : '-'}):`, !!step && step.before.length === 3 && step.before.every((f) => f === 'chat' || f === opens) && step.before[0] === 'chat')
+  // The new screen's own first frames are set aside; the two drawn before them hold the chat alone, as the hand-off
+  // waits two frames after the menu has gone (before the fix: menu, menu, then the new screen).
+  const before = step ? step.before.slice() : []
+  while (before.length && before[before.length - 1] === opens) before.pop()
+  console.log(`iPhone: the two frames before its step held the chat without the menu (${step ? step.before.join(' | ') : '-'}):`, before.length >= 2 && before.slice(-2).every((f) => f === 'chat'))
   await p.goBack(); await p.waitForTimeout(900)
   const left = await p.evaluate(() => [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].map((d) => d.getAttribute('aria-label') || 'dialog'))
   const path = new URL(p.url()).pathname
