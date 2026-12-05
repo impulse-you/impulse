@@ -5,6 +5,7 @@ import pg from 'pg'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { need } from '../config.ts'
 import * as schema from './schema.ts'
+import { watchPool } from '../metrics.ts'
 
 let pool: pg.Pool | undefined
 let typed: NodePgDatabase<typeof schema> | undefined
@@ -55,6 +56,7 @@ export function db(): pg.Pool {
   })
   // A connection dropped while idle (the database restarted, the network blinked) must not take the process down.
   pool.on('error', (err) => console.error('[db] idle connection lost:', String(err.message ?? err).slice(0, 160)))
+  watchPool(pool)
   return pool
 }
 

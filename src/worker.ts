@@ -2,6 +2,7 @@
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
 import { onTick, ticks } from './ticks.ts'
+import { claimSeconds, jobSeconds, timed } from './metrics.ts'
 import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
@@ -69,7 +70,7 @@ export async function runJob(job: Job): Promise<void> {
   }
   // Every send made for this job first checks the job is still this claim's (held.ts): one that stalled and lost
   // it to another worker must not send again what that worker sends.
-  return holding(job.id, async () => !job.holder || (await jobs.holds(job.id, job.holder)), () => runHeld(job, started, last))
+  return timed(jobSeconds, { kind: job.kind }, holding(job.id, async () => !job.holder || (await jobs.holds(job.id, job.holder)), () => runHeld(job, started, last)))
 }
 
 async function runHeld(job: Job, started: Date, last: (tries: number) => Promise<void>): Promise<void> {
@@ -626,7 +627,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     if (running.size < concurrency) {
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
-      const job = await jobs.claim(WORKER, undefined, { tasks: tasksRunning < taskSlots })
+      const job = await timed(claimSeconds, {}, jobs.claim(WORKER, undefined, { tasks: tasksRunning < taskSlots }))
       if (job) {
         busy++
         const isTask = job.kind === 'task_run'
