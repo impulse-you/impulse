@@ -9,7 +9,7 @@ import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
 import { events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
 import { agentTurn, gaveUp } from './agent/turn.ts'
-import { reportOrphan, runTask } from './agent/task.ts'
+import { bankCodeLate, reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
 import { nextRun } from './schedule/cron.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
@@ -84,6 +84,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number, err: unkno
   try {
     if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow })
     else if (job.kind === 'task_run') await runTask(job, beat)
+    else if (job.kind === 'bank_code_late') await bankCodeLate(job)
     else if (job.kind === 'schedules') await fireDue((job.payload as { ids?: string[] }).ids ?? [])
     else if (job.kind === 'initiative') await personJob(job, (zone, now) => { const h = localHour(now, zone); return h >= 9 && h <= 20 }, (id, now) => considerInitiative(id, now))
     else if (job.kind === 'evening') await personJob(job, (zone, now) => localHour(now, zone) === 20, async (id, now) => considerEvening((await users.byId(id))!, now))

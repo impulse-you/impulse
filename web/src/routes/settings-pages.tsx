@@ -24,6 +24,7 @@ import { DownloadRow, Knows, Reminders } from '@/components/your-data'
 import { usageNote } from '@/lib/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { VoiceSection } from '@/components/voice-picker'
+import { shownMoney } from '@/lib/money'
 
 /**
  * The way back to Settings. Opened from its row, Settings is the step beneath, so the arrow is Back itself and
@@ -144,7 +145,7 @@ export function GeneralPage() {
   const [editing, setEditing] = useState(false)
   if (!me.data) return null
   const { user } = me.data
-  const cur = user.country === 'IN' ? '₹' : '$'
+  const cur = user.currency
   const themes: Array<{ value: ThemeChoice; label: string; icon: ReactNode }> = [
     { value: 'system', label: 'System', icon: <Smartphone aria-hidden /> },
     { value: 'light', label: 'Light', icon: <Sun aria-hidden /> },
@@ -153,22 +154,26 @@ export function GeneralPage() {
   return (
     <SettingsPage title="General">
       <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. If you like, it can pay without asking from balances you top up yourself, such as a store's own wallet or a gift card balance, up to a limit per purchase. Cards always ask.">
-        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Always asks first'} detail="You'll still get a message each time it pays." stack={editing}>
-          {editing ? (
-            <Edit
-              label={`Limit per purchase, in ${cur === '₹' ? 'rupees' : 'dollars'}. 0 turns it off.`}
-              initial={String(user.autopayLimit || '')}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="0 = off"
-              before={<span className="text-sm text-ink-soft" aria-hidden>{cur}</span>}
-              onCancel={() => setEditing(false)}
-              onSave={async (v) => ((await change({ autopayLimit: Number(v.replace(/\D/g, '') || 0) }, 'Limit saved')) ? (setEditing(false), true) : false)}
-            />
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{user.autopayLimit ? 'Change limit' : 'Set a limit'}</Button>
-          )}
-        </Row>
+        {cur ? (
+          <Row title={user.autopayLimit ? `Up to ${shownMoney(user.autopayLimit, cur)} per purchase` : 'Always asks first'} detail="You'll still get a message each time it pays." stack={editing}>
+            {editing ? (
+              <Edit
+                label={`Limit per purchase, in ${cur.name}. 0 turns it off.`}
+                initial={String(user.autopayLimit || '')}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="0 = off"
+                before={<span className="text-sm text-ink-soft" aria-hidden>{cur.symbol}</span>}
+                onCancel={() => setEditing(false)}
+                onSave={async (v) => ((await change({ autopayLimit: Number(v.replace(/\D/g, '') || 0) }, 'Limit saved')) ? (setEditing(false), true) : false)}
+              />
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{user.autopayLimit ? 'Change limit' : 'Set a limit'}</Button>
+            )}
+          </Row>
+        ) : (
+          <Row title="Always asks first" detail="Spending without asking is not offered in your currency yet." />
+        )}
       </Section>
 
       {/* The voice and accent of Impulse's voice notes, with a sample of each voice (components/voice-picker.tsx). */}

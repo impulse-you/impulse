@@ -31,6 +31,7 @@ import { chatLink, numbers } from './gateway/numbers.ts'
 import { createLink, findLink } from './agent/links.ts'
 import { one, q } from './db/pool.ts'
 import { metricsAccess, render as renderMetrics, webhooks, webhookSource, webhookUnreadable } from './metrics.ts'
+import { currencyInfo, currencyOfCountry, limitCurrency, type CurrencyInfo } from './money.ts'
 
 export type Handler = (req: IncomingMessage, res: ServerResponse, ctx: Ctx) => Promise<void>
 export interface Ctx {
@@ -273,8 +274,17 @@ route('POST', '/api/rum', async (_req, res, ctx) => {
   }
 })
 
+/**
+ * The currency Settings shows the no-ask limit in: the one a limit is kept in, or for none yet the one their
+ * country pays in. Null where spending without asking is not offered.
+ */
+function payCurrency(u: User): CurrencyInfo | null {
+  const code = u.autopayLimit ? limitCurrency(u) : currencyOfCountry(u.country)
+  return code ? currencyInfo(code) : null
+}
+
 export function publicUser(u: User) {
-  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
+  return { id: u.id, phone: u.phone, name: u.name, email: u.email, status: u.status, agentEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, homeChannel: u.homeChannel, trainingOptIn: u.trainingOptIn, connectionsOn: u.connectionsOn, autopayLimit: u.autopayLimit, currency: payCurrency(u), chatted: !!u.lastUserMsgAt, appInstalled: !!u.appInstalledAt }
 }
 
 /**

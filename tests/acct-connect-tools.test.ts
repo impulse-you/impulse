@@ -150,6 +150,8 @@ const b64u = (s: string) => Buffer.from(s).toString('base64url')
 const recent = new Date(Date.now() - 5 * 60_000).toUTCString()
 const MAIL: Record<string, Record<string, unknown>> = {
   m1: { id: 'm1', threadId: 't1', snippet: 'Your code is 482913', payload: { mimeType: 'multipart/mixed', headers: [{ name: 'Subject', value: 'Your sign-in code' }, { name: 'From', value: 'Blinkit <no-reply@blinkit.com>' }, { name: 'To', value: 'me@gmail.com' }, { name: 'Date', value: recent }, { name: 'Message-ID', value: '<m1@mail>' }], parts: [{ mimeType: 'text/plain', body: { data: b64u('Your code is 482913. It expires in 10 minutes.') } }, { filename: 'ticket.pdf', mimeType: 'application/pdf', body: { attachmentId: 'att1', size: 2048 } }, { filename: 'trip.mov', mimeType: 'video/quicktime', body: { attachmentId: 'att2', size: 30 * 1024 * 1024 } }] } },
+  // A bank's payment code: never read from the inbox, only asked of the person (tests/bankcode.test.ts).
+  m3: { id: 'm3', threadId: 't3', snippet: '482911 is your OTP', payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: 'OTP for your transaction' }, { name: 'From', value: 'Example Bank <alerts@bank.example>' }, { name: 'Date', value: recent }], body: { data: b64u('482911 is your OTP for a transaction of INR 1,250.00 at QUICKMART on your card ending 4242. Valid for 5 minutes.') } } },
   m2: { id: 'm2', threadId: 't2', snippet: 'Hello', payload: { mimeType: 'text/html', headers: [{ name: 'Subject', value: 'News' }, { name: 'From', value: 'News "Daily" <n@x.com>' }, { name: 'Date', value: 'Mon, 1 Jan 2024 00:00:00 +0000' }], body: { data: b64u('<style>p{}</style><p>Hello <b>there</b></p>') } } },
 }
 /** One Google for all its APIs: answers by method and address, and records what was sent. */
@@ -164,7 +166,7 @@ function fakeGoogle() {
     sent.push({ method: req.method, path: path + u.search, body, token: String(req.headers.get('authorization')).slice(7) })
     const r = (b: unknown) => jsonResponse(b)
     const m = req.method
-    if (path.endsWith('/users/me/messages') && m === 'GET') return r({ messages: [{ id: 'm1' }, { id: 'm2' }] })
+    if (path.endsWith('/users/me/messages') && m === 'GET') return r({ messages: u.searchParams.get('q')?.includes('OTP') ? [{ id: 'm3' }, { id: 'm1' }, { id: 'm2' }] : [{ id: 'm1' }, { id: 'm2' }] })
     if (/\/messages\/m\d\/attachments\//.test(path)) return r({ data: b64u('%PDF ticket') })
     if (/\/users\/me\/messages\/m\d$/.test(path)) return r(MAIL[path.split('/').pop()!])
     if (path.endsWith('/users/me/drafts') && m === 'GET') return r({ drafts: u.searchParams.get('q')!.includes('subject:"Dinner"') ? [{ id: 'd-old' }, { id: 'd-dinner' }] : [] })
@@ -242,7 +244,8 @@ test('Gmail: search, read, attachments, drafts, sending and sign-in codes, with 
   assert.equal(await run(g.gmail_send!, { approval_id: await yesTo(u.id, { via: 'gmail', account: 'me@gmail.com', to: 'asha@x.com', subject: 'Lunch', body: 'See you', thread: 't2', inReplyTo: '<m2@mail>' }) }), 'Sent (message sent-new).')
   assert.equal(sent.find((s) => s.path.endsWith('/messages/send'))!.body.threadId, 't2')
   // A code that just arrived.
-  assert.equal(await run(g.find_sign_in_code!, { from: 'blinkit' }), '482913 (from Blinkit <no-reply@blinkit.com>: Your sign-in code)', 'the old newsletter is skipped')
+  assert.equal(await run(g.find_sign_in_code!, { from: 'blinkit' }), '482913 (from Blinkit <no-reply@blinkit.com>: Your sign-in code)', 'the old newsletter and the bank’s payment code are skipped')
+  assert.doesNotMatch(await run(g.gmail_read!, { id: 'm3' }), /482911/, 'a payment code is hidden from whatever reads the mail')
   assert.ok(sent.every((s) => s.token === 'tok-home'))
 })
 

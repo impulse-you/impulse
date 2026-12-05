@@ -307,7 +307,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // that of one Impulse began by itself may not.
   const results = evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed').map((e) => String((e.payload as { taskId?: string }).taskId ?? ''))
   const asked = (await Promise.all(results.map(async (id) => { const task = await tasks.byId(id).catch(() => undefined); return !!task && !String(task.instructions ?? '').includes(ON_ITS_OWN) }))).some(Boolean)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  const fired = evs.filter((e) => e.kind === 'timer').map((e) => String((e.payload as { scheduleId?: string }).scheduleId ?? '')).filter(Boolean)
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])

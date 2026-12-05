@@ -187,6 +187,8 @@ export const users = pgTable("users", {
 	invitesLeft: integer("invites_left").default(10).notNull(),
 	/** Spend without asking (R6.13): the per-purchase limit, in the person's currency, for prepaid balances they top up (0 = always ask). */
 	autopayLimit: integer("autopay_limit").default(0).notNull(),
+	/** The currency of that limit (ISO code), taken from their country when they set it. Null for a limit set before currencies were kept: src/money.ts limitCurrency reads it as rupees in India and dollars elsewhere. */
+	autopayCurrency: text("autopay_currency"),
 	invitedBy: text("invited_by"),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	/** The first time Impulse was installed on one of their phones (opened as the app for the first time). For the admin dashboard only: it changes nothing the person sees. */

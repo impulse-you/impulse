@@ -15,6 +15,7 @@ import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
+import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
 import { eraseCases } from '../improve/cases.ts'
 
@@ -186,8 +187,16 @@ export async function updateAccount(userId: string, f: { name?: string; training
   if (f.timeZone) set.timeZone = f.timeZone
   if (f.autopayLimit !== undefined) {
     const n = Math.floor(Number(f.autopayLimit))
-    if (!(n >= 0 && n <= 100_000)) throw new Error('Enter a limit between 0 and 100,000.')
-    set.autopayLimit = n
+    if (n === 0) set.autopayLimit = 0
+    else {
+      // In the currency of their country, stamped here and never taken from the request, with a cap that fits it.
+      const code = currencyOfCountry((await users.byId(userId))?.country)
+      if (!code) throw new Error('Spending without asking is not offered in your currency yet.')
+      const { max } = currencyInfo(code)
+      if (!(n > 0 && n <= max)) throw new Error(`Enter a limit between 0 and ${formatMoney(max, code)}.`)
+      set.autopayLimit = n
+      set.autopayCurrency = code
+    }
   }
   if (Object.keys(set).length) await users.update(userId, set)
 }
