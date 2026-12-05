@@ -33,14 +33,14 @@ async function accountTools(userId: string, at: Where): Promise<Tool[]> {
     ...(have.has('google') ? googleTools(userId) : []),
     ...(mail.length ? [emailApprovalTool(userId, at, [...mail])] : []),
     ...(have.has('google') ? [cleanupTool(userId, at)] : []),
-    ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? []),
+    // In a fixed order, so the accounts someone has, not the order they connected them, decide the request's bytes.
+    ...Object.keys(APP_TOOLS).filter((p) => have.has(p)).flatMap((p) => APP_TOOLS[p]!(userId)),
   ]
 }
 
-addMainTools(async (user, state) => [
-  connectTool(user.id, state.channel),
-  ...(await accountTools(user.id, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } })),
-])
+addMainTools((user, state) => [connectTool(user.id, state.channel)])
+// Which accounts are connected differs from person to person, so their tools come after everyone's (turn.ts).
+addMainTools(async (user, state) => accountTools(user.id, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }), { perPerson: true })
 // In a task, an ask for a yes stops the run; the person's answer resumes it (agent/answers.ts).
 addTaskTools(async (user, task, run) => accountTools(user.id, {
   origin: 'task',

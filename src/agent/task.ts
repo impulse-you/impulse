@@ -779,7 +779,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
   return [
     `Task: ${task.title}`,
     `Instructions: ${task.instructions ?? task.title}`,
-    `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups: ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
+    `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups (their Impulse email address): ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
     // What it writes to them is in Impulse's words, so it speaks of itself as Impulse does to this person (their chosen voice).
     selfLine(personaFor(user)) ? `\nWhen you write to them you write as Impulse. ${selfLine(personaFor(user))}` : '',
     rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',

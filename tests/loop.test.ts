@@ -4,7 +4,7 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { decide, runAgent, SpendCapReached, type Tool } from '../src/agent/claude.ts'
+import { decide, DECIDE_MAX_TOKENS, runAgent, SpendCapReached, type Tool } from '../src/agent/claude.ts'
 import { CUT_OFF, REFUSE, ScriptedModel, resultText, uninstall } from './helpers/model.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -68,9 +68,13 @@ test('the system prompt and the tool list are sent cacheable, identical on every
     assert.ok((req.system as Array<{ cache_control?: unknown }>)[0]!.cache_control, 'the system prompt is marked for caching')
     const tools = req.tools!
     assert.deepEqual(tools.map((t) => t.name), ['web_search', 'alpha', 'beta'])
-    assert.ok(tools.at(-1)!.cache_control && !tools[1]!.cache_control, 'only the last tool carries the cache mark')
+    // The system prompt's mark caches the tools ahead of it; a tool is marked only where the shared ones end.
+    assert.ok(!tools.some((t) => t.cache_control), 'no tool carries a mark of its own')
   }
   assert.deepEqual(m.requests[0]!.tools, m.requests[1]!.tools)
+  const shared = new ScriptedModel([{ text: 'ok' }]).install()
+  await runAgent({ ...base, tools: [recorder('alpha').tool, recorder('beta').tool], sharedTools: 1 })
+  assert.deepEqual(shared.requests[0]!.tools!.map((t) => !!t.cache_control), [true, false], 'the mark goes after the tools everyone has')
   assert.equal(m.requests[1]!.messages.length, 3, 'the conversation only grows: opening, reply, results')
 })
 
@@ -260,17 +264,16 @@ test('a one-shot decision returns the structured answer, records its cost, and f
   m.done()
 })
 
-test('a decision whose answer runs out of room is asked for again with more, not read half-finished', opts, async () => {
-  // Seen live: a year of mail distilled into observations stopped at 2000 tokens mid-sentence; reading it
-  // failed, and so did every retry, so that person's mail was never learned from.
-  const m = new ScriptedModel([], [CUT_OFF, { observations: [{ text: 'Flight to Goa on the 12th' }]}]).install()
-  const v = await decide<{ observations: Array<{ text: string }> }>({ purpose: 'observe_backfill', system: 'Distil.', input: 'mail', schema: { type: 'object' } })
-  assert.deepEqual(v, { observations: [{ text: 'Flight to Goa on the 12th' }] })
-  assert.deepEqual(m.decisions.map((d) => (d as unknown as { max_tokens: number }).max_tokens), [2000, 8000])
+test('a decision gets room enough at once, and one that still runs out fails clearly instead of being read half-finished', opts, async () => {
+  // Seen live: a day's habits pass ran out of room at 2000 tokens every time and was asked again with 8000, so
+  // each run paid for its whole input twice. Before that, a year of mail cut off mid-sentence failed every retry.
+  const m = new ScriptedModel([], [{ patterns: [] }, CUT_OFF]).install()
+  assert.deepEqual(await decide({ purpose: 'patterns', system: 'Study.', input: 'history', schema: { type: 'object' } }), { patterns: [] })
+  assert.deepEqual(m.decisions.map((d) => (d as unknown as { max_tokens: number }).max_tokens), [DECIDE_MAX_TOKENS])
+  assert.ok(DECIDE_MAX_TOKENS >= 16000, 'room for the longest answers seen (over 5000 tokens with thinking)')
+  await assert.rejects(decide({ purpose: 'observe', system: 's', input: 'i', schema: {} }), new RegExp(`observe: the answer did not fit in ${DECIDE_MAX_TOKENS} tokens`))
+  assert.equal(m.decisions.length, 2, 'a cut-off answer is not asked for again')
   assert.equal((await q(`SELECT purpose FROM spend`)).length, 2, 'both calls are paid for and recorded')
-  // Still too long at the larger size: a clear error, not a parse failure.
-  new ScriptedModel([], [CUT_OFF, CUT_OFF]).install()
-  await assert.rejects(decide({ purpose: 'observe', system: 's', input: 'i', schema: {} }), /observe: the answer did not fit in 8000 tokens/)
   m.done()
 })
 

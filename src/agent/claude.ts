@@ -42,16 +42,18 @@ export function setModelClient(c: unknown) {
   client = c as Anthropic | undefined
 }
 
-/** US$ per million tokens: input, output, cache read, cache write (5 min). */
-const PRICES: Record<string, [number, number, number, number]> = {
-  'claude-opus-5-5': [4, 20, 0.2, 5],
-  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
-  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
+/** US$ per million tokens: input, output, cache read, cache write kept 5 minutes, cache write kept an hour. */
+const PRICES: Record<string, [number, number, number, number, number]> = {
+  'claude-opus-5-5': [4, 20, 0.2, 5, 8],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5, 4],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2],
 }
 
-export function costOf(model: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
-  const [i, o, cr, cw] = PRICES[model] ?? PRICES['claude-opus-5-5']!
-  return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + (u.cache_creation_input_tokens ?? 0) * cw) / 1e6
+export function costOf(model: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null }): number {
+  const [i, o, cr, cw, cwHour] = PRICES[model] ?? PRICES['claude-opus-5-5']!
+  // What is kept an hour is written at a higher rate; the usage says how much of the write that was.
+  const hour = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0)
+  return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + ((u.cache_creation_input_tokens ?? 0) - hour) * cw + hour * cwHour) / 1e6
 }
 
 export class SpendCapReached extends Error {}
@@ -147,6 +149,16 @@ export interface RunOptions {
   model?: string
   system: string | Anthropic.Beta.BetaTextBlockParam[]
   tools: Tool[]
+  /**
+   * How many of the first tools are the same, byte for byte, for everyone. The cache marker goes after them, so
+   * that part of every request is read from the prompt cache whoever it is for.
+   */
+  sharedTools?: number
+  /**
+   * How long the start of the request (the tools and the system prompt) is kept in the prompt cache. '1h' for an
+   * agent woken again minutes to an hour later; it is written at a higher rate, so only where that is the pattern.
+   */
+  cacheTtl?: '1h'
   /** The opening user content of this run. */
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -198,14 +210,18 @@ const BETAS = ['server-side-fallback-2026-07-01', 'thinking-binding-controls-202
 export async function runAgent(o: RunOptions): Promise<RunResult> {
   const model = o.model ?? config.models.main
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: o.input }]
+  // Caching is a match on the request's opening bytes: tools, then the system prompt, then the messages. The
+  // system prompt's marker caches the tools with it. A second marker after the tools everyone has lets people
+  // whose own tools differ (their connected accounts) still share that part. The messages are cached as they
+  // grow by the marker on the whole request, kept 5 minutes: a longer-kept entry must come before shorter ones.
+  const kept = { type: 'ephemeral' as const, ...(o.cacheTtl ? { ttl: o.cacheTtl } : {}) }
   const toolDefs = o.tools.map((t, i) => ({
     name: t.name,
     description: t.description,
     input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
-    // Cache everything up to the last tool definition: identical on every call.
-    ...(i === o.tools.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    ...(o.sharedTools && i === o.sharedTools - 1 ? { cache_control: kept } : {}),
   }))
-  const system = typeof o.system === 'string' ? [{ type: 'text' as const, text: o.system, cache_control: { type: 'ephemeral' as const } }] : o.system
+  const system = typeof o.system === 'string' ? [{ type: 'text' as const, text: o.system, cache_control: kept }] : o.system
   let usd = 0
   let turns = 0
   let last: Anthropic.Beta.BetaMessage | undefined
@@ -338,27 +354,28 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
 /** Anthropic's web search, for quick lookups by agents without a browser at hand. */
 export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max_uses: 5 }
 
+/** The most a one-shot decision's answer may take, thinking included. 16000 still answers well inside the request timeout. */
+export const DECIDE_MAX_TOKENS = 16000
+
 /** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
 export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
   await checkCap()
   const model = o.model ?? config.models.fast
-  // Most answers are a line or two. One that does not fit (a year of mail distilled into observations) came
-  // back cut off mid-sentence and could not be read, and the job that asked failed the same way every time
-  // it was retried. So an answer that runs out of room is asked for again with four times as much.
-  let r!: Anthropic.Message
-  for (const max of [2000, 8000]) {
-    r = (await modelCall(anthropic().messages.create({
-      model,
-      max_tokens: max,
-      system: o.system,
-      messages: [{ role: 'user', content: o.input }],
-      output_config: { format: { type: 'json_schema', schema: o.schema } },
-    } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
-    const cost = costOf(model, r.usage)
-    await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
-    if (r.stop_reason !== 'max_tokens') break
-  }
-  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in 8000 tokens`)
+  // The room an answer may take is a backstop, not a length the model aims at (it never sees it), and thinking
+  // counts against it. It was once 2000 tokens, then 8000 for an answer that did not fit: a day's habits pass
+  // ran out at 2000 every time, so each one paid for its whole input twice to throw the first answer away. So
+  // every decision gets room enough at once, and one that still runs out fails clearly rather than being read
+  // half-finished (a year of mail cut off mid-sentence once failed every retry the same way).
+  const r = (await modelCall(anthropic().messages.create({
+    model,
+    max_tokens: DECIDE_MAX_TOKENS,
+    system: o.system,
+    messages: [{ role: 'user', content: o.input }],
+    output_config: { format: { type: 'json_schema', schema: o.schema } },
+  } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
+  const cost = costOf(model, r.usage)
+  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in ${DECIDE_MAX_TOKENS} tokens`)
   if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
   const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   return JSON.parse(text) as T
