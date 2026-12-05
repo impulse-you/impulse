@@ -92,7 +92,8 @@ export async function pageAndData(id: string, since = -1): Promise<{ page: PageR
     .leftJoin(pageData, eq(pageData.pageId, pages.id))
     .where(eq(pages.id, id))
   if (!r) return undefined
-  return { page: r.page, v: r.v ?? 0, ...(r.v ? (r.data ? { data: r.data } : {}) : { data: {} }) }
+  // A page nobody has filled in has nothing newer than any version the page already has.
+  return { page: r.page, v: r.v ?? 0, ...(r.v ? (r.data ? { data: r.data } : {}) : since >= 0 ? {} : { data: {} }) }
 }
 
 /** A change as sent by a page: the keys it sets and the ones it takes away, or why it cannot be taken. */
@@ -150,26 +151,28 @@ const inScript = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c').repl
  *   impulse.id()        a new key, for a new row (an expense, a guest)
  *   impulse.canEdit     false when the page is locked and this is not its owner
  *
- * A change is shown at once, and taken back with a short note when it was not kept.
+ * A change is shown at once, and taken back with a short note when it was not kept. A page asks whether others
+ * changed it only once its script has used one of these, so a plan or an itinerary never asks at all.
  */
 export function helperScript(id: string, entered: Entered, o: { token?: string; canEdit: boolean }): string {
   const say = { full: SAY.full, offline: SAY.offline, locked: SAY.locked }
-  return `<script>(function(){var url=${inScript(dataLink(id))};var tok=${inScript(o.token ?? '')};var v=${entered.v};var data=${inScript(entered.data)};var edit=${o.canEdit};var say=${inScript(say)},fns=[],pend=[],busy=false,note;
+  return `<script>(function(){var url=${inScript(dataLink(id))};var tok=${inScript(o.token ?? '')};var v=${entered.v};var data=${inScript(entered.data)};var edit=${o.canEdit};var say=${inScript(say)},fns=[],pend=[],busy=false,started=false,note;
 function at(x){return url+'?'+(tok?'t='+encodeURIComponent(tok)+(x?'&':''):'')+(x||'')}
 function now(){var d={},k,i;for(k in data)d[k]=data[k];for(i=0;i<pend.length;i++)for(k in pend[i]){if(pend[i][k]===null)delete d[k];else d[k]=pend[i][k]}return d}
 function tell(){var d=now();fns.forEach(function(f){try{f(d)}catch(e){setTimeout(function(){throw e})}})}
 function take(r){if(r&&r.v>v){v=r.v;data=r.data;if(typeof r.edit==='boolean')edit=r.edit;tell();return true}}
 function show(m){if(!note){note=document.createElement('div');note.setAttribute('role','status');note.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#16171a;color:#fbfbfa;font:14px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;padding:10px 18px;border-radius:999px;z-index:50;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(note)}note.textContent=m;note.hidden=false;clearTimeout(show.t);show.t=setTimeout(function(){note.hidden=true},5000)}
 function pull(){if(busy||document.hidden)return;busy=true;fetch(at('v='+v),{credentials:'omit',cache:'no-store'}).then(function(r){return r.status===200?r.json():null}).then(take,function(){}).then(function(){busy=false})}
+function start(){if(started)return;started=true;setInterval(pull,${REFRESH_MS});document.addEventListener('visibilitychange',pull);addEventListener('focus',pull);addEventListener('online',pull)}
 function drop(p){var i=pend.indexOf(p);if(i>=0)pend.splice(i,1)}
 window.impulse={
 get data(){return now()},get canEdit(){return edit},
-watch:function(f){fns.push(f);try{f(now())}catch(e){setTimeout(function(){throw e})}},
-load:function(){return Promise.resolve(now())},
+watch:function(f){start();fns.push(f);try{f(now())}catch(e){setTimeout(function(){throw e})}},
+load:function(){start();return Promise.resolve(now())},
 id:function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)},
-save:function(p){if(!edit){show(say.locked);tell();return Promise.resolve(false)}pend.push(p);tell();
+save:function(p){start();if(!edit){show(say.locked);tell();return Promise.resolve(false)}pend.push(p);tell();
 return fetch(at(),{method:'POST',credentials:'omit',headers:{'content-type':'text/plain'},body:JSON.stringify(p)}).then(function(r){return r.json().then(function(b){if(!r.ok){if(r.status===403)edit=false;throw new Error(b.error||say.offline)}return b},function(){throw new Error(r.status===413?say.full:say.offline)})}).then(function(b){drop(p);if(!take(b))tell();return true},function(e){drop(p);tell();show(e&&e.name!=='TypeError'&&e.message||say.offline);pull();return false})}};
-setInterval(pull,${REFRESH_MS});document.addEventListener('visibilitychange',pull);addEventListener('focus',pull);addEventListener('online',pull)})();</script>`
+})();</script>`
 }
 
 /** Whether a page's script uses the helper: what the Share screen asks before offering to lock it. */
