@@ -185,14 +185,20 @@ test('an account that does not say who it is is still connected, with no name', 
   assert.equal('account' in job!.payload, false)
 })
 
-test('a connect state completes only for the person it belongs to', { ...opts, todo: 'the callback (src/connect/oauth.ts:230-248) never looks at who is signed in: it saves tokens to the link’s owner, so someone holding another person’s state (a forwarded chat link) can attach their own Google account to that person’s Impulse, though starting with ?t= requires the owner (oauth.ts:221)' }, async () => {
+test('a connect state completes only for the person it belongs to', opts, async () => {
   const a = await person()
   const b = await person()
   google(undefined, 'b@attacker.example')
   const t = new URL(await connectLink(a.u.id, 'google')).searchParams.get('t')!
   const r = await callback('google', { state: t, code: 'b-code' }, b.cookie)
-  assert.notEqual(r.location, '/settings?connected=google')
+  assert.equal(r.location, '/settings?error=account')
+  assert.equal((await callback('google', { state: t, code: 'b-code' })).location, '/settings?error=account', 'nor with nobody signed in')
   assert.equal(await rows('connectors', a.u.id), 0, 'nothing of b’s is attached to a')
+  assert.equal(tokenCalls().length, 0, 'b’s code is never exchanged')
+  // Its owner can still use it, and of two callbacks at once on one state, only one goes through.
+  const both = await Promise.all([callback('google', { state: t, code: 'a-code' }, a.cookie), callback('google', { state: t, code: 'a-code' }, a.cookie)])
+  assert.deepEqual(both.map((x) => x.location).sort(), ['/settings?connected=google', '/settings?error=expired'])
+  assert.equal(tokenCalls().length, 1)
 })
 
 test('Notion is paid with the app keys as a password; Slack’s user token and its comma-separated permissions are read', opts, async () => {

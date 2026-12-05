@@ -257,8 +257,12 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
     res.end()
   }
   if (!l || l.purpose !== 'connect' || (l.meta as { provider?: string }).provider !== p.id || l.usedAt || l.expiresAt < new Date()) return back('error=expired')
+  // Only the person the link was made for finishes it. Someone else holding it (a forwarded chat link) would
+  // otherwise attach their own account to that person's Impulse. The link stays usable by its owner.
+  if (ctx.user?.id !== l.userId) return back('error=account')
   if (ctx.url.searchParams.get('error')) return back(`error=${encodeURIComponent(ctx.url.searchParams.get('error')!)}`)
-  await useLink(state)
+  // A state is used once: of two callbacks racing on it, only the first goes on.
+  if (!(await useLink(state))) return back('error=expired')
   let tokens: Tokens
   try {
     tokens = await tokenRequest(p, { grant_type: 'authorization_code', code: ctx.url.searchParams.get('code') ?? '', redirect_uri: redirectUri(p.id) })
