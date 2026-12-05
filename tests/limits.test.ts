@@ -46,6 +46,20 @@ test('the web API budget per network holds across copies: each shares its count 
   assert.equal(c.allowed(net, 10, now), false)
 })
 
+test('a copy follows the shared count when its minute starts again, and never refuses on what it believed before', opts, async () => {
+  const a = apiLimiter()
+  const net = 'net:198.51.100.40'
+  const now = Date.now()
+  for (let i = 0; i < 8; i++) a.allowed(net, 10, now)
+  await a.flush()
+  // The shared row's minute ends (another copy began it earlier) while this copy's own has not.
+  await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [`api:${net}`])
+  a.allowed(net, 10, now)
+  await a.flush()
+  for (let i = 0; i < 9; i++) assert.equal(a.allowed(net, 10, now), true, `request ${i + 2} of the new minute`)
+  assert.equal(a.allowed(net, 10, now), false, 'the eleventh of the new minute is refused')
+})
+
 test('when the database cannot be reached, each copy still holds its own count', async () => {
   const lost = apiLimiter(async () => { throw new Error('database away') })
   const now = Date.now()

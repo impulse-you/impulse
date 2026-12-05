@@ -344,6 +344,7 @@ export function apiLimiter(save: ApiSave = saveApiCounts) {
   /** Per key in this window: the total learned at the last share, what is being shared now, and what is not yet. */
   const counts = new Map<string, { shared: number; sending: number; unsent: number; until: number }>()
   let sharedAt = 0
+  let warnedAt = 0
   let sharing = false
   let queue: Promise<void> = Promise.resolve()
   const share = async () => {
@@ -357,15 +358,18 @@ export function apiLimiter(save: ApiSave = saveApiCounts) {
       const totals = await save(batch.map((b) => [b.key, b.n]))
       for (const b of batch) {
         b.c.sending -= b.n
-        const total = totals.get(b.key)
-        // The shared total already holds what was just sent; keep the larger, in case a later window began here.
-        if (total !== undefined) b.c.shared = Math.max(b.c.shared + b.n, total)
-        else b.c.shared += b.n
+        // The row's total includes what was just sent, and it is the truth: when the row's minute has started
+        // again it is small, and this copy follows it rather than what it believed before.
+        b.c.shared = totals.get(b.key) ?? b.c.shared + b.n
       }
-    } catch {
+    } catch (err) {
       for (const b of batch) {
         b.c.sending -= b.n
         b.c.shared += b.n
+      }
+      if (Date.now() - warnedAt > 60_000) {
+        warnedAt = Date.now()
+        console.warn('[limits] could not share API counts; each copy limits on its own count meanwhile:', String(err instanceof Error ? err.message : err).slice(0, 160))
       }
     }
   }
