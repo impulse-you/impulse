@@ -9,6 +9,7 @@ import { users, type User } from '../db/repo.ts'
 import { TRUSTED_ACCESS, accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
 import { normalisePhone } from '../web/auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
+import { ownKey } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { seal, unseal } from '../vault/kms.ts'
 import { orm } from '../db/pool.ts'
@@ -137,12 +138,15 @@ function peopleTools(me: User): Tool[] {
       input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' } }, required: ['person', 'file_key'], additionalProperties: false },
       async run(i) {
         const { c, u } = await contactUser(me, String(i.person))
-        const src = await getObject(String(i.file_key))
+        // Only one of this person's own files: any other key here would be someone else's file sent on as theirs.
+        const fileKey = String(i.file_key).replace(/^r2:/, '')
+        if (!ownKey(me.id, fileKey)) throw new Error('That is not one of their files.')
+        const src = await getObject(fileKey)
         if (!src) throw new Error('No such file.')
         const key = `shared/${me.id}/${u.id}/${randomUUID()}`
-        await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: String(i.file_key).split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
+        await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: fileKey.split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
         await messageAgent(me, u, `${String(i.note ?? 'A file')} (shared with ${me.name?.split(' ')[0] ?? 'their'} permission)`, { fileKey: key })
-        await noticeGrantUse(me, c.name.split(' ')[0]!, `the file ${String(i.file_key).split('/').pop()}`)
+        await noticeGrantUse(me, c.name.split(' ')[0]!, `the file ${fileKey.split('/').pop()}`)
         return 'Sent, encrypted for them.'
       },
     },

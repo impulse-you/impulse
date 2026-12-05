@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { noteVoice } from '../voice/persona.ts'
 import { progressOf } from './context.ts'
@@ -55,9 +56,6 @@ export function localToDate(s: string, timeZone: string): Date {
 
 /** Notes of one kind after which the agent is asked to tidy up. */
 export const MEMORY_TIDY_AT = 60
-
-/** Where a person's own files live in storage (each under <prefix>/<their id>/). */
-const OWN_PREFIXES = ['inbound', 'shots', 'images', 'files', 'voice']
 
 /** What a page calls the person it was made for. */
 export const firstName = (u: User): string | undefined => u.name?.trim().split(/\s+/)[0] || undefined

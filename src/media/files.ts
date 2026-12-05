@@ -6,6 +6,8 @@
 import type { Tool } from '../agent/claude.ts'
 import { e2b } from '../computer/machines.ts'
 import { getObject } from '../storage/r2.ts'
+import { safeName } from '../storage/keys.ts'
+import { shq } from '../computer/shell.ts'
 import { messages } from '../db/repo.ts'
 import { transcribe } from '../voice/speech.ts'
 
@@ -104,7 +106,8 @@ export function fileTools(userId: string): Tool[] {
         }
         if (mime.startsWith('video/')) throw new Error('That is a video: start a task to watch it (watch_video with this id).')
         const sbx = await e2b().ensure(userId, 'computer')
-        const name = key.split('/').pop()!
+        // Named safely, and quoted too: files kept before names were made safe can still hold a quote or a "$(".
+        const name = safeName(key.split('/').pop()!)
         const path = `/home/user/inbox/${name}`
         await sbx.commands.run('mkdir -p /home/user/inbox')
         await sbx.files.write(path, new Blob([Buffer.from(o.data)]))
@@ -117,12 +120,12 @@ export function fileTools(userId: string): Tool[] {
           }
         }
         if (mime.startsWith('image/') || IMAGE.test(name)) {
-          const r = await sh(`convert '${path}[0]' -auto-orient -resize '1600x1600>' -quality 85 /home/user/inbox/.view.jpg && base64 -w0 /home/user/inbox/.view.jpg`)
+          const r = await sh(`convert ${shq(`${path}[0]`)} -auto-orient -resize '1600x1600>' -quality 85 /home/user/inbox/.view.jpg && base64 -w0 /home/user/inbox/.view.jpg`)
           if (!r.stdout.trim()) throw new Error(`That image could not be opened (${r.stderr.slice(0, 120)}).`)
           return [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.stdout.trim() } }] as never
         }
         await sbx.files.write('/home/user/inbox/.extract.py', EXTRACT)
-        const r = await sh(`python3 /home/user/inbox/.extract.py '${path}'`)
+        const r = await sh(`python3 /home/user/inbox/.extract.py ${shq(path)}`)
         const text = r.stdout.trim()
         if (!text) throw new Error(`That file could not be read (${r.stderr.slice(0, 160) || 'unknown format'}). Start a task to open it another way.`)
         return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(The file continues: ${text.length} characters in all. It is saved at ${path} on the computer; start a task to work through the whole of it.)` : text
