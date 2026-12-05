@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { Link, type LinkComponentProps } from '@tanstack/react-router'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -59,6 +61,25 @@ export function Row({ title, detail, children, clip, stack, wide, icon }: { titl
       </div>
       {children ? <div className={cn('flex shrink-0 items-center gap-2', stack && 'max-sm:w-full')}>{children}</div> : null}
     </div>
+  )
+}
+
+/**
+ * A line of a card that opens a page of its own (Settings' Account, Usage and the rest): what it is, a line saying
+ * what is inside ("3 scheduled", "Dark"), and a chevron. A real link, so Tab reaches it, a screen reader reads it
+ * as a link and a middle click opens it in a new tab. It lights on hover like the app's other clickable rows, and
+ * on a press on a phone. Put straight in a Card, so the first and last take its round corners.
+ */
+export function LinkRow({ icon, title, detail, className, ...link }: { icon?: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; className?: string } & Omit<LinkComponentProps<'a'>, 'children' | 'className' | 'title'>) {
+  return (
+    <Link {...link} className={cn('flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-mist/60 focus-visible:-outline-offset-2 active:bg-mist/60', className)}>
+      {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-mist text-ink [&_svg]:size-[18px]" aria-hidden>{icon}</div> : null}
+      <div className="min-w-0 flex-1">
+        <div className="text-[15px] font-medium">{title}</div>
+        {detail ? <div className="truncate text-sm text-ink-soft">{detail}</div> : null}
+      </div>
+      <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden />
+    </Link>
   )
 }
 

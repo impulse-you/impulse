@@ -78,7 +78,9 @@ for (const base0 of [{ name: 'phone', viewport: { width: 390, height: 844 }, isM
   }
   await ctx.addInitScript(() => { try { localStorage.setItem('impulse:push-asked', '1') } catch { /* private mode */ } })
   const page = await ctx.newPage()
-  for (const path of ['/settings', '/vault', '/connections', '/profile', '/get-started', '/admin']) {
+  // Settings and each of its own pages (routes/settings-pages.tsx).
+  const settingsPages = ['account', 'notifications', 'reminders', 'memory', 'payments', 'usage', 'appearance', 'privacy', 'account-management'].map((p) => `/settings/${p}`)
+  for (const path of ['/settings', ...settingsPages, '/vault', '/connections', '/profile', '/get-started', '/admin']) {
     await page.goto(base + path, { waitUntil: 'networkidle' })
     await check(page, `${size.name} ${path}`)
   }
@@ -95,8 +97,8 @@ for (const base0 of [{ name: 'phone', viewport: { width: 390, height: 844 }, isM
   }
   await open('/settings', 'invites popup', () => page.getByRole('button', { name: /invites/i }).first().click())
   await open('/settings', 'account menu', () => page.getByRole('button', { name: /account menu/i }).click())
-  await open('/settings', 'change name', () => page.getByRole('button', { name: /change/i }).first().click())
-  await open('/settings', 'delete account popup', () => page.getByRole('button', { name: /delete account/i }).click())
+  await open('/settings/account', 'change name', () => page.getByRole('button', { name: /change/i }).first().click())
+  await open('/settings/account-management', 'delete account popup', () => page.getByRole('button', { name: /delete account/i }).click())
   await open('/vault', 'add a login', () => page.getByRole('button', { name: /add/i }).first().click())
   // Chat (issue #242): the list, the Impulse chat and a group, and what opens in them.
   const chats = await ctx.request.get(base + '/api/chats').then((r) => (r.ok() ? r.json() : { chats: [] })).catch(() => ({ chats: [] })) as { chats: Array<{ id: string; isGroup: boolean }> }
