@@ -309,6 +309,20 @@
       "when": 1796493927453,
       "tag": "0043_page_data",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796514780785,
+      "tag": "0044_deep_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796514786948,
+      "tag": "0045_first_read_index",
+      "breakpoints": true
     }
   ]
 }

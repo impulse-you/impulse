@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "connectors_google_first_read" ON "connectors" USING btree ("read_gen") WHERE provider = 'google' AND broken_at IS NULL;
