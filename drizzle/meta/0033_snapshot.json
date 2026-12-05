@@ -1,5 +1,5 @@
 {
-  "id": "895452d2-139d-457b-9c87-44ceee31d44f",
+  "id": "609f4139-4ff5-4fa2-b5d5-b96c41749e9c",
   "prevId": "50d1781f-2d89-42f6-b9da-24faad565c69",
   "version": "7",
   "dialect": "postgresql",
@@ -1722,6 +1722,28 @@
           "method": "btree",
           "with": {}
         },
+        "messages_user_reactions": {
+          "name": "messages_user_reactions",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "kind = 'reaction'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "messages_user_location": {
           "name": "messages_user_location",
           "columns": [
@@ -2303,6 +2325,27 @@
             },
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "questions_user_id_message_id": {
+          "name": "questions_user_id_message_id",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "message_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

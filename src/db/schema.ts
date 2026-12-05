@@ -7,7 +7,7 @@
 //
 // Growing tables. Each has a retention rule (src/db/retention.ts removes what is past it, a bounded batch at a
 // time) or is the person's own data, kept until they erase it:
-// - jobs: removed 7 days after they are done.
+// - jobs: removed 7 days after they are done, or a week after they were made once out of tries.
 // - seen_events: removed after 30 days (a provider retries a webhook for hours, never weeks).
 // - events: the record of a check-in considered and not sent (initiative_check) is removed after 90 days. The
 //   rest is what the person said and what was done for them, and is theirs.
@@ -98,6 +98,8 @@ export const messages = pgTable("messages", {
 	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
 	index("messages_provider_id_idx").on(table.providerId),
 	index("messages_user_id_created_at_idx").on(table.userId, table.createdAt),
+	// Reactions on a page of the Chat screen: without it, opening Chat read every message the person ever had.
+	index("messages_user_reactions").on(table.userId, table.createdAt).where(sql`kind = 'reaction'`),
 	// The last place a person shared (every turn): without it, someone who never shared one had every message read.
 	index("messages_user_location").on(table.userId, table.createdAt).where(sql`kind = 'location' AND direction = 'in'`),
 ]);
@@ -192,8 +194,9 @@ export const questions = pgTable("questions", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("questions_thread_key_message_id_idx").on(table.threadKey, table.messageId),
-	// A person's open questions, read every turn.
+	// A person's open questions, read every turn, and the one a reply answers, on every message that quotes one.
 	index("questions_user_id_created_at").on(table.userId, table.createdAt),
+	index("questions_user_id_message_id").on(table.userId, table.messageId),
 ]);
 
 export const connectors = pgTable("connectors", {
