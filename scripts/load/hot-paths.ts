@@ -168,6 +168,42 @@ if (arg('explain')) {
       await repo.questions.open(who)
     })
   }
+  // A message coming in: who sent it, whether it answers a question, whether it was seen before.
+  const sender = (await repo.users.byId(heavy))!
+  await explain('an inbound message', async () => {
+    await repo.identities.find('whatsapp', sender.phone)
+    await repo.users.byId(heavy)
+    await repo.pendingQuestions.find(`whatsapp:${sender.phone}`, 'wamid.1')
+    await repo.pendingQuestions.findForUser!(heavy, 'wamid.1')
+    await repo.messages.byProviderIdFor(heavy, 'wamid.1')
+    await repo.messages.byProviderId('wamid.1')
+    await repo.jobs.pending(heavy, 'agent_turn')
+  })
+  // A message going out: which app reaches them, how many unprompted ones today, a notice already sent.
+  const { route } = await import('../../src/agent/outbox.ts')
+  const { appReachable } = await import('../../src/gateway/adapters/app.ts')
+  await explain('a send', async () => {
+    await route(sender)
+    await appReachable(heavy)
+    await repo.messages.unpromptedSince(heavy, new Date(Date.now() - 2 * 86400_000))
+    await repo.messages.hasNoticeToday(heavy, 'capacity', new Date())
+    await repo.messages.lastInboundAt(heavy, 'whatsapp')
+    await repo.messages.lastInboundChannel(heavy)
+  })
+  // The Chat screen, which asks every few seconds while it is open.
+  const chat = await import('../../src/web/chat.ts')
+  await explain('the Chat screen', async () => {
+    await chat.history(heavy)
+    await chat.busy(heavy)
+  })
+  // The leading copy's pass every 15 seconds and the check-in loop.
+  const worker = await import('../../src/worker.ts')
+  await explain("the leader's tick", async () => {
+    await worker.fireSchedules()
+    await worker.sendNudges()
+    await worker.letGo()
+    await repo.quietUsers(new Date(Date.now() - 4 * 3600_000), new Date(), 1000)
+  })
   await explain('jobs.claim', () => repo.jobs.claim('load-copy'))
   await closeDb()
   process.exit(0)
@@ -206,6 +242,17 @@ await time('buildContext, a typical person (every turn)', async () => buildConte
 await time('buildContext, the heaviest person (every turn)', async () => buildContext((await repo.users.byId(heavy))!, []), 10)
 await time('jobs.claim (every worker, every 250 ms)', () => repo.jobs.claim('load-copy'), 30)
 await time('jobs.waiting (autoscaler)', () => repo.jobs.waiting(), 10)
+const { sessionUser } = await import('../../src/web/auth.ts')
+const { allow } = await import('../../src/safety/limits.ts')
+const worker = await import('../../src/worker.ts')
+await time('identities.find (who sent this webhook)', async () => repo.identities.find('whatsapp', ((await repo.users.byId(someone()))!).phone), 50)
+await time('sessionUser (every signed-in request)', () => sessionUser('t'.repeat(40)), 50)
+await time('limits allow (every sign-in code, API call)', () => allow(`load:${Math.random()}`, 10, 60_000), 50)
+await time('tasks.needingNudge (leader)', () => repo.tasks.needingNudge(30 * 60_000), 10)
+await time('loops.needingNudge (leader)', () => repo.loops.needingNudge(30 * 60_000), 10)
+await time('quietUsers, one batch of 1000 (initiative)', () => repo.quietUsers(new Date(Date.now() - 4 * 3600_000), new Date(), 1000), 3)
+await time('sendNudges, one pass (leader)', () => worker.sendNudges(), 3)
+await time('letGo, one pass (leader)', () => worker.letGo(), 3)
 
 if (arg('retention')) {
   // One batch of each rule, as the hourly pass takes them (this changes the database: run it last).
