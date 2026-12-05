@@ -360,3 +360,22 @@ test('a booking with nothing to pay is placed with no total on the page, and ask
   assert.match(String(await tools.place_order!.run({ approval_id: again, target: '#book' })), /requested/)
   assert.equal(await page.title(), 'Reserve')
 })
+
+test('a booking that charges nothing now reads no total, but its yes still runs out and it always asks', opts, async () => {
+  const { tools, state } = await setup({ autopayLimit: 5000 })
+  const visit = { item: 'Dermatology visit with Dr Elena Rossi', seller: 'Lakeside Health Clinic', total: 'Nothing now', payment: 'nothing_now', terms: 'Thu 10 Dec at 10.30' }
+  const yes = approvalId(await tools.request_purchase_approval!.run(visit))
+  assert.ok(yes, 'asked, whatever the no-ask limit')
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to book\n[\s\S]*\nNothing is charged now\. Reply 👍 to book it\.$/)
+  await questions.answer(yes, true)
+  state.stop = false
+  await page.setContent(`<html><head><title>Book</title></head><body><p>Consultation fee ₹800, paid at the clinic</p><button id="book" onclick="document.title='BOOKED'">Confirm appointment</button></body></html>`)
+  await q(`UPDATE questions SET answered_at = now() - interval '31 minutes' WHERE id = $1`, [yes])
+  const asked = String(await tools.place_order!.run({ approval_id: yes, target: '#book' }))
+  assert.match(asked, /requested/, 'a yes more than 30 minutes old asks again')
+  assert.equal(await page.title(), 'Book')
+  const again = approvalId(asked)
+  await questions.answer(again, true)
+  await tools.place_order!.run({ approval_id: again, target: '#book' })
+  assert.equal(await page.title(), 'BOOKED', 'no total is read for a booking that charges nothing now')
+})

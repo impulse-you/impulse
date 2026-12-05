@@ -616,16 +616,19 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // The total is read off the page at the moment of paying. One higher than they said yes to is asked again,
         // and one that cannot be read is not paid: a total nobody checked is a total nobody approved.
         // A yes given ahead of time is checked against the most they allowed.
-        const approved = priceOf(String(meta.max ?? meta.total), currencyOfCountry(user.country))
-        const shown = approved ? pageTotal(await outline(page, session.secrets, 60_000), await controlLabel(el, false), approved.currency) : undefined
-        // A booking with nothing to pay (a table) may show no total at all; any total it shows is still checked.
-        if (!approved || (shown === undefined && approved.amount > 0)) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
-        const now = shown ?? 0
-        // Within a unit of the currency is rounding, not a rise.
-        if (now > approved.amount + 1) {
-          const was = moneyText(approved.amount, approved.currency)
-          await questions.merge(a.id, { replaced: `the total went up from ${was} to ${moneyText(now, approved.currency)}` })
-          return ask({ ...asked, total: moneyText(now, approved.currency) }, { upFrom: was })
+        // A booking that charges nothing now (nothing_now) has no total to read; its yes still runs out, above.
+        if (meta.payment !== 'nothing_now') {
+          const approved = priceOf(String(meta.max ?? meta.total), currencyOfCountry(user.country))
+          const shown = approved ? pageTotal(await outline(page, session.secrets, 60_000), await controlLabel(el, false), approved.currency) : undefined
+          // A booking with nothing to pay (a table) may show no total at all; any total it shows is still checked.
+          if (!approved || (shown === undefined && approved.amount > 0)) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
+          const now = shown ?? 0
+          // Within a unit of the currency is rounding, not a rise.
+          if (now > approved.amount + 1) {
+            const was = moneyText(approved.amount, approved.currency)
+            await questions.merge(a.id, { replaced: `the total went up from ${was} to ${moneyText(now, approved.currency)}` })
+            return ask({ ...asked, total: moneyText(now, approved.currency) }, { upFrom: was })
+          }
         }
         if (typeof meta.advance === 'string' && !(await questions.useApproval(meta.advance))) throw new Error('Not placed. Their yes ahead of time was already used for another purchase. Ask them with request_purchase_approval.')
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
