@@ -12,6 +12,7 @@ import { events, identities, users } from '../src/db/repo.ts'
 import { closeDb } from '../src/db/pool.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { agentTurn } from '../src/agent/turn.ts'
+import { costOf } from '../src/agent/claude.ts'
 import '../src/routes.ts'
 import type { Inbound } from '../src/gateway/types.ts'
 import { ScriptedModel, uninstall, type Request } from './helpers/model.ts'
@@ -95,4 +96,29 @@ test('one person woken at different times and for different reasons gets the sam
   assert.equal(bytes(reply.tools), bytes(reminder.tools), 'tools, their own included, are the same bytes')
   assert.equal(bytes(reply.system), bytes(reminder.system))
   assert.notEqual(bytes(reply.messages[0]), bytes(reminder.messages[0]))
+})
+
+test('the start of the request is kept an hour, and the growing conversation five minutes after it', opts, async () => {
+  const a = await person('+12025550182', 'US', 'America/New_York', 'Ana Lima')
+  await saveTokens(a.id, 'google', { access_token: 't' }, 'ana@gmail.com')
+  await said('+12025550182', 'hi there')
+  const r = await wake(a.id, '2026-12-01T10:00:00Z')
+  const hour = { type: 'ephemeral', ttl: '1h' }
+  assert.deepEqual(r.tools![marked(r)[0]!]!.cache_control, hour)
+  const system = r.system as Array<{ cache_control?: unknown }>
+  assert.deepEqual(system.at(-1)!.cache_control, hour)
+  // The whole-request marker keeps the default five minutes: a longer-kept entry must come before shorter ones.
+  assert.deepEqual(r.cache_control, { type: 'ephemeral' })
+  // At most four markers in a request.
+  const inMessages = JSON.stringify(r.messages).split('"cache_control"').length - 1
+  assert.ok(marked(r).length + system.filter((s) => s.cache_control).length + inMessages + 1 <= 4)
+})
+
+test('a cache write kept an hour is priced at its own rate, so the ledger and allowances stay true', () => {
+  const usage = { input_tokens: 100, output_tokens: 200, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 30_000 }
+  // Opus 5.5: $4 input, $20 output, $0.20 cache read, $5 a 5-minute write, $8 an hour's write (per million).
+  const base = (100 * 4 + 200 * 20 + 10_000 * 0.2) / 1e6
+  assert.equal(costOf('claude-opus-5-5', usage).toFixed(6), (base + (30_000 * 5) / 1e6).toFixed(6))
+  const hour = { ...usage, cache_creation: { ephemeral_1h_input_tokens: 20_000, ephemeral_5m_input_tokens: 10_000 } }
+  assert.equal(costOf('claude-opus-5-5', hour).toFixed(6), (base + (10_000 * 5 + 20_000 * 8) / 1e6).toFixed(6))
 })

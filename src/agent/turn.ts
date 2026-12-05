@@ -332,6 +332,9 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     system: MAIN_SYSTEM,
     tools,
     sharedTools: toolset.shared,
+    // A person's wakes are often minutes to an hour apart (a reminder, a task's result, their next message), and
+    // so are different people's: the long start of the request is kept an hour rather than five minutes.
+    cacheTtl: '1h',
     serverTools: [WEB_SEARCH],
     guard: async (tool, input) => {
       // An email to the person's own address is a reply to them, like a chat message: no review needed.

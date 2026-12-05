@@ -42,16 +42,18 @@ export function setModelClient(c: unknown) {
   client = c as Anthropic | undefined
 }
 
-/** US$ per million tokens: input, output, cache read, cache write (5 min). */
-const PRICES: Record<string, [number, number, number, number]> = {
-  'claude-opus-5-5': [4, 20, 0.2, 5],
-  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
-  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
+/** US$ per million tokens: input, output, cache read, cache write kept 5 minutes, cache write kept an hour. */
+const PRICES: Record<string, [number, number, number, number, number]> = {
+  'claude-opus-5-5': [4, 20, 0.2, 5, 8],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5, 4],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2],
 }
 
-export function costOf(model: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
-  const [i, o, cr, cw] = PRICES[model] ?? PRICES['claude-opus-5-5']!
-  return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + (u.cache_creation_input_tokens ?? 0) * cw) / 1e6
+export function costOf(model: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null }): number {
+  const [i, o, cr, cw, cwHour] = PRICES[model] ?? PRICES['claude-opus-5-5']!
+  // What is kept an hour is written at a higher rate; the usage says how much of the write that was.
+  const hour = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0)
+  return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + ((u.cache_creation_input_tokens ?? 0) - hour) * cw + hour * cwHour) / 1e6
 }
 
 export class SpendCapReached extends Error {}
@@ -152,6 +154,11 @@ export interface RunOptions {
    * that part of every request is read from the prompt cache whoever it is for.
    */
   sharedTools?: number
+  /**
+   * How long the start of the request (the tools and the system prompt) is kept in the prompt cache. '1h' for an
+   * agent woken again minutes to an hour later; it is written at a higher rate, so only where that is the pattern.
+   */
+  cacheTtl?: '1h'
   /** The opening user content of this run. */
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -206,8 +213,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   // Caching is a match on the request's opening bytes: tools, then the system prompt, then the messages. The
   // system prompt's marker caches the tools with it. A second marker after the tools everyone has lets people
   // whose own tools differ (their connected accounts) still share that part. The messages are cached as they
-  // grow by the marker on the whole request.
-  const kept = { type: 'ephemeral' as const }
+  // grow by the marker on the whole request, kept 5 minutes: a longer-kept entry must come before shorter ones.
+  const kept = { type: 'ephemeral' as const, ...(o.cacheTtl ? { ttl: o.cacheTtl } : {}) }
   const toolDefs = o.tools.map((t, i) => ({
     name: t.name,
     description: t.description,
