@@ -344,8 +344,7 @@ test('the list is beneath a chat only when the chat was opened from it', () => {
   assert.equal(back.listBeneath(), false)
 })
 
-test('Android’s Back from a chat goes to the list, or back when something is beneath; only on a phone, in a chat', async (t) => {
-  const time = clock(t)
+test('Android’s Back is taken only on a chat with nothing beneath it, and goes to the list; only on a phone', () => {
   class Watcher {
     static made: Watcher[] = []
     onclose: (() => void) | null = null
@@ -357,74 +356,102 @@ test('Android’s Back from a chat goes to the list, or back when something is b
       this.gone = true
     }
   }
-  let resolved: (e: { toLocation: { pathname: string } }) => void = () => {}
+  let moved: () => void = () => {}
   const r = {
-    history: { back: () => void log.push('router back'), location: { pathname: '/chat/a' } },
+    history: { location: { pathname: '/chat/a', state: { __TSR_index: 0 } as unknown }, subscribe: (f: () => void) => void (moved = f) },
     navigate: (o: { to: string; replace: boolean }) => void log.push(`navigate ${o.to}${o.replace ? ' replace' : ''}`),
-    subscribe: (_e: 'onResolved', f: typeof resolved) => void (resolved = f),
   }
+  const at = (pathname: string, index: number) => ((r.history.location = { pathname, state: { __TSR_index: index } }), moved())
+  log.length = 0
   back.watchAndroidBack(r, true)
   assert.equal(Watcher.made.length, 0, 'a browser without CloseWatcher is left to its own Back')
   ;(w as unknown as { CloseWatcher?: typeof Watcher }).CloseWatcher = Watcher
-  t.after(() => delete (w as unknown as { CloseWatcher?: typeof Watcher }).CloseWatcher)
-  back.watchAndroidBack(r, false)
-  assert.equal(Watcher.made.length, 0, 'an iPhone or a computer is left alone')
+  const t0 = () => delete (w as unknown as { CloseWatcher?: typeof Watcher }).CloseWatcher
+  try {
+    back.watchAndroidBack(r, false)
+    assert.equal(Watcher.made.length, 0, 'an iPhone or a computer is left alone')
 
-  back.noteNav(undefined, '/chat/a')
-  back.watchAndroidBack(r, true)
-  assert.equal(Watcher.made.length, 1, 'armed on a chat')
-  Watcher.made[0]!.onclose!()
-  assert.deepEqual(log, ['navigate /chats replace'], 'no list beneath: it goes to the list')
-  r.history.location.pathname = '/chats'
-  time.tick(0)
-  assert.equal(Watcher.made.length, 1, 'not armed again off the chat')
+    back.watchAndroidBack(r, true)
+    assert.equal(Watcher.made.length, 1, 'armed on a chat the app opened straight onto')
+    moved()
+    assert.equal(Watcher.made.length, 1, 'one watcher at a time')
+    Watcher.made[0]!.onclose!()
+    assert.deepEqual(log, ['navigate /chats replace'], 'nothing beneath: it goes to the list')
+    at('/chats', 0)
+    assert.equal(Watcher.made.length, 1, 'not armed on the list')
 
-  back.noteNav('/chats', '/chat/b')
-  r.history.location.pathname = '/chat/b'
-  resolved({ toLocation: { pathname: '/chat/b' } })
-  assert.equal(Watcher.made.length, 2)
-  resolved({ toLocation: { pathname: '/chat/b' } })
-  assert.equal(Watcher.made.length, 2, 'one watcher at a time')
-  Watcher.made[1]!.onclose!()
-  assert.deepEqual(log.at(-1), 'router back', 'the list beneath: a plain step back')
-  time.tick(0)
-  assert.equal(Watcher.made.length, 3, 'still in the chat: ready for the next Back')
+    // Opened from the list: a step lies beneath, so Back is Chrome's own, with its picture of the list.
+    at('/chat/b', 1)
+    assert.equal(Watcher.made.length, 1, 'not armed with the list beneath')
+    at('/chat', 3)
+    assert.equal(Watcher.made.length, 1, 'nor with anything else beneath')
 
-  resolved({ toLocation: { pathname: '/settings' } })
-  assert.equal(Watcher.made[2]!.gone, true, 'let go off the chat')
-  resolved({ toLocation: { pathname: '/chat/join/xyz' } })
-  assert.equal(Watcher.made.length, 3, 'an invite page is not a chat')
-  screen['(max-width: 639px)'] = false
-  resolved({ toLocation: { pathname: '/chat/b' } })
-  assert.equal(Watcher.made.length, 3, 'a computer is not armed')
-  screen['(max-width: 639px)'] = true
+    // A panel over a chat with nothing beneath adds a step: the watcher goes while it is open, and comes back after.
+    at('/chat/b', 0)
+    assert.equal(Watcher.made.length, 2)
+    at('/chat/b', 1)
+    assert.equal(Watcher.made[1]!.gone, true, 'let go while a step lies beneath')
+    at('/chat/b', 0)
+    assert.equal(Watcher.made.length, 3, 'armed again once the panel has gone')
+    at('/settings', 0)
+    assert.equal(Watcher.made[2]!.gone, true, 'let go off the chat')
+    at('/chat/join/xyz', 0)
+    assert.equal(Watcher.made.length, 3, 'an invite page is not a chat')
+    screen['(max-width: 639px)'] = false
+    at('/chat/b', 0)
+    assert.equal(Watcher.made.length, 3, 'a computer is not armed')
+    screen['(max-width: 639px)'] = true
 
-  // Something open over a chat with no list beneath: Back closes it first, by a step back.
-  back.noteNav(undefined, '/chat/b')
-  const sheet = overlay()
-  await settle()
-  resolved({ toLocation: { pathname: '/chat/b' } })
-  log.length = 0
-  Watcher.made[3]!.onclose!()
-  assert.deepEqual(log, ['router back'])
-  pop()
-  await settle()
-  assert.equal(sheet.closed, 1)
-  time.tick(0)
+    // Back fired after the page had already left the chat does nothing.
+    at('/chat/b', 0)
+    r.history.location = { pathname: '/settings', state: { __TSR_index: 0 } }
+    log.length = 0
+    Watcher.made.at(-1)!.onclose!()
+    assert.deepEqual(log, [])
 
-  // Back fired after the page had already left the chat does nothing.
-  resolved({ toLocation: { pathname: '/chat/b' } })
-  r.history.location.pathname = '/settings'
-  log.length = 0
-  Watcher.made.at(-1)!.onclose!()
-  assert.deepEqual(log, [])
-
-  // A browser that refuses another watcher (it allows one per tap) leaves Back as it was.
-  ;(w as unknown as { CloseWatcher?: unknown }).CloseWatcher = class {
-    constructor() {
-      throw new Error('NotAllowedError')
+    // A browser that refuses another watcher (it allows one per tap) leaves Back as it was.
+    ;(w as unknown as { CloseWatcher?: unknown }).CloseWatcher = class {
+      constructor() {
+        throw new Error('NotAllowedError')
+      }
     }
+    r.history.location = { pathname: '/chat/b', state: { __TSR_index: 0 } }
+    assert.doesNotThrow(() => back.watchAndroidBack(r, true))
+  } finally {
+    t0()
   }
-  r.history.location.pathname = '/chat/b'
-  assert.doesNotThrow(() => back.watchAndroidBack(r, true))
+})
+
+test('a step is marked for the browser to put the scroll back whenever a page whose window scrolls is on either side; the chat keeps manual', () => {
+  const marks: string[] = []
+  const h = w.history as unknown as { scrollRestoration?: string }
+  let resolved: (e: { toLocation: { pathname: string } }) => void = () => {}
+  const r = {
+    history: {
+      location: { pathname: '/chats' },
+      push(path: string) {
+        marks.push(`${r.history.location.pathname} > ${path}: ${h.scrollRestoration}`)
+        r.history.location = { pathname: path }
+      },
+    },
+    subscribe: (_e: 'onResolved', f: typeof resolved) => void (resolved = f),
+  }
+  back.keepSwipePictures(r as never)
+  assert.equal(h.scrollRestoration, 'manual', 'the chat list, as shown at the start')
+  const go = (to: string) => (r.history.push(to), resolved({ toLocation: { pathname: to } }))
+  go('/chat/a')
+  go('/settings')
+  assert.equal(h.scrollRestoration, 'auto', 'Settings, once shown')
+  go('/settings/general')
+  r.history.location = { pathname: '/chats' }
+  resolved({ toLocation: { pathname: '/chats' } })
+  go('/chat')
+  go('/chat')
+  assert.deepEqual(marks, [
+    '/chats > /chat/a: manual',
+    '/chat/a > /settings: auto',
+    '/settings > /settings/general: auto',
+    '/chats > /chat: manual',
+    '/chat > /chat: manual',
+  ])
 })

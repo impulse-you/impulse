@@ -25,7 +25,7 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
     history.pushState = (s, t, u) => {
       const row = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent === 'Goa trip')
       const r = row?.getBoundingClientRect()
-      window.__pushes.push({ t: Math.round(performance.now()), rows: document.querySelectorAll('li[data-id]').length, to: String(u), listRowVisible: !!r && r.width > 0 && r.top < innerHeight, at: location.pathname })
+      window.__pushes.push({ t: Math.round(performance.now()), mark: history.scrollRestoration, rows: document.querySelectorAll('li[data-id]').length, to: String(u), listRowVisible: !!r && r.width > 0 && r.top < innerHeight, at: location.pathname })
       return push(s, t, u)
     }
   }, ios)

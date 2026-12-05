@@ -127,6 +127,49 @@ export function useBackClose(open: boolean, onClose: () => void): void {
 
 const chatPath = (p: string) => /^\/chat(\/|$)/.test(p)
 
+/** Chat and the chat list have a frame of their own (components/shell.tsx): the window itself never scrolls there. */
+const framed = (p: string) => chatPath(p) || p === '/chats'
+const restoring = (on: boolean) => {
+  try {
+    window.history.scrollRestoration = on ? 'auto' : 'manual'
+  } catch {
+    /* a document not fully active: nothing to mark */
+  }
+}
+/**
+ * The iPhone's swipe back shows its picture of the page beneath only when that page's history step lets the
+ * browser put its scroll back, or when the page on screen is scrolled exactly where that page was when it was left
+ * (WebKit, ViewGestureControllerIOS.mm, beginSwipeGesture). The router keeps scroll places itself and marks every
+ * step `manual`, so a page of Settings (at its top) over Settings (scrolled down to its rows) showed no picture at
+ * all (the owner, 2026-12-05). The chat never met this: neither it nor its list scrolls the window, so both sit
+ * at 0.
+ *
+ * So a step is marked `auto` whenever a page whose window scrolls is on either side of it: the browser may put
+ * the scroll back first and the router then puts it in the same place. Steps from one part of the chat to another
+ * (a chat over the list, a menu over a chat) stay `manual`, as they were when the picture showed on the owner's
+ * phone, so the browser never moves the window under the chat (the keyboard pans it there, lib/frame.ts). The mark
+ * belongs to a step and a new step takes its mark from the one it is made from, so it is set on the page being
+ * left, just before the next step is made, and again once each page is shown.
+ */
+export function keepSwipePictures(router: { history: { push: (path: string, state?: never, o?: never) => void; location: { pathname: string } }; subscribe(e: 'onResolved', f: (e: { toLocation: { pathname: string } }) => void): unknown }): void {
+  const h = router.history
+  const push = h.push
+  h.push = (path, state, o) => {
+    let to = path
+    try {
+      to = new URL(path, window.location.origin).pathname
+    } catch {
+      /* the path itself */
+    }
+    restoring(!framed(h.location.pathname) || !framed(to))
+    push(path, state, o)
+  }
+  router.subscribe('onResolved', ({ toLocation }) => restoring(!framed(toLocation.pathname)))
+  // Back from another site, from the browser's cache: the router marks that step `manual` again as it comes back.
+  window.addEventListener('pageshow', (e) => void (e.persisted && restoring(!framed(h.location.pathname))))
+  restoring(!framed(h.location.pathname))
+}
+
 let edgeTouchAt = 0
 let edgeTouching = false
 /**
@@ -186,20 +229,28 @@ export function noteNav(from: string | undefined, to: string): void {
 }
 
 /*
- * Android's Back from a chat, when the chat was opened by the app itself (at launch, over the list it drew first).
- * Chrome skips, on its own Back, a history entry the page left without a tap of the person's (its history
- * manipulation intervention), so the list under the chat was passed over and Back closed the app (the owner's
- * Android phone, 2026-12-04). A close watcher hears Back before the history does, tap or no tap, and steps back
- * here, as Back would, where Chrome's skip does not apply: whatever is newest goes (a sheet over the chat first),
- * and from the chat the list comes. With no list under the chat (Android reopening the app on one) it goes to it.
+ * Android's Back from a chat the app opened straight onto (a fresh start, a notification, Android reopening the app
+ * on a chat), with nothing beneath it in the app's history: Back would close the app. A close watcher hears Back
+ * before the history does and opens the Chats list in the chat's place instead (the owner's Android phone,
+ * 2026-12-04).
+ *
+ * Only there. Chrome draws its picture of the page beneath during the back gesture only for a step back through
+ * the history it makes itself; a Back a close watcher takes is the page's, with no picture (the owner, 2026-12-05:
+ * previews must always show). Wherever a step lies beneath (the list a chat was opened from, Settings under its
+ * pages, the chat under a panel), Back is left to Chrome. Those steps were all made from a tap, so Chrome's skip of
+ * steps a page made by itself (its history manipulation intervention) never passes over them.
  */
 interface Watcher { onclose: (() => void) | null; destroy(): void }
 type WatcherCtor = new () => Watcher
-export function watchAndroidBack(router: { history: { back(): void; location: { pathname: string } }; navigate(o: { to: string; replace: boolean }): unknown; subscribe(e: 'onResolved', f: (e: { toLocation: { pathname: string } }) => void): unknown }, android: boolean): void {
+export function watchAndroidBack(router: { history: { location: { pathname: string; state: unknown }; subscribe(f: () => void): unknown }; navigate(o: { to: string; replace: boolean }): unknown }, android: boolean): void {
   const Ctor = (window as unknown as { CloseWatcher?: WatcherCtor }).CloseWatcher
   if (!android || !Ctor) return
   let w: Watcher | undefined
-  const onChat = (p: string) => /^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches
+  // A chat on a phone, at the first step of the app's history: nothing beneath it to go back to.
+  const alone = () => {
+    const at = router.history.location
+    return /^\/chat(\/(?!join\/)|$)/.test(at.pathname) && matchMedia('(max-width: 639px)').matches && !((at.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0)
+  }
   const arm = () => {
     if (w) return
     try {
@@ -209,17 +260,14 @@ export function watchAndroidBack(router: { history: { back(): void; location: { 
     }
     w.onclose = () => {
       w = undefined
-      if (!onChat(router.history.location.pathname)) return
-      if (stack.length || beneath) router.history.back()
-      else void router.navigate({ to: '/chats', replace: true })
-      // Still in the chat (a sheet closed): ready for the next Back.
-      window.setTimeout(() => onChat(router.history.location.pathname) && arm(), 0)
+      if (alone()) void router.navigate({ to: '/chats', replace: true })
     }
   }
-  const check = (p: string) => {
-    if (onChat(p)) arm()
+  const check = () => {
+    if (alone()) arm()
     else if (w) (w.destroy(), (w = undefined))
   }
-  router.subscribe('onResolved', ({ toLocation }) => check(toLocation.pathname))
-  check(router.history.location.pathname)
+  // Every step, a panel's own included (it adds a step on the same page, so the chat is no longer alone).
+  router.history.subscribe(check)
+  check()
 }

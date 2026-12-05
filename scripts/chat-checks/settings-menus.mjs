@@ -6,6 +6,14 @@
 // has its arrow go to Settings in its place, so a Back from Settings does not return to it. Links into Settings still
 // land where they did: a failed connection's line, and the Connectors the Say hi card points to.
 //
+// The iPhone's swipe back shows its picture of Settings only when Settings' history step lets the browser put its
+// scroll back (`auto`), or when the page is scrolled exactly where Settings was left (lib/back.ts keepSwipePictures).
+// The picture itself cannot be taken here, so what leads to it is: a row's step is a new step (no replace) made with
+// no slide of the page's own (a view transition), from Settings as it was on screen (its rows there, its fonts in, not
+// moving), with Settings' step marked `auto`; and Back brings Settings in at its place with no frame anywhere else.
+// The chat's steps keep the `manual` mark they had when the picture showed on the owner's phone, and the step from
+// the chat list to Settings is marked `auto`, so a swipe from a scrolled Settings shows the list.
+//
 // The rows are read from the page, so a page added later is checked with no change here. Against a preview
 // seeded by scripts/chat-seed.ts:
 //
@@ -32,13 +40,34 @@ const path = (p) => new URL(p.url()).pathname
 
 for (const [name, engine, device, plat] of DEVICES) {
   const browser = await engine.launch()
+  // `app`: opened from its Home Screen icon, where the chat is (lib/install.ts canChat).
+  const context = async (app) => {
   const ctx = await browser.newContext({ ...device })
   await ctx.addCookies([{ name: 'imp_s', value: token, url: base, httpOnly: true, sameSite: 'Lax' }])
-  await ctx.addInitScript((plat) => {
+  await ctx.addInitScript(({ plat, app }) => {
     if (plat) Object.defineProperty(navigator, 'platform', { get: () => plat })
+    if (app) {
+      Object.defineProperty(navigator, 'standalone', { get: () => true })
+      const real = window.matchMedia.bind(window)
+      window.matchMedia = (q) => (q.includes('display-mode: standalone') ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false } : real(q))
+    }
     try { localStorage.setItem('impulse:push-asked', '1') } catch {}
-  }, plat)
-  const p = await ctx.newPage()
+    // Every history step the page makes, with the page as it stood at that moment, and the page's own slides.
+    window.__steps = []
+    window.__slides = 0
+    for (const kind of ['pushState', 'replaceState']) {
+      const real = history[kind].bind(history)
+      history[kind] = (s, t, u) => {
+        window.__steps.push({ kind, to: String(u), at: location.pathname, mark: history.scrollRestoration, y: Math.round(scrollY), rows: document.querySelectorAll('main nav a[href^="/settings/"]').length, fonts: document.fonts?.status })
+        return real(s, t, u)
+      }
+    }
+    const slide = document.startViewTransition?.bind(document)
+    if (slide) document.startViewTransition = (o) => (window.__slides++, slide(o))
+  }, { plat, app })
+  return ctx.newPage()
+  }
+  let p = await context(false)
   const phone = name !== 'Computer'
   const press = (l) => (phone ? l.tap() : l.click())
   await p.goto(base + '/settings', { waitUntil: 'load' })
@@ -69,19 +98,45 @@ for (const [name, engine, device, plat] of DEVICES) {
     await row.evaluate((a) => a.scrollIntoView({ block: 'center' }))
     await p.waitForTimeout(150)
     const before = await p.evaluate(() => Math.round(window.scrollY))
+    const settingsMark = await p.evaluate(() => ((window.__steps = []), (window.__slides = 0), history.scrollRestoration))
     await press(row)
     await p.waitForURL((u) => u.pathname === href, { timeout: 5000 }).catch(() => {})
     await p.waitForFunction((t) => document.querySelector('main h1')?.textContent === t, title, { timeout: 4000 }).catch(() => {})
     const opened = { at: path(p), ...(await p.evaluate(() => ({ heading: document.querySelector('main h1')?.textContent, top: Math.round(window.scrollY) }))) }
     // On a phone the tab bar keeps Settings selected.
     const tab = phone ? await p.locator('nav[data-bottom-nav] a[href="/settings"]').evaluate((a) => a.classList.contains('font-semibold')) : true
+    const made = await p.evaluate(() => ({ steps: window.__steps, slides: window.__slides, mark: history.scrollRestoration }))
+    const step = made.steps.find((s) => new URL(s.to, base).pathname === href)
+    const stepped = {
+      oneNewStep: made.steps.length === 1 && step?.kind === 'pushState',
+      noSlide: made.slides === 0,
+      fromSettingsAsShown: step?.at === '/settings' && step.rows === rows.length && Math.abs(step.y - before) <= 2 && step.fonts === 'loaded',
+      settingsMarkedAuto: settingsMark === 'auto' && step?.mark === 'auto',
+      pageMarkedAuto: made.mark === 'auto',
+    }
+    say(`${name}, ${title}'s row makes one new step, with no slide, from Settings as it was on screen at ${before}px, both steps marked auto`, Object.values(stepped).every(Boolean), { ...stepped, settingsMark, ...made })
+    // Settings' place, every frame from Back on: Settings is never drawn anywhere but where it was left.
+    await p.evaluate(() => {
+      window.__frames = []
+      const t0 = performance.now()
+      const look = () => {
+        window.__frames.push({ y: Math.round(scrollY), settings: document.querySelectorAll('main nav a[href^="/settings/"]').length > 0 })
+        // Until Settings has been drawn ten times (headless WebKit sometimes stalls its frames for a second or two).
+        if (window.__frames.filter((f) => f.settings).length < 10 && performance.now() - t0 < 6000) requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    })
     if (byArrow) await press(p.getByRole('link', { name: 'Back to Settings' }))
     else await p.goBack()
     await p.waitForURL((u) => u.pathname === '/settings', { timeout: 5000 }).catch(() => {})
     // Focus moves on the next frame, which headless WebKit sometimes draws most of a second late.
     await p.waitForFunction((h) => document.activeElement?.getAttribute('href') === h, href, { timeout: 3000 }).catch(() => {})
     await p.waitForTimeout(150)
-    const back = await p.evaluate(() => ({ y: Math.round(window.scrollY), focused: document.activeElement?.getAttribute('href'), ring: getComputedStyle(document.activeElement).outlineStyle }))
+    await p.waitForFunction(() => window.__frames.filter((f) => f.settings).length >= 10, null, { timeout: 7000 }).catch(() => {})
+    const back = await p.evaluate(() => ({ y: Math.round(window.scrollY), focused: document.activeElement?.getAttribute('href'), ring: getComputedStyle(document.activeElement).outlineStyle, mark: history.scrollRestoration }))
+    const frames = await p.evaluate(() => window.__frames)
+    const elsewhere = frames.filter((f) => f.settings && Math.abs(f.y - before) > 2)
+    say(`${name}, Back from ${title} draws Settings only at ${before}px (${frames.filter((f) => f.settings).length} frames), its step still marked auto`, frames.some((f) => f.settings) && elsewhere.length === 0 && back.mark === 'auto', { elsewhere, mark: back.mark })
     const r = {
       address: opened.at === href,
       backToSettings: path(p) === '/settings',
@@ -115,6 +170,35 @@ for (const [name, engine, device, plat] of DEVICES) {
   // The Connectors the Say hi card points to (#connectors) are still on Settings itself, as are the connect buttons.
   const connectors = await p.locator('#connectors a[href^="/api/connect/"]').count()
   say(`${name}, Connectors are on Settings itself with their connect buttons (${connectors})`, (await p.locator('#connectors').count()) === 1 && connectors > 0)
+
+  if (phone) {
+    // The chat's own steps keep `manual`, as when the picture showed on the owner's phone; leaving the chat list
+    // for Settings marks the list's step `auto`, so a swipe back from a scrolled Settings shows the list.
+    p = await context(true)
+    await p.goto(base + '/chats', { waitUntil: 'load' })
+    await p.locator('ul[data-ready] li[data-id]').first().waitFor({ timeout: 8000 })
+    const listMark = await p.evaluate(() => ((window.__steps = []), history.scrollRestoration))
+    await press(p.locator('ul[data-ready] li[data-id] a').first())
+    await p.waitForURL((u) => /^\/chat(\/|$)/.test(u.pathname), { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(500)
+    const chatMark = await p.evaluate(() => history.scrollRestoration)
+    const intoChat = await p.evaluate(() => window.__steps.find((s) => /^\/chat(\/|$)/.test(new URL(s.to, location.origin).pathname)))
+    await p.goBack()
+    await p.waitForURL((u) => u.pathname === '/chats', { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(500)
+    await p.evaluate(() => (window.__steps = []))
+    await press(p.locator('nav[data-bottom-nav] a[href="/settings"]'))
+    await p.waitForURL((u) => u.pathname === '/settings', { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(500)
+    const toSettings = await p.evaluate(() => window.__steps.find((s) => new URL(s.to, location.origin).pathname === '/settings'))
+    const settingsNow = await p.evaluate(() => history.scrollRestoration)
+    await p.goBack()
+    await p.waitForURL((u) => u.pathname === '/chats', { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(500)
+    const listAgain = await p.evaluate(() => history.scrollRestoration)
+    const c = { listMark, intoChatMark: intoChat?.mark, chatMark, leftListMark: toSettings?.mark, settingsNow, listAgain }
+    say(`${name}, the chat list and a chat keep manual, the list's step is marked auto as Settings opens over it, and manual again on coming back`, listMark === 'manual' && intoChat?.mark === 'manual' && chatMark === 'manual' && toSettings?.mark === 'auto' && settingsNow === 'auto' && listAgain === 'manual', c)
+  }
 
   await browser.close()
 }
