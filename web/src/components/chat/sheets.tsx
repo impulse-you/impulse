@@ -103,14 +103,12 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
   // Which app it went through, which WhatsApp has no need to say (the owner, 2026-12-05).
   const via = item.channel === 'app' ? 'Impulse app' : (CHANNEL_NAME[item.channel] ?? item.channel)
   // One's own message: Read and Delivered, as WhatsApp's, and the app it was sent from. A message received has info too
-  // in Impulse, which WhatsApp's has not (the owner, 2026-12-05): when it came, and the app it came on, said as "Received
-  // on", as the chat's own "On WhatsApp" labels say it (a received message was never sent from anywhere of the person's).
-  const rows: Array<{ kind: 'read' | 'delivered' | 'received' | 'via'; label: string; at?: string }> = [
-    ...(item.from === 'me'
-      ? [{ kind: 'read' as const, label: 'Read', at: read ? readAt : undefined }, { kind: 'delivered' as const, label: 'Delivered', at: item.at }]
-      : [{ kind: 'received' as const, label: 'Received', at: item.at }]),
-    { kind: 'via', label: item.from === 'me' ? 'Sent from' : 'Received on' },
-  ]
+  // in Impulse, which WhatsApp's has not (the owner, 2026-12-05): one row, "Received on WhatsApp" (as the chat's own
+  // "On WhatsApp" labels say it) with when it came under it, not a row for each.
+  const rows: Array<{ kind: 'read' | 'delivered' | 'received' | 'via'; label: string; at?: string }> =
+    item.from === 'me'
+      ? [{ kind: 'read', label: 'Read', at: read ? readAt : undefined }, { kind: 'delivered', label: 'Delivered', at: item.at }, { kind: 'via', label: 'Sent from' }]
+      : [{ kind: 'received', label: `Received on ${item.channel === 'app' ? 'the Impulse app' : via}`, at: item.at }]
   const icon = (kind: (typeof rows)[number]['kind'], size: string, scale: string, tone: string) =>
     kind === 'read' || kind === 'delivered' ? (
       <span className={cn('inline-flex origin-left', scale)}><Ticks status={kind === 'read' ? 'read' : 'sent'} /></span>
@@ -131,9 +129,17 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
         </div>
         <div className="mx-[16.3px] mt-4 overflow-hidden rounded-[26px] bg-[var(--chat-info-card-ios)]">
           {rows.map((r, n) => (
-            <div key={r.label} className="flex h-[51px] items-center pl-5 pr-[18px]">
+            <div key={r.label} className={cn('flex items-center pl-5 pr-[18px]', r.kind === 'received' ? 'py-[11px]' : 'h-[51px]')}>
               <span className="flex w-[30px] shrink-0 justify-start">{icon(r.kind, 'size-[18px]', 'scale-[1.4]', 'text-[var(--chat-meta)]')}</span>
               <span className={cn('flex h-full flex-1 items-center justify-between', n ? 'border-t-[0.5px] border-[var(--chat-info-line)]' : '')}>
+                {r.kind === 'received' ? (
+                  // One row of two lines: where it came, then when (the owner, 2026-12-05).
+                  <span className="min-w-0">
+                    <span className="block text-[17px] leading-snug text-[var(--chat-ink)]">{r.label}</span>
+                    <span className="mt-0.5 block text-[15px] text-[var(--chat-meta)]">{when(r.at)}</span>
+                  </span>
+                ) : (
+                  <>
                 <span className="text-[17px] text-[var(--chat-ink)]">{r.label}</span>
                 {r.kind === 'via' ? (
                   <span className="text-[15px] text-[var(--chat-meta)]">{via}</span>
@@ -141,6 +147,8 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
                   <span className="text-[15px] text-[var(--chat-ink)]"><span className="mr-1.5 text-[var(--chat-meta)]">{dayLabel(r.at).toLowerCase()}</span>{timeLabel(r.at)}</span>
                 ) : (
                   <span className="flex gap-[3px]" aria-label="Not yet"><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /></span>
+                )}
+                  </>
                 )}
               </span>
             </div>
