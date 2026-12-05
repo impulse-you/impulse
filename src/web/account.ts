@@ -10,6 +10,7 @@ import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
+import { OWN_PREFIXES } from '../storage/keys.ts'
 import { PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
@@ -22,8 +23,12 @@ export async function deleteImportedData(userId: string) {
 export async function deleteAccount(userId: string) {
   for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
-  // Every file the person ever sent (photos, documents, voice notes, mail attachments).
-  if (config.r2.bucket) await deletePrefix(`inbound/${userId}/`).catch((err) => console.error('[delete] attachments', err))
+  // Every file the person ever sent (photos, documents, voice notes, mail attachments), and every file kept
+  // for them: what tasks and connected accounts saved, screenshots, voice replies, made images, the pictures
+  // of links they shared, and files they sent a trusted contact.
+  if (config.r2.bucket) {
+    for (const kind of [...OWN_PREFIXES, 'previews', 'shared']) await deletePrefix(`${kind}/${userId}/`).catch((err) => console.error(`[delete] ${kind}`, err))
+  }
   // Destroy the person's sandboxes (browser, computer, forks) at E2B. One whose kill failed is still running, so
   // it keeps a row under the person, and the sweep (computer/machines.ts) kills it later: nothing protects the
   // sandboxes of a deleted account. If it all fails, every row is kept.

@@ -53,6 +53,7 @@ async function lived(who: Awaited<ReturnType<typeof person>>) {
   const page = await pages.create(id, 'Trip', '<p>x</p>')
   r2.set(`profiles/${id}.tgz`, { data: new Uint8Array([1]), type: 'application/gzip', meta: {} })
   r2.set(`inbound/${id}/photo.jpg`, { data: new Uint8Array([2]), type: 'image/jpeg', meta: {} })
+  for (const kind of ['files', 'shots', 'voice', 'images', 'previews']) r2.set(`${kind}/${id}/kept`, { data: new Uint8Array([3]), type: 'application/octet-stream', meta: {} })
   return { page }
 }
 
@@ -68,6 +69,7 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   }
   assert.ok(!r2.has(`pages/${page.id}.html`) && !r2.has(`profiles/${a.u.id}.tgz`) && !r2.has(`inbound/${a.u.id}/photo.jpg`), 'their stored files are gone')
   assert.ok(r2.has(`pages/${theirs.page.id}.html`) && r2.has(`profiles/${b.u.id}.tgz`) && r2.has(`inbound/${b.u.id}/photo.jpg`), 'and nobody else’s')
+  for (const kind of ['files', 'shots', 'voice', 'images', 'previews']) assert.deepEqual([r2.has(`${kind}/${a.u.id}/kept`), r2.has(`${kind}/${b.u.id}/kept`)], [false, true], `${kind}: theirs are gone, nobody else’s`)
   const tomb = (await users.byId(a.u.id))!
   assert.deepEqual([tomb.status, tomb.phone, tomb.name, tomb.email, tomb.agentEmail, tomb.birthDate], ['deleted', `deleted:${a.u.id}`, null, null, null, null], 'only a tombstone stays, without the number')
   assert.equal(await users.byPhone(a.u.phone), undefined, 'the number is free to sign up again')
