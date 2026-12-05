@@ -21,11 +21,11 @@ test('an abbreviation’s full stop is not a sentence’s end: "8 a.m. on Friday
   assert.deepEqual([renew!.start.getMonth(), renew!.start.getDate(), renew!.allDay], [11, 10, false])
 })
 
-test('"8 a.m. Friday" is one phrase: Friday at 8 in the morning', { todo: 'when.ts:315 ends a sentence at "a.m. F" (a full stop before a capital), giving "8 a.m" (tomorrow) and "Friday" (all day)' }, () => {
+test('"8 a.m. Friday" is one phrase: Friday at 8 in the morning', { todo: 'when.ts:49 ends a sentence at "a.m. F" (a full stop before a capital), giving "8 a.m" (tomorrow) and "Friday" (all day)' }, () => {
   assert.deepEqual(read('Breakfast at 8 a.m. Friday.'), ['8 a.m. Friday 12/4 08:00'])
 })
 
-test('"8 a.m." is underlined with its own last full stop', { todo: 'when.ts:285 TRAIL takes the last "." off "8 a.m.", so "8 a.m" is marked and the stop is left out' }, () => {
+test('"8 a.m." is underlined with its own last full stop', { todo: 'when.ts:19 TRAIL takes the last "." off "8 a.m.", so "8 a.m" is marked and the stop is left out' }, () => {
   assert.deepEqual(read('Breakfast at 8 a.m., then the gym.').map((x) => x.split(' 12/')[0]), ['8 a.m.'])
 })
 
@@ -42,7 +42,7 @@ test('noon and midnight are times; midnight is the one coming', () => {
   assert.deepEqual(read('Lunch at 12 PM, then the call at 1:30.'), ['12 PM 12/4 12:00', '1:30 12/4 13:30'], '12 PM sets the afternoon')
 })
 
-test('after noon, a bare 1:30 is in the afternoon, as after 12 PM', { todo: 'when.ts:343 sets the half of the day only from a written AM or PM, so "noon, then 1:30" reads 1:30 in the morning, before the lunch' }, () => {
+test('after noon, a bare 1:30 is in the afternoon, as after 12 PM', { todo: 'when.ts:77 sets the half of the day only from a written AM or PM, so "noon, then 1:30" reads 1:30 in the morning, before the lunch' }, () => {
   assert.deepEqual(read('Lunch at noon, then the call at 1:30.'), ['noon 12/4 12:00', '1:30 12/4 13:30'])
 })
 
@@ -54,11 +54,11 @@ test('a 24-hour time is never moved into the evening', () => {
   assert.deepEqual(read('Tonight at 8 PM, the film at 10:30.'), ['Tonight at 8 PM 12/3 20:00', '10:30 12/3 22:30'])
 })
 
-test('"0:30" after an evening time is half past midnight, never half past noon', { todo: 'when.ts:344 treats only a "0" followed by another digit as 24-hour, so "0:30" after "8 PM" is moved 12 hours to 12:30' }, () => {
+test('"0:30" after an evening time is half past midnight, never half past noon', { todo: 'when.ts:78 treats only a "0" followed by another digit as 24-hour, so "0:30" after "8 PM" is moved 12 hours to 12:30' }, () => {
   assert.deepEqual(read('Dinner at 8 PM, the last train at 0:30.'), ['8 PM 12/4 20:00', '0:30 12/4 00:30'])
 })
 
-test('"Sunday 10:30" after "7 PM" keeps its own morning', { todo: 'chrono reads "7 PM, Sunday" as one phrase, so "10:30" is left without its day and is moved into Sunday evening (when.ts:347)' }, () => {
+test('"Sunday 10:30" after "7 PM" keeps its own morning', { todo: 'chrono reads "7 PM, Sunday" as one phrase, so "10:30" is left without its day and is moved into Sunday evening (when.ts:81)' }, () => {
   assert.deepEqual(read('Dinner at 7 PM, Sunday 10:30 brunch.'), ['7 PM 12/4 19:00', 'Sunday 10:30 12/6 10:30'])
 })
 
