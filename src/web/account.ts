@@ -6,7 +6,7 @@
 // way) goes too; what the contact's own assistant was told stays the
 // contact's, with the person named only as a deleted account.
 import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { orm } from '../db/pool.ts'
+import { orm, tx } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
@@ -28,12 +28,47 @@ export async function deleteImportedData(userId: string) {
  */
 export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared']
 
+/** How long an erase job waits before a worker takes it: the deletion first erases in place, and the job is the retry. */
+const ERASE_RETRY_MS = 10 * 60_000
+
+/**
+ * Deletes an account in two steps, so a failure part way never leaves it active but emptied. First, in one
+ * transaction: the row becomes a tombstone (the number is free to sign up again), every sign-in ends, its chats stop
+ * answering for it (identities, and messages still waiting under its chats), and an erase job is queued. Then the
+ * erase runs here; if it fails, the job runs it again on a worker, and scripts/cleanup-deleted-accounts.ts finds any
+ * deleted account that still holds something. Erasing is idempotent.
+ */
 export async function deleteAccount(userId: string) {
-  await eraseAccount(userId)
-  await orm()
-    .update(t.users)
-    .set({ status: 'deleted', phone: sql`'deleted:' || ${t.users.id}`, name: null, email: null, birthDate: null, gender: null, agentEmail: null })
-    .where(eq(t.users.id, userId))
+  // Worked out before the number is replaced: messages waiting under a chat are found by it (gateway/intake.ts).
+  const { threadsOf } = await import('../gateway/intake.ts')
+  const [person] = await orm().select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
+  const threads = threadsOf(await identities.forUser(userId), person?.phone)
+  const job = await tx(async (c) => {
+    await c.query(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`, [userId])
+    await c.query(`DELETE FROM sessions WHERE user_id = $1`, [userId])
+    await c.query(`DELETE FROM identities WHERE user_id = $1`, [userId])
+    if (threads.length) await c.query(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[])`, [threads])
+    // Under no person: the erase deletes every job of theirs, and must not delete itself.
+    const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify({ userId }), ERASE_RETRY_MS])
+    return r.rows[0]!.id
+  })
+  // Its live Chat streams end on whichever copy holds them (web/live.ts).
+  changed.ended({ userId })
+  try {
+    await eraseAccount(userId)
+    await orm().delete(t.jobs).where(and(eq(t.jobs.id, job), isNull(t.jobs.lockedAt)))
+  } catch (err) {
+    console.error('[delete] erase left for its job', String(err).slice(0, 200))
+  }
+}
+
+/** The erase_account job: a deletion whose erase failed in place, run again until it finishes. */
+export async function eraseJob(payload: unknown) {
+  const userId = (payload as { userId?: unknown } | null)?.userId
+  if (typeof userId !== 'string') return
+  const [u] = await orm().select({ status: t.users.status }).from(t.users).where(eq(t.users.id, userId))
+  // Only ever an account that is deleted: a job made by mistake erases nothing.
+  if (u?.status === 'deleted') await eraseAccount(userId)
 }
 
 /**

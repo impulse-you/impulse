@@ -10,7 +10,7 @@ import { saveTokens } from '../src/connect/oauth.ts'
 import { createLink, findLink } from '../src/agent/links.ts'
 import { pages } from '../src/pages/pages.ts'
 import { accept, connectLink, messageAgent, requestConnection } from '../src/people/people.ts'
-import { deleteAccount, deleteImportedData, updateAccount } from '../src/web/account.ts'
+import { deleteAccount, deleteImportedData, eraseJob, updateAccount } from '../src/web/account.ts'
 import { cleanupDeleted } from '../src/web/cleanup.ts'
 import { config } from '../src/config.ts'
 import { forgetNumbers, providers } from '../src/gateway/numbers.ts'
@@ -75,6 +75,73 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   assert.deepEqual([tomb.status, tomb.phone, tomb.name, tomb.email, tomb.agentEmail, tomb.birthDate], ['deleted', `deleted:${a.u.id}`, null, null, null, null], 'only a tombstone stays, without the number')
   assert.equal(await users.byPhone(a.u.phone), undefined, 'the number is free to sign up again')
   assert.equal((await users.byId(b.u.id))!.status, 'active')
+})
+
+test('deleting an account that fails part way still deletes it at once, and the erase finishes later, once', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  await lived(a)
+  await lived(b)
+  await identities.upsert(a.u.id, 'telegram', 'tg-asha')
+  // A message of theirs still waiting to be handled, kept under their chat rather than their id.
+  await q(`INSERT INTO jobs (id, kind, user_id, payload) VALUES (gen_random_uuid(), 'inbound', $1, '{}')`, [`in:whatsapp:${a.u.phone}`])
+  // Erasing their tasks fails the first time (the database went away for a moment).
+  await q(`CREATE SEQUENCE IF NOT EXISTS erase_fails`)
+  await q(`CREATE OR REPLACE FUNCTION erase_fails() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF OLD.user_id = '${a.u.id}' AND nextval('erase_fails') = 1 THEN RAISE EXCEPTION 'database went away'; END IF; RETURN OLD; END $$`)
+  await q(`CREATE TRIGGER erase_fails BEFORE DELETE ON tasks FOR EACH ROW EXECUTE FUNCTION erase_fails()`)
+  try {
+    const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+    assert.equal(r.status, 200, 'the person is told it is deleted')
+    // Deleted at once: the tombstone, signed out everywhere, the number free, nothing left that answers for them.
+    const tomb = (await users.byId(a.u.id))!
+    assert.deepEqual([tomb.status, tomb.phone, tomb.name], ['deleted', `deleted:${a.u.id}`, null])
+    assert.equal(await rows('sessions', a.u.id), 0)
+    assert.equal(await rows('identities', a.u.id), 0, 'a message from their number reaches nobody, and the number can sign up afresh')
+    assert.equal((await q(`SELECT 1 FROM jobs WHERE kind = 'inbound' AND user_id = $1`, [`in:whatsapp:${a.u.phone}`])).length, 0)
+    // The rest is erased by a job, which a worker runs again after the failure.
+    const [erase] = await q<{ id: string; payload: { userId: string }; user_id: string | null }>(`SELECT id, payload, user_id FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL`)
+    assert.deepEqual([erase!.payload.userId, erase!.user_id], [a.u.id, null], 'kept apart from their own jobs, which the erase deletes')
+    await q(`UPDATE jobs SET run_at = now() WHERE id = $1`, [erase!.id])
+    const { runJob } = await import('../src/worker.ts')
+    const [job] = await q<Record<string, any>>(`UPDATE jobs SET locked_at = now(), locked_by = 'test', attempts = attempts + 1 WHERE id = $1 RETURNING id, kind, user_id AS "userId", payload, attempts, locked_by AS holder`, [erase!.id])
+    await runJob(job as never)
+    for (const table of ['messages', 'tasks', 'vault_items', 'memory_notes', 'connectors', 'pages', 'schedules']) {
+      assert.equal(await rows(table, a.u.id), 0, `${table}: theirs are gone`)
+      assert.ok((await rows(table, b.u.id)) > 0, `${table}: someone else’s stay`)
+    }
+    assert.ok((await q(`SELECT done_at FROM jobs WHERE id = $1`, [erase!.id]))[0]!.done_at, 'the erase is done')
+    assert.equal((await users.byId(b.u.id))!.status, 'active')
+  } finally {
+    await q(`DROP TRIGGER IF EXISTS erase_fails ON tasks`)
+  }
+})
+
+test('an account whose erase never finished is found and erased by the clean-up', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  await q(`CREATE OR REPLACE FUNCTION erase_never() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'database went away'; END $$`)
+  await q(`CREATE TRIGGER erase_never BEFORE DELETE ON tasks FOR EACH ROW EXECUTE FUNCTION erase_never()`)
+  try {
+    await deleteAccount(a.u.id)
+  } finally {
+    await q(`DROP TRIGGER IF EXISTS erase_never ON tasks`)
+  }
+  assert.equal((await users.byId(a.u.id))!.status, 'deleted')
+  assert.ok((await rows('tasks', a.u.id)) > 0)
+  const done = await cleanupDeleted(true)
+  assert.ok(done.found.rows['tasks.user_id'])
+  assert.deepEqual(done.left!.rows, {})
+})
+
+test('an erase job erases only an account that is deleted', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  await eraseJob({ userId: a.u.id })
+  await eraseJob({})
+  await eraseJob(null)
+  assert.ok((await rows('messages', a.u.id)) > 0)
+  assert.equal((await users.byId(a.u.id))!.status, 'active')
 })
 
 test('deleting an account ends the person’s live Chat streams on every copy of the server, and forgets their chats’ counts', opts, async () => {
