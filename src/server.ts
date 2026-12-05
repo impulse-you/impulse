@@ -5,7 +5,7 @@
 import { REPLICA, STARTED_AT } from './replica.ts'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, takeSlot, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -23,7 +23,9 @@ import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_
 import { pages, render } from './pages/pages.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
-import { getObject } from './storage/r2.ts'
+import { headObject, openObject } from './storage/r2.ts'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { verifyMedia } from './storage/media.ts'
 import { chatLink, numbers } from './gateway/numbers.ts'
 import { createLink, findLink } from './agent/links.ts'
@@ -352,20 +354,55 @@ async function otherHost(host: 'files' | 'invite', method: string, url: URL, res
   return gone()
 }
 
+/** A Range the media route passes on: one span of bytes ("bytes=0-99", "bytes=500-", "bytes=-500"). Anything else is served whole. */
+const ONE_RANGE = /^bytes=(\d+-\d*|-\d+)$/
+
+/**
+ * A stored file, by its signed link (storage/media.ts). It is passed through as it comes from storage, a piece at a
+ * time and only the part asked for: held whole in memory, as it once was, a few dozen loads of one 64 MB video at the
+ * same moment would have used up the server (the app takes files that size since issue #172). One network may have
+ * only so many loads going at once; a provider fetching a file to deliver it, or a screen full of pictures, is well
+ * within that.
+ */
 route('GET', '/m/*', async (req, res, ctx) => {
   const key = decodeURIComponent(ctx.params.rest!)
   if (!verifyMedia(key, ctx.url.searchParams.get('s') ?? '')) return send(res, 403, 'forbidden', 'text/plain')
-  const o = await getObject(key)
-  if (!o) return send(res, 404, 'Not found', 'text/plain')
-  const type = o.contentType && o.contentType !== 'application/octet-stream' ? o.contentType : MIME[extname(key)] ?? 'application/octet-stream'
+  const done = takeSlot(`media:${clientAddress(req.headers, req.socket.remoteAddress)}`, ceilings.mediaAtOncePerNetwork())
+  if (!done) return send(res, 429, 'Too many requests', 'text/plain', { 'retry-after': '2' })
+  // The load from storage stops when the reader goes away, and the slot is given back either way.
+  const gone = new AbortController()
+  res.once('close', () => (gone.abort(), done()))
+  const asked = req.headers.range?.trim()
+  const range = asked && ONE_RANGE.test(asked) ? asked : undefined
+  const o = await openObject(key, { ...(range ? { range } : {}), signal: gone.signal })
+  if (o.status === 404) return (void o.body?.cancel().catch(() => {}), send(res, 404, 'Not found', 'text/plain'))
+  if (o.status === 416) {
+    void o.body?.cancel().catch(() => {})
+    const size = (await headObject(key).catch(() => undefined))?.size
+    return void res.writeHead(416, size === undefined ? {} : { 'content-range': `bytes */${size}` }).end()
+  }
+  if (!o.ok) throw new Error(`R2 get ${key} failed: ${o.status}`)
+  const stored = o.headers.get('content-type')
+  const type = stored && stored !== 'application/octet-stream' ? stored : MIME[extname(key)] ?? 'application/octet-stream'
   // Agent-made files are not trusted as pages on our origin: images and PDFs show inline, the rest download.
   const inline = /^image\/(png|jpeg|gif|webp|heic)$|^application\/pdf$|^audio\/|^video\/(mp4|webm|quicktime)$/.test(type)
-  const headers = { 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`, 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' }
+  const length = o.headers.get('content-length')
+  const part = o.status === 206 ? o.headers.get('content-range') : null
   // An iPhone plays a video or a voice note only from a server that answers for parts of the file.
-  const part = byteRange(req.headers.range, o.data.length)
-  if (part === 'none') return void res.writeHead(416, { 'content-range': `bytes */${o.data.length}` }).end()
-  if (part) return send(res, 206, o.data.subarray(part.start, part.end + 1), type, { ...headers, 'content-range': `bytes ${part.start}-${part.end}/${o.data.length}`, 'content-length': String(part.end - part.start + 1) })
-  send(res, 200, o.data, type, headers)
+  res.writeHead(part ? 206 : 200, {
+    'content-type': type,
+    'cache-control': 'private, max-age=3600',
+    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${key.split('/').pop()}"`,
+    'content-security-policy': 'sandbox',
+    'x-content-type-options': 'nosniff',
+    'accept-ranges': 'bytes',
+    ...(length ? { 'content-length': length } : {}),
+    ...(part ? { 'content-range': part } : {}),
+  })
+  if (!o.body) return void res.end()
+  await pipeline(Readable.fromWeb(o.body as never), res).catch(() => {
+    /* the reader went away, or storage stopped part-way: the connection is closed, there is nothing to answer */
+  })
 })
 
 route('GET', '/health', async (req, res) => {
@@ -580,6 +617,16 @@ const SLOW_MS = Number(process.env.IMPULSE_SLOW_MS) || 1000
 /** An address without the secret part of a link in it, for the log. */
 const plainPath = (pathname: string) => pathname.replace(/^\/(s|c|p|j|invite|m)\/[^/]+/, '/$1/…').slice(0, 80)
 
+/**
+ * Whether a write may come from this page: our own address, or a developer's own machine. Matched whole, never by
+ * its beginning ("http://localhost.example.com" is someone else's site). A request with no Origin is not from a
+ * page in a browser, which always sends one with a write to another site.
+ */
+export function ownOrigin(origin: string | undefined): boolean {
+  if (!origin) return true
+  return origin === config.publicUrl.replace(/\/$/, '') || /^http:\/\/localhost(:\d{1,5})?$/.test(origin)
+}
+
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
@@ -614,6 +661,13 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       }
       res.once('finish', () => { if (res.statusCode === 401) noteForged(from) })
     }
+    // A generous check by network address first, before a byte of the body is read or the database is asked who
+    // this is: a flood of large bodies or made-up cookies must not reach either. Then the real allowance, below.
+    const api = url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/')
+    if (api && !apiAllowed(`net:${clientAddress(req.headers, req.socket.remoteAddress)}`, 10)) {
+      req.resume()
+      throw new AuthError('Too many requests. Please slow down.', 429)
+    }
     // A file put in Chat is read as bytes by its own route, after the person is known (see web/chat.ts).
     const raw = method === 'GET' || method === 'HEAD' || RAW_BODY.has(url.pathname) ? '' : await readBody(req)
     const token = cookies(req)[COOKIE]
@@ -623,22 +677,14 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       const m = url.pathname.match(r.pattern)
       if (!m) continue
       ctx.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1] ?? '')]))
-      // A generous check by network address first, before the database is asked who this is: a flood with
-      // made-up cookies must not reach it. Then the real allowance, below.
-      if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(`net:${clientAddress(req.headers, req.socket.remoteAddress)}`, 10)) {
-        throw new AuthError('Too many requests. Please slow down.', 429)
-      }
       if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await signedIn(res, token)
       // Someone signed in is counted on their own; anyone else by their network address. Many people can share
       // one address (a campus, an office, a mobile carrier), and one busy person must not slow the rest of them.
-      if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/') && !apiAllowed(ctx.user ? `user:${ctx.user.id}` : clientAddress(req.headers, req.socket.remoteAddress))) {
+      if (api && !apiAllowed(ctx.user ? `user:${ctx.user.id}` : clientAddress(req.headers, req.socket.remoteAddress))) {
         throw new AuthError('Too many requests. Please slow down.', 429)
       }
       // Cross-site writes are refused: the API is only for our own pages.
-      if (method !== 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/webhooks/')) {
-        const origin = req.headers.origin
-        if (origin && origin !== config.publicUrl.replace(/\/$/, '') && !origin.startsWith('http://localhost')) throw new AuthError('Forbidden.', 403)
-      }
+      if (method !== 'GET' && api && !ownOrigin(req.headers.origin)) throw new AuthError('Forbidden.', 403)
       return await r.handler(req, res, ctx)
     }
     if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })

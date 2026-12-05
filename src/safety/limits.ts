@@ -19,15 +19,16 @@ const FRESH = Number(process.env.IMPULSE_CODE_FRESH_MS ?? 120_000)
 const DAY = 24 * HOUR
 
 /**
- * Counts one more of `key` and says whether it is still within `max` for the window.
+ * Counts one more of `key` (or `amount` more) and says whether it is still within `max` for the window.
  * The window starts with the first event and resets once it has passed.
  */
-export async function allow(key: string, max: number, windowMs: number): Promise<boolean> {
+export async function allow(key: string, max: number, windowMs: number, amount = 1): Promise<boolean> {
   if (process.env.IMPULSE_LIMITS === '0' || !Number.isFinite(max)) return true
+  const add = Math.max(0, Math.round(amount))
   const rows = await orm().execute(sql`
-    INSERT INTO limits (key, count, reset_at) VALUES (${key}, 1, now() + ${`${Math.round(windowMs / 1000)} seconds`}::interval)
+    INSERT INTO limits (key, count, reset_at) VALUES (${key}, ${add}, now() + ${`${Math.round(windowMs / 1000)} seconds`}::interval)
     ON CONFLICT (key) DO UPDATE SET
-      count = CASE WHEN limits.reset_at <= now() THEN 1 ELSE limits.count + 1 END,
+      count = CASE WHEN limits.reset_at <= now() THEN ${add} ELSE limits.count + ${add} END,
       reset_at = CASE WHEN limits.reset_at <= now() THEN now() + ${`${Math.round(windowMs / 1000)} seconds`}::interval ELSE limits.reset_at END
     RETURNING count`)
   const count = Number((rows as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? (rows as unknown as Array<{ count: number }>)[0]?.count ?? 0)
@@ -127,7 +128,45 @@ export const ceilings = {
   forgedWebhooksPerMinute: () => num('IMPULSE_FORGED_WEBHOOKS_PER_MINUTE', 20),
   /** Requests a minute to the web API from one internet address. */
   apiPerMinute: () => num('IMPULSE_API_PER_MINUTE', 600),
+  // ---- Chat in the app. Each is for one person, one group or one network, never a total across everyone. ----
+  /** Messages, reactions and forwards one person may send from the app in a minute. A person types a few; a script floods a group and every member's phone. */
+  chatSendsPerMinute: () => num('IMPULSE_CHAT_SENDS_PER_MINUTE', 60),
+  /** Files one person may put in the chat in a day, and how much they may weigh together, in megabytes. */
+  uploadsPerPersonPerDay: () => num('IMPULSE_UPLOADS_PER_PERSON_PER_DAY', 300),
+  uploadMbPerPersonPerDay: () => num('IMPULSE_UPLOAD_MB_PER_PERSON_PER_DAY', 2048),
+  /** Files one person may be sending at the same moment (a message carries up to ten, each with a small first frame). */
+  uploadsAtOnce: () => num('IMPULSE_UPLOADS_AT_ONCE', 24),
+  /** Stored files one network may be loading at the same moment. */
+  mediaAtOncePerNetwork: () => num('IMPULSE_MEDIA_AT_ONCE_PER_NETWORK', 48),
+  /** People in one group chat in the app, and group chats one person may be in. Every message in a group reaches each member. */
+  groupMembers: () => num('IMPULSE_GROUP_MEMBERS', 256),
+  groupsPerPerson: () => num('IMPULSE_GROUPS_PER_PERSON', 200),
+  /** Devices one person may have notifications on. Each message is sent to every one of them. */
+  pushDevicesPerPerson: () => num('IMPULSE_PUSH_DEVICES_PER_PERSON', 10),
 }
+
+/**
+ * Things in flight at this moment, by who holds them (a person's uploads, a network's file loads). `takeSlot` answers
+ * a function that gives the slot back, or nothing when `max` are already held. Kept in memory: it bounds what one
+ * copy of the server is doing right now, which is what runs out.
+ */
+const flying = new Map<string, number>()
+export function takeSlot(key: string, max: number): (() => void) | undefined {
+  if (process.env.IMPULSE_LIMITS === '0' || !Number.isFinite(max)) return () => {}
+  const n = flying.get(key) ?? 0
+  if (n >= max) return undefined
+  flying.set(key, n + 1)
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    const left = (flying.get(key) ?? 1) - 1
+    if (left > 0) flying.set(key, left)
+    else flying.delete(key)
+  }
+}
+/** How many slots `key` holds now (for tests and the log). */
+export const slotsHeld = (key: string) => flying.get(key) ?? 0
 
 export const windows = { HOUR, DAY }
 

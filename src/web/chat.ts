@@ -3,23 +3,48 @@
 // between the server's copies, and corrects itself); an answer that has not changed costs a 304.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm'
-import { route, json, readBytes, RAW_BODY, type Ctx } from '../server.ts'
+import { route, json, RAW_BODY, type Ctx } from '../server.ts'
+import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { identities, users, type User } from '../db/repo.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
-import { mediaUrl } from '../storage/media.ts'
-import { getObject, putObject } from '../storage/r2.ts'
+import { mediaUrl, verifyMedia } from '../storage/media.ts'
+import { getObject, putObject, putStream } from '../storage/r2.ts'
 import { isAdmin } from '../admins.ts'
-import { allow, ceilings, windows } from '../safety/limits.ts'
+import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
 import { hide, IMPULSE, isMuted, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
   return ctx.user
+}
+
+/**
+ * The same, for what costs Impulse something to do (keeping a file, fetching a map or a page, starting a group):
+ * only for someone whose account is open. A person still on the waitlist can sign in, and so could ask for these.
+ */
+function open(ctx: Ctx): User {
+  const u = me(ctx)
+  if (u.status !== 'active') throw new AuthError('This opens when your spot on the waitlist does.', 403)
+  return u
+}
+
+/**
+ * One more message, reaction or forward from this person, counted by the minute. A person sends a handful; past the
+ * ceiling it is a script, and in a group each one reaches every member's phone.
+ */
+async function sendAllowed(userId: string): Promise<void> {
+  if (!(await allow(`chat:send:${userId}`, ceilings.chatSendsPerMinute(), 60_000))) throw new AuthError('You are sending very fast. Wait a moment and try again.', 429)
+}
+
+/** How many app groups this person is in. */
+async function groupsOf(userId: string): Promise<number> {
+  const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = $1 AND g.channel = 'app'`, [userId])
+  return r?.n ?? 0
 }
 
 /** How many messages one page of the conversation holds. */
@@ -283,6 +308,16 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
   if (!/^g_[A-Za-z0-9_-]{10,30}$/.test(code)) return undefined
   const [g] = await orm().select().from(t.groups).where(and(eq(t.groups.channel, 'app'), eq(t.groups.externalId, code)))
   if (!g) return undefined
+  // Someone already in it is simply shown it again. A newcomer needs room: every message in a group is sent to each
+  // member, so its size is held (WhatsApp holds its own), and so is how many one person is in.
+  const [[there], [size]] = await Promise.all([
+    orm().select({ id: t.groupMembers.userId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id))),
+    q<{ n: number }>(`SELECT count(*)::int AS n FROM group_members WHERE group_id = $1`, [g.id]),
+  ])
+  if (!there) {
+    if ((size?.n ?? 0) >= ceilings.groupMembers()) throw new AuthError('This group is full.', 409)
+    if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to join another.', 409)
+  }
   const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id }).onConflictDoNothing().returning()
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
@@ -367,6 +402,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
+  await sendAllowed(u.id)
   const text = typeof b.text === 'string' ? b.text.trim().slice(0, 4000) : ''
   const files = Array.isArray(b.files) ? b.files.slice(0, 10).map((f) => ownFile(u.id, f)) : []
   if (files.some((f) => !f)) throw new AuthError('That file could not be found. Try attaching it again.')
@@ -408,6 +444,7 @@ route('POST', '/api/chat/react', async (_req, res, ctx) => {
   if (emoji.length > 16 || /[\w<>]/.test(emoji)) throw new AuthError('Bad request.')
   const target = await ownProviderId(u.id, b.id, g?.id)
   if (!target) throw new AuthError('That message cannot take a reaction.')
+  await sendAllowed(u.id)
   await ensureAppIdentity(u.id)
   // Taking a reaction away is only remembered: there is nothing for Impulse to act on.
   if (!emoji) {
@@ -441,19 +478,39 @@ RAW_BODY.add('/api/chat/upload')
  */
 export const appUploadMb = () => Math.max(ceilings.attachmentMb(), 64)
 route('POST', '/api/chat/upload', async (req, res, ctx) => {
-  const u = me(ctx)
-  if (!(await allow(`upload:${u.id}`, 300, windows.DAY))) throw new AuthError('Too many files today. Try again tomorrow.', 429)
-  const data = await readBytes(req, appUploadMb() * 1024 * 1024).catch((e) => {
-    throw e instanceof AuthError && e.status === 413 ? new AuthError(`Files can be up to ${appUploadMb()} MB.`, 413) : e
-  })
-  if (!data.length) throw new AuthError('That file is empty.')
-  const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-  const type = /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : 'application/octet-stream'
-  const name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')).slice(0, 200)
-  const own = name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase()
-  const key = `inbound/${u.id}/${randomUUID()}.${EXT[type] ?? own ?? 'bin'}`
-  await putObject(key, data, type)
-  json(res, 200, { key, url: mediaUrl(key) })
+  const u = open(ctx)
+  const limit = appUploadMb() * 1024 * 1024
+  // Its size is said up front (a browser always says it) and held to: storage is told the same number, and a body
+  // that turns out longer or shorter is not kept.
+  const size = Number(req.headers['content-length'])
+  if (!Number.isInteger(size) || size < 0) throw new AuthError('Bad request.', 411)
+  if (size === 0) throw new AuthError('That file is empty.')
+  if (size > limit) throw new AuthError(`Files can be up to ${appUploadMb()} MB.`, 413)
+  // A day's files are counted, and weighed: three hundred at the full size each would be 19 GB kept for one person.
+  const weight = `upload:kb:${u.id}`
+  const kb = Math.ceil(size / 1024)
+  const dayKb = ceilings.uploadMbPerPersonPerDay() * 1024
+  if (process.env.IMPULSE_LIMITS !== '0' && (await used(weight)) + kb > dayKb) throw new AuthError('That is more than a day of files. Try again tomorrow.', 429)
+  if (!(await allow(`upload:${u.id}`, ceilings.uploadsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many files today. Try again tomorrow.', 429)
+  // Only so many going up at the same moment for one person: a message carries ten at most.
+  const done = takeSlot(`upload:${u.id}`, ceilings.uploadsAtOnce())
+  if (!done) throw new AuthError('Too many files at once. Let those finish first.', 429)
+  try {
+    const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+    const type = /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : 'application/octet-stream'
+    const name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')).slice(0, 200)
+    const own = name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase()
+    const key = `inbound/${u.id}/${randomUUID()}.${EXT[type] ?? own ?? 'bin'}`
+    // Passed on to storage as it arrives: a 64 MB video is never held whole here, however many are going up.
+    await putStream(key, Readable.toWeb(req) as ReadableStream<Uint8Array>, size, type).catch((e) => {
+      console.warn('[upload]', String(e).slice(0, 160))
+      throw new AuthError('That file did not arrive whole. Try sending it again.', 400)
+    })
+    await allow(weight, dayKb, windows.DAY, kb)
+    json(res, 200, { key, url: mediaUrl(key) })
+  } finally {
+    done()
+  }
 })
 
 /** A message as one line on the chat list: its words, or what kind of thing it is. */
@@ -594,13 +651,19 @@ route('GET', '/api/chat/starred', async (_req, res, ctx) => {
   json(res, 200, { items })
 })
 
-/** A stored file as something a new message can carry: our own storage by its key, wherever it is kept. */
-function carried(a: Record<string, unknown>): Attachment | undefined {
+/**
+ * A stored file as something a new message can carry: our own storage, by its key. A link counts only when it is one
+ * of ours, on our own address and with its signature: any other address that merely looked like one ("/m/...") would
+ * otherwise be turned into a key of our storage and then signed for whoever reads the forwarded message.
+ */
+export function carried(a: Record<string, unknown>): Attachment | undefined {
   const url = typeof a.url === 'string' ? a.url : ''
   const key = url.startsWith('r2:') ? url.slice(3) : (() => {
     try {
       const p = new URL(url)
-      return p.pathname.startsWith('/m/') ? decodeURIComponent(p.pathname.slice(3)) : undefined
+      if (p.host !== new URL(config.publicUrl).host || !p.pathname.startsWith('/m/')) return undefined
+      const k = decodeURIComponent(p.pathname.slice(3))
+      return verifyMedia(k, p.searchParams.get('s') ?? '') ? k : undefined
     } catch {
       return undefined
     }
@@ -637,6 +700,7 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
       : text || files.length ? { ...base, kind: 'text', text: m.kind === 'email' ? text : text, ...(files.length ? { attachments: files } : {}) }
       : undefined
     if (!e) continue
+    await sendAllowed(u.id)
     const r = await handleInbound(e)
     if (g && r.action === 'group') await alertGroup(g, u.id, text || 'Forwarded message')
     sent++
@@ -646,17 +710,18 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
 })
 
 route('POST', '/api/chat/groups', async (_req, res, ctx) => {
-  const u = me(ctx)
+  const u = open(ctx)
   const b = JSON.parse(ctx.raw || '{}') as { name?: unknown }
   const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
   if (!name) throw new AuthError('Give the group a name.')
   if (!(await allow(`groups:${u.id}`, 20, windows.DAY))) throw new AuthError('Too many new groups today.', 429)
+  if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to start another.', 409)
   const g = await createGroup(u, name)
   json(res, 200, { id: g.id, invite: inviteLink(g.externalId) })
 })
 
 route('POST', '/api/chat/join', async (_req, res, ctx) => {
-  const u = me(ctx)
+  const u = open(ctx)
   const b = JSON.parse(ctx.raw || '{}') as { code?: unknown }
   if (!(await allow(`join:${u.id}`, 50, windows.DAY))) throw new AuthError('Too many tries today.', 429)
   const g = typeof b.code === 'string' ? await joinGroup(u, b.code) : undefined
@@ -735,7 +800,7 @@ route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
  * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
  */
 route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
-  const u = me(ctx)
+  const u = open(ctx)
   const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]
   if (z < 3 || z > 18 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
   const key = `tiles/${z}/${x}/${y}.png`
@@ -801,7 +866,7 @@ function metresBetween(a: { lat: number; lon: number }, b: { lat: number; lon: n
 }
 
 route('GET', '/api/chat/places', async (_req, res, ctx) => {
-  const u = me(ctx)
+  const u = open(ctx)
   const sp = ctx.url.searchParams
   const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'))
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || sp.get('lat') === null || sp.get('lon') === null) throw new AuthError('Bad request.')
@@ -846,7 +911,7 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
  * once, and held to its rule of one request a second. Only a person's own pick asks; nothing is looked up in bulk.
  */
 route('GET', '/api/chat/place', async (_req, res, ctx) => {
-  const u = me(ctx)
+  const u = open(ctx)
   const lat = Number(ctx.url.searchParams.get('lat')), lon = Number(ctx.url.searchParams.get('lon'))
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new AuthError('Bad request.')
   const key = `places/${lat.toFixed(4)}_${lon.toFixed(4)}.json`
