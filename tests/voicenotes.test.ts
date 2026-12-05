@@ -59,7 +59,7 @@ const HEAD = (() => {
  * short), each packet or frame marked with where in the text its words start. Packets and frames are small, so a
  * note of many minutes stays a few megabytes here.
  */
-function audioFor(text: string, format: 'opus' | 'mp3', share = 1): Uint8Array {
+function audioFor(text: string, format: 'ogg' | 'mp3', share = 1): Uint8Array {
   const at = TEXT.indexOf(text)
   assert.ok(at >= 0, 'each part is a piece of the text, word for word')
   const seconds = (text.length / 14) * share
@@ -96,7 +96,7 @@ beforeEach(async () => {
   inFlight = most = 0
   failAlways = failOnce = shortOnce = shortAlways = ''
   noteTiming.retryMs = 0
-  voiceIO.speak = async (text, _style, _voice, format = 'opus') => {
+  voiceIO.speak = async (text, { format }) => {
     calls.push(text)
     inFlight++
     most = Math.max(most, inFlight)

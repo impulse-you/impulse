@@ -8,7 +8,6 @@
 // fails again, what was made before it is sent, with a short text saying the rest did not come through, rather
 // than a note that jumps over a missing middle. Characters read count toward a daily allowance per person.
 import { randomUUID } from 'node:crypto'
-import { speak, TTS_MODEL } from './speech.ts'
 import { headObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { users, type User } from '../db/repo.ts'
@@ -21,10 +20,11 @@ import { allow, ceilings, used, windows } from '../safety/limits.ts'
 import { accentStyle } from './accent.ts'
 import { clipSeconds, cutClip, readClip, writeClips, type AudioFormat, type Clip } from './audio.ts'
 import { findAccent, findVoice, noteStyleFor, noteVoiceFor } from './voices.ts'
+import { engine, type SpeakOptions } from './tts.ts'
 
 /** The speech model and storage. Tests put stand-ins here: no test reaches the real ones. */
 export const voiceIO = {
-  speak: (text: string, style?: string, voice?: string, format?: 'opus' | 'mp3'): Promise<Uint8Array> => speak(text, style, voice, format),
+  speak: (text: string, o: SpeakOptions): Promise<Uint8Array> => engine().speak(text, o),
   put: (key: string, data: Uint8Array | string, type?: string): Promise<void> => putObject(key, data, type),
   has: async (key: string): Promise<boolean> => !!(await headObject(key)),
 }
@@ -36,23 +36,14 @@ export const noteTiming = { retryMs: 1500 }
 const AT_ONCE = 3
 
 /**
- * The speech model takes up to 4,096 characters and 2,000 tokens a call (OpenAI's documentation). Parts stay well
- * inside both: tried by hand, 4,000 English and 3,000 Hindi characters were read whole.
+ * How long one part may be on a channel: within what the speech engine takes in one call, and short enough that one
+ * part's sound fits the channel's limit with room to spare, so a part is rarely cut (see cutClip).
  */
-const MOST_CHARS = 1500
-/**
- * The most bytes one character of speech was seen to take: Opus at 72 kbps and Hindi at about 11 characters a
- * second (860), MP3 at 128 kbps (about 1,450). Rounded up.
- */
-const BYTES_PER_CHAR: Record<AudioFormat, number> = { ogg: 900, mp3: 1500 }
-
-/**
- * How long one part may be on a channel: within what the model takes, and short enough that one part's sound fits
- * the channel's limit with room to spare, so a part is rarely cut (see cutClip).
- */
-export function partChars(c: Capabilities): number {
-  const fits = c.maxVoiceBytes ? Math.floor((c.maxVoiceBytes * 0.8) / BYTES_PER_CHAR[c.voiceFormat ?? 'ogg']) : MOST_CHARS
-  return Math.max(300, Math.min(MOST_CHARS, fits))
+export function partChars(c: Capabilities, text = ''): number {
+  const e = engine()
+  const most = e.partChars(text)
+  const fits = c.maxVoiceBytes ? Math.floor((c.maxVoiceBytes * 0.8) / e.bytesPerChar[c.voiceFormat ?? 'ogg']) : most
+  return Math.max(300, Math.min(most, fits))
 }
 
 /** Parts being read for each person: how many, and who is waiting for a turn. Kept in memory, per copy of the server. */
@@ -190,6 +181,7 @@ export async function sendVoiceNote(person: User, text: string, o: NoteOptions):
   const caps = to ? (channels().get(to)?.capabilities ?? CAPABILITIES[to]) : undefined
   // A channel that cannot play one (SMS, email) gets the words, and nothing is read aloud for nobody to hear.
   if (!to || !caps?.voiceNotes) return { ...(await sendToUser(user, { kind: 'text', text }, { ...send, ...(to ? { channel: to } : {}) })), notes: 0, parts: 0, made: 0 }
+  if (!text.trim()) return { sent: false, notes: 0, parts: 0, made: 0, declined: 'there are no words to read' }
   const format = caps.voiceFormat ?? 'ogg'
   // The allowance is checked before anything is read, and only what was read is counted.
   const key = `voice:chars:${user.id}`
@@ -197,10 +189,10 @@ export async function sendVoiceNote(person: User, text: string, o: NoteOptions):
     const left = Math.max(0, ceilings.voiceNoteCharsPerPersonPerDay() - (await used(key)))
     if (text.length > left) return { sent: false, notes: 0, parts: 0, made: 0, declined: `today's voice notes allowance has ${left.toLocaleString('en-US')} characters left and this note has ${text.length.toLocaleString('en-US')}; it renews a day after their first note today` }
   }
-  const parts = splitText(text.trim(), partChars(caps))
+  const parts = splitText(text.trim(), partChars(caps, text))
   const style = noteStyleFor(user, o.style)
   const voice = noteVoiceFor(user)
-  const { made, failedAt } = await readParts(user.id, parts, async (t) => heard(t, await voiceIO.speak(t, style, voice, format === 'mp3' ? 'mp3' : 'opus'), format))
+  const { made, failedAt } = await readParts(user.id, parts, async (t) => heard(t, await voiceIO.speak(t, { voice, style, language: user.language, country: user.country, format }), format))
   await allow(key, Number.MAX_SAFE_INTEGER, windows.DAY, parts.slice(0, made.length).reduce((n, p) => n + p.length, 0))
   const counts = { parts: parts.length, made: made.length, ...(failedAt !== undefined ? { failed: true } : {}) }
   if (!made.length) return { sent: false, notes: 0, ...counts }
@@ -248,11 +240,11 @@ export function voiceSample(voice: string, accent?: string): Promise<string> {
   if (!v) return Promise.reject(new Error(`There is no voice called "${voice}".`))
   const a = accent === undefined ? undefined : findAccent(accent)
   if (accent !== undefined && !a) return Promise.reject(new Error(`There is no accent called "${accent}".`))
-  const key = `voice-samples/${TTS_MODEL}/${v.id}/${a ? a.toLowerCase().replace(/\s+/g, '-') : 'plain'}.mp3`
+  const key = `voice-samples/${engine().model}/${v.id}/${a ? a.toLowerCase().replace(/\s+/g, '-') : 'plain'}.mp3`
   let made = making.get(key)
   if (!made) {
     made = (async () => {
-      if (!(await voiceIO.has(key))) await voiceIO.put(key, await voiceIO.speak(SAMPLE, a ? accentStyle(a) : undefined, v.id, 'mp3'), 'audio/mpeg')
+      if (!(await voiceIO.has(key))) await voiceIO.put(key, await voiceIO.speak(SAMPLE, { voice: v.id, ...(a ? { style: accentStyle(a) } : {}), format: 'mp3' }), 'audio/mpeg')
       return mediaUrl(key)
     })().finally(() => making.delete(key))
     making.set(key, made)

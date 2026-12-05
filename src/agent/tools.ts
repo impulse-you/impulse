@@ -4,7 +4,7 @@ import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
-import { chooseVoice, VOICES } from '../voice/voices.ts'
+import { chooseVoice, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
@@ -488,7 +488,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_voice',
-      description: `Choose the voice your voice notes to the person are read in, when they ask for one ("use a deeper voice", "a female British voice", "go back to your usual voice"). It is used for every voice note to them, not for calls. voice is one of: ${VOICES.map((v) => `${v.id} (${v.gender === 'male' ? "a man's" : "a woman's"}, ${v.sound})`).join(', ')}; "default" goes back to the usual one. accent sets how English is spoken in their notes: ${ACCENT_NAMES.join(', ')}; "default" goes back to the accent where they live. Leave out what they did not ask to change. They can also pick a voice, with a sample of each, in Settings.`,
+      description: `Choose the voice your voice notes to the person are read in, when they ask for one ("use a deeper voice", "a female British voice", "go back to your usual voice"). It is used for every voice note to them, not for calls. voice is one of: ${voices().map((v) => `${v.id} (${v.gender === 'male' ? "a man's" : "a woman's"}, ${v.sound})`).join(', ')}; "default" goes back to the usual one. accent sets how English is spoken in their notes: ${ACCENT_NAMES.join(', ')}; "default" goes back to the accent where they live. Leave out what they did not ask to change. They can also pick a voice, with a sample of each, in Settings.`,
       input_schema: { type: 'object', properties: { voice: { type: 'string' }, accent: { type: 'string' } }, additionalProperties: false },
       async run(i) {
         if (i.voice === undefined && i.accent === undefined) return 'Nothing to change: give a voice, an accent, or both.'

@@ -20,8 +20,8 @@ import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
 import { pageLink } from './hosts.ts'
 import { ACCENT_NAMES, accentNameFor } from '../voice/accent.ts'
-import { noteVoice } from '../voice/persona.ts'
-import { accentOf, chooseVoice, findVoice, VOICES, voiceChoice } from '../voice/voices.ts'
+import { engine } from '../voice/tts.ts'
+import { accentOf, chooseVoice, findVoice, voiceChoice, voices } from '../voice/voices.ts'
 import { voiceSample } from '../voice/notes.ts'
 
 function me(ctx: Ctx): User {
@@ -136,7 +136,7 @@ route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
 route('GET', '/api/voices', async (_req, res, ctx) => {
   const u = me(ctx)
   const c = voiceChoice(u)
-  json(res, 200, { voices: VOICES, chosen: c.voice ?? noteVoice(), default: noteVoice(), accent: c.accent ?? null, accents: ACCENT_NAMES, localAccent: accentNameFor(u.country, u.phone) ?? null })
+  json(res, 200, { voices: voices(), chosen: c.voice ?? engine().defaultVoice(), default: engine().defaultVoice(), accent: c.accent ?? null, accents: ACCENT_NAMES, localAccent: accentNameFor(u.country, u.phone) ?? null })
 })
 
 route('POST', '/api/voices', async (_req, res, ctx) => {
