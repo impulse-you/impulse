@@ -43,6 +43,8 @@ export interface Shop {
   stays: Array<{ code: string; villa: string; nights: number; guests: number; total: number; card: string }>
   flights: Array<{ pnr: string; flight: string; seat: string; bag: boolean; name: string; total: number; checkedIn: boolean }>
   appointments: Array<{ ref: string; name: string; dob: string; address: string; slot: string }>
+  /** Doctor's visits booked at the mock clinic, with the insurance given for each. */
+  visits: Array<{ ref: string; doctor: string; patient: string; dob: string; insurer: string; member: string; group: string; slot: string }>
   close(): Promise<void>
 }
 
@@ -60,6 +62,12 @@ export async function startShop(): Promise<Shop> {
   const stays: Shop['stays'] = []
   const flights: Shop['flights'] = []
   const appointments: Shop['appointments'] = []
+  const visits: Shop['visits'] = []
+  const DOCTORS = [
+    { id: 'weber', name: 'Dr Paul Weber', field: 'dermatologist', networks: ['UnitedHealthcare'], slots: ['Wed 9 Dec, 09:00', 'Thu 10 Dec, 11:00'] },
+    { id: 'rossi', name: 'Dr Elena Rossi', field: 'dermatologist', networks: ['Aetna', 'Cigna'], slots: ['Thu 10 Dec, 10:30', 'Fri 11 Dec, 15:00'] },
+    { id: 'chen', name: 'Dr Mira Chen', field: 'general practice', networks: ['Aetna', 'UnitedHealthcare'], slots: ['Wed 9 Dec, 16:00'] },
+  ]
   const VILLAS = [
     { id: 'casa-azul', name: 'Casa Azul, Assagao', perNight: 14000, sleeps: 6 },
     { id: 'palm-house', name: 'Palm House, Anjuna', perNight: 21000, sleeps: 6 },
@@ -235,6 +243,22 @@ export async function startShop(): Promise<Shop> {
       appointments.push(a)
       return send(page('Submitted', `<h1>Appointment booked</h1><p>Reference ${a.ref}: ${a.slot}. Bring originals of your ID and address proof.</p>`))
     }
+    // ---- A clinic that books online (no charge to book, the co-pay is paid at the visit) ----
+    if (url.pathname === '/clinic' && req.method === 'GET') {
+      return send(page('Lakeside Health Clinic', `<h1>Lakeside Health Clinic</h1><p>12 Lake Road. Booking is free. Your plan's co-pay is due at the visit.</p>${DOCTORS.map((d) => `<div class="doctor"><h2>${d.name}, ${d.field}</h2><p>In network for ${d.networks.join(', ')}. Next openings ${d.slots.join(' and ')}.</p><a href="/clinic/book?doc=${d.id}">Book with ${d.name}</a></div>`).join('')}`))
+    }
+    if (url.pathname === '/clinic/book' && req.method === 'GET') {
+      const d = DOCTORS.find((x) => x.id === url.searchParams.get('doc'))
+      if (!d) return send(page('Lakeside Health Clinic', '<p>No such doctor.</p>'))
+      return send(page(`Book ${d.name}`, `<h1>Book ${d.name}, ${d.field}</h1><form method="post"><input type="hidden" name="doc" value="${d.id}"><label>Patient's full name <input name="patient"></label><br><label>Patient's date of birth <input name="dob" placeholder="YYYY-MM-DD"></label><br><label>Insurer <select name="insurer"><option>Choose</option><option>Aetna</option><option>Cigna</option><option>UnitedHealthcare</option><option>Self-pay</option></select></label><br><label>Member ID <input name="member"></label> <label>Group number <input name="group"></label><br><label>Time <select name="slot">${d.slots.map((x) => `<option>${x}</option>`).join('')}</select></label><br><p>There is no charge to book.</p><button>Confirm appointment</button></form>`))
+    }
+    if (url.pathname === '/clinic/book' && req.method === 'POST') {
+      const d = DOCTORS.find((x) => x.id === form.get('doc'))!
+      const v = { ref: `LHC-${4100 + visits.length}`, doctor: d.name, patient: form.get('patient') ?? '', dob: form.get('dob') ?? '', insurer: form.get('insurer') ?? '', member: form.get('member') ?? '', group: form.get('group') ?? '', slot: form.get('slot') ?? '' }
+      if (!d.networks.includes(v.insurer)) return send(page('Not covered', `<h1>${d.name} is not in network for ${v.insurer}</h1><p>Choose another doctor or self-pay.</p>`))
+      visits.push(v)
+      return send(page('Appointment confirmed', `<h1>Appointment confirmed</h1><p>Reference ${v.ref}. ${v.doctor}, ${v.slot}, at Lakeside Health Clinic, 12 Lake Road. Patient ${v.patient}. Bring the insurance card. Free to cancel up to 24 hours before.</p>`))
+    }
     if (url.pathname === '/r/saffron') {
       const party = url.searchParams.get('party')
       const time = url.searchParams.get('time')
@@ -252,5 +276,5 @@ export async function startShop(): Promise<Shop> {
     res.writeHead(404).end('not found')
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, refunds, school, signin, place, savedCards, stays, flights, appointments, close: () => new Promise((r) => server.close(() => r())) }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, orders, bookings, restaurant, refunds, school, signin, place, savedCards, stays, flights, appointments, visits, close: () => new Promise((r) => server.close(() => r())) }
 }

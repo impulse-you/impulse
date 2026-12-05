@@ -152,6 +152,8 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
 export const PAY_BUTTON = new RegExp(
   [
     String.raw`\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b`,
+    // A doctor's or any other appointment is booked by a button that names it.
+    String.raw`\b(confirm|schedule|request|book) (an |the |your |this )?(appointment|visit)\b`,
     String.raw`\b(payment|order( place)?|booking|payment confirm|order confirm|booking confirm) (kar(ein|en|o|e|iye)|kijiye|kijie)\b`,
     String.raw`\babhi (kh(a|aa)r(i|ee)d(ein|en|o|e|iye)|book kar(ein|en|o|e|iye)|pay kar(ein|en|o|e|iye))\b`,
     '(भुगतान|पेमेंट|पे|ऑर्डर) (करें|करे|कीजिए|करो|दें)',
@@ -406,7 +408,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"), or the stay and its room ("Lakend, family room for 4"). No notes.' },
           seller: { type: 'string' },
           total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
-          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery', 'pay_at_property'], description: 'pay_at_property: a stay where nothing is charged now and they pay at the hotel.' },
+          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery', 'pay_at_property', 'nothing_now'], description: 'pay_at_property: a stay where nothing is charged now and they pay at the hotel. nothing_now: a booking that charges nothing now (a doctor\'s visit, a table), with any fee paid there.' },
           terms: { type: 'string', description: 'For a stay: the dates, the room and the cancellation terms, in one plain line with no colons ("12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec").' },
           was: { type: 'string', description: 'For a stay booked from a guide whose total has changed: the total the guide showed, e.g. "₹29,400".' },
           card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
@@ -436,14 +438,14 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const moved = was ? `, ${amount(String(i.total)) < amount(was) ? 'down' : 'up'} from ${was} on your guide` : ''
         // What they are agreeing to, one thing a line and no colons, as everything Impulse writes. A stay reads as
         // a booking, with its dates, room and cancellation, and its total against the guide's.
-        let text = `${terms || i.payment === 'pay_at_property' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
+        let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
           const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
           link = l.url
           text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : i.payment === 'nothing_now' ? 'Nothing is charged now. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)

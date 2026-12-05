@@ -1,16 +1,19 @@
 // Following through after a booking (as Instinct does): a confirmed booking goes into the person's calendar
 // without asking, and a flight gets its check-in offer, a note on when to leave and status checks on the day,
 // which offer to rebook when the flight is delayed or cancelled. Google is a stand-in; the model is never asked.
-import { calls, hasDb, jsonResponse, on, opts, person, reset, stray, wipe } from './helpers/acct-standins.ts'
+import { calls, hasDb, jsonResponse, on, opts, person, reset, stray, wa, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, memory, tasks } from '../src/db/repo.ts'
+import { events, identities, memory, questions, tasks, users } from '../src/db/repo.ts'
+import { vault } from '../src/vault/vault.ts'
+import { existsSync } from 'node:fs'
+import { chromium } from 'playwright-core'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { bookingTool, eventIdOf, followThrough } from '../src/agent/booked.ts'
 import { describeEvent } from '../src/agent/context.ts'
 import { fireDue } from '../src/worker.ts'
-import { taskTools } from '../src/agent/task.ts'
+import { PAY_BUTTON, taskInput, taskTools } from '../src/agent/task.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { anticipate } from '../src/memory/patterns.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
@@ -155,4 +158,66 @@ test('tasks and the agent both have the tool, so a booking made by phone is foll
   assert.ok(names.includes('booking_confirmed'))
   const { mainToolsFor } = await import('../src/agent/turn.ts')
   assert.ok((await mainToolsFor(u, { ended: false, channel: 'whatsapp', origin: 'reply', sent: 0 } as never)).tools.some((t) => t.name === 'booking_confirmed'))
+})
+
+const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
+const browserOpts = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : exe ? false : 'no local Chromium' }
+
+test('a button that books an appointment needs a recorded yes, like one that pays', () => {
+  for (const b of ['Confirm appointment', 'Schedule an appointment', 'Request appointment', 'Book this visit', 'Confirm your visit']) assert.ok(PAY_BUTTON.test(b), b)
+  for (const b of ['Find an appointment', 'Appointment details', 'See available visits']) assert.ok(!PAY_BUTTON.test(b), b)
+})
+
+test("a doctor's visit for Mum uses her details and insurance from the vault, asks before booking, and goes in the calendar", browserOpts, async () => {
+  const { u: who } = await person({ timeZone: 'America/New_York' })
+  await identities.upsert(who.id, 'whatsapp', who.phone)
+  // They wrote a moment ago, so WhatsApp lets Impulse answer.
+  await q(`UPDATE users SET last_user_msg_at = now() WHERE id = $1`, [who.id])
+  const u = (await users.byId(who.id))!
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  const made = calendar()
+  const mum = await vault.add(u.id, 'personal', 'Mum', { name: 'Asha Rao', date_of_birth: '1958-03-02' })
+  const cover = await vault.add(u.id, 'insurance', 'Mum', { provider: 'Aetna', plan: 'Choice POS II', member_id: 'W123456789', group_number: 'G-77' })
+  const task = await tasks.create(u.id, 'Book a dermatologist for Mum', 'in-1', 'whatsapp', 'Book Mum the earliest in-network dermatologist at Lakeside Health.')
+  const browser = await chromium.launch({ executablePath: exe!, headless: true })
+  try {
+    const page = await browser.newPage()
+    await page.setContent(`<html><head><title>Book Dr Elena Rossi</title></head><body><form onsubmit="event.preventDefault(); document.title='BOOKED'">
+      <p>Dr Elena Rossi, dermatologist. In network for Aetna and Cigna. No charge to book.</p>
+      <label>Patient's full name <input id="patient"></label><label>Date of birth <input id="dob"></label>
+      <label>Insurer <select id="insurer"><option>Choose</option><option>Aetna</option><option>Cigna</option></select></label>
+      <label>Member ID <input id="member"></label><label>Group number <input id="group"></label>
+      <button id="confirm">Confirm appointment</button></form></body></html>`)
+    const session = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true } as unknown as BrowserSession
+    const state = { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false }
+    const tools = Object.fromEntries((await taskTools(u, task, session, state as never)).map((t) => [t.name, t]))
+    const shown: string[] = [await taskInput(u, task)]
+    // Her insurer and plan are read (to find a doctor in her network); her member and group numbers are only filled.
+    assert.match(shown[0]!, new RegExp(`- ${cover.id}: \\[insurance\\] Mum \\(Aetna · Choice POS II\\); fields: member_id, group_number`))
+    assert.match(shown[0]!, new RegExp(`- ${mum.id}: \\[personal\\] Mum; fields: name, date_of_birth`))
+    shown.push(String(await tools.fill_from_vault!.run({ target: '#patient', item_id: mum.id, field: 'name' })))
+    shown.push(String(await tools.fill_from_vault!.run({ target: '#dob', item_id: mum.id, field: 'date_of_birth' })))
+    shown.push(String(await tools.browser_select!.run({ target: '#insurer', option: 'Aetna' })))
+    shown.push(String(await tools.fill_from_vault!.run({ target: '#member', item_id: cover.id, field: 'member_id' })))
+    shown.push(String(await tools.fill_from_vault!.run({ target: '#group', item_id: cover.id, field: 'group_number' })))
+    await assert.rejects(tools.browser_click!.run({ target: '#confirm' }), /request_purchase_approval/, 'the booking button is held back')
+    // Nothing to pay, so the yes is a plain one: what, where, when, and that nothing is charged.
+    const asked = String(await tools.request_purchase_approval!.run({ item: 'Dermatology visit with Dr Elena Rossi, for Mum', seller: 'Lakeside Health Clinic', total: 'Nothing now', payment: 'nothing_now', terms: 'Thu 10 Dec at 10:30. Free to cancel up to 24 hours before' }))
+    shown.push(asked)
+    assert.equal(wa.transcript(u.phone).at(-1), 'Ready to book\nDermatology visit with Dr Elena Rossi, for Mum\nFrom Lakeside Health Clinic\nThu 10 Dec at 10:30. Free to cancel up to 24 hours before.\nTotal Nothing now\n\nNothing is charged now. Reply 👍 to book it.')
+    const qid = asked.match(/Approval ([0-9a-f-]{36})/)![1]!
+    await assert.rejects(tools.place_order!.run({ approval_id: qid, target: '#confirm' }), /has not approved/)
+    assert.equal(await page.title(), 'Book Dr Elena Rossi', 'not booked before the yes')
+    await questions.answer(qid, true)
+    shown.push(String(await tools.place_order!.run({ approval_id: qid, target: '#confirm' })))
+    assert.equal(await page.title(), 'BOOKED')
+    assert.deepEqual(await page.evaluate(() => ['#patient', '#dob', '#member', '#group'].map((s) => (document.querySelector(s) as HTMLInputElement).value)), ['Asha Rao', '1958-03-02', 'W123456789', 'G-77'])
+    shown.push(String(await tools.booking_confirmed!.run({ kind: 'doctor', title: 'Dr Elena Rossi, dermatologist', for: 'Mum', start: '2026-12-10T10:30:00-05:00', location: 'Lakeside Health Clinic, 12 Lake Road', reference: 'LHC-4100', details: 'Bring her insurance card. Free to cancel up to 24 hours before.' })))
+    const [e] = [...made.values()]
+    assert.deepEqual([e!.summary, e!.start.dateTime, e!.location], ['Dr Elena Rossi, dermatologist (for Mum)', '2026-12-10T15:30:00.000Z', 'Lakeside Health Clinic, 12 Lake Road'])
+    const all = shown.join('\n')
+    for (const secret of ['W123456789', 'G-77', 'Asha Rao', '1958-03-02']) assert.ok(!all.includes(secret), `${secret} never reaches the model`)
+  } finally {
+    await browser.close()
+  }
 })

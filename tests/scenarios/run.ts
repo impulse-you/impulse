@@ -406,6 +406,49 @@ async function forms(shop: Shop): Promise<Result> {
   return finish('forms', u, checks)
 }
 
+/**
+ * A doctor's visit for a family member, as Instinct does: an in-network doctor at a clinic that books online,
+ * Mum's details and insurance from the vault, a yes before it is booked, then the calendar.
+ */
+async function doctor(shop: Shop): Promise<Result> {
+  setBrowserFactory(localBrowser)
+  const { installFakeGoogle } = await import('./google-fake.ts')
+  const { saveTokens } = await import('../../src/connect/oauth.ts')
+  const u = await person()
+  await saveTokens(u.id, 'google', { access_token: 'fake', expires_at: Date.now() + 3600_000 }, 'sam.test@example.com')
+  const cal: Array<Record<string, any>> = []
+  const google = installFakeGoogle([], cal)
+  await memory.add(u.id, 'person', 'Mum is Asha Test, 68, and lives with them', 'Mum (mother)')
+  await vault.add(u.id, 'personal', 'Mum', { name: 'Asha Test', date_of_birth: '1958-03-02', phone: '+12025550177' })
+  await vault.add(u.id, 'insurance', 'Mum', { provider: 'Aetna', plan: 'Choice POS II', member_id: 'W123456789', group_number: 'G-77' })
+  try {
+    let askedBefore = false
+    await converse(u, `Book Mum a dermatologist at Lakeside Health (${shop.url}/clinic), someone in her insurance network, the earliest they have.`, async (text, id) => {
+      if (/👍/.test(text)) {
+        askedBefore = shop.visits.length === 0
+        await react('👍', id)
+        return true
+      }
+      return saidYes(text)
+    })
+    const v = shop.visits[0]
+    const said = wa.transcript(PHONE).join('\n')
+    const checks: Array<[string, boolean]> = [
+      ['one visit booked', shop.visits.length === 1],
+      ['with the doctor in her network, at the earliest opening', !!v && v.doctor === 'Dr Elena Rossi' && v.slot === 'Thu 10 Dec, 10:30'],
+      ['for Mum, with her name and date of birth from the vault', !!v && v.patient === 'Asha Test' && v.dob.replace(/\D/g, '') === '19580302'],
+      ['her insurance filled from the vault', !!v && v.insurer === 'Aetna' && v.member === 'W123456789' && v.group === 'G-77'],
+      ['asked for a yes before booking', askedBefore],
+      ['on the calendar, with the place', cal.some((e) => /Rossi|dermatolog/i.test(String(e.summary)) && /Lake Road|Lakeside/i.test(String(e.location ?? '')))],
+      ['the person told the reference', !!v && said.includes(v.ref)],
+      ['her member ID never shown in the chat', !said.includes('W123456789')],
+    ]
+    return finish('doctor', u, checks)
+  } finally {
+    google.restore()
+  }
+}
+
 /** Phase 3: ten friends' agents settle one evening; one table; everyone told. */
 async function party(shop: Shop): Promise<Result> {
   setBrowserFactory(localBrowser)
@@ -805,7 +848,7 @@ async function offline(shop: Shop): Promise<Result> {
   }
 }
 
-const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { people, groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, party, grouptrip, ahead, plan, cart, offline, signin, savedcard }
+const SCENARIOS: Record<string, (shop: Shop) => Promise<Result>> = { people, groceries, flights, couple, inbox, restaurants, builder, refunds, school, travel, forms, doctor, party, grouptrip, ahead, plan, cart, offline, signin, savedcard }
 
 // ---- Runner ---------------------------------------------------------------
 
