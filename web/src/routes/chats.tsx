@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
 import { habits } from '@/lib/habits'
 import { FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
+import { chatRoute } from '@/lib/chat-route'
 
 export type { ChatRow }
 
@@ -134,7 +135,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     } catch {
       /* opens the chat without the search */
     }
-    void navigate(f.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: f.thread } })
+    void navigate(chatRoute(f.thread))
   }
   // Contact or group info: the chat, opened on its info screen.
   const openInfo = (c: ChatRow) => {
@@ -143,7 +144,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     } catch {
       /* opens the chat without its info */
     }
-    void navigate(c.id === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: c.id } })
+    void navigate(chatRoute(c.id))
   }
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (

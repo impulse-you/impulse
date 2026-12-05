@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { dayLabel, timeLabel, type ChatItem } from '@/lib/chat'
 import { Panel } from '@/components/chat/sheets'
 import { FIND_EVENT, FIND_KEY } from '@/lib/keys'
+import { chatRoute } from '@/lib/chat-route'
 
 type StarredItem = ChatItem & { thread: string; chat: string }
 
@@ -21,7 +22,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
     // The chat already open on it goes to it itself (routes/chat.tsx); another one opens and finds it.
     window.dispatchEvent(new CustomEvent(FIND_EVENT, { detail: { thread: i.thread, id: i.id } }))
     onClose()
-    void navigate(i.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: i.thread } })
+    void navigate(chatRoute(i.thread))
   }
   const words = (i: StarredItem) => i.text || (i.kind === 'voice' ? 'Voice message' : i.kind === 'location' ? (i.location?.label ?? 'Location') : i.files?.length ? (/^image\//.test(i.files[0]!.mime) ? 'Photo' : /^video\//.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '')
   return (

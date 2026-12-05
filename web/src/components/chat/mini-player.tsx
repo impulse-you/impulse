@@ -4,6 +4,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Pause, Play, X } from 'lucide-react'
 import { clock } from '@/lib/chat'
+import { chatRoute } from '@/lib/chat-route'
 import { nextRate, stop, toggle, useVoicePlayer } from '@/lib/voice-player'
 import { cn } from '@/lib/utils'
 
@@ -14,7 +15,7 @@ export function MiniPlayer({ hideIn, className }: { hideIn?: string; className?:
   if (!n || (hideIn !== undefined && n.thread === hideIn)) return null
   const len = p.len || n.seconds || 0
   const done = len ? Math.min(1, p.at / len) : 0
-  const open = () => void navigate(n.thread === 'impulse' || !n.thread ? { to: '/chat' } : { to: '/chat/$id', params: { id: n.thread } })
+  const open = () => void navigate(chatRoute(n.thread))
   return (
     <div role="region" aria-label="Voice note playing" className={cn('chat relative flex h-11 shrink-0 items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-bar)] px-2 text-[var(--chat-ink)]', className)} style={{ animation: 'chat-fade 180ms ease-out both' }}>
       <button type="button" onClick={() => toggle(n)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] active:bg-[var(--chat-press)]" aria-label={p.playing ? 'Pause voice note' : 'Play voice note'}>

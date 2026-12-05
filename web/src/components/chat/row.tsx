@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { TickMark } from '@/components/chat/bubble'
 import { prefetch } from '@/lib/chat-cache'
 import { draftKey } from '@/lib/keys'
+import { chatRoute } from '@/lib/chat-route'
 
 export interface ChatRow {
   id: string
@@ -179,8 +180,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
       <div ref={face} className="chat-row relative touch-pan-y bg-[var(--chat-list)]" {...longPress((_el, at) => (web ? setMenu(true) : (tickAtLift(at.x, at.y, 12), onHold())))}>
         <Link
           onPointerDown={() => prefetch(c.id)}
-          to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
-          params={c.id === 'impulse' ? undefined : { id: c.id }}
+          {...chatRoute(c.id)}
           onClick={(e) => {
             // A row that is slid open closes on a tap, and opens nothing; while rows are selected a tap selects.
             if (tx.current) (e.preventDefault(), close())
