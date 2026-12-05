@@ -816,7 +816,15 @@ export const spend = {
     // This copy's own spending counts against the caps at once, without waiting for the cache to be read again.
     ;(await import('../agent/spent.ts')).noteSpent(f.userId ?? null, f.usd)
   },
-  total: async (since?: Date) => Number(first(await orm().select({ usd: sql<number>`coalesce(sum(${t.spend.usd}), 0)` }).from(t.spend).where(gte(t.spend.createdAt, since ?? new Date(0))))?.usd ?? 0),
+  /**
+   * Everyone's spending since `since`. Calls older than 30 whole days are kept as day totals (spend_days, see
+   * retention.ts) and count here by whole days, so a total from the start of a day or a month is exact.
+   */
+  total: async (since = new Date(0)) =>
+    Number((await q<{ usd: number }>(
+      `SELECT (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at >= $1) + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE day >= $1::timestamp::date) AS usd`,
+      [since],
+    ))[0]?.usd ?? 0),
 }
 
 

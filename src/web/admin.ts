@@ -60,7 +60,8 @@ export async function metrics(days = 30, now = new Date()) {
             (SELECT count(*) FROM users WHERE status <> 'deleted' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS signups,
             (SELECT count(*) FROM messages WHERE direction = 'in' AND user_id IS NOT NULL AND created_at >= d.day AND created_at < d.day + interval '1 day') AS messages,
             (SELECT count(*) FROM tasks WHERE created_at >= d.day AND created_at < d.day + interval '1 day') AS tasks,
-            (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at >= d.day AND created_at < d.day + interval '1 day') AS usd
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at >= d.day AND created_at < d.day + interval '1 day')
+              + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE day = d.day::date) AS usd
      FROM d ORDER BY d.day`,
     [now, days],
   )
@@ -91,7 +92,12 @@ export async function metrics(days = 30, now = new Date()) {
      WHERE direction = 'in' AND user_id IS NOT NULL AND created_at > $1::timestamptz - $2::int * interval '1 day' GROUP BY channel ORDER BY count(*) DESC`,
     [now, days],
   )
-  const [sp] = await q<{ usd: number }>(`SELECT coalesce(sum(usd), 0) AS usd FROM spend WHERE created_at > $1::timestamptz - $2::int * interval '1 day'`, [now, days])
+  // Spend older than 30 days is kept as day totals (retention.ts): the whole days after the window's first count.
+  const [sp] = await q<{ usd: number }>(
+    `SELECT (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at > $1::timestamptz - $2::int * interval '1 day')
+            + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE day > ($1::timestamptz - $2::int * interval '1 day')::date) AS usd`,
+    [now, days],
+  )
   // Messages the agent started on its own (check-ins, reminders, nudges) and how many got a reply within a day.
   const [pr] = await q<{ sent: number; answered: number }>(
     `SELECT count(*) AS sent, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM messages i WHERE i.user_id = o.user_id AND i.direction = 'in' AND i.created_at > o.created_at AND i.created_at < o.created_at + interval '1 day')) AS answered
@@ -186,7 +192,8 @@ export async function person(id: string, days = 30, now = new Date()) {
      SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
             (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'in' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS sent,
             (SELECT count(*) FROM messages WHERE user_id = $1 AND direction = 'out' AND created_at >= d.day AND created_at < d.day + interval '1 day') AS received,
-            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1 AND created_at >= d.day AND created_at < d.day + interval '1 day') AS usd
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1 AND created_at >= d.day AND created_at < d.day + interval '1 day')
+              + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE user_id = $1 AND day = d.day::date) AS usd
      FROM d ORDER BY d.day`,
     [id, now, days],
   )
@@ -198,7 +205,7 @@ export async function person(id: string, days = 30, now = new Date()) {
             (SELECT count(*) FROM tasks WHERE user_id = $1) AS tasks,
             (SELECT count(*) FROM tasks WHERE user_id = $1 AND status = 'done') AS tasks_done,
             (SELECT count(*) FROM tasks WHERE user_id = $1 AND status = 'failed') AS tasks_failed,
-            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1) AS usd,
+            (SELECT coalesce(sum(usd), 0) FROM spend WHERE user_id = $1) + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE user_id = $1) AS usd,
             (SELECT count(*) FROM memory_notes WHERE user_id = $1 AND kind NOT IN ('observation', 'howto')) AS memories,
             (SELECT count(*) FROM schedules WHERE user_id = $1 AND active) AS schedules,
             (SELECT count(*) FROM messages o WHERE o.user_id = $1 AND o.direction = 'out' AND o.meta->>'origin' IN ('checkin', 'reminder', 'nudge', 'finding', 'brief')) AS proactive,
