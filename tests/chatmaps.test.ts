@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { answer, api, asked, base, hasDb, limited, opts, person, png, PNG, q, resetStandIn, restoreFetch, spent, standIn, start, stop, unexpected, wipe, withR2 } from './helpers/chat.ts'
 import { deleteObject, getObject, putObject } from '../src/storage/r2.ts'
-import { PLACES_PER_DAY } from '../src/web/chat.ts'
+import { ceilings } from '../src/safety/limits.ts'
 
 const DAY = 86_400_000
 /** Storage keys a test made or caused, deleted after it so a later run never finds them kept. */
@@ -458,7 +458,7 @@ test('when Photon fails, the list is empty and nothing is kept; past the day\'s 
   // The day's allowance used up: nothing new is asked, but what is kept is still there for them.
   const kept = somewhere()
   await putObject(nearKey(kept), JSON.stringify([{ lat: kept.lat, lon: kept.lon, label: 'Kept Bakery', address: '', kind: 'bakery' }]), 'application/json', { fetched: String(Date.now()) })
-  await spent(`places:${u.id}`, PLACES_PER_DAY)
+  await spent(`places:${u.id}`, ceilings.placesPerPersonPerDay())
   const before = asked.length
   assert.deepEqual(listed((await limited(() => places(kept, cookie))).data.places), ['Kept Bakery'])
   assert.deepEqual((await limited(() => places(somewhere(), cookie))).data.places, [])
