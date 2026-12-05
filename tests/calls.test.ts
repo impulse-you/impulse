@@ -587,7 +587,7 @@ test('on a call with them, Impulse speaks in the voice and accent the person cho
   let gemini: FakeModel | undefined
   const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
   phone.say({ event: 'start', start: { streamSid: 'MZ8', customParameters: { call: id } } })
-  await tick()
+  await until(() => gemini?.listening, 'Gemini Live to be called')
   gemini!.ready()
   const setup = gemini!.sent[0].setup
   assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore', 'their chosen voice, not the call voice')
@@ -619,7 +619,7 @@ test('a call with the person agrees with their chat and voice notes on who Impul
   let gemini: FakeModel | undefined
   const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
   phone.say({ event: 'start', start: { streamSid: 'MZ7', customParameters: { call: id } } })
-  await tick()
+  await until(() => gemini?.listening, 'Gemini Live to be called')
   gemini!.ready()
   const setup = gemini!.sent[0].setup
   assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore')

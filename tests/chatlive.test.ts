@@ -306,7 +306,9 @@ test('a copy that cannot listen refuses the stream, so the screen falls back to 
 // ---- Looking at a conversation ------------------------------------------------------------------------------
 
 test('a stream with a conversation on screen keeps its person marked as looking, and one on the list does not', opts, async () => {
-  const two = await copy({ heartbeatMs: 40, seenEveryMs: 100 })
+  // Beats every 40 ms, written at most every 1.5 s: the beats in between are well clear of the next write even on a
+  // loaded machine (with 100 ms, a slow run had passed it before the check, and the beat had written again).
+  const two = await copy({ heartbeatMs: 40, seenEveryMs: 1500 })
   const a = await person('Asha Rao')
   const b = await person('Ben Cole')
   await open(a.cookie, { at: two.at, open: true })
@@ -315,9 +317,9 @@ test('a stream with a conversation on screen keeps its person marked as looking,
   assert.equal(await appOpen(b.u.id), false)
   await q(`UPDATE users SET app_seen_at = now() - interval '1 hour' WHERE id = $1`, [a.u.id])
   assert.equal(await appOpen(a.u.id), false)
-  await sleep(30)
+  await sleep(150)
   assert.equal(await appOpen(a.u.id), false, 'not written again on every beat')
-  await sleep(200)
+  for (const until = Date.now() + 5000; !(await appOpen(a.u.id)) && Date.now() < until; ) await sleep(50)
   assert.equal(await appOpen(a.u.id), true, 'but again once enough time has passed')
   assert.equal(await appOpen(b.u.id), false)
 })

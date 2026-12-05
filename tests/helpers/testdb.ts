@@ -64,9 +64,50 @@ if (hasDb && process.env.TEST_POOLER_URL) {
   process.env.DATABASE_URL = u.toString()
 }
 
+/**
+ * Empties every table, between tests. Work the last test started may still be running (a reply finishing after its
+ * answer was sent, a pass), and TRUNCATE takes each table's lock in turn: a transaction of that work holding one
+ * table and then asking for another the TRUNCATE already held was a deadlock, and a loaded run failed at random in
+ * this function (40P01). So the app's transactions still under way are waited for first (for a few seconds at most,
+ * so a client a test keeps checked out cannot stall every test after it). Then the TRUNCATE waits only briefly for a
+ * lock, less than Postgres's one second before it looks for deadlocks, so against a transaction from anywhere else
+ * it gives up its locks before it could be part of one, and is tried again once that transaction has moved on.
+ */
 export async function wipe() {
-  const { q } = await import('../../src/db/pool.ts')
+  const { db, q, tx } = await import('../../src/db/pool.ts')
+  const pool = db()
+  for (const until = Date.now() + 5_000; (pool.totalCount - pool.idleCount > 0 || pool.waitingCount > 0) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 10))
   const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)
-  await q(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`)
+  const all = `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`
+  for (let tries = 1; ; tries++) {
+    // What held up the TRUNCATE, read while it waits, so a case of it names its cause: each transaction in its way,
+    // what it is running, and the tables it holds.
+    let blockers: unknown[] = []
+    let look: ReturnType<typeof setTimeout> | undefined
+    try {
+      await tx(async (c) => {
+        const { rows: [me] } = await c.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)
+        look = setTimeout(() => {
+          void q(
+            `SELECT a.pid, a.state, left(a.query, 200) AS query,
+                    (SELECT string_agg(DISTINCT l.relation::regclass::text || ' ' || l.mode, ', ') FROM pg_locks l WHERE l.pid = a.pid AND l.relation IS NOT NULL AND l.granted) AS holds
+               FROM pg_stat_activity a WHERE a.pid = ANY(pg_blocking_pids($1))`,
+            [me!.pid],
+          ).then((r) => void (blockers = r)).catch(() => {})
+        }, 200)
+        await c.query(`SET LOCAL lock_timeout = '300ms'`)
+        await c.query(all)
+      })
+      break
+    } catch (err) {
+      const code = (err as { code?: string }).code
+      // 55P03 is the lock not given in time, 40P01 a deadlock all the same.
+      if ((code !== '55P03' && code !== '40P01') || tries >= 20) throw err
+      console.error(`[wipe] ${code} on try ${tries}, held up by:`, JSON.stringify(blockers))
+      await new Promise((r) => setTimeout(r, 50 * tries))
+    } finally {
+      clearTimeout(look)
+    }
+  }
   ;(await import('../../src/agent/spent.ts')).forgetSpent() // what was kept of the spend table is gone with it
 }

@@ -216,12 +216,14 @@ test('a browser lease carries the traffic token, also after a reconnect, and pau
 test('a held lease keeps pushing the auto-pause back, and stops when released', async () => {
   const f = fakeE2B({ idleMs: 300, keepAliveMs: 20 })
   const lease = await f.machines.browser('u1')
-  await new Promise((r) => setTimeout(r, 90))
-  const during = f.log.filter((l) => l === 'timeout sbx1 300').length
+  const kept = () => f.log.filter((l) => l === 'timeout sbx1 300').length
+  // Waited for, not counted after a fixed time: on a loaded machine timers run late, and 90 ms saw only one.
+  for (const until = Date.now() + 5000; kept() < 2 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 10))
+  const during = kept()
   assert.ok(during >= 2, `expected keep-alives while held, saw ${during}`)
   await lease.release()
   await new Promise((r) => setTimeout(r, 60))
-  assert.equal(f.log.filter((l) => l === 'timeout sbx1 300').length, during, 'no keep-alive after release')
+  assert.equal(kept(), during, 'no keep-alive after release')
 })
 
 test('only one lease on the primary browser at a time; forks are for parallel work', async () => {
