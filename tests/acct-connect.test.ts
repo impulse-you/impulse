@@ -170,7 +170,7 @@ test('a provider that will not give tokens stores nothing and reads nothing', op
   google({ error: 'invalid_grant', error_description: 'Bad Request' })
   const state = stateOf((await api('/api/connect/google', { cookie: a.cookie })).location)
   const r = await callback('google', { state, code: 'stale' }, a.cookie)
-  assert.notEqual(r.location, '/settings?connected=google')
+  assert.deepEqual([r.status, r.location], [302, '/settings?error=connect'], 'sent back to Settings, told it did not work')
   assert.equal(await rows('connectors', a.u.id), 0)
   assert.equal(await rows('jobs', a.u.id), 0)
 })

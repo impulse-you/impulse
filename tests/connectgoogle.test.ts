@@ -116,11 +116,10 @@ test('without a back, Google\'s answer goes to Settings as it always has', opts,
   assert.deepEqual((await findLink(state))?.meta, { provider: 'google' })
   assert.equal(await callback({ state, code: 'c0de' }, cookie), '/settings?connected=google')
   assert.equal(await callback({ state: 'no-such-state', code: 'c0de' }, cookie), '/settings?error=expired')
-  // A failed exchange from Settings is still an error page, not a redirect.
+  // A failed exchange from Settings goes back there, told it did not connect.
   grant = null
   const again = (await start(cookie)).searchParams.get('state')!
-  const r = await realFetch(`${base}/api/connect/google/callback?${new URLSearchParams({ state: again, code: 'bad' })}`, { redirect: 'manual', headers: { cookie } })
-  assert.equal(r.status, 500)
+  assert.equal(await callback({ state: again, code: 'bad' }, cookie), '/settings?error=connect')
 })
 
 test('a refusal, a spent link or a failed exchange goes back to the page that asked, with what happened', opts, async () => {
@@ -132,7 +131,7 @@ test('a refusal, a spent link or a failed exchange goes back to the page that as
   assert.equal(await callback({ state, code: 'c0de' }, cookie), `${back}&error=expired`, 'a link works once')
   grant = null
   const next = (await start(cookie, `?back=${encodeURIComponent(back)}`)).searchParams.get('state')!
-  assert.equal(await callback({ state: next, code: 'bad' }, cookie), `${back}&error=failed`, 'Google refused the code')
+  assert.equal(await callback({ state: next, code: 'bad' }, cookie), `${back}&error=connect`, 'Google refused the code')
   assert.equal((await q(`SELECT 1 FROM connectors WHERE user_id = $1`, [u.id])).length, 1, 'only the one connection was saved')
 })
 
