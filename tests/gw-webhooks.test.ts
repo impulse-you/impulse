@@ -335,6 +335,8 @@ test('Resend: mail from the person to their agent address is a message to their 
       assert.deepEqual([r.status, JSON.parse(r.text)], [200, { ok: true }])
     }
     await until(async () => (await events.pending(u.id)).length === 2, 'both emails')
+    // The mail is kept just after its wake is made (see receiveEmail): both jobs end first.
+    await settleInline()
     const [own, shop] = await events.pending(u.id)
     assert.equal(own!.kind, 'message')
     assert.match((own!.payload as { text: string }).text, /^Email from Sam <sam@gmail\.com>[\s\S]*Can you check in for me\?$/)

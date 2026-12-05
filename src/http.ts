@@ -1,7 +1,8 @@
 // Every call Impulse makes to another service goes through here, so none can hang for ever. A provider that takes
 // the connection and never answers would otherwise hold a worker, a webhook or a reply for as long as the socket
 // stays open: a hung call must cost a few seconds, then fail like any other error (which the job queue retries).
-// Imports nothing, so adapters and storage can load it freely.
+// Imports only Node's own timers (not the global ones a test may replace), so adapters and storage can load it freely.
+import { clearTimeout, setTimeout } from 'node:timers'
 
 /** A service called over the network, for its default timeout and the error that names it. */
 export type Provider =

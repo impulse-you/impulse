@@ -122,7 +122,7 @@ test('a notification goes to each device through web-push, with our keys, a day 
   assert.deepEqual(sent.map((s) => s.sub.endpoint).sort(), [one, two].sort())
   assert.deepEqual(sent[0]!.sub.keys, KEYS)
   assert.deepEqual(sent[0]!.payload, { url: '/chat', title: 'Impulse', body: 'Your table is booked', badge: 2 }, 'opens the chat unless told otherwise')
-  assert.deepEqual(sent[0]!.options, { vapidDetails: { subject: config.push.subject, publicKey: PUBLIC, privateKey: 'test-private-key' }, TTL: 86_400, urgency: 'high' })
+  assert.deepEqual(sent[0]!.options, { vapidDetails: { subject: config.push.subject, publicKey: PUBLIC, privateKey: 'test-private-key' }, TTL: 86_400, urgency: 'high', timeout: 15_000 })
   await notify(u.id, { title: 'Trip', body: 'Hi', url: '/chat/g1', tag: 'g1' })
   assert.equal(sent.at(-1)!.payload.url, '/chat/g1')
   // Someone with no devices: nothing is sent.
