@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '@/lib/api'
 import { merge, newId, type ChatFile, type ChatItem } from '@/lib/chat'
 import { liveLooking, onLive, SLOW_CHAT_MS, startLive, useLiveState } from '@/lib/live'
+import { unsentKey } from '@/lib/keys'
 
 export interface Pending {
   cid: string
@@ -22,12 +23,44 @@ export interface Pending {
   /** The card shown above the field while it was typed, shown on the message at once. */
   preview?: ChatItem['preview']
   failed?: boolean
+  /** Refused for good (too long, not allowed): sending it again would only be refused again, so it is not kept. */
+  refused?: boolean
   /** How far its files have gone up, 0 to 1. */
   progress?: number
   /** What to send again on a retry. */
   body: Record<string, unknown>
-  /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */
+  /** A retry that starts over (a file is uploaded again), for messages whose files or sound have not gone up yet. */
   again?: () => void
+  /** What to show for it after the chat is opened again: its files and sound at their stored addresses, not the phone's. */
+  kept?: Pick<Pending, 'files' | 'audio'>
+}
+
+/**
+ * Messages the server has not stored yet are kept on the phone, so closing the app or a reload does not lose them,
+ * and sent again with the same id when the chat opens: the server stores an id once (POST /api/chat/send). Only one
+ * that can be sent as it is is kept, never one whose file is still going up.
+ */
+function readUnsent(thread: string): Pending[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(unsentKey(thread)) ?? '[]') as Pending[]
+    return Array.isArray(list) ? list.filter((p) => typeof p?.cid === 'string' && p.body?.id === p.cid).map((p) => ({ ...p, failed: false })) : []
+  } catch {
+    return []
+  }
+}
+function keepUnsent(thread: string, all: Pending[]) {
+  const ready = all.flatMap((p) => {
+    if (p.body.id !== p.cid || p.refused) return []
+    const { again: _a, kept, failed: _f, progress: _p, ...rest } = p
+    const one: Pending = { ...rest, ...kept }
+    return [one.files, one.audio ? [one.audio] : undefined].some((list) => list?.some((f) => f.url.startsWith('blob:'))) ? [] : [one]
+  })
+  try {
+    if (ready.length) localStorage.setItem(unsentKey(thread), JSON.stringify(ready))
+    else localStorage.removeItem(unsentKey(thread))
+  } catch {
+    /* storage full or refused: they are still on screen, and sent while the chat stays open */
+  }
 }
 
 export function useChat(thread: string) {
@@ -38,7 +71,7 @@ export function useChat(thread: string) {
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(() => !!cached)
   const [error, setError] = useState<string>()
-  const [pending, setPending] = useState<Pending[]>([])
+  const [pending, setPending] = useState<Pending[]>(() => readUnsent(thread))
   const [info, setInfo] = useState<ThreadInfo | undefined>(() => cached?.info)
   const etag = useRef<string | undefined>(undefined)
   const moreRef = useRef(more)
@@ -87,18 +120,21 @@ export function useChat(thread: string) {
       again.current = true
       return asking.current
     }
-    const run = (async () => {
-      do {
-        again.current = false
-        await poll()
-      } while (again.current)
+    // It lets go the moment its last answer is in, with no wait in between: news that came after that last answer
+    // (a message just stored) then starts a fresh one, rather than joining one that is already ending.
+    let run: Promise<void> | undefined = undefined
+    run = (async () => {
+      try {
+        do {
+          again.current = false
+          await poll()
+        } while (again.current)
+      } finally {
+        if (asking.current === run) asking.current = undefined
+      }
     })()
     asking.current = run
-    try {
-      await run
-    } finally {
-      asking.current = undefined
-    }
+    await run
   }, [poll])
 
   // The tab's stream, saying a conversation is on screen while this one is.
@@ -165,12 +201,21 @@ export function useChat(thread: string) {
         void refresh().catch(() => {})
       } catch (e) {
         // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
-        setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true } : x)))
-        if (e instanceof ApiError && e.status < 500 && e.status !== 429) console.warn(e.message)
+        const refused = e instanceof ApiError && e.status < 500 && e.status !== 429 && e.status !== 401
+        setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true, refused } : x)))
+        if (refused) console.warn(e.message)
       }
     },
     [refresh, q, thread],
   )
+
+  // What is waiting is kept on the phone as it changes; what was kept from before is sent again once, on opening.
+  useEffect(() => keepUnsent(thread, pending), [thread, pending])
+  const restored = useRef(pending)
+  useEffect(() => {
+    for (const p of restored.current) void deliver(p)
+    restored.current = []
+  }, [deliver])
 
   /** Shows a message at once and sends it. `body` carries what the server needs beyond the id. */
   const send = useCallback(
@@ -188,9 +233,10 @@ export function useChat(thread: string) {
     (cid: string) => {
       const p = pending.find((x) => x.cid === cid)
       if (!p) return
-      if (p.again) return p.again()
-      setPending((all) => all.map((x) => (x.cid === cid ? { ...x, failed: false } : x)))
-      void deliver({ ...p, failed: false })
+      // Its files are already up when its body has its id: it is sent again as it was, never uploaded twice.
+      if (p.again && p.body.id !== cid) return p.again()
+      setPending((all) => all.map((x) => (x.cid === cid ? { ...x, failed: false, refused: false } : x)))
+      void deliver({ ...p, failed: false, refused: false })
     },
     [pending, deliver],
   )

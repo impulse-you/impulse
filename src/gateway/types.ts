@@ -41,7 +41,8 @@ interface InboundBase {
 }
 
 export type Inbound =
-  | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[] })
+  /** noCard: the person took the link card off before sending it (the Impulse app), so the message keeps none. */
+  | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; noCard?: boolean })
   | (InboundBase & { kind: 'reaction'; emoji: string; target: string })
   | (InboundBase & { kind: 'voice_note'; audio: Attachment; replyTo?: string })
   /**

@@ -9,7 +9,7 @@ import type { Attachment, Channel, ChannelKind, Outbound } from '../gateway/type
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
-import { appReachable } from '../gateway/adapters/app.ts'
+import { appReachable, Unalerted } from '../gateway/adapters/app.ts'
 import { emailRefused, windows } from '../safety/limits.ts'
 import { fromAddress } from '../mail/agent-mail.ts'
 import { heldJob, JobLost } from '../held.ts'
@@ -310,7 +310,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
         messageId = (await deliver(ch, threadOf(id), part)).messageId
       } catch (err) {
         // A reply that can't be threaded (an id the channel doesn't accept) still has to arrive.
-        if (part.kind !== 'text' || !part.replyTo || err instanceof JobLost) throw err
+        if (part.kind !== 'text' || !part.replyTo || err instanceof JobLost || err instanceof Unalerted) throw err
         console.warn(`[outbox] threaded send failed on ${kind}, sending unthreaded:`, String(err).slice(0, 160))
         messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
       }
@@ -320,7 +320,8 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear of it.
       const why = String(err instanceof Error ? err.message : err).slice(0, 300)
       console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)
-      await alertRefused(user, kind, why, err, o)
+      // A notification no device took is one person's phone, not a channel the owner can fix.
+      if (!(err instanceof Unalerted)) await alertRefused(user, kind, why, err, o)
       // "Too fast" is not a refusal: the job that sent it tries again later, on the same channel (busyFor in
       // worker.ts). A reaction belongs to its message, which is on this channel only.
       if (tooFast(err) || message.kind === 'reaction' || message.kind === 'contact_card') throw err
@@ -330,7 +331,9 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       const code = errorCode(why)
       const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
       if (r?.sent) return { ...r, refused: { channel: kind, code } }
-      throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })
+      // Nothing else carries it: it stays in the app, unalerted, rather than nowhere.
+      if (err instanceof Unalerted) messageId = err.messageId
+      else throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })
     }
     await record(user, kind, {
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,

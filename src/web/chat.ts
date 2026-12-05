@@ -11,6 +11,7 @@ import * as t from '../db/schema.ts'
 import { identities, messages, type User } from '../db/repo.ts'
 import { changed } from '../db/changes.ts'
 import { handleInbound } from '../gateway/inbound.ts'
+import { eventItem, intake, nextInChat } from '../gateway/intake.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
 import { mediaUrl, verifyMedia } from '../storage/media.ts'
 import { putStream } from '../storage/r2.ts'
@@ -429,7 +430,13 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
   return { url: `r2:${x.key}`, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds, ...poster } as Attachment
 }
 
-/** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
+/**
+ * The person writes in the app. `id` is made on their device, so a retry is the same message, stored once.
+ *
+ * In their own chat the message is stored as an inbound job before the app is answered, as a webhook's is
+ * (gateway/intake.ts): a copy that stops part way, or a store that fails, leaves the job for a worker, and the
+ * phone's retry with the same id finds it already taken. It is run here at once, so it shows as fast as before.
+ */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = body<{ id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }>(ctx)
@@ -459,12 +466,22 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
     ? { ...base, kind: 'voice_note', audio: voice, ...(replyTo ? { replyTo } : {}) }
     : location
       ? { ...base, kind: 'location', ...location }
-      : { ...base, kind: 'text', text, ...(files.length ? { attachments: files as Attachment[] } : {}), ...(replyTo ? { replyTo } : {}) }
+      : { ...base, kind: 'text', text, ...(files.length ? { attachments: files as Attachment[] } : {}), ...(replyTo ? { replyTo } : {}), ...(b.noCard === true && text ? { noCard: true } : {}) }
   await markSeen(u.id, new Date())
+  if (!g) {
+    const { runJob } = await import('../worker.ts')
+    await import('../gateway/wire.ts')
+    const item = eventItem(e)
+    const mine = await intake([item])
+    for (const job of mine) await runJob(job)
+    // A message sent meanwhile waited for this one: it is handled now, after the answer, as a webhook's would be.
+    if (mine.length) void nextInChat(item.thread!).catch((err) => console.error('[chat] next in chat', String(err).slice(0, 160)))
+    return json(res, 200, { ok: true })
+  }
   const r = await handleInbound(e)
   // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
   if (b.noCard === true && text) await messages.noCard(base.id)
-  if (g && r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
+  if (r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
   json(res, 200, { ok: true, action: r.action })
 })
 

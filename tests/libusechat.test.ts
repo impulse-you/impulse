@@ -237,6 +237,78 @@ test('a message the server refuses is marked failed; a retry sends it again, or 
   h.unmount()
 })
 
+test('a message not yet stored is kept on the phone, and sent again with the same id when the chat opens again', async (t) => {
+  clock(t)
+  const { s } = server(t)
+  clearCaches()
+  t.mock.method(console, 'warn', () => {})
+  s.mode = 'down'
+  const first = chat()
+  await settle()
+  const cid = first.result.send({ text: 'call the dentist', kind: 'text', body: { text: 'call the dentist' } })
+  // One whose file is still going up holds nothing that could be sent again, so it is not kept.
+  first.result.hold({ cid: 'uploading', at: at(9), text: '', kind: 'text', body: {}, progress: 0.4 })
+  await settle(6)
+  assert.equal(first.result.pending.find((p: { cid: string }) => p.cid === cid)!.failed, true)
+  first.unmount()
+  // The app was closed, or the page reloaded, before it went. Opened again with the network back:
+  s.mode = 'ok'
+  const again = chat()
+  assert.deepEqual(again.result.pending.map((p: { cid: string; text: string }) => [p.cid, p.text]), [[cid, 'call the dentist']], 'shown at once, as sending')
+  await settle(20)
+  const sends = s.calls.filter((c) => c.url === '/api/chat/send').map((c) => c.body)
+  assert.deepEqual(sends.at(-1), { text: 'call the dentist', id: cid }, 'the same id, so the server stores it once')
+  assert.deepEqual(again.result.pending, [])
+  assert.deepEqual(again.result.items.map((i: ChatItem) => i.cid), [cid])
+  again.unmount()
+  // Once stored, it is not kept any more.
+  const third = chat()
+  assert.deepEqual(third.result.pending, [])
+  third.unmount()
+})
+
+test('a message the server refuses for good is not kept on the phone, so it is not sent again on every opening', async (t) => {
+  clock(t)
+  const { s } = server(t)
+  clearCaches()
+  t.mock.method(console, 'warn', () => {})
+  s.sendFails = true
+  const first = chat()
+  await settle()
+  first.result.send({ text: 'x'.repeat(5000), kind: 'text', body: { text: 'long' } })
+  await settle(6)
+  assert.equal(first.result.pending[0]!.failed, true, 'still shown as failed, with why, while the chat is open')
+  first.unmount()
+  s.sendFails = false
+  const sends = () => s.calls.filter((c) => c.url === '/api/chat/send').length
+  const before = sends()
+  const again = chat()
+  await settle(8)
+  assert.deepEqual([again.result.pending, sends()], [[], before])
+  again.unmount()
+})
+
+test('a failed file whose upload finished is sent again as it was, with the same id', async (t) => {
+  clock(t)
+  const { s } = server(t)
+  clearCaches()
+  t.mock.method(console, 'warn', () => {})
+  s.sendFails = true
+  const h = chat()
+  await settle()
+  const body = { id: 'file-1', text: 'receipt', files: [{ key: 'inbound/u/x.jpg', mime: 'image/jpeg' }] }
+  const p = { cid: 'file-1', at: at(9), text: 'receipt', kind: 'text', body, again: () => assert.fail('nothing is uploaded again') }
+  h.result.hold(p)
+  await h.result.deliver(p)
+  await settle()
+  assert.equal(h.result.pending[0]!.failed, true)
+  s.sendFails = false
+  h.result.retry('file-1')
+  await settle(6)
+  assert.deepEqual(s.calls.filter((c) => c.url === '/api/chat/send').map((c) => c.body!.id), ['file-1', 'file-1'])
+  h.unmount()
+})
+
 test('signed out, refused, or unreachable: the chat says why, and clears it once the server answers', async (t) => {
   const time = clock(t)
   const { s } = server(t)

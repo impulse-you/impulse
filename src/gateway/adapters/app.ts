@@ -62,6 +62,25 @@ export function notificationText(m: Outbound): string | undefined {
   return one.length > 140 ? `${one.slice(0, 139).trimEnd()}…` : one
 }
 
+/**
+ * The person's chat is closed and no device of theirs took the notification (every push service refused it, or
+ * none answered): a message left in the app would wait unseen. The outbox sends it by their next app instead, and
+ * keeps it in the app, as `messageId`, only when nothing else carries it.
+ */
+export class Unalerted extends Error {
+  readonly messageId: string
+  constructor(messageId: string) {
+    super('app: the chat is closed and no device took the notification')
+    this.messageId = messageId
+  }
+}
+
+/**
+ * How a message in the app reached one person: on screen, quiet by their choice, pushed, with no device to push to
+ * (notifications are off everywhere), or not at all although a device was tried.
+ */
+export type Alerted = 'open' | 'muted' | 'pushed' | 'no_device' | 'unpushed'
+
 /** Someone a new message in the app may alert: the chat's name on the notification, where a tap opens, and the chat a mute is kept under. */
 export interface Hearer { userId: string; title: string; url: string; thread: string }
 
@@ -71,22 +90,36 @@ export interface Hearer { userId: string; title: string; url: string; thread: st
  * used to tag a group's notifications differently, and a phone, which stacks them by tag, showed one group as two.
  * `tag` is the group's id for a group. A failure for one person is logged once and the others are still alerted.
  */
-export async function alertEach(people: Hearer[], body: string, tag: string): Promise<void> {
-  const { notify } = await import('../../web/push.ts')
+export async function alertEach(people: Hearer[], body: string, tag: string): Promise<Alerted[]> {
+  const { hasPush, notify } = await import('../../web/push.ts')
   const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
+  const out: Alerted[] = []
   for (const p of people) {
     try {
       // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
-      if (await appOpen(p.userId)) continue
+      if (await appOpen(p.userId)) {
+        out.push('open')
+        continue
+      }
       // A muted chat stays quiet; its messages still count on its row in the list.
-      if (await isMuted(p.userId, p.thread)) continue
+      if (await isMuted(p.userId, p.thread)) {
+        out.push('muted')
+        continue
+      }
+      // Nobody to push to: the app was chosen as the last way left, and it keeps the message as before.
+      if (!(await hasPush(p.userId))) {
+        out.push('no_device')
+        continue
+      }
       // The number on the icon: everything unread, and one for this message.
       const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
-      await notify(p.userId, { title: p.title, body, tag, url: p.url, badge })
+      out.push((await notify(p.userId, { title: p.title, body, tag, url: p.url, badge })) > 0 ? 'pushed' : 'unpushed')
     } catch (err) {
       console.warn('[push]', String(err).slice(0, 160))
+      out.push('unpushed')
     }
   }
+  return out
 }
 
 export class AppChannel implements Channel {
@@ -95,7 +128,8 @@ export class AppChannel implements Channel {
 
   /**
    * "Sends" into a person's chat (thread = their user id) or an app group (thread = its "g_" code). The row is
-   * stored by the caller. A text or a voice note alerts whoever is not looking; a reaction never alerts.
+   * stored by the caller. A text or a voice note alerts whoever is not looking; a reaction never alerts. In the
+   * person's own chat, a message nobody would be alerted to throws Unalerted (see there). A group's message stays.
    */
   async send(threadId: string, message: Outbound): Promise<{ messageId: string }> {
     const messageId = randomUUID()
@@ -106,7 +140,8 @@ export class AppChannel implements Channel {
       const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat', thread: 'impulse' }]
       // A group's notifications are tagged with its id (each member's thread here), as a member's message in it is.
       // The row this message becomes is stored just after this, so the badge's one more is this message.
-      await alertEach(people, group ? `Impulse: ${text}` : text, group ? (people[0]?.thread ?? threadId) : threadId)
+      const [how] = await alertEach(people, group ? `Impulse: ${text}` : text, group ? (people[0]?.thread ?? threadId) : threadId)
+      if (!group && how === 'unpushed') throw new Unalerted(messageId)
     }
     return { messageId }
   }

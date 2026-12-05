@@ -123,6 +123,16 @@ export function runHere(list: Job[]) {
   }
 }
 
+/**
+ * After a message of a chat was handled in a request (the app's own send), the chat's next waiting message is taken
+ * at once, as runHere does, rather than at the workers' next look.
+ */
+export async function nextInChat(thread: string): Promise<void> {
+  if (leaving.now) return
+  const next = await jobs.claimThread(thread, REPLICA)
+  if (next) runHere([next])
+}
+
 /** How many inbound jobs this copy is running in-process now. */
 export const inlineRunning = () => running.size
 /** Waits for this copy's in-process inbound jobs to finish (shutdown, tests). */
