@@ -124,6 +124,14 @@ test('a reaction is never moved to another app: its target means nothing there',
   assert.equal(tg.sent.length, 0)
 })
 
+test("a reaction past WhatsApp's 24 hours is not sent, and does not go round the other apps looking for its message", opts, async () => {
+  const u = await person(['telegram', 'app'])
+  await q(`UPDATE messages SET created_at = now() - interval '30 hours' WHERE user_id = $1`, [u.id])
+  const r = await sendToUser(u, { kind: 'reaction', emoji: '👍', target: 'wamid.q1' }, { origin: 'task' })
+  assert.deepEqual([r.sent, r.blocked?.ok === false && r.blocked.reason], [false, 'whatsapp_window'])
+  assert.equal(tg.sent.length + app.sent.length, 0)
+})
+
 // ---- The people who run Impulse hear of it ----------------------------------------------------------------------
 
 /** An admin who gets alerts on Telegram, with the limiter on (it is what holds an alert to once an hour). */

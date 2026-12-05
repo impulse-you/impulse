@@ -199,8 +199,9 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     // WhatsApp will not carry a message more than a day after they last wrote there (an approved template
     // would; Meta has not granted one). A follow-up that falls outside it goes by another way the person
     // already uses, if there is one, so it is not silently dropped. An answer to what they just said stays
-    // where they asked, unless it is already on its way elsewhere because a channel refused it.
-    if (verdict.reason === 'whatsapp_window') {
+    // where they asked, unless it is already on its way elsewhere because a channel refused it. A reaction stays
+    // with its message, which is on WhatsApp only (it would come back here, and round again, for ever).
+    if (verdict.reason === 'whatsapp_window' && message.kind !== 'reaction') {
       const r = await another(user, message, o, [...tried, kind], now, tried.length > 0 || (!o.channel && o.origin !== 'reply'))
       if (r) return r
     }
