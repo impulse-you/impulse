@@ -189,3 +189,25 @@ test('tasks run on the careful model unless started as fast; a finish after a ch
   await tools.browser_read!.run({})
   assert.equal(await tools.finish!.run({ result: 'Added Maggi to the cart.', success: true }), 'Done.')
 })
+
+test('a room asks like any purchase: the dates, room and cancellation, the total against the guide’s, and nothing charged at a hotel paid on arrival', opts, async () => {
+  const { task, tools, state } = await setup({ autopayLimit: 100_000, instructions: 'Book option 3 from my Udaipur guide, Lakend family room (guide K7f2Qa_x)' })
+  await page.setContent('<html><body><p>Lakend, Family room. 12 to 15 Dec. Total ₹31,200</p><button id="book" onclick="document.title=\'BOOKED\'">Complete reservation</button></body></html>')
+  await assert.rejects(tools.browser_click!.run({ target: '#book' }), /request_purchase_approval/, 'the last button of a stay is a pay button')
+  const stay = { item: 'Lakend, family room for 4', seller: 'MakeMyTrip', total: '₹31,200', payment: 'pay_at_property', terms: '12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec', was: '₹29,400' }
+  const asked = approvalId(await tools.request_purchase_approval!.run(stay))
+  assert.ok(asked, 'a room always asks, even with a no-ask limit set')
+  assert.equal(state.stop, true)
+  assert.equal(wa.transcript(PHONE).at(-1), 'Ready to book\nLakend, family room for 4\nOn MakeMyTrip\n12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec.\nTotal ₹31,200, up from ₹29,400 on your guide\n\nNothing is charged now, you pay at the hotel. Reply 👍 to book it.')
+  assert.equal((await tasks.byId(task.id))!.status, 'waiting_on_user')
+  await assert.rejects(tools.place_order!.run({ approval_id: asked, target: '#book' }), /has not approved/)
+  await questions.answer(asked, true)
+  await tools.place_order!.run({ approval_id: asked, target: '#book' })
+  assert.equal(await page.title(), 'BOOKED')
+  // A total that came down says so, and one the same as the guide's says nothing of it.
+  const b = await setup2({ autopayLimit: 0 })
+  await b.tools.request_purchase_approval!.run({ ...stay, total: '₹28,000' })
+  assert.match(wa.transcript('+12025550184').at(-1)!, /\nTotal ₹28,000, down from ₹29,400 on your guide\n/)
+  await b.tools.request_purchase_approval!.run({ ...stay, total: '₹29,400', payment: 'saved_at_merchant', saved_card: 'Visa ending 4242' })
+  assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\./)
+})

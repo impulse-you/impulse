@@ -83,7 +83,9 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
   return !!user.autopayLimit && n !== undefined && n > 0 && n <= user.autopayLimit
 }
 
-export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
+// A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
+// it still books. A bare "Reserve" stays out, since Booking.com shows one on the way to the form.
+export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b/i
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
 let browserFactory: ((userId: string, keepCountry?: boolean) => Promise<BrowserLease>) | undefined
@@ -206,14 +208,16 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     recallTool(user.id),
     {
       name: 'request_purchase_approval',
-      description: 'Ask the person to approve a purchase before paying: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
+      description: 'Ask the person to approve a purchase or a booking before paying or reserving: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
       input_schema: {
         type: 'object',
         properties: {
-          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"). No notes.' },
+          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"), or the stay and its room ("Lakend, family room for 4"). No notes.' },
           seller: { type: 'string' },
           total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
-          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery'] },
+          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery', 'pay_at_property'], description: 'pay_at_property: a stay where nothing is charged now and they pay at the hotel.' },
+          terms: { type: 'string', description: 'For a stay: the dates, the room and the cancellation terms, in one plain line with no colons ("12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec").' },
+          was: { type: 'string', description: 'For a stay booked from a guide whose total has changed: the total the guide showed, e.g. "₹29,400".' },
           card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
           saved_card: { type: 'string', description: 'When payment is saved_at_merchant: which of the cards saved at the shop, as the site names it (e.g. "Visa ending 4242"). The one the site has selected, unless the person named another.' },
         },
@@ -235,18 +239,25 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
         }
         const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
-        let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
+        const terms = typeof i.terms === 'string' && i.terms.trim() ? i.terms.trim().replace(/\.$/, '') : undefined
+        const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
+        const amount = (v: string) => Number(v.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
+        const moved = was ? `, ${amount(String(i.total)) < amount(was) ? 'down' : 'up'} from ${was} on your guide` : ''
+        // A stay reads as a booking: its dates, room and cancellation, and the total against the guide's.
+        let text = terms || i.payment === 'pay_at_property'
+          ? `Ready to book\n${String(i.item).replace(/\.$/, '')}\nOn ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
+          : `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
           const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
           link = l.url
           text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it: send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it: send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)
-        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null } })
+        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null, ...(terms ? { terms } : {}) } })
         await savePlace(`approval of ${summary}`)
         await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
         s.stop = true

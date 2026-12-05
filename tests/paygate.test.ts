@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { taskTools } from '../src/agent/task.ts'
+import { PAY_BUTTON, taskTools } from '../src/agent/task.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import type { Task, User } from '../src/db/repo.ts'
 
@@ -62,4 +62,9 @@ test('a pixel click on a pay button is refused too (computer use)', opts, async 
   assert.equal(await computer('left_click', { coordinate: [add.x + 5, add.y + 5] }), 'OK')
   assert.equal(keyCombo('ctrl+shift+s'), 'Control+Shift+S')
   assert.equal(keyCombo('Return'), 'Enter')
+})
+
+test('the last button of a stay is a pay button; a bare Reserve on the way to the form is not', () => {
+  for (const label of ['Request to book', 'Confirm reservation', 'Confirm your reservation', 'Complete reservation', 'Complete your reservation', 'Complete booking', 'Reserve now', 'Book now']) assert.match(label, PAY_BUTTON, label)
+  for (const label of ['Reserve', "I'll reserve", 'See availability', 'Select rooms', 'Reservation details']) assert.doesNotMatch(label, PAY_BUTTON, label)
 })
