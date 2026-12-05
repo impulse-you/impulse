@@ -433,7 +433,7 @@ test('readGlance keeps one emoji, with a plain one behind it, and nothing else',
 
 // ---- Everything else that arrives ---------------------------------------------------------------------------------
 
-test('a call goes to the voice bridge with the person if known; a group message to the group agent', opts, async () => {
+test('a call goes to the voice bridge with the person if known, and a stranger calling is not texted', opts, async () => {
   const u = await person('+15550007701')
   const calls: Array<[string, string | undefined]> = []
   const call: InboundDeps['call'] = async (e, who) => void calls.push([e.callId, who?.id])

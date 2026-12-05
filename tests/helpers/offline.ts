@@ -7,7 +7,7 @@ const real = globalThis.fetch.bind(globalThis)
 type StandIn = (req: Request) => Response | Promise<Response>
 
 const standIns = new Map<string, StandIn>()
-/** Requests that would have left this machine, as "METHOD https://host/path". */
+/** Requests that would have left this machine, as "METHOD host" (never the path: a Telegram path holds the bot token). */
 export const blocked: string[] = []
 /** What tests put in storage, by key (the path after the bucket). */
 export const stored = new Map<string, { data: Uint8Array; type: string }>()
@@ -49,7 +49,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push(req.clone())
     return f(req)
   }
-  blocked.push(`${req.method} ${url.origin}${url.pathname}`)
+  blocked.push(`${req.method} ${url.hostname}`)
   throw new TypeError(`offline: ${url.hostname} is not reachable from tests`)
 }) as typeof fetch
 

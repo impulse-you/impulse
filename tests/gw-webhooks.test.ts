@@ -334,7 +334,7 @@ test('Resend: other events are answered and not fetched; an unsigned one is refu
   }
 })
 
-test('Resend: an email Resend delivers twice is kept and woken on once', { ...opts, todo: 'server.ts receiveEmail(): mail from anyone other than the owner is stored with messages.add() and woken on with events.add() without a check for its id (messages.provider_id is not unique), so a webhook Resend delivers again adds a second row and a second wake' }, async () => {
+test('Resend: an email Resend delivers twice is kept and woken on once', { ...opts, todo: 'server.ts receiveEmail(): mail from anyone other than the owner is stored with messages.add() and woken on with events.add() without a check for its id (messages.provider_id is not unique), so a webhook Resend delivers again adds a second row and a second event for the agent' }, async () => {
   const u = await users.create('+15550008311', { status: 'active', agentEmail: 'ef34gh@mail.impulse.you' })
   const api = resendWith({ em_twice: { id: 'em_twice', from: 'Shop <orders@shop.com>', to: ['ef34gh@mail.impulse.you'], subject: 'Order shipped', text: 'On its way.' } })
   try {
@@ -346,7 +346,7 @@ test('Resend: an email Resend delivers twice is kept and woken on once', { ...op
     await until(async () => api.asked.filter((p) => p.endsWith('/em_twice')).length === 2, 'the second delivery to be read')
     await new Promise((r) => setTimeout(r, 100))
     assert.equal((await rows('email:em_twice')).length, 1, 'one row')
-    assert.equal((await events.pending(u.id)).length, 1, 'one wake')
+    assert.equal((await events.pending(u.id)).length, 1, 'one event for the agent')
   } finally {
     api.stop()
   }
