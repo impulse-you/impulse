@@ -78,8 +78,8 @@ export function PageShare() {
           <div>
             <p id="edit" className="mb-2 text-sm text-ink-soft">Who can change what is filled in</p>
             <div role="group" aria-labelledby="edit" className="flex gap-2">
-              {lockChoice(false, 'Anyone who opens it')}
               {lockChoice(true, 'Only me')}
+              {lockChoice(false, 'Anyone who opens it')}
             </div>
             <p className="mt-2 text-sm text-ink-soft">
               {d.locked ? 'It is locked. Everyone who opens it sees what was filled in, and only you can change it.' : 'Anyone who opens it can tick and fill it in, and everyone sees the same.'}
