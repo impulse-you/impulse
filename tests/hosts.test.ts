@@ -14,6 +14,9 @@ import { pages } from '../src/pages/pages.ts'
 import { connectLink } from '../src/people/people.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { pageIdsIn, pageLink, slug, trustedLink } from '../src/web/hosts.ts'
+import { readGuide } from '../src/pages/guide.ts'
+import { forgetNumbers, providers } from '../src/gateway/numbers.ts'
+import { deleteObject } from '../src/storage/r2.ts'
 
 const r2 = { skip: hasDb && config.r2.accessKeyId ? false : 'needs the test database and R2' }
 let server: Server
@@ -126,4 +129,36 @@ test('the invite host shows the card for a trusted-people link and sends the per
   const onApp = await ask('app.impulse.you', `/c/${token}`)
   assert.equal(onApp.status, 200)
   assert.equal(tag(onApp.body, 'og:url'), link)
+})
+
+test('the files host shows a hotel guide in its stricter box until check-in day, then hands it to the app', r2, async () => {
+  process.env.FILES_URL = 'https://files.impulse.you'
+  // The addresses Impulse is texted at, for the Book links, so no provider is asked for them.
+  process.env.WHATSAPP_DISPLAY_NUMBER = '+15550100200'
+  process.env.TELEGRAM_BOT_USERNAME = 'ImpulseBot'
+  process.env.LINQ_NUMBER = '+15550100300'
+  forgetNumbers()
+  for (const k of ['whatsapp', 'telegram', 'imessage'] as const) providers[k] = async () => { throw new Error(`a provider was asked for its ${k} address`) }
+  const u = await users.create('+15550001403', { agentEmail: 'hosts3@mail.impulse.you', timeZone: 'Asia/Kolkata' })
+  await q(`UPDATE users SET channel_choice = 'whatsapp' WHERE id = $1`, [u.id])
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  const stay = (name: string) => ({ name, room: 'Family room', per_night: 9800, total: 29400, taxes_included: true, facts: [], why: 'A room for four.', link: `https://www.makemytrip.com/hotels/${name.toLowerCase()}`, site: 'MakeMyTrip' })
+  const guide = (from: number) => readGuide({ title: 'Udaipur stays', place: 'Udaipur', check_in: day(from), check_out: day(from + 3), guests: '2 adults', priority: 'balanced', intro: 'Three stays.', currency: 'INR', pick: 1, options: [stay('Lakend'), stay('Jagat'), stay('Amet')] })
+  // Each stay placed from its listing and no tile to be had: nothing is asked of Photon or the map.
+  const placed = [{ url: 'x', lat: 24.6, lon: 73.68 }, { url: 'y', lat: 24.58, lon: 73.68 }, { url: 'z', lat: 24.57, lon: 73.69 }]
+  const none = async () => { throw new Error('no tiles in this test') }
+  const soon = await pages.saveGuide(u, guide(10), { listings: placed, tiles: none })
+  const begun = await pages.saveGuide(u, guide(-1), { listings: placed, tiles: none })
+  try {
+    assert.equal(soon.url, `https://files.impulse.you/${soon.id}-udaipur-stays`)
+    const shown = await ask('files.impulse.you', new URL(soon.url).pathname)
+    assert.equal(shown.status, 200)
+    assert.match(shown.csp!, /^sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src https:\/\/app\.impulse\.you data:;/, 'no script, pictures only from the app')
+    assert.equal(shown.body.match(/<a class="book" href="https:\/\/wa\.me\/15550100200\?text=Book%20option/g)?.length, 3)
+    assert.match(shown.body, />Sign in</)
+    const closed = await ask('files.impulse.you', new URL(begun.url).pathname)
+    assert.deepEqual([closed.status, closed.location], [302, `https://app.impulse.you/p/${begun.id}`], 'from check-in day: to the app, which asks who it is')
+  } finally {
+    for (const id of [soon.id, begun.id]) await deleteObject(`pages/${id}.json`).catch(() => {})
+  }
 })
