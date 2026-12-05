@@ -50,6 +50,9 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
           if (opts.exportFails) return { stdout: '', stderr: 'disk full', exitCode: 2 }
           files.set(`${id}:/tmp/impulse-profile.tgz`, new TextEncoder().encode(`profile-of-${id}`))
         }
+        // The archive holds the cookie file the export saved, and the import lays it down in the profile again.
+        if (cmd.startsWith('/usr/local/bin/impulse-profile import')) files.set(`${id}:${COOKIE_FILE}`, new TextEncoder().encode(JSON.stringify([{ name: 'sid', value: 'restored' }])))
+        if (cmd.startsWith('rm -f ')) for (const p of cmd.slice(6).split(' ')) files.delete(`${id}:${p}`)
         return { stdout: '', stderr: '', exitCode: 0 }
       },
     },
@@ -137,8 +140,10 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
   const machines = mk()
-  return { api, log, sandboxes, cdpCalls, profiles, machines, mk, proxies, warnings, advance: (ms: number) => (clock += ms) }
+  return { api, log, sandboxes, cdpCalls, profiles, machines, mk, proxies, warnings, files, advance: (ms: number) => (clock += ms) }
 }
+
+const COOKIE_FILE = '/home/user/.config/impulse/chrome/impulse-cookies.json'
 
 test('the first use creates a private, auto-pausing sandbox; later uses reconnect to it', async () => {
   const f = fakeE2B()
@@ -246,6 +251,29 @@ test('releasing the primary exports its profile, at most once per interval', asy
   f.advance(7 * 60 * 60_000)
   await (await f.machines.browser('u1')).release()
   assert.equal(exports(), 2)
+})
+
+test('the live cookies saved with a profile do not stay on the sandbox after the export, nor after a restore', async () => {
+  const left = (f: ReturnType<typeof fakeE2B>, id: string) => [...f.files.keys()].filter((k) => k.startsWith(`${id}:`)).map((k) => k.slice(id.length + 1))
+  const f = fakeE2B()
+  await (await f.machines.browser('u1')).release()
+  assert.ok(f.log.includes(`write sbx1 ${COOKIE_FILE}`), 'the live cookies went into the profile')
+  assert.equal(new TextDecoder().decode((await f.profiles.get('u1'))!.data), 'profile-of-sbx1')
+  assert.deepEqual(left(f, 'sbx1'), [], 'neither the cookie file nor the archive is left behind')
+
+  // An export that fails still takes the cookie file away.
+  const failed = fakeE2B({ exportFails: true })
+  await (await failed.machines.browser('u1')).release()
+  assert.ok(failed.log.includes(`write sbx1 ${COOKIE_FILE}`))
+  assert.deepEqual(left(failed, 'sbx1'), [])
+
+  // A fresh browser gets the profile back: its cookies go into Chrome, and the file goes.
+  await (await f.machines.ensure('u1', 'browser')).kill()
+  const lease = await f.machines.browser('u1')
+  assert.equal(lease.sandboxId, 'sbx2')
+  assert.ok(f.log.some((l) => /^cookies 1 -> /.test(l)), 'the saved cookies were put back into Chrome')
+  assert.ok(!left(f, 'sbx2').includes(COOKIE_FILE), 'and the file is gone')
+  await lease.release()
 })
 
 test('when the primary is gone, a new one is made with a new key and the last profile restored', async () => {

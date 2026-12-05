@@ -593,21 +593,33 @@ export class E2BMachines {
       if (last && this.now() - last.savedAt.getTime() < this.profileEveryMs) return false
     }
     try {
-      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 10 })
-      const live = await this.cookies.read(cdp)
-      await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
-    } catch (err) {
-      // The on-disk copy is still exported; only cookies set in the last ~30 s are at risk.
-      this.warn('could not save live cookies with the profile', err)
+      try {
+        const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 10 })
+        const live = await this.cookies.read(cdp)
+        await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
+      } catch (err) {
+        // The on-disk copy is still exported; only cookies set in the last ~30 s are at risk.
+        this.warn('could not save live cookies with the profile', err)
+      }
+      const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+      if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
+      const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
+      if (data.byteLength === 0) throw new Error('profile export produced an empty archive')
+      await this.profiles.put(userId, data, new Date(this.now()))
+      return true
+    } finally {
+      await this.forgetSignIns(sbx)
     }
-    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
-    if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
-    const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
-    if (data.byteLength === 0) throw new Error('profile export produced an empty archive')
-    await this.profiles.put(userId, data, new Date(this.now()))
-    await sbx.commands.run(`rm -f ${ARCHIVE}`)
-    return true
+  }
+
+  /**
+   * Removes the profile archive and the cookie file from the sandbox, whether or not the export or restore that
+   * made them worked. The cookie file holds every live sign-in as plain JSON, readable by anything that can read
+   * the sandbox's files; Chrome keeps its own copy, so nothing is lost.
+   */
+  private async forgetSignIns(sbx: SandboxLike): Promise<void> {
+    await sbx.commands.run(`rm -f ${ARCHIVE} ${COOKIE_FILE}`).catch((err) => this.warn('could not remove the saved cookies from the sandbox', err))
   }
 
   /**
@@ -620,17 +632,21 @@ export class E2BMachines {
     const saved = await this.profiles.get(userId)
     if (!saved) return false
     await sbx.files.write(ARCHIVE, new Blob([new Uint8Array(saved.data)]))
-    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
-    if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
     try {
-      const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
-      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
-      await this.cookies.write(cdp, JSON.parse(raw))
-    } catch (err) {
-      this.warn('could not put saved cookies back into Chrome', err)
+      const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+      if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
+      try {
+        const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
+        const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+        await this.cookies.write(cdp, JSON.parse(raw))
+      } catch (err) {
+        this.warn('could not put saved cookies back into Chrome', err)
+      }
+      return true
+    } finally {
+      await this.forgetSignIns(sbx)
     }
-    return true
   }
 
   /**
