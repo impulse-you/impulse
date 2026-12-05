@@ -88,6 +88,9 @@ export function describeEvent(e: AgentEvent, tz: string): string {
   }
 }
 
+/** How many schedules the context lists; list_schedules has the rest. */
+const SCHEDULES_SHOWN = 15
+
 /** How long ago, in words short enough for a list. */
 const ago = (then: Date, now: Date) => {
   const m = Math.max(0, Math.round((now.getTime() - then.getTime()) / 60_000))
@@ -139,7 +142,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
   const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
-  const scheds = await schedules.active(user.id, 15)
+  // One more than is shown, to know whether there are others the agent must ask for.
+  const scheds = await schedules.active(user.id, SCHEDULES_SHOWN + 1)
   const openQs = await questions.open(user.id)
   const waitingOn = await loops.waiting(user.id)
   const lines: string[] = []
@@ -199,7 +203,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
-  if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
+  if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   if (!recent.some((m) => m.direction === 'out') && !reset) {
     lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
   }

@@ -735,7 +735,18 @@ export const schedules = {
     const [r] = await orm().insert(t.schedules).values({ userId: f.userId, kind: f.kind, title: f.title, cron: f.cron, nextRunAt: f.nextRunAt, payload: { instructions: f.instructions } }).returning({ id: t.schedules.id })
     return r!.id
   },
-  cancel: (userId: string, id: string) => orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId))),
+  /**
+   * Stops one of the person's schedules; false when it is not theirs or already stopped. It is switched off,
+   * not erased: the habit planner skips offers it has a row for, so an erased offer would be planned again.
+   * A reminder that went off a moment ago and is still waiting for the agent is dropped too, so a stopped
+   * schedule never speaks once more.
+   */
+  async cancel(userId: string, id: string): Promise<boolean> {
+    const rows = await orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId), eq(t.schedules.active, true))).returning({ id: t.schedules.id })
+    if (!rows.length) return false
+    await orm().update(t.events).set({ consumedAt: new Date() }).where(and(eq(t.events.userId, userId), eq(t.events.kind, 'timer'), isNull(t.events.consumedAt), sql`${t.events.payload}->>'scheduleId' = ${id}`))
+    return true
+  },
   /** Records a run and sets the next one (a one-off ends). */
   advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
   /**
@@ -748,6 +759,9 @@ export const schedules = {
   },
   active: (userId: string, limit = 15) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
+  /** Every schedule still to go off (the context shows only the soonest few). */
+  all: (userId: string) =>
+    orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(1000),
   /** Schedules due now, of active people, with their time zone. */
   due: (now: Date) =>
     orm()

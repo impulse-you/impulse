@@ -107,12 +107,13 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   assert.equal(r.headers.get('cache-control'), 'private, no-store', 'a page with a person\'s details is never kept')
   const html = await r.text()
   const boot = bootOf(html)!
-  assert.deepEqual(Object.keys(boot).sort(), ['connectors', 'invites', 'me', 'passkeys', 'usage'])
+  assert.deepEqual(Object.keys(boot).sort(), ['connectors', 'invites', 'me', 'passkeys', 'schedules', 'usage'])
   // The same answers the app would have got by asking.
   const api = async (path: string) => (await fetch(base + path, { headers: { cookie } })).json()
   assert.deepEqual(boot.me, await api('/api/me'))
   assert.deepEqual(boot.connectors, await api('/api/connectors'))
   assert.deepEqual(boot.invites, await api('/api/invites'))
+  assert.deepEqual(boot.schedules, await api('/api/schedules'))
   assert.equal(boot.me.user.id, u.id)
   assert.equal(boot.usage.percent, (await api('/api/usage')).percent)
   assert.deepEqual(boot.passkeys.passkeys, [])

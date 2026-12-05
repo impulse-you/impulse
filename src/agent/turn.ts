@@ -157,7 +157,7 @@ export interface TurnResult {
 }
 
 /** Looking things up doesn't need the latest message; anything that acts or speaks does. */
-const NO_STEER = new Set(['recall', 'list_tasks', 'list_pages', 'list_contacts', 'files_sent', 'read_attachment'])
+const NO_STEER = new Set(['recall', 'list_tasks', 'list_pages', 'list_schedules', 'list_contacts', 'files_sent', 'read_attachment'])
 
 /**
  * Steering: a message that arrives while the agent is still working joins this turn instead of waiting for

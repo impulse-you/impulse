@@ -11,6 +11,7 @@ import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
 import { nextRun } from '../schedule/cron.ts'
+import { scheduleView } from '../schedule/list.ts'
 import { applyAnswer } from './answers.ts'
 import { speak } from '../voice/speech.ts'
 import { getObject, putObject } from '../storage/r2.ts'
@@ -396,8 +397,21 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Stop a schedule (a reminder, recurring job, watch, follow-up or brief).',
       input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        await schedules.cancel(user.id, String(i.id))
-        return 'Stopped.'
+        return (await schedules.cancel(user.id, String(i.id))) ? 'Stopped.' : `No running schedule ${i.id}: list_schedules shows the ones there are.`
+      },
+    },
+    {
+      name: 'list_schedules',
+      description: 'Every schedule they have (reminders, routines, watches, follow-ups, briefs, places, offers you planned), with what each does, when it next goes off and how often. Use it to answer "what reminders do I have?" or before changing one: the context shows only the soonest few.',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        const all = await schedules.all(user.id)
+        if (!all.length) return 'Nothing scheduled.'
+        return all.map((s) => {
+          const v = scheduleView(s, user.timeZone)
+          const what = (s.payload as { instructions?: string } | null)?.instructions
+          return `- ${s.id}: ${v.label} "${v.title}". ${v.detail}${what && what !== s.title ? ` Does: ${what.slice(0, 300)}` : ''}`
+        }).join('\n')
       },
     },
     {

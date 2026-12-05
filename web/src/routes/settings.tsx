@@ -20,6 +20,7 @@ import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
 import { NotificationsSection } from '@/components/chat/push-card'
+import { RemindersSection } from '@/components/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { Moon, Sun } from 'lucide-react'
 import { connectError } from '@/lib/connect-error'
@@ -345,6 +346,8 @@ export function Settings() {
           )}
         </Row>
       </Section>
+
+      <RemindersSection />
 
       <Section title="Usage" description="Resets at your midnight.">
         <div className="space-y-2 p-4">
