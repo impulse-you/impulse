@@ -518,7 +518,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       input_schema: { type: 'object', properties: { channel: { type: 'string', enum: ['whatsapp', 'imessage', 'sms', 'telegram', 'app', ''] } }, required: ['channel'], additionalProperties: false },
       async run(i) {
         const ch = String(i.channel)
-        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return ch === 'app' ? 'They have not opened Chat in the Impulse app yet. Tell them to add Impulse to their home screen from Settings and open it; Chat is there.' : `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings.`
+        if (ch && !(await identities.forUser(user.id)).some((x) => x.channel === ch)) return ch === 'app' ? 'They have not opened Chat in the Impulse app yet. Tell them to add Impulse to their home screen from Settings and open it; Chat is there.' : `They have no ${ch} connected to Impulse yet, so you can't use it. Tell them how to add it in Settings${ch === 'whatsapp' ? ', under Account' : ''}.`
         await users.update(user.id, { channelChoice: ch || null })
         return ch ? `Saved. What you start goes to ${ch}${ch === 'whatsapp' ? ' while WhatsApp allows it (24 hours after their last message there), otherwise their next app' : ''}.` : 'Saved. Back to the app they use most.'
       },
@@ -543,7 +543,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'When the person asks to delete their account or their data: give them the link to confirm it in Settings (you never delete it yourself). Deleting imported data only removes what came from connected accounts.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
-        return `Send them: ${appLink('/settings')} → Account management (Delete imported data, or Delete account, which asks them to type DELETE).`
+        return `Send them the page for what they asked. To delete the account: ${appLink('/settings/account-management')} (Delete account, which asks them to type DELETE). To delete only imported data: ${appLink('/settings/memory')} (Delete imported data, at the bottom).`
       },
     },
     {
