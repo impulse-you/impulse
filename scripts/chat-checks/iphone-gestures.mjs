@@ -142,6 +142,12 @@ console.log('a sent message slides in:', await p.locator('.chat-in-mine').count(
 await p.waitForTimeout(2500)
 console.log('and is stored (ticks):', await p.locator('[id^="m-"]:has-text("Ok from WebKit") [aria-label="Delivered"], [id^="m-"]:has-text("Ok from WebKit") [aria-label="Read"]').count() >= 1)
 await p.screenshot({ path: `${out}/wk-sent.png` })
+// Its own message is taken out of the person's chat again: left in, one per run, it pushed the messages other checks
+// rely on off the first page.
+await p.evaluate(async () => {
+  const ids = [...document.querySelectorAll('[id^="m-"]')].filter((e) => e.textContent.includes('Ok from WebKit')).map((e) => e.id.slice(2))
+  if (ids.length) await fetch('/api/chat/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify({ ids }) })
+})
 // The keyboard, as the phone reports it: the visible area loses 300px, and the phone pans the page by 40px.
 const state = () => p.evaluate(() => { const f = [...document.querySelectorAll('[data-look]')].at(-1); const s = document.querySelector('[role=log]'); const r = f.getBoundingClientRect(); const c = document.querySelector('textarea').getBoundingClientRect(); return { frameTop: Math.round(r.top), frameHeight: Math.round(r.height), fromBottom: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), composerBottom: Math.round(c.bottom), inner: innerHeight } })
 await p.locator('[role=log]').evaluate((e) => (e.scrollTop = e.scrollHeight))
