@@ -9,8 +9,9 @@ import { buildContext, describeEvent } from './context.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
-import { sendToUser } from './outbox.ts'
-import type { Origin } from './policy.ts'
+import { GAVE_UP, sendToUser } from './outbox.ts'
+export { GAVE_UP }
+import { ON_ITS_OWN, type Origin } from './policy.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
 import { and, desc, eq, gte, inArray } from 'drizzle-orm'
@@ -182,8 +183,29 @@ const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REP
 // Lives with the allowance it belongs to; still offered from here, where the slowing happens.
 export { slowReplyMs }
 
-/** How long what a new connection showed waits for the person's first message before it is dropped as stale. */
+/** How long what is held for the person (a new connection's news, a follow-up nothing could carry) waits for them to write before it is dropped as stale. */
 const HOLD_NEWS_MS = 7 * 86400_000
+
+/** Sends GAVE_UP on the channel they wrote on, else whatever reaches them, email included (it is asked for). */
+async function sayGaveUp(user: User, channel: string | undefined): Promise<void> {
+  await sendToUser(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, notice: 'gave_up', ...(channel ? { channel } : {}) })
+    .catch((e) => console.error(`[turn] ${user.id.slice(0, 8)} could not be told their message failed:`, String(e).slice(0, 200)))
+}
+
+/**
+ * A wake that failed on its last try (the worker's TRIES) would leave someone who wrote waiting for ever. They are
+ * told in one plain line, and their messages in that wake (those that arrived before its last try began) are let
+ * go: they were asked to send them again, and one message that breaks every wake must not break the next ones too.
+ * Everything else it held (a task's result, a reminder they set, an answer to a question) still waits for the next
+ * wake, as before. Only when they wrote: a failed check-in has nothing to send again.
+ */
+export async function gaveUp(userId: string, began: Date): Promise<void> {
+  const said = (await events.pending(userId)).filter((e) => e.kind === 'message' && e.createdAt <= began)
+  const user = await users.byId(userId)
+  if (!user || user.status !== 'active' || !said.length) return
+  await sayGaveUp(user, (said.at(-1)!.payload as { channel?: string }).channel)
+  await events.consume(said.map((e) => e.id))
+}
 
 /** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
@@ -197,9 +219,13 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // its reply tells them (context.ts). A week on it is dropped unseen: stale news is worse than none. A chat being
   // linked (inbound.ts) is not held: it comes with their own message.
   const news = (e: AgentEvent) => e.kind === 'connection' && !!(e.payload as { provider?: string }).provider
-  const stale = all.filter((e) => news(e) && now.getTime() - e.createdAt.getTime() > HOLD_NEWS_MS)
+  // A follow-up nothing could carry (outbox.ts) is held the same way, until a wake for a message they wrote after
+  // it; that wake lists it, and its reply mentions it if it still matters.
+  const kept = (e: AgentEvent) => e.kind === 'held'
+  const stale = all.filter((e) => (news(e) || kept(e)) && now.getTime() - e.createdAt.getTime() > HOLD_NEWS_MS)
   await events.consume(stale.map((e) => e.id))
-  const held = user.lastUserMsgAt ? [] : all.filter((e) => news(e) && !stale.includes(e))
+  const wroteAfter = (e: AgentEvent) => all.some((m) => m.kind === 'message' && m.createdAt >= e.createdAt)
+  const held = all.filter((e) => !stale.includes(e) && ((news(e) && !user.lastUserMsgAt) || (kept(e) && !wroteAfter(e))))
   const evs = all.filter((e) => !stale.includes(e) && !held.includes(e))
   if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: held.length ? 'held' : 'no events' }
   const consume = () => events.consume(evs.map((e) => e.id))
@@ -240,7 +266,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // A group's request is asked where the group is: an app group's in the app, unless they wrote since.
   const grNow = evs.find((e) => e.kind === 'group_request')?.payload as { channel?: string } | undefined
   const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' ? 'app' : undefined)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  // The outcome of a task they started may go by email when no chat app reaches them (byEmail in outbox.ts);
+  // that of one Impulse began by itself may not.
+  const results = evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed').map((e) => String((e.payload as { taskId?: string }).taskId ?? ''))
+  const asked = (await Promise.all(results.map(async (id) => { const task = await tasks.byId(id).catch(() => undefined); return !!task && !String(task.instructions ?? '').includes(ON_ITS_OWN) }))).some(Boolean)
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])
@@ -286,8 +316,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting.${done} Check the open tasks below for anything you already started and do not start it again. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${await buildContext(user, evs, now)}`)
     r = { ...r, usd: r.usd + first }
   }
+  // They wrote, and every way to reach them refused what was said: one plain line by whatever still reaches them,
+  // email included, rather than nothing.
+  if (theirs.length && state.sent === 0 && state.undelivered) await sayGaveUp(user, state.channel)
   // A reply wake that sent nothing would leave the person hanging; say so plainly.
-  if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
+  else if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
   await consume()

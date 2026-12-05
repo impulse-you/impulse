@@ -10,20 +10,20 @@ import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/dev
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
-import { parseWhatsApp } from './gateway/adapters/whatsapp.ts'
+import { failedStatuses, parseWhatsApp, type LateFailure } from './gateway/adapters/whatsapp.ts'
 import { parseTelegram } from './gateway/adapters/telegram.ts'
-import { parseTwilio } from './gateway/adapters/twilio.ts'
-import { linqPlaces, parseLinq } from './gateway/adapters/linq.ts'
+import { parseTwilio, twilioFailure } from './gateway/adapters/twilio.ts'
+import { linqFailure, linqPlaces, parseLinq } from './gateway/adapters/linq.ts'
 import { channels } from './gateway/channels.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './gateway/adapters/email.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
 import { handleInbound, keepAttachments } from './gateway/inbound.ts'
-import type { Inbound } from './gateway/types.ts'
+import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { events, identities, messages, seenEvents, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
-import { appLink } from './agent/outbox.ts'
+import { appLink, failedLater } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -105,6 +105,11 @@ function later(list: Inbound[]) {
 
 // ---- Channel webhooks ----------------------------------------------------
 
+/** Messages a provider reported as never delivered, after taking them: each goes another way (outbox.ts). */
+function lateFailures(kind: ChannelKind, list: Array<LateFailure | undefined>) {
+  for (const f of list) if (f) void failedLater(kind, f.providerId, f.code, f.why).catch((err) => console.error('[late failure]', kind, f.providerId, err))
+}
+
 route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
   if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === config.whatsapp.verifyToken) {
     return send(res, 200, url.searchParams.get('hub.challenge') ?? '', 'text/plain')
@@ -115,7 +120,9 @@ route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
 route('POST', '/api/webhooks/whatsapp', async (req, res, { raw }) => {
   if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return refuse(req, res)
   json(res, 200, { ok: true })
-  later(parseWhatsApp(JSON.parse(raw)))
+  const body = JSON.parse(raw)
+  later(parseWhatsApp(body))
+  lateFailures('whatsapp', failedStatuses(body))
 })
 
 route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
@@ -132,6 +139,15 @@ route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
   later(parseTwilio(form))
 })
 
+// What became of a text sent by SMS (TwilioChannel asks for this with each one): only a failure needs anything.
+route('POST', '/api/webhooks/twilio/status', async (req, res, { raw }) => {
+  const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
+  const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/status`
+  if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
+  send(res, 200, '<Response/>', 'text/xml')
+  lateFailures('sms', [twilioFailure(form)])
+})
+
 function standardHeaders(req: IncomingMessage) {
   return { id: String(req.headers['webhook-id'] ?? req.headers['svix-id'] ?? ''), timestamp: String(req.headers['webhook-timestamp'] ?? req.headers['svix-timestamp'] ?? ''), signature: String(req.headers['webhook-signature'] ?? req.headers['svix-signature'] ?? '') }
 }
@@ -140,6 +156,7 @@ route('POST', '/api/webhooks/linq', async (req, res, { raw }) => {
   if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return refuse(req, res)
   json(res, 200, { ok: true })
   const body = JSON.parse(raw) as { event_type?: string; type?: string }
+  lateFailures('imessage', [linqFailure(body)])
   // A place can come as a location card to be read, or as someone starting to share their location with the line,
   // which is read from Linq: both after the webhook has had its answer.
   const linq = channels().linq

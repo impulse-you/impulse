@@ -378,6 +378,126 @@ test('Resend: an email Resend delivers twice is kept and woken on once', opts, a
   }
 })
 
+// ---- A message a provider took, then reported it never reached them ---------------------------------------------
+// WhatsApp reports its billing error (131042) this way: the send is accepted and a "failed" status follows, as
+// during the outage that silenced Instinct for days. Shapes as each provider documents them.
+
+/** Something Impulse sent, as the outbox records it. */
+async function sent(u: User, channel: ChannelKind, providerId: string, body: string, meta: Record<string, unknown> = { origin: 'reply' }) {
+  await q(`INSERT INTO messages (id, user_id, channel, direction, provider_id, kind, body, meta) VALUES (gen_random_uuid(), $1, $2, 'out', $3, 'text', $4, $5)`, [u.id, channel, providerId, body, JSON.stringify(meta)])
+}
+/** The person wrote on WhatsApp a minute ago, so its 24 hours are open. */
+async function wrote(u: User) {
+  await q(`INSERT INTO messages (id, user_id, channel, direction, provider_id, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', $2, 'text', 'hi', '{}')`, [u.id, `wamid.in${++n}`])
+  await users.touch(u.id, 'user')
+}
+const waFailed = (id: string, code = 131042, title = 'Business eligibility payment issue') =>
+  JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'waba', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: 'pn1' }, statuses: [{ id, status: 'failed', timestamp: String(Math.floor(Date.now() / 1000)), recipient_id: '16505551234', errors: [{ code, title, message: title, error_data: { details: 'Message failed to send because there were one or more errors related to your payment method.' } }] }] } }] }] })
+const TWILIO_STATUS_URL = 'https://app.impulse.you/api/webhooks/twilio/status'
+const failedOf = async (providerId: string) => (await rows(providerId))[0]?.meta.failed
+
+test('WhatsApp: a signed "failed" status (131042) sends that message by the next way, once, and tells the owner once', opts, async () => {
+  const u = await person('+16505551234')
+  await identities.upsert(u.id, 'telegram', 'tg-5501')
+  await wrote(u)
+  const admin = await person('+15550009999', 'telegram', 'tg-admin')
+  process.env.IMPULSE_ADMIN_PHONES = admin.phone
+  delete process.env.IMPULSE_ALERT_EMAIL
+  try {
+    await sent(u, 'whatsapp', 'wamid.OUT42', 'Your dentist is at 4 on Friday.')
+    const body = waFailed('wamid.OUT42')
+    for (let i = 0; i < 2; i++) assert.equal((await post('/api/webhooks/whatsapp', body, { 'x-hub-signature-256': metaSig(body) })).status, 200)
+    await until(async () => ch.telegram!.transcript('tg-5501').length === 1, 'the message by Telegram')
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(ch.telegram!.transcript('tg-5501'), ['Your dentist is at 4 on Friday.'], 'once, though the status came twice')
+    assert.equal(await failedOf('wamid.OUT42'), '131042')
+    const alerts = ch.telegram!.transcript('tg-admin')
+    assert.equal(alerts.length, 1)
+    assert.match(alerts[0]!, /whatsapp[\s\S]*131042/i)
+    assert.doesNotMatch(alerts[0]!, /dentist/)
+    // Unsigned, it is refused and changes nothing.
+    const forged = waFailed('wamid.OUT43')
+    await sent(u, 'whatsapp', 'wamid.OUT43', 'Forged?')
+    assert.equal((await post('/api/webhooks/whatsapp', forged, { 'x-hub-signature-256': metaSig(forged, 'wrong') }, freshNet())).status, 401)
+    assert.equal(await failedOf('wamid.OUT43'), undefined)
+  } finally {
+    delete process.env.IMPULSE_ADMIN_PHONES
+  }
+})
+
+test("WhatsApp: a failed reply with nothing else to carry it brings the one line by email; a failed follow-up is kept for when they write", opts, async () => {
+  const u = await person('+16505551234')
+  await identities.upsert(u.id, 'email', 'sam@example.com')
+  await wrote(u)
+  await sent(u, 'whatsapp', 'wamid.R42', 'Friday at 4.')
+  await sent(u, 'whatsapp', 'wamid.F42', 'Your flight checks in tomorrow at 7.', { origin: 'nudge' })
+  for (const id of ['wamid.R42', 'wamid.F42']) {
+    const body = waFailed(id)
+    await post('/api/webhooks/whatsapp', body, { 'x-hub-signature-256': metaSig(body) })
+  }
+  await until(async () => (await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'held'`, [u.id])).length === 1, 'the follow-up kept')
+  await until(async () => ch.email!.sent.length === 1, 'the line by email')
+  const line = ch.email!.sent[0]!.message
+  assert.ok(line.kind === 'text' && /send it again/.test(line.text) && !line.text.includes('Friday at 4'), 'the line, not the reply itself')
+  assert.equal(ch.whatsapp!.sent.length, 0, 'never back to the channel that failed')
+})
+
+test('Twilio: an "undelivered" status callback, signed, moves the text on, never back to the channel it came from', opts, async () => {
+  const u = await person('+15550008001', 'sms')
+  await identities.upsert(u.id, 'whatsapp', '+15550008001')
+  await wrote(u)
+  await identities.upsert(u.id, 'app', u.id)
+  // It went by SMS because WhatsApp had refused it: the report must not send it back there.
+  await sent(u, 'sms', 'SMfail1', 'Your parcel arrives today.', { origin: 'nudge', tried: ['whatsapp'] })
+  const status = { MessageSid: 'SMfail1', MessageStatus: 'undelivered', ErrorCode: '30003', AccountSid: 'ACtest', To: '+15550008001', From: '+16592157624' }
+  const sig = twilioSig(status, TWILIO_STATUS_URL)
+  assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(status).toString(), formHeaders(sig))).status, 200)
+  await until(async () => ch.app!.sent.length === 1, 'kept in the app')
+  assert.equal(ch.whatsapp!.sent.length, 0)
+  assert.equal(await failedOf('SMfail1'), '30003')
+  // A delivered report is no failure; a forged one is refused.
+  const fine = { ...status, MessageSid: 'SMok', MessageStatus: 'delivered', ErrorCode: '' }
+  assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(fine).toString(), formHeaders(twilioSig(fine, TWILIO_STATUS_URL)))).status, 200)
+  assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(status).toString(), formHeaders(twilioSig(status, TWILIO_URL)), freshNet())).status, 401)
+})
+
+test('Twilio: a status callback unsigned, signed over another address or account, changed after signing, or with no token set is refused, and nothing moves', opts, async () => {
+  const u = await person('+15550008001', 'sms')
+  await identities.upsert(u.id, 'app', u.id)
+  await sent(u, 'sms', 'SMfail2', 'Your parcel arrives today.', { origin: 'nudge' })
+  const status = { MessageSid: 'SMfail2', MessageStatus: 'undelivered', ErrorCode: '30003', AccountSid: 'ACtest', To: '+15550008001', From: '+16592157624' }
+  const sig = twilioSig(status, TWILIO_STATUS_URL)
+  const tries: Array<[string, Record<string, string>, string]> = [
+    ['none', status, ''],
+    ['made up', status, 'bm90IGEgc2lnbmF0dXJl'],
+    ['changed', { ...status, MessageSid: 'SMother' }, sig],
+    ['added', { ...status, ErrorCode: '30007' }, sig],
+    ['local address', status, twilioSig(status, `${base}/api/webhooks/twilio/status`)],
+    ['the SMS address', status, twilioSig(status, TWILIO_URL)],
+    ['other account', status, twilioSig(status, TWILIO_STATUS_URL, 'another-token')],
+  ]
+  for (const [why, f, sg] of tries) {
+    const r = await post('/api/webhooks/twilio/status', new URLSearchParams(f).toString(), formHeaders(sg), freshNet())
+    assert.deepEqual([r.status, r.text], [401, 'bad signature'], why)
+  }
+  config.twilio.token = undefined
+  assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(status).toString(), formHeaders(sig), freshNet())).status, 401, 'no token set')
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(await failedOf('SMfail2'), undefined, 'the message is not marked failed')
+  assert.deepEqual([ch.app!.sent.length, ch.whatsapp!.sent.length], [0, 0], 'nor sent anywhere')
+})
+
+test('Linq: a signed message.failed moves the iMessage on to WhatsApp', opts, async () => {
+  const u = await person('+15550008201', 'imessage', 'chat_f1')
+  await identities.upsert(u.id, 'whatsapp', '+15550008201')
+  await wrote(u)
+  await sent(u, 'imessage', 'lq_out9', 'Table for two at 8 is booked.')
+  const failed = JSON.stringify({ api_version: 'v3', webhook_version: '2026-02-03', event_type: 'message.failed', event_id: 'evt_f9', created_at: new Date().toISOString(), data: { chat_id: 'chat_f1', message_id: 'lq_out9', code: 4006, reason: 'Message send timed out', failed_at: new Date().toISOString(), service: null } })
+  assert.equal((await post('/api/webhooks/linq', failed, standard(failed, LINQ_KEY))).status, 200)
+  await until(async () => ch.whatsapp!.sent.length === 1, 'the message by WhatsApp')
+  assert.equal(await failedOf('lq_out9'), '4006')
+})
+
 // ---- A network sending forged messages -------------------------------------------------------------------------------
 
 test('a network that sends forged messages to any provider\'s webhook is refused unread, even when it then signs one correctly', opts, async () => {

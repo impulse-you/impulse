@@ -5,7 +5,7 @@
 import { callText, recentCalls } from '../voice/history.ts'
 import { selfLine } from '../voice/persona.ts'
 import { callNumber } from '../gateway/numbers.ts'
-import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
+import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
 import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
@@ -57,6 +57,8 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return `[${at}] Task "${p.title}" (${p.taskId}) has been waiting ~30 minutes for: ${p.waitingFor}. Send ONE short reminder that says exactly what you need and what you will do next (reply_to ${p.replyTo ?? 'the original request'}).`
     case 'let_go':
       return `[${at}] Two days ago you asked the person for: ${p.need} (about: ${p.about}). They never gave it, whatever else you have talked about since. You are no longer waiting: ${p.taskId ? `task ${p.taskId} has been closed` : 'it is closed'}. Send ONE short message, in your own words, saying you will let it go for now and exactly what they can send to pick it back up${p.replyTo ? ` (reply_to ${p.replyTo})` : ''}. Do not ask again, do not apologise, and do not bring up anything else.`
+    case 'held':
+      return `[${at}] You had this for them, but nothing could carry it then (WhatsApp's 24 hours had passed and no other app reaches them), so it was kept until they wrote:\n"${p.text}"${p.files?.length ? ` (files: ${p.files.join(' ')})` : ''}\nIf it still matters now, mention it briefly in this reply. If it no longer does, say nothing of it.`
     case 'connection':
       return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}`
     case 'email':
@@ -182,15 +184,17 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
-    // Everything up to your last message has been dealt with; what came after is what to answer now.
-    const chat = recent.filter((m) => m.channel !== 'email')
+    // Everything up to your last message has been dealt with; what came after is what to answer now. A message
+    // its provider reported later as never delivered (outbox.ts failedLater) answered nothing, and says so.
+    const failed = (m: (typeof recent)[number]) => (m.meta as { failed?: string } | null)?.failed
+    const chat = recent.filter((m) => m.channel !== 'email' && !failed(m))
     const lastOut = chat.map((m) => m.direction).lastIndexOf('out')
     const unanswered = new Set(chat.slice(lastOut + 1).filter((m) => m.direction === 'in'))
     lines.push(`\n## Recent conversation (oldest first). Everything up to your last message is already answered: don't answer it again or repeat what you said.`)
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
       const sent = ((m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
   }
   // The task's own latest note is all that is known of how it is going: without it, a question like "why is it
@@ -220,7 +224,10 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // Unprompted wakes see what was already offered, so the same thing isn't raised twice.
   if (evs.some((e) => e.kind === 'initiative' || (e.kind === 'timer' && (e.payload as { kind?: string }).kind === 'anticipate'))) {
     const mine = (await messages.recent(user.id, 120)).filter((m) => m.direction === 'out' && ['checkin', 'reminder', 'nudge'].includes(String((m.meta as { origin?: string } | null)?.origin))).slice(-6)
-    if (mine.length) lines.push(`\n## What you already raised on your own (don't raise the same thing again unless something changed)\n${mine.map((m) => `- [${localTime(m.createdAt, tz)}] ${(m.body ?? '').slice(0, 200)}`).join('\n')}`)
+    // What nothing could carry is kept for when they write (turn.ts): raising it again would only be kept too.
+    const kept = (await events.pending(user.id)).filter((e) => e.kind === 'held')
+    const raised = [...mine.map((m) => `- [${localTime(m.createdAt, tz)}] ${(m.body ?? '').slice(0, 200)}`), ...kept.map((e) => `- [${localTime(e.createdAt, tz)}] (kept for when they next write, not seen yet) ${String((e.payload as { text?: string }).text ?? '').slice(0, 200)}`)]
+    if (raised.length) lines.push(`\n## What you already raised on your own (don't raise the same thing again unless something changed)\n${raised.join('\n')}`)
     lines.push(`Don't bring back requests from earlier conversations that are finished or that they dropped.`)
   }
   const happened: string[] = []

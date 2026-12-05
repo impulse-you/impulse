@@ -226,6 +226,14 @@ export const messages = {
   async acked(userId: string, providerId: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in'), sql`${t.messages.meta}->>'ack' IS NOT NULL`)).limit(1))
   },
+  /**
+   * Marks a message Impulse sent on a channel as never delivered, with the provider's code: only the first report
+   * of it gets the row back, so it is never sent on twice.
+   */
+  async failedLater(channel: string, providerId: string, code: string): Promise<StoredMessage | undefined> {
+    return first(await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ failed: code })}::jsonb` })
+      .where(and(eq(t.messages.channel, channel), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'failed' IS NULL`)).returning()) as StoredMessage | undefined
+  },
   /** When a notice of this kind last went to the person (e.g. a progress line from any of their tasks). */
   async lastNoticeAt(userId: string, notice: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`)).orderBy(desc(t.messages.createdAt)).limit(1))?.at
@@ -249,6 +257,8 @@ export const messages = {
 export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number }
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
+/** How many tries a job has (a task has one: see jobs.claim). */
+export const TRIES = 5
 
 /**
  * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
@@ -258,7 +268,7 @@ const STALE = sql`now() - interval '2 minutes'`
  */
 const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
            AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
-           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE 5 END
+           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE ${TRIES} END
            AND NOT (j.kind = 'agent_turn' AND EXISTS (
              SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
@@ -319,12 +329,13 @@ export const jobs = {
    * A provider said "slow down" (a rate limit, an overloaded model): put the job back to run after a pause,
    * without counting the try. A busy spell must not use up the tries a reply has and leave someone unanswered.
    */
-  later: (id: string, error: string, retryInMs: number) =>
+  /** Returns the tries the job has used, counting this one or not. */
+  later: async (id: string, error: string, retryInMs: number): Promise<number> =>
     // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
     // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
-    q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+    Number((await q<{ attempts: number }>(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
-         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1`, [id, error.slice(0, 2000), retryInMs]),
+         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 RETURNING attempts`, [id, error.slice(0, 2000), retryInMs]))[0]?.attempts ?? 0),
   failed: (id: string, error: string, retryInMs: number) =>
     orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
   pending: async (userId: string, kind: string) =>
@@ -712,6 +723,10 @@ export const events = {
     await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
     return r!.id
   },
+  /** Records something kept for the person without waking their agent: it waits, unconsumed, for a wake that shows it (turn.ts). */
+  async keep(userId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
+    await orm().insert(t.events).values({ userId, kind, payload })
+  },
   /** Records an event that needs no wake (already handled), e.g. an initiative check that found nothing. */
   async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
     await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })
@@ -720,7 +735,7 @@ export const events = {
     // Only a wake that can still run counts; one that failed 5 times never will.
     // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
     const waiting = first(
-      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, 5), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
+      await orm().select({ id: t.jobs.id }).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, 'agent_turn'), isNull(t.jobs.doneAt), isNull(t.jobs.lockedAt), lt(t.jobs.attempts, TRIES), sql`${t.jobs.runAt} <= ${at ?? new Date()}`)).limit(1),
     )
     if (!waiting) await jobs.add('agent_turn', userId, {}, at, priority)
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.

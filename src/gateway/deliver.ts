@@ -72,6 +72,15 @@ export function parts(m: Outbound, c: Capabilities): Outbound[] {
 /** Waits between tries when a channel says we are sending too fast. Tests shorten it. */
 export const pacing = { waitsMs: [1000, 3000, 9000] }
 
+/** Whether a channel refused a message for sending too fast, as each provider words it. */
+export const tooFast = (err: unknown): boolean => /\s429:|\(#130429\)|\(#131056\)|too many requests/i.test(String(err instanceof Error ? err.message : err))
+
+/**
+ * The code a provider gave for refusing a message, as our adapters write it: the provider's own ("(#131042)"),
+ * else the HTTP status ("Linq POST /chats 422:"), else "unknown".
+ */
+export const errorCode = (why: string): string => why.match(/\(#(\d+)\)/)?.[1] ?? why.match(/\s(\d{3}):/)?.[1] ?? 'unknown'
+
 /**
  * Sends one message, in as many parts as the channel needs (see parts()). When the channel refuses a part for
  * sending too fast (WhatsApp's per-number throughput or per-person pacing, Telegram's flood limit, an HTTP 429),
@@ -95,8 +104,7 @@ async function sendPart(channel: Channel, threadId: string, part: Outbound): Pro
       return await channel.send(threadId, part)
     } catch (err) {
       const text = String(err instanceof Error ? err.message : err)
-      const tooFast = /\s429:|\(#130429\)|\(#131056\)|too many requests/i.test(text)
-      if (!tooFast || i >= pacing.waitsMs.length) throw err
+      if (!tooFast(err) || i >= pacing.waitsMs.length) throw err
       const said = Number(text.match(/retry after (\d+)/i)?.[1])
       await new Promise((r) => setTimeout(r, Number.isFinite(said) && said > 0 ? Math.min(said * 1000, 30_000) : pacing.waitsMs[i]))
     }

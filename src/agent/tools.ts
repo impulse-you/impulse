@@ -34,6 +34,10 @@ export interface TurnState {
   channel?: string | undefined
   /** A reminder or brief the person asked for may go out at night. */
   userScheduled?: boolean
+  /** This wake carries the outcome of a task the person started: what it sends may go by email as the last resort. */
+  asked?: boolean
+  /** Something this wake sent reached them by no way at all. */
+  undelivered?: boolean
   /** Links in what woke the agent (messages, group requests): passed to any task it starts. */
   links?: string[]
   /** The latest group request this work may be for, so its result goes back to the group. */
@@ -50,7 +54,8 @@ const WRITTEN: Record<string, string> = {
 }
 
 function sentText(r: SendResult): string {
-  if (r.sent) return `Sent (message id ${r.messageId || 'n/a'} on ${r.channel}).`
+  if (r.sent) return `Sent (message id ${r.messageId || 'n/a'} on ${r.channel}).${r.refused ? ` ${r.refused.channel} refused it (error ${r.refused.code}), so it reached them on ${r.channel} instead.` : ''}`
+  if (r.held) return `Not sent: ${r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel'}. It is kept for them, and you will be shown it when they next write, so do not send it again.`
   return `Not sent: ${r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel'}. ${r.blocked && !r.blocked.ok && r.blocked.reason === 'quiet_hours' ? 'It is night for them; schedule it for the morning if it still matters.' : ''}`
 }
 
@@ -115,9 +120,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     return r
   }
   const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
-    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
+    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
+    }, (err) => {
+      state.undelivered = true
+      throw err
     })
   return [
     {
@@ -473,7 +481,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const audio = await speak(String(i.text), str(i.style) ?? voiceNoteStyle(user.country, user.phone), noteVoice(), mp3 ? 'mp3' : 'opus')
         const key = `voice/${user.id}/${randomUUID()}.${mp3 ? 'mp3' : 'ogg'}`
         await putObject(key, audio, mp3 ? 'audio/mpeg' : 'audio/ogg')
-        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
+        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
       },
     },
     {

@@ -12,10 +12,19 @@ export function parseTwilio(form: Record<string, string>): Inbound[] {
   return [{ ...base, kind: 'text', text: form.Body ?? '', ...(attachments.length ? { attachments } : {}) }]
 }
 
+/** A text Twilio took and reported later as failed or undelivered (its status callback): its id and Twilio's code. */
+export function twilioFailure(form: Record<string, string>): { providerId: string; code: string; why: string } | undefined {
+  if (form.MessageStatus !== 'failed' && form.MessageStatus !== 'undelivered') return undefined
+  const id = form.MessageSid ?? form.SmsSid
+  return id ? { providerId: id, code: form.ErrorCode || 'unknown', why: form.MessageStatus } : undefined
+}
+
 export interface TwilioConfig {
   sid: string
   token: string
   from: string
+  /** Where Twilio reports a text that failed after it was taken. */
+  statusCallback?: string
   fetch?: typeof fetch
 }
 
@@ -36,13 +45,14 @@ export class TwilioChannel implements Channel {
   async sms(to: string, body: string, mediaUrl?: string): Promise<string> {
     const form = new URLSearchParams({ To: to, From: this.cfg.from, Body: body })
     if (mediaUrl) form.set('MediaUrl', mediaUrl)
+    if (this.cfg.statusCallback) form.set('StatusCallback', this.cfg.statusCallback)
     const r = await this.f(`https://api.twilio.com/2010-04-01/Accounts/${this.cfg.sid}/Messages.json`, {
       method: 'POST',
       headers: { authorization: this.auth(), 'content-type': 'application/x-www-form-urlencoded' },
       body: form,
     })
     const data = (await r.json()) as Record<string, any>
-    if (!r.ok) throw new Error(`Twilio ${r.status}: ${data.message}`)
+    if (!r.ok) throw new Error(`Twilio ${r.status}: ${data.message}${data.code ? ` (#${data.code})` : ''}`)
     return data.sid
   }
 

@@ -1,15 +1,17 @@
 // Sends a message to a user on the right channel, through the policy, and
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
-import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
+import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
-import { deliver } from '../gateway/deliver.ts'
-import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
+import { deliver, errorCode, tooFast } from '../gateway/deliver.ts'
+import type { Attachment, Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
 import { appReachable } from '../gateway/adapters/app.ts'
+import { emailRefused, windows } from '../safety/limits.ts'
+import { fromAddress } from '../mail/agent-mail.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
@@ -58,6 +60,145 @@ export interface SendResult {
   messageId?: string
   channel?: ChannelKind
   blocked?: PolicyResult
+  /** The channel that refused it, and the provider's code, when it went another way instead. */
+  refused?: { channel: ChannelKind; code: string }
+  /** Not sent, but kept for them until they next write (see sendToUser). */
+  held?: boolean
+}
+
+/**
+ * The next way to reach a person, leaving out the channels in `tried`: the app they asked for, else the one they
+ * use most, else the one they signed up on. As Instinct does past WhatsApp's 24 hours, and the same when a channel
+ * refuses a message. The Impulse app counts only when they would be alerted there. Email is never one of these.
+ */
+async function nextWay(user: User, tried: string[], now: Date): Promise<string | undefined> {
+  const ids = await identities.forUser(user.id)
+  const reachable = ids.some((i) => i.channel === 'app') && !tried.includes('app') && (await appReachable(user.id, now))
+  const others = ids.map((i) => i.channel).filter((c) => !tried.includes(c) && c !== 'email' && (c !== 'app' || reachable) && channels().get(c as ChannelKind))
+  const used = await messages.channelsByUse(user.id, now)
+  return others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
+}
+
+/**
+ * Sends what one channel could not carry by the next way that reaches the person (`others`), else keeps it in the
+ * Impulse app when they have it (the app has no 24-hour rule, and it is read when they open it), else, for what
+ * they asked for, by email. Undefined when there is no way left.
+ */
+async function another(user: User, message: Outbound, o: SendOptions, tried: string[], now: Date, others = true): Promise<SendResult | undefined> {
+  // Their message's id means nothing on another channel.
+  const moved: Outbound = message.kind === 'text' && message.replyTo ? { ...message, replyTo: undefined } : message
+  // Recorded with the message: the channel it was meant for.
+  const instead = { ...o, insteadOf: o.insteadOf ?? tried[0], pinned: true, now }
+  const next = others ? await nextWay(user, tried, now) : undefined
+  if (next) return sendVia(user, moved, { ...instead, channel: next }, tried)
+  if (!tried.includes('app') && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendVia(user, moved, { ...instead, channel: 'app' }, tried)
+  if ((o.asked || o.userScheduled) && !tried.includes('email')) return byEmail(user, moved, instead, tried)
+  return undefined
+}
+
+/**
+ * The last resort, and only for what the person asked for: a reminder or schedule they set, the outcome of a task
+ * they started, the line saying a turn failed. Impulse is used from messaging apps first, and its email is where
+ * people forward things to it, so nothing else Impulse says goes there; a follow-up it sends unprompted never does.
+ * It goes from their Impulse address to the one they signed up with.
+ */
+async function byEmail(user: User, message: Outbound, o: SendOptions, tried: string[]): Promise<SendResult | undefined> {
+  const to = (await identities.forUser(user.id)).find((i) => i.channel === 'email')?.externalId
+  const ch = to && user.agentEmail ? channels().get('email', { emailFrom: fromAddress(user) }) : undefined
+  if (!to || !ch || (message.kind !== 'text' && message.kind !== 'voice_note')) return undefined
+  if (await emailRefused(user.id, [to])) return undefined
+  // An email carries no files of ours: their links go in the words.
+  const words = plain(message.kind === 'voice_note' ? message.transcript : [message.text, ...(message.attachments ?? []).map((a) => a.url)].filter(Boolean).join('\n\n'))
+  try {
+    const { messageId } = await deliver(ch, to, { kind: 'text', text: `Subject: A message from your Impulse\n${words}` })
+    await messages.add({ userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { ...recorded(o, tried) }, taskId: o.taskId ?? null })
+    await users.touch(user.id, 'agent')
+    return { sent: true, messageId, channel: 'email' }
+  } catch (err) {
+    const why = String(err instanceof Error ? err.message : err).slice(0, 300)
+    console.error(`[outbox] could not email ${user.id} (${o.origin}):`, why)
+    await alertRefused(user, 'email', why, err, o)
+    return undefined
+  }
+}
+
+/**
+ * What is kept with a message Impulse sent, so that if its provider reports later that it never arrived, it can be
+ * sent on the same way (failedLater): why it was sent, whether email may carry it, and the channels already tried,
+ * so it never goes back to one that refused it.
+ */
+const recorded = (o: SendOptions, tried: string[]) => ({
+  origin: o.origin,
+  ...(o.notice ? { notice: o.notice } : {}),
+  ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}),
+  ...(tried.length ? { tried } : {}),
+  ...(o.asked || o.userScheduled ? { asked: true } : {}),
+})
+
+/** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
+export const GAVE_UP = "Sorry, something went wrong on my side and I couldn't finish that. Could you send it again?"
+
+/**
+ * A provider took a message and reported later that it never reached the person. WhatsApp reports its billing
+ * error 131042 this way, as a "failed" status, not as an error on the send; Linq and Twilio report theirs the same
+ * way. The owner hears of the code, and the message goes by the next way that reaches them, as a refused send does.
+ * The row is marked first, so a report that comes twice never sends it twice. When nothing carries it, a reply is
+ * followed by the one line saying so (email allowed, once an hour), and anything else is kept for when they write.
+ */
+export async function failedLater(kind: ChannelKind, providerId: string, code: string, why: string): Promise<void> {
+  const row = await messages.failedLater(kind, providerId, code)
+  const meta = (row?.meta ?? {}) as { origin?: Origin; notice?: string; tried?: string[]; asked?: boolean; attachments?: Attachment[]; audio?: { url: string; mime: string } }
+  const o: SendOptions = { origin: meta.origin ?? 'reply', ...(row?.taskId ? { taskId: row.taskId } : {}), ...(meta.notice ? { notice: meta.notice } : {}), ...(meta.asked ? { asked: true } : {}) }
+  const user = row?.userId && !row.groupId ? await users.byId(row.userId) : undefined
+  // Before anything else, and even for a message not on record (a sign-in code): the owner needs to know.
+  await alertRefused(user, kind, `${why} (#${code})`, why, o)
+  if (!user || user.status === 'deleted') return
+  const message: Outbound | undefined = row!.kind === 'text' ? { kind: 'text', text: row!.body ?? '', ...(meta.attachments?.length ? { attachments: meta.attachments } : {}) }
+    : row!.kind === 'voice_note' && meta.audio ? { kind: 'voice_note', audio: meta.audio, transcript: row!.body ?? '' } : undefined
+  if (!message) return // a reaction stays with its message
+  const tried = [...(meta.tried ?? []), kind]
+  const now = new Date()
+  const r = await another(user, message, o, tried, now).catch(() => undefined)
+  if (r?.sent) return
+  if (o.origin !== 'reply') {
+    if (keepable(message, o)) await keep(user, message, o)
+    return
+  }
+  const lastLine = await messages.lastNoticeAt(user.id, 'gave_up')
+  if (o.notice === 'gave_up' || (lastLine && now.getTime() - lastLine.getTime() < 3600_000)) return
+  await another(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, notice: 'gave_up' }, tried, now).catch(() => undefined)
+}
+
+/**
+ * Tells the people who run Impulse that a channel refused a message: once an hour for each code on each channel,
+ * since one account problem (a WhatsApp billing error) refuses every message and is news once, not once per
+ * person. It names the channel and code, never what was sent. WhatsApp's test number is the exception: each person
+ * it refuses is a separate fix in Meta's dashboard. An alert that could not be sent is not alerted about, or a
+ * broken channel would loop on itself.
+ */
+async function alertRefused(user: User | undefined, kind: ChannelKind, why: string, err: unknown, o: SendOptions): Promise<void> {
+  if (o.notice === 'alert' || tooFast(err)) return
+  const code = errorCode(why)
+  const { alertOwner } = await import('../safety/alerts.ts')
+  const test = !!user && kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
+  await alertOwner(test ? `whatsapp-recipient:${user!.id}` : `refused:${kind}:${code}`, test
+    ? `Impulse could not reply on WhatsApp to a new person (number ending ${user!.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
+    : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
+}
+
+type SendOptions = {
+  origin: Origin
+  channel?: string
+  taskId?: string | null
+  /** A reminder or brief they set: it may go at night, and by email as the last resort. */
+  userScheduled?: boolean
+  /** The person asked for this (the outcome of a task they started, the line saying a turn failed): it may go by email as the last resort. */
+  asked?: boolean
+  now?: Date
+  notice?: string
+  pinned?: boolean
+  /** The channel it was meant for, when it goes another way. */
+  insteadOf?: string | undefined
 }
 
 /** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */
@@ -72,7 +213,31 @@ export function splitReference(text: string, channel: string): string[] {
 /** When we last sent to each person from this process, to pace a run of messages. */
 const lastSent = new Map<string, number>()
 
-export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string; pinned?: boolean } = { origin: 'reply' }): Promise<SendResult> {
+export async function sendToUser(user: User, message: Outbound, o: SendOptions = { origin: 'reply' }): Promise<SendResult> {
+  const r = await sendVia(user, message, o, [])
+  if (!r.sent && r.blocked?.ok === false && r.blocked.reason === 'whatsapp_window' && keepable(message, o)) {
+    await keep(user, message, o)
+    return { ...r, held: true }
+  }
+  return r
+}
+
+/** Only what Impulse started may be kept: never a reply (it answers what they said then), an alert or a reaction. */
+const keepable = (message: Outbound, o: SendOptions) => o.origin !== 'reply' && o.notice !== 'alert' && (message.kind === 'text' || message.kind === 'voice_note')
+
+/**
+ * Keeps what nothing could carry (WhatsApp's 24 hours had passed and no other way reaches them), rather than
+ * losing it, as the first news after connecting an account is kept. It wakes nobody; it waits until they next
+ * write, and that wake lists it so the reply can mention it if it still matters (turn.ts). A week on, it is dropped.
+ */
+async function keep(user: User, message: Outbound, o: SendOptions): Promise<void> {
+  const text = message.kind === 'voice_note' ? message.transcript : message.kind === 'text' ? message.text : ''
+  const files = message.kind === 'text' ? (message.attachments ?? []).map((a) => a.url) : []
+  await events.keep(user.id, 'held', { text, origin: o.origin, ...(files.length ? { files } : {}), ...(o.taskId ? { taskId: o.taskId } : {}) })
+}
+
+/** sendToUser, with the channels already tried for this message (each refused it, or could not carry it). */
+async function sendVia(user: User, message: Outbound, o: SendOptions, tried: string[]): Promise<SendResult> {
   const now = o.now ?? new Date()
   // A reaction goes to the channel of the message it is put on: its target means nothing anywhere else.
   const on = message.kind === 'reaction' ? await messages.byProviderIdFor(user.id, message.target) : undefined
@@ -101,19 +266,13 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   if (!verdict.ok) {
     // WhatsApp will not carry a message more than a day after they last wrote there (an approved template
     // would; Meta has not granted one). A follow-up that falls outside it goes by another way the person
-    // already uses, if there is one, so it is not silently dropped.
-    if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
-      const ids = await identities.forUser(user.id)
-      const reachable = ids.some((i) => i.channel === 'app') && (await appReachable(user.id, now))
-      const others = ids.map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && (c !== 'app' || reachable) && channels().get(c as ChannelKind))
-      // As Instinct: past WhatsApp's 24 hours, the app they asked for, else the one they use most after WhatsApp.
-      const used = await messages.channelsByUse(user.id, now)
-      const next = others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
-      if (next) return sendToUser(user, message, { ...o, channel: next, now })
+    // already uses, if there is one, so it is not silently dropped. An answer to what they just said stays
+    // where they asked, unless it is already on its way elsewhere because a channel refused it. A reaction stays
+    // with its message, which is on WhatsApp only (it would come back here, and round again, for ever).
+    if (verdict.reason === 'whatsapp_window' && message.kind !== 'reaction') {
+      const r = await another(user, message, o, [...tried, kind], now, tried.length > 0 || (!o.channel && o.origin !== 'reply'))
+      if (r) return r
     }
-    // Nothing else can carry it, and they have the app: it is kept there, to be read when they open it,
-    // rather than dropped. (The app has no 24-hour rule.)
-    if (verdict.reason === 'whatsapp_window' && kind !== 'app' && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendToUser(user, message, { ...o, channel: 'app', pinned: true, now })
     return { sent: false, channel: kind, blocked: verdict }
   }
   // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
@@ -126,7 +285,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     : message.kind === 'text' ? [{ ...message, text: plain(message.text) }] : [message]
   const typer = ch as Channel & { typing?: (id: string) => Promise<void> }
   let messageId = ''
-  for (const part of parts) {
+  for (const [n, part] of parts.entries()) {
     if (part.kind === 'text' && typer.typing) {
       // Time since they last wrote (or since our last message, in a run of messages) already counts as typing.
       const since = Math.max(user.lastUserMsgAt?.getTime() ?? 0, lastSent.get(user.id) ?? 0)
@@ -147,21 +306,26 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
         messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
       }
     } catch (err) {
-      // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear
-      // about the kind that needs them (WhatsApp's test number only reaches numbers registered with Meta).
+      // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear of it.
       const why = String(err instanceof Error ? err.message : err).slice(0, 300)
       console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)
-      if (kind === 'whatsapp' && /131030|allowed list|not in allowed/i.test(why)) {
-        const { alertOwner } = await import('../safety/alerts.ts')
-        await alertOwner(`whatsapp-recipient:${user.id}`, `Impulse alert: Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`).catch(() => {})
-      }
-      throw err
+      await alertRefused(user, kind, why, err, o)
+      // "Too fast" is not a refusal: the job that sent it tries again later, on the same channel (busyFor in
+      // worker.ts). A reaction belongs to its message, which is on this channel only.
+      if (tooFast(err) || message.kind === 'reaction' || message.kind === 'contact_card') throw err
+      // Never silent: what this channel refused goes by the next way that reaches them, from the part it stopped
+      // at. A billing problem once stopped every WhatsApp text from Instinct for days while people waited.
+      const rest: Outbound = n === 0 ? message : { kind: 'text', text: parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n') }
+      const code = errorCode(why)
+      const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
+      if (r?.sent) return { ...r, refused: { channel: kind, code } }
+      throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })
     }
     await messages.add({
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
-      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
+      meta: { ...recorded(o, tried), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
     })
   }
   lastSent.set(user.id, Date.now())
