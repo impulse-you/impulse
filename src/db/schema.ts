@@ -8,6 +8,7 @@
 // Growing tables. Each has a retention rule (src/db/retention.ts removes what is past it, a bounded batch at a
 // time) or is the person's own data, kept until they erase it:
 // - jobs: removed 7 days after they are done, or a week after they were made once out of tries.
+// - running_turns: a row per reply running now, removed when it ends; any left a day stale are removed.
 // - seen_events: removed after 30 days (a provider retries a webhook for hours, never weeks).
 // - events: the record of a check-in considered and not sent (initiative_check) is removed after 90 days. The
 //   rest is what the person said and what was done for them, and is theirs.
@@ -60,6 +61,27 @@ export const jobs = pgTable("jobs", {
 	// one running. Without these, each claim scanned every waiting job once per waiting job (580 ms at 3,000).
 	index("jobs_open_run_at").on(table.priority, table.runAt).where(sql`done_at IS NULL`),
 	index("jobs_open_user").on(table.userId, table.kind).where(sql`done_at IS NULL`),
+	// The claim's two walks (repo.ts CLAIM). Jobs nobody holds, in order: a running job is not in it, so a claim
+	// never steps over the jobs being run now (at 100,000 running it took 580 ms through jobs_open_run_at). And held
+	// jobs by heartbeat, so the claim finds one whose worker died by reading only those that are stale.
+	index("jobs_free").on(table.priority, table.runAt).where(sql`done_at IS NULL AND locked_at IS NULL`).concurrently(),
+	index("jobs_held_heartbeat").on(table.heartbeatAt).where(sql`done_at IS NULL AND locked_at IS NOT NULL`).concurrently(),
+]);
+
+/**
+ * The reply being answered now for each person (repo.ts jobs.claim): one row per person, so claiming a reply checks
+ * and takes the person's one turn by their key, in the claim's own statement, however many jobs are running. A row
+ * counts only while its heartbeat is fresh, beaten with the job's own; one whose worker died is taken over by the
+ * person's next claim. Retention: the row goes when its job ends, is handed back or fails (the fenced transitions in
+ * repo.ts), and the retention pass removes any left a day stale, so it holds at most the replies running now.
+ */
+export const runningTurns = pgTable("running_turns", {
+	userId: text("user_id").primaryKey().notNull(),
+	jobId: text("job_id").notNull(),
+	holder: text().notNull(),
+	heartbeatAt: timestamp("heartbeat_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("running_turns_job_id").on(table.jobId),
 ]);
 
 export const signInCodes = pgTable("sign_in_codes", {

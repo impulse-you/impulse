@@ -96,6 +96,7 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
   await db.delete(t.jobs).where(eq(t.jobs.userId, userId))
+  await db.delete(t.runningTurns).where(eq(t.runningTurns.userId, userId))
   // Messages they sent that are still waiting to be handled are kept under their chat, not their id, and hold what
   // they wrote: those go now too, while their channels can still say which chats are theirs (gateway/intake.ts).
   const { threadsOf } = await import('../gateway/intake.ts')

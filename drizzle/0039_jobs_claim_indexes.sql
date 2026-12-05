@@ -1,0 +1,2 @@
+CREATE INDEX CONCURRENTLY "jobs_free" ON "jobs" USING btree ("priority","run_at") WHERE done_at IS NULL AND locked_at IS NULL;--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "jobs_held_heartbeat" ON "jobs" USING btree ("heartbeat_at") WHERE done_at IS NULL AND locked_at IS NOT NULL;

@@ -24,6 +24,10 @@ const RULES = {
   // one. Served by jobs_open_run_at, which holds only jobs not done.
   deadJobs: `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE done_at IS NULL AND locked_at IS NULL AND attempts >= CASE WHEN kind = 'task_run' THEN 1 ELSE ${TRIES} END
       AND created_at < now() - interval '${RETENTION.jobsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // A reply's row is removed when it ends (repo.ts); one left behind (a copy on older code ended the reply, or the
+  // person's account was deleted mid-reply) no longer counts once stale, and goes after a day. The table holds a row
+  // per reply running now, so this reads it whole.
+  staleTurns: `DELETE FROM running_turns WHERE user_id IN (SELECT user_id FROM running_turns WHERE heartbeat_at < now() - interval '1 day' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by seen_events_seen_at.
   seenEvents: `DELETE FROM seen_events WHERE id IN (SELECT id FROM seen_events WHERE seen_at < now() - interval '${RETENTION.seenEvents} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by events_initiative_check_created_at. Only the record of a check-in that was considered; nothing reads
@@ -47,7 +51,7 @@ export type PassResult = Record<keyof typeof RULES, number>
 export async function retentionPass(o: { batch?: number; maxBatches?: number } = {}): Promise<PassResult> {
   const batch = o.batch ?? BATCH()
   const maxBatches = o.maxBatches ?? BATCHES()
-  const out: PassResult = { jobs: 0, deadJobs: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0 }
+  const out: PassResult = { jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0 }
   for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {
     for (let i = 0; i < maxBatches; i++) {
       const r = await db().query<{ n: number }>(statement, [batch])
@@ -84,7 +88,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (r.jobs + r.deadJobs + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
+    if (r.jobs + r.deadJobs + r.staleTurns + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

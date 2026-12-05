@@ -7,7 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
-import { THREAD_LOCKS, TURN_LOCKS } from './locks.ts'
+import { THREAD_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -351,17 +351,20 @@ const SCRUB = (closing: string) => `payload = CASE WHEN kind = 'inbound' AND (${
 const HELD = (n: number) => `AND ($${n}::text IS NULL OR locked_by = $${n})`
 
 /**
- * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
- * running). The queue hands out work by this rule, and the autoscaler counts waiting work by the same rule:
- * a job that is waiting for a reason more copies would not fix (a person's third task, a reply queued behind
- * their own running reply, a slow reply scheduled for later, a job that has used up its tries) is not load.
+ * A reply being answered now for the person of job `j` (another than `j`): a live row of running_turns, or, from a
+ * copy still on the code before that table, a held reply of theirs in jobs. Both are one lookup by the person's key.
  */
-const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
-           AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
+const TURN_RUNNING = `(EXISTS (SELECT 1 FROM running_turns r WHERE r.user_id = j.user_id AND r.job_id <> j.id AND r.heartbeat_at >= now() - interval '2 minutes')
+             OR EXISTS (SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
+               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))`
+
+/**
+ * What a job must meet to be taken, besides being free ($1 is the copy asking, $2 how many tasks one person may have
+ * running): see CLAIMABLE.
+ */
+const RULES = `j.done_at IS NULL AND j.run_at <= now()
            AND j.attempts < ${TRIES_OF('j')}
-           AND NOT (j.kind = 'agent_turn' AND EXISTS (
-             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
-               AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
+           AND NOT (j.kind = 'agent_turn' AND ${TURN_RUNNING})
            -- One person's tasks may hold only so many workers at once, or one account could keep everyone
            -- else waiting. A task whose worker died (stale heartbeat) does not count, as above.
            AND NOT (j.kind = 'task_run' AND (
@@ -381,21 +384,70 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
              WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
                AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
 
+/** A held job whose worker stopped heartbeating two minutes ago: another worker takes it over. */
+const STALE_HOLD = `j.locked_at IS NOT NULL AND j.heartbeat_at < now() - interval '2 minutes'`
+
+/**
+ * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
+ * running). The queue hands out work by this rule, and the autoscaler counts waiting work by the same rule:
+ * a job that is waiting for a reason more copies would not fix (a person's third task, a reply queued behind
+ * their own running reply, a slow reply scheduled for later, a job that has used up its tries) is not load.
+ */
+const CLAIMABLE = `${RULES} AND (j.locked_at IS NULL OR ${STALE_HOLD})`
+
 /**
  * The lock one chat's inbound messages are stored and taken in turn under (gateway/intake.ts). In the two-number
  * form, whose keys never meet the one-number lock the leading copy holds (leader.ts).
  */
 export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(${THREAD_LOCKS}, hashtext($1))`
 
-/** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
-const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
-       WHERE id = (
-         SELECT j.id FROM jobs j
-         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
-         ORDER BY j.priority, j.run_at
-         FOR UPDATE SKIP LOCKED
-         LIMIT 1)
-       RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`
+/**
+ * The claim of up to $5 due jobs, in one statement ($1 the copy, $2 tasks one person may run at once, $3 how many
+ * tasks may be taken, $4 one chat only).
+ *
+ * Its cost does not grow with the jobs being run: free jobs are read in order from jobs_free, which holds no held
+ * job, and jobs whose worker died from jobs_held_heartbeat, which reaches only the stale ones. Every rule is then one
+ * lookup by a key.
+ *
+ * In one batch it takes at most one reply and one task per person, and no more tasks than $3. A reply also takes its
+ * person's row of running_turns, in the same statement: when two copies claim the same person's replies at once, the
+ * row's key lets only one through, and the other's reply stays free. A row whose heartbeat is stale (its worker died)
+ * is taken over. Only the row's own heartbeat is read there, never the jobs table: a statement waiting on another's
+ * row sees that row as it now is, but other tables as they were when it started.
+ */
+const CLAIM = `WITH free AS MATERIALIZED (
+         SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
+         WHERE j.locked_at IS NULL AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+         ORDER BY j.priority, j.run_at LIMIT $5 FOR UPDATE SKIP LOCKED),
+       stale AS MATERIALIZED (
+         SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
+         WHERE ${STALE_HOLD} AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+         LIMIT $5 FOR UPDATE SKIP LOCKED),
+       cand AS (SELECT * FROM free UNION ALL SELECT * FROM stale),
+       one AS (
+         SELECT c.* FROM (SELECT c.*, row_number() OVER (PARTITION BY c.user_id, c.kind ORDER BY c.priority, c.run_at) AS theirs FROM cand c) c
+         WHERE c.kind NOT IN ('agent_turn', 'task_run') OR c.user_id IS NULL OR c.theirs = 1),
+       pick AS MATERIALIZED (
+         SELECT id, kind, user_id, $1 || '/' || gen_random_uuid() AS holder FROM (
+           SELECT o.*, row_number() OVER (PARTITION BY o.kind = 'task_run' ORDER BY o.priority, o.run_at) AS nth FROM one o) x
+         WHERE x.kind <> 'task_run' OR x.nth <= $3
+         ORDER BY x.priority, x.run_at LIMIT $5),
+       turns AS (
+         INSERT INTO running_turns (user_id, job_id, holder, heartbeat_at)
+         SELECT user_id, id, holder, now() FROM pick WHERE kind = 'agent_turn' AND user_id IS NOT NULL
+         ON CONFLICT (user_id) DO UPDATE SET job_id = excluded.job_id, holder = excluded.holder, heartbeat_at = excluded.heartbeat_at
+           WHERE running_turns.heartbeat_at < now() - interval '2 minutes'
+         RETURNING job_id)
+       UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = p.holder, attempts = jobs.attempts + 1
+       FROM pick p WHERE jobs.id = p.id AND (p.kind <> 'agent_turn' OR p.user_id IS NULL OR p.id IN (SELECT job_id FROM turns))
+       RETURNING jobs.id, jobs.kind, jobs.user_id AS "userId", jobs.payload, jobs.attempts, jobs.locked_by AS holder`
+
+/**
+ * Lets the person's next reply go when one ends (`ended`: the SQL of the jobs it ended, with their id and the holder
+ * that held them). Only the row of the claim that ended: a worker that stalled and lost its job ends nothing, and so
+ * frees nothing that another worker now holds.
+ */
+const FREE_TURN = (ended: string) => `freed AS (DELETE FROM running_turns r USING (${ended}) e WHERE r.job_id = e.id AND (e.holder IS NULL OR r.holder = e.holder))`
 
 export const jobs = {
   /** Queues a job. In the caller's transaction when given one (`c`), so it is queued only if the rest is written. */
@@ -412,32 +464,17 @@ export const jobs = {
    */
   async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}, c?: Querier): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
+    return (await jobs.claimMany(worker, 1, { tasksAtOnce, tasks: o.tasks === false ? 0 : 1, thread: o.thread }, c))[0]
+  },
+  /**
+   * Claims up to `n` due jobs in one round trip, for a copy with that many workers free: at most `tasks` of them
+   * tasks, and at most one reply and one task per person (CLAIM).
+   */
+  async claimMany(worker: string, n: number, o: { tasksAtOnce?: number; tasks?: number; thread?: string } = {}, c?: Querier): Promise<Job[]> {
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
-    const job = (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])).rows[0]
-    if (job?.kind !== 'agent_turn' || !job.userId) return job
-    // One wake per person at a time. CLAIMABLE says so, but its check cannot see a claim another copy is making at
-    // the same moment, and two of one person's wakes could run side by side and both answer. So the person's
-    // claims are checked again one at a time, under a lock, each seeing every claim made before it.
-    const alone = async (t: Querier) => {
-      await t.query(`SELECT pg_advisory_xact_lock(${TURN_LOCKS}, hashtext($1))`, [job.userId])
-      const { rows } = await t.query(`SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND id <> $2
-          AND locked_at IS NOT NULL AND heartbeat_at >= now() - interval '2 minutes' LIMIT 1`, [job.userId, job.id])
-      if (!rows.length) return true
-      // Another of their wakes runs: this one waits its turn, its try handed back.
-      await t.query(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, attempts = greatest(attempts - 1, 0) WHERE id = $1 AND locked_by = $2`, [job.id, job.holder])
-      return false
-    }
-    // In the caller's transaction when given one (the lock is then held until it commits), else in one of its own.
-    if (c) return (await alone(c)) ? job : undefined
-    try {
-      return (await tx(alone)) ? job : undefined
-    } catch (err) {
-      // The check could not be made (the database blinked): the job is handed back at once rather than left
-      // claimed by nobody until its heartbeat goes stale.
-      await jobs.later(job.id, String(err), 0, job.holder).catch(() => {})
-      throw err
-    }
+    const tasksAtOnce = o.tasksAtOnce ?? Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)
+    return (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, Math.max(0, o.tasks ?? n), o.thread ?? null, Math.max(1, n)])).rows
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
@@ -447,7 +484,7 @@ export const jobs = {
   claimThread: (thread: string, worker: string) =>
     tx(async (c) => {
       await c.query(THREAD_LOCK, [thread])
-      return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
+      return (await jobs.claimMany(worker, 1, { tasks: 0, thread }, c))[0]
     }),
 
   /**
@@ -468,7 +505,10 @@ export const jobs = {
   },
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
   async heartbeat(id: string, holder?: string): Promise<boolean> {
-    return (await q(`UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+    // A reply's row of running_turns is beaten with it: the row counts only while its heartbeat is fresh.
+    return (await q(`WITH beat AS (UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id, locked_by),
+        turn AS (UPDATE running_turns r SET heartbeat_at = now() FROM beat WHERE r.job_id = beat.id AND r.holder = beat.locked_by)
+      SELECT id FROM beat`, [id, holder ?? null])).length > 0
   },
   /**
    * Removes the inbound jobs still open for these chats, with the messages they carry: deleting an account takes
@@ -490,18 +530,23 @@ export const jobs = {
    * in the index of open work for ever. A batch at a time. Returns them, so a reply's person can be told.
    */
   closeDead: async (limit = 500) =>
-    q<Job & { createdAt: Date }>(`UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try'), ${SCRUB('true')}
+    q<Job & { createdAt: Date }>(`WITH dead AS (UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try'), ${SCRUB('true')}
        WHERE id IN (SELECT id FROM jobs j WHERE done_at IS NULL AND kind <> 'task_run' AND locked_at IS NOT NULL
          AND heartbeat_at < now() - interval '2 minutes' AND attempts >= ${TRIES_OF('j')} LIMIT $1 FOR UPDATE SKIP LOCKED)
-       RETURNING id, kind, user_id AS "userId", payload, attempts, created_at AS "createdAt"`, [limit]),
+       RETURNING id, kind, user_id AS "userId", payload, attempts, created_at AS "createdAt", locked_by),
+       ${FREE_TURN('SELECT id, locked_by AS holder FROM dead')}
+       SELECT id, kind, "userId", payload, attempts, "createdAt" FROM dead`, [limit]),
   /** Ends a job. With its holder, only if that claim still holds it: true when this call closed it. */
   async done(id: string, holder?: string): Promise<boolean> {
-    return (await q(`UPDATE jobs SET done_at = now(), locked_at = NULL, ${SCRUB('true')} WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+    return (await q(`WITH ended AS (UPDATE jobs SET done_at = now(), locked_at = NULL, ${SCRUB('true')} WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id),
+        ${FREE_TURN('SELECT id, $2::text AS holder FROM ended')}
+      SELECT id FROM ended`, [id, holder ?? null])).length > 0
   },
   /** Closes a job, but only if it is still open: true for the one caller that did. */
   async close(id: string): Promise<boolean> {
-    const rows = await orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(and(eq(t.jobs.id, id), isNull(t.jobs.doneAt))).returning({ id: t.jobs.id })
-    return rows.length > 0
+    return (await q(`WITH ended AS (UPDATE jobs SET done_at = now(), locked_at = NULL WHERE id = $1 AND done_at IS NULL RETURNING id),
+        ${FREE_TURN('SELECT id, NULL::text AS holder FROM ended')}
+      SELECT id FROM ended`, [id])).length > 0
   },
   /**
    * A provider said "slow down" (a rate limit, an overloaded model): put the job back to run after a pause,
@@ -512,16 +557,20 @@ export const jobs = {
   later: async (id: string, error: string, retryInMs: number, holder?: string): Promise<number | undefined> =>
     // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
     // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
-    (await q<{ attempts: number }>(`UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+    (await q<{ attempts: number }>(`WITH put AS (UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
          done_at = CASE WHEN created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')} THEN now() END,
          ${SCRUB(`created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')}`)},
-         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING attempts`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
+         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id, attempts),
+         ${FREE_TURN('SELECT id, $4::text AS holder FROM put')}
+       SELECT attempts FROM put`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
   /** A try failed: it runs again after `retryInMs`, or, with no tries left, it is closed. False when not held. */
   failed: async (id: string, error: string, retryInMs: number, holder?: string): Promise<boolean> => {
-    return (await q(`UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
+    return (await q(`WITH put AS (UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
        done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END, ${SCRUB(`attempts >= ${TRIES_OF('j')}`)}
-       WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
+       WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id),
+       ${FREE_TURN('SELECT id, $4::text AS holder FROM put')}
+     SELECT id FROM put`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
   },
   pending: async (userId: string, kind: string) =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
