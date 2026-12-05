@@ -18,6 +18,7 @@ import { clearCaches, readListCache } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
+import { onLive, SLOW_LIST_MS, startLive, useLiveState } from '@/lib/live'
 
 // The tab bar's height follows the phone (styles.css): set before the first paint so nothing moves.
 if (typeof document !== 'undefined' && habits() === 'ios') document.documentElement.classList.add('on-iphone')
@@ -96,12 +97,40 @@ function useUnread(chatty: boolean): number {
   // On Chat's own pages, the same saved copy the Chats list starts from: this query is made first (the shell is drawn
   // before the list), and a query takes its first data only from whoever makes it, so without it the list would wait
   // on the server. Elsewhere only the total is asked for, not the whole list (review of PR #243).
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat() && chatty, refetchInterval: 15_000, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
-  const total = useQuery({ queryKey: ['chat-unread'], queryFn: () => api<{ unread: number }>('/chat/unread'), enabled: canChat() && !chatty, refetchInterval: 15_000 })
+  // Both are asked for again when the tab's live stream says a chat changed (useLiveChats); only while it cannot
+  // connect are they asked for on a timer.
+  const slow = useLiveState() === 'down' ? SLOW_LIST_MS : false
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat() && chatty, refetchInterval: slow, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
+  const total = useQuery({ queryKey: ['chat-unread'], queryFn: () => api<{ unread: number }>('/chat/unread'), enabled: canChat() && !chatty, refetchInterval: slow })
   const listed = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
   const n = chatty ? listed : (total.data?.unread ?? listed)
   useEffect(() => setTitleCount(n), [n])
   return n
+}
+
+/**
+ * Holds the tab's live stream while someone is signed in, and asks for the chats list and the unread count again when
+ * it says something changed. Changes that come together (a reply in several messages) are asked for once.
+ */
+function useLiveChats(on: boolean) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!on) return
+    let timer: number | undefined
+    const stop = startLive()
+    const off = onLive(() => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: ['chats'] }).catch(() => {})
+        void qc.invalidateQueries({ queryKey: ['chat-unread'] }).catch(() => {})
+      }, 100)
+    })
+    return () => {
+      window.clearTimeout(timer)
+      off()
+      stop()
+    }
+  }, [on, qc])
 }
 
 function TabBar({ unread }: { unread: number }) {
@@ -202,6 +231,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const listing = path === '/chats'
   const chatty = talking || listing
   const unread = useUnread(chatty)
+  useLiveChats(signedIn && canChat())
   if (out || needsProfile) return null
   return (
     <div className={cn('min-h-dvh', chatty ? 'h-dvh overflow-hidden sm:flex sm:flex-col' : '')}>

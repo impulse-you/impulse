@@ -12,8 +12,13 @@ import { users } from '../../db/schema.ts'
 import { getObject } from '../../storage/r2.ts'
 import { CAPABILITIES, type Channel, type Outbound } from '../types.ts'
 
-/** How long after its last look the chat still counts as open on screen. It looks every 2.5 s while visible. */
-export const OPEN_MS = 10_000
+/**
+ * A look at the chat is written at most this often: by the live stream of a conversation on screen (web/live.ts, on
+ * its 20 s comments, so about every 40 s), or by asking for the chat (web/chat.ts, every 10 s while the stream is down).
+ */
+export const SEEN_EVERY_MS = 30_000
+/** How long after its last look the chat still counts as open on screen. A tab that vanished without saying so stops counting within this. */
+export const OPEN_MS = 60_000
 
 /** The chat is on the person's screen right now: a message there simply appears. */
 export async function appOpen(userId: string, now = new Date()): Promise<boolean> {

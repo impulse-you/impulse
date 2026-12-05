@@ -4,6 +4,7 @@
 // again does nothing for notes already kept.
 import { and, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
+import { messages } from '../db/repo.ts'
 import * as t from '../db/schema.ts'
 import { channels } from './channels.ts'
 import { keepSound } from './inbound.ts'
@@ -25,7 +26,7 @@ export async function keepOldNotes(channel: (kind: string) => Channel | undefine
       const got = await ch.media(audio.url)
       const now = await keepSound(r.userId, { data: got.data, mime: got.mime || audio.mime }, audio)
       if (now.url === audio.url) throw new Error('could not be stored')
-      await orm().update(t.messages).set({ meta: sql`jsonb_set(${t.messages.meta}, '{audio}', ${JSON.stringify(now)}::jsonb)` }).where(eq(t.messages.id, r.id))
+      await messages.keepAudio(r.id, now)
       kept++
     } catch (err) {
       gone++

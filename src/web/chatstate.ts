@@ -6,10 +6,11 @@
 // alerted there; it never counts here, so the number on the icon agrees with "one message, one alert".
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { orm, q } from '../db/pool.ts'
+import { changed, IMPULSE } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 
 export type ChatState = typeof t.chatState.$inferSelect
-export const IMPULSE = 'impulse'
+export { IMPULSE }
 
 export async function statesOf(userId: string): Promise<Map<string, ChatState>> {
   const rows = await orm().select().from(t.chatState).where(eq(t.chatState.userId, userId))
@@ -22,13 +23,16 @@ export async function stateOf(userId: string, thread: string): Promise<ChatState
 }
 
 /** Changes one chat's state for one person, making its row the first time. */
-export async function setState(userId: string, thread: string, patch: Partial<Pick<ChatState, 'readAt' | 'pinnedAt' | 'muted' | 'archived' | 'markedUnread'>>) {
+export async function setState(userId: string, thread: string, patch: Partial<Pick<ChatState, 'readAt' | 'pinnedAt' | 'muted' | 'archived' | 'markedUnread'>>, change: 'list' | 'read' = 'list') {
   await orm().insert(t.chatState).values({ userId, thread, ...patch }).onConflictDoUpdate({ target: [t.chatState.userId, t.chatState.thread], set: patch })
+  // The person's other tabs and devices show the same list and the same count.
+  if (change === 'read') changed.read(userId, thread)
+  else changed.list(userId)
 }
 
 /** The chat is on screen with its newest message in view: everything in it is read. */
 export async function markRead(userId: string, thread: string, now = new Date()) {
-  await setState(userId, thread, { readAt: now, markedUnread: false })
+  await setState(userId, thread, { readAt: now, markedUnread: false }, 'read')
 }
 
 /**

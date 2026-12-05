@@ -78,7 +78,7 @@ export const gauges: Gauge[] = [
     name: 'Copies of the app',
     async read() {
       const [r] = await q<{ n: number }>(`SELECT count(*)::int n FROM replicas WHERE heartbeat_at > now() - interval '45 seconds' AND NOT draining`)
-      return { used: r!.n, limit: scaleKnobs().max, unit: 'copies', raise: 'IMPULSE_SCALE_MAX on Railway (each copy uses about 11 of the database\'s 500 connections).' }
+      return { used: r!.n, limit: scaleKnobs().max, unit: 'copies', raise: 'IMPULSE_SCALE_MAX on Railway (each copy uses about 12 of the database\'s 500 connections, its pool and the one that listens for Chat\'s changes).' }
     },
   },
   {
@@ -88,6 +88,15 @@ export const gauges: Gauge[] = [
       const { jobs } = await import('./db/repo.ts')
       const w = await jobs.waiting()
       return { used: Math.round(w.oldestMs / 1000), limit: 60, unit: 'seconds the oldest job has waited', raise: 'More copies (the autoscaler adds them up to IMPULSE_SCALE_MAX) or more workers per copy (IMPULSE_WORKERS).', note: `${w.count} job(s) waiting` }
+    },
+  },
+  {
+    // Chat's changes go to every copy through Postgres NOTIFY (db/changes.ts). The queue fills only if a copy stops
+    // reading while it still listens; full, every write that tells the screens would fail.
+    name: 'Chat live queue',
+    async read() {
+      const [r] = await q<{ used: number }>(`SELECT pg_notification_queue_usage() * 100 AS used`)
+      return { used: Math.round(Number(r!.used) * 100) / 100, limit: 100, unit: '% of the queue', raise: 'Restart the copy whose listening connection is stuck (the oldest LISTEN in pg_stat_activity), or move live updates off NOTIFY.' }
     },
   },
   {

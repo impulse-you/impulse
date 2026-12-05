@@ -77,6 +77,28 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
 
+test('deleting an account ends the person’s live Chat streams on every copy of the server, and forgets their chats’ counts', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  // Each copy hears it the way web/live.ts listens: one connection, LISTENing on Chat's channel.
+  const pg = (await import('pg')).default
+  const { CHANNEL } = await import('../src/db/changes.ts')
+  const ear = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await ear.connect()
+  const heard: string[] = []
+  ear.on('notification', (n) => void heard.push(n.payload ?? ''))
+  await ear.query(`LISTEN ${CHANNEL}`)
+  await q(`INSERT INTO chat_versions (owner, thread, v) VALUES ($1, 'impulse', 3)`, [a.u.id])
+  try {
+    await deleteAccount(a.u.id)
+    assert.equal((await q(`SELECT 1 FROM chat_versions WHERE owner = $1`, [a.u.id])).length, 0, 'what counted their chats goes too')
+    const t0 = Date.now()
+    while (!heard.includes(`x|u|${a.u.id}|`) && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10))
+    assert.ok(heard.includes(`x|u|${a.u.id}|`), JSON.stringify(heard))
+  } finally {
+    await ear.end()
+  }
+})
+
 test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   const b = await person({ name: 'Vikram Rao' })

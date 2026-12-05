@@ -9,6 +9,7 @@ import { leading, stopLeading } from './leader.ts'
 import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
 import { agentTurn, gaveUp } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
+import { changed } from './db/changes.ts'
 import { claimSchedule } from './agent/tools.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
@@ -59,6 +60,9 @@ export async function runJob(job: Job): Promise<void> {
   }
   const beat = () => jobs.heartbeat(job.id).then(() => {})
   const timer = setInterval(() => void beat(), 30_000)
+  // While a reply is being worked on, the chat shows Impulse typing: its screens hear when that starts and stops.
+  const typing = () => (job.kind === 'agent_turn' ? changed.typing({ userId: job.userId }) : job.kind === 'group_turn' ? changed.typing({ groupId: String((job.payload as { groupId?: unknown } | null)?.groupId ?? '') }) : undefined)
+  typing()
   try {
     if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow })
     else if (job.kind === 'task_run') await runTask(job, beat)
@@ -86,6 +90,7 @@ export async function runJob(job: Job): Promise<void> {
     await last(job.attempts)
   } finally {
     clearInterval(timer)
+    typing()
   }
 }
 

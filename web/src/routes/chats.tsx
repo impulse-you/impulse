@@ -28,6 +28,7 @@ import { MiniPlayer } from '@/components/chat/mini-player'
 import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
+import { SLOW_LIST_MS, useLiveState } from '@/lib/live'
 import { habits } from '@/lib/habits'
 import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
 import { chatRoute } from '@/lib/chat-route'
@@ -40,7 +41,10 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   const navigate = useNavigate()
   const qc = useQueryClient()
   const ios = habits() === 'ios'
-  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000, initialData: () => readListCache<{ chats: ChatRow[] }>(), initialDataUpdatedAt: 0 })
+  // Asked for again when the tab's live stream says a chat changed (the shell's useLiveChats); on a timer only while
+  // the stream cannot connect.
+  const down = useLiveState() === 'down'
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: down ? SLOW_LIST_MS : false, initialData: () => readListCache<{ chats: ChatRow[] }>(), initialDataUpdatedAt: 0 })
   useEffect(() => {
     if (list.data) writeListCache(list.data)
   }, [list.data])

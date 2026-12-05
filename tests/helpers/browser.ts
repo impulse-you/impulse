@@ -202,3 +202,35 @@ export function clock(t: TestContext, start = Date.UTC(2026, 11, 5, 10, 0)): { t
 export const settle = async (turns = 3): Promise<void> => {
   for (let i = 0; i < turns; i++) await new Promise<void>((r) => setImmediate(r))
 }
+
+/**
+ * EventSource, as lib/live.ts uses it: every one made is kept in `made`, newest last. `say` delivers a message as the
+ * server's stream would, `fail` an error (a refusal, or the stream ending).
+ */
+export class FakeEventSource {
+  static made: FakeEventSource[] = []
+  static get last(): FakeEventSource | undefined {
+    return FakeEventSource.made.at(-1)
+  }
+  /** The ones not closed. */
+  static get open(): FakeEventSource[] {
+    return FakeEventSource.made.filter((e) => !e.closed)
+  }
+  closed = false
+  onmessage: ((m: { data: string }) => void) | null = null
+  onerror: ((e: Event) => void) | null = null
+  readonly url: string
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.made.push(this)
+  }
+  close() {
+    this.closed = true
+  }
+  say(e: unknown) {
+    this.onmessage?.({ data: typeof e === 'string' ? e : JSON.stringify(e) })
+  }
+  fail() {
+    this.onerror?.(new Event('error'))
+  }
+}

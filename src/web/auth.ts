@@ -7,6 +7,7 @@ import { codeEntered } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql, or } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
+import { changed } from '../db/changes.ts'
 import { invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
 import { identities, users, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
@@ -170,6 +171,8 @@ export async function session(token: string | undefined, now = new Date()): Prom
 
 export async function signOut(token: string) {
   await orm().delete(sessions).where(eq(sessions.id, hashToken(token)))
+  // Its live streams end on whichever copy holds them (web/live.ts).
+  changed.ended({ session: hashToken(token) })
 }
 
 /** The profile form after the first code (R1.4): 18+ only. */

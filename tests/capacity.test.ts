@@ -56,3 +56,10 @@ test('the Claude rate limits are read off any response, and only a recent readin
   noteClaudeHeaders(new Headers({ 'content-type': 'application/json' }))
   assert.deepEqual(claudeLimits.requests, [3900, 13000])
 })
+
+test('the queue that carries Chat’s live changes is watched, as a share of what it can hold', opts, async () => {
+  const g = gauges.find((x) => x.name === 'Chat live queue')!
+  const r = (await g.read())!
+  assert.deepEqual([r.limit, r.unit, r.used >= 0 && r.used < 1], [100, '% of the queue', true])
+  assert.match(r.raise, /LISTEN/)
+})

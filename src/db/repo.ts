@@ -6,6 +6,7 @@ import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
+import { changed } from './changes.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -123,10 +124,32 @@ export const identities = {
 
 export type StoredMessage = Omit<typeof t.messages.$inferSelect, 'direction' | 'meta'> & { direction: 'in' | 'out'; meta: Record<string, unknown> | null }
 
+// Every write to a message is made here, so each one tells the screens that show it (db/changes.ts); a test
+// (tests/chatlive.test.ts) keeps it so.
 export const messages = {
   async add(m: Omit<StoredMessage, 'id' | 'createdAt'>): Promise<string> {
+    return messages.put(m)
+  },
+  /** Stores any message row, a group's included. */
+  async put(m: typeof t.messages.$inferInsert): Promise<string> {
     const [r] = await orm().insert(t.messages).values(m).returning({ id: t.messages.id })
+    changed.message(m)
     return r!.id
+  },
+  /** Merges fields into one message's meta. */
+  async mergeMeta(id: string, fields: Record<string, unknown>): Promise<void> {
+    const rows = await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb` }).where(eq(t.messages.id, id)).returning({ userId: t.messages.userId, groupId: t.messages.groupId })
+    rows.forEach(changed.message)
+  },
+  /** The person took the link card off a message before sending it, so it keeps none. */
+  async noCard(providerId: string): Promise<void> {
+    const rows = await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, providerId)).returning({ userId: t.messages.userId, groupId: t.messages.groupId })
+    rows.forEach(changed.message)
+  },
+  /** A voice note's sound, now kept in our own storage. */
+  async keepAudio(id: string, audio: unknown): Promise<void> {
+    const rows = await orm().update(t.messages).set({ meta: sql`jsonb_set(${t.messages.meta}, '{audio}', ${JSON.stringify(audio)}::jsonb)` }).where(eq(t.messages.id, id)).returning({ userId: t.messages.userId, groupId: t.messages.groupId })
+    rows.forEach(changed.message)
   },
   recent: async (userId: string, limit = 40) =>
     ((await orm().select().from(t.messages).where(eq(t.messages.userId, userId)).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[]).reverse(),
@@ -228,10 +251,12 @@ export const messages = {
   /** Notes the reaction Impulse put on one of the person's messages, once it has landed. */
   async ack(userId: string, providerId: string, emoji: string): Promise<void> {
     await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ ack: emoji })}::jsonb` }).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in')))
+    changed.thread(userId)
   },
   /** Records that a message was looked at on arrival and what was decided ('' for no reaction), so nothing later second-guesses it. */
   async glanced(userId: string, providerId: string, emoji: string): Promise<void> {
     await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ glance: emoji })}::jsonb` }).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in')))
+    changed.thread(userId)
   },
   /** Whether one of the person's messages already carries a reaction from Impulse. */
   async acked(userId: string, providerId: string): Promise<boolean> {
@@ -242,8 +267,10 @@ export const messages = {
    * of it gets the row back, so it is never sent on twice.
    */
   async failedLater(channel: string, providerId: string, code: string): Promise<StoredMessage | undefined> {
-    return first(await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ failed: code })}::jsonb` })
+    const m = first(await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ failed: code })}::jsonb` })
       .where(and(eq(t.messages.channel, channel), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'failed' IS NULL`)).returning()) as StoredMessage | undefined
+    if (m) changed.message(m)
+    return m
   },
   /** When a notice of this kind last went to the person (e.g. a progress line from any of their tasks). */
   async lastNoticeAt(userId: string, notice: string): Promise<Date | undefined> {

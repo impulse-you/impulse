@@ -1,9 +1,9 @@
-// lib/use-chat.ts: the conversation on screen. Asked for every 2.5 s while the screen is visible (an unchanged answer
-// is a 304), older pages on scrolling up, and messages written here shown at once and replaced by the stored copy
+// lib/use-chat.ts: the conversation on screen. Asked for when it opens, when the tab's live stream says it changed
+// (an unchanged answer is a 304), and every 10 s only while the stream is down; older pages on scrolling up, and messages written here shown at once and replaced by the stored copy
 // when it arrives. Driven without React (tests/helpers/hooks.ts) against a stand-in server.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, put, settle, storage, win, lib } from './helpers/browser.ts'
+import { clock, FakeEventSource as ES, put, settle, storage, win, lib } from './helpers/browser.ts'
 import { mount } from './helpers/hooks.ts'
 import type { ChatItem } from '../web/src/lib/chat.ts'
 
@@ -30,8 +30,10 @@ function server(t: TestContext) {
   }
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
   const w = win({ location: { assign: (u: string) => void s.assigned.push(u) } })
+  ES.made = []
   t.after(
     put({
+      EventSource: ES,
       window: w,
       document: doc,
       location: { pathname: '/chat/abc' },
@@ -64,7 +66,7 @@ function server(t: TestContext) {
 }
 const chat = (thread = 'impulse') => mount(() => useChat(thread))
 
-test('the chat opens on what the phone holds, then the server’s answer, and asks again every 2.5 s while visible', async (t) => {
+test('the chat opens on what the phone holds, then the server’s answer, and asks again only when its stream says so', async (t) => {
   const time = clock(t)
   const { s, doc, polls } = server(t)
   clearCaches()
@@ -76,29 +78,100 @@ test('the chat opens on what the phone holds, then the server’s answer, and as
   await settle()
   assert.deepEqual([h.result.items.map((i: ChatItem) => i.id), h.result.busy, h.result.more], [['a', 'b'], true, false])
   assert.deepEqual(polls()[0], { url: '/api/chat', method: 'GET' })
-  time.tick(2499)
+  // Its stream says a conversation is on screen, so the server keeps the person marked as looking.
+  assert.deepEqual(ES.open.map((e) => e.url), ['/api/chat/stream?open=1'])
+  ES.last!.say({ t: 'ready' })
   await settle()
-  assert.equal(polls().length, 1)
-  time.tick(1)
-  await settle()
-  assert.deepEqual(polls()[1], { url: '/api/chat', method: 'GET', tag: '"v1"' }, 'an unchanged answer costs a 304')
-  assert.deepEqual(h.result.items.map((i: ChatItem) => i.id), ['a', 'b'])
-  // Put away: not asked, and the server is told; back in view: asked at once.
-  doc.visibilityState = 'hidden'
-  doc.dispatchEvent(new Event('visibilitychange'))
-  time.tick(2500)
+  assert.deepEqual(polls()[1], { url: '/api/chat', method: 'GET', tag: '"v1"' }, 'asked on ready, an unchanged answer costs a 304')
+  // A minute with the stream up and nothing changed: nothing is asked.
+  time.tick(60_000)
   await settle()
   assert.equal(polls().length, 2)
+  // Another chat changed, or this chat was only read elsewhere: nothing to ask either.
+  ES.last!.say({ t: 'thread', id: 'g1' })
+  ES.last!.say({ t: 'read', id: 'impulse' })
+  ES.last!.say({ t: 'list' })
+  await settle()
+  assert.equal(polls().length, 2)
+  // This chat changed, or Impulse stopped typing in it: asked at once.
+  s.items = [...s.items, item('c', 3)]
+  s.busy = false
+  s.version++
+  ES.last!.say({ t: 'thread', id: 'impulse' })
+  await settle()
+  assert.deepEqual([polls().length, h.result.items.map((i: ChatItem) => i.id), h.result.busy], [3, ['a', 'b', 'c'], false])
+  ES.last!.say({ t: 'typing', id: 'impulse' })
+  await settle()
+  assert.equal(polls().length, 4)
+  // Put away: the stream is closed and the server told; back in view: asked at once, and the stream opened again.
+  doc.visibilityState = 'hidden'
+  doc.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  assert.equal(ES.open.length, 0, 'nothing held open while hidden')
   assert.equal(s.calls.at(-1)!.url, '/api/chat/away')
   doc.visibilityState = 'visible'
   doc.dispatchEvent(new Event('visibilitychange'))
   await settle()
-  assert.equal(polls().length, 3)
+  assert.equal(polls().length, 5)
+  assert.deepEqual(ES.open.map((e) => e.url), ['/api/chat/stream?open=1'])
   h.unmount()
   assert.equal(s.calls.at(-1)!.url, '/api/chat/away', 'closing the chat says so too')
+  assert.equal(ES.open.length, 0, 'and lets the stream go')
+  time.tick(60_000)
+  await settle()
+  assert.equal(polls().length, 5, 'no more asking once closed')
+})
+
+test('news that comes while the chat is being asked for asks once more after it, never twice at once', async (t) => {
+  clock(t)
+  const { polls } = server(t)
+  clearCaches()
+  const h = chat()
+  ES.last!.say({ t: 'thread', id: 'impulse' })
+  ES.last!.say({ t: 'thread', id: 'impulse' })
+  ES.last!.say({ t: 'typing', id: 'impulse' })
+  await settle(8)
+  assert.equal(polls().length, 2, 'the first answer, then one more for everything that came while it was on its way')
+  h.unmount()
+})
+
+test('when the stream cannot connect, the chat is asked for every 10 s while visible, until the stream is back', async (t) => {
+  const time = clock(t)
+  const { doc, polls } = server(t)
+  t.mock.method(Math, 'random', () => 0.5)
+  clearCaches()
+  const h = chat()
+  await settle()
+  assert.equal(polls().length, 1)
+  ES.last!.fail()
+  time.tick(1000)
+  ES.last!.fail()
+  time.tick(2000)
+  ES.last!.fail()
+  await settle()
+  time.tick(9_999)
+  await settle()
+  assert.equal(polls().length, 1)
+  time.tick(1)
+  await settle()
+  assert.equal(polls().length, 2, 'ten seconds after the stream went down')
   time.tick(10_000)
   await settle()
-  assert.equal(polls().length, 3, 'no more asking once closed')
+  assert.equal(polls().length, 3)
+  doc.visibilityState = 'hidden'
+  time.tick(10_000)
+  await settle()
+  assert.equal(polls().length, 3, 'not while hidden')
+  doc.visibilityState = 'visible'
+  // Back: one answer for "ready", and no more asking on a timer.
+  time.tick(4000)
+  ES.last!.say({ t: 'ready' })
+  await settle()
+  const n = polls().length
+  time.tick(60_000)
+  await settle()
+  assert.equal(polls().length, n)
+  h.unmount()
 })
 
 test('a group’s chat is asked for by its thread, and its newest page replaces what was there from its oldest message on', async (t) => {
@@ -175,15 +248,15 @@ test('signed out, refused, or unreachable: the chat says why, and clears it once
   assert.equal(h.result.error, 'Sign in again.')
   assert.equal(h.result.loaded, false)
   s.mode = 'error'
-  time.tick(2500)
+  ES.last!.say({ t: 'thread', id: 'impulse' })
   await settle()
   assert.equal(h.result.error, 'Chat is resting.')
   s.mode = 'proxy'
-  time.tick(2500)
+  ES.last!.say({ t: 'thread', id: 'impulse' })
   await settle()
   assert.equal(h.result.error, 'Something went wrong.', 'an error page that is not the server’s own')
   s.mode = 'down'
-  time.tick(2500)
+  ES.last!.say({ t: 'thread', id: 'impulse' })
   await settle()
   assert.equal(h.result.error, "Can't reach Impulse. Check your connection.")
   // Put away while offline: telling the server fails, quietly.
@@ -191,9 +264,9 @@ test('signed out, refused, or unreachable: the chat says why, and clears it once
   doc.visibilityState = 'hidden'
   doc.dispatchEvent(new Event('visibilitychange'))
   await settle()
-  doc.visibilityState = 'visible'
   s.mode = 'ok'
-  time.tick(2500)
+  doc.visibilityState = 'visible'
+  doc.dispatchEvent(new Event('visibilitychange'))
   await settle()
   assert.deepEqual([h.result.error, h.result.loaded], [undefined, true])
   h.unmount()

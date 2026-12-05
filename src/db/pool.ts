@@ -70,7 +70,14 @@ export async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   }
 }
 
+const closing: Array<() => Promise<void>> = []
+/** Work to finish before the pool is closed (changes still to be sent, see db/changes.ts). */
+export function beforeClose(f: () => Promise<void>) {
+  closing.push(f)
+}
+
 export async function closeDb() {
+  for (const f of closing) await f().catch(() => {})
   await pool?.end()
   pool = undefined
   typed = undefined

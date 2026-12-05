@@ -600,3 +600,18 @@ export const messageState = pgTable("message_state", {
 	primaryKey({ columns: [table.userId, table.messageId], name: "message_state_pkey" }),
 	index("message_state_starred_idx").on(table.userId, table.starredAt),
 ]);
+
+/**
+ * How many times each chat has changed, as a person or a group sees it (db/changes.ts counts each change here as it
+ * tells the screens). A chat asked for with nothing new costs one read of this, not the chat itself (web/chat.ts).
+ * `owner` is a person's id with `thread` naming their chat (`impulse`, or a group's id for their own view of it,
+ * such as stars), or a group's id with `thread` empty for what every member sees. Retention: one row per person and
+ * chat, deleted with the person's account (web/account.ts). The count wraps, which only means one full answer.
+ */
+export const chatVersions = pgTable("chat_versions", {
+	owner: text().notNull(),
+	thread: text().notNull(),
+	v: integer().default(0).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.owner, table.thread], name: "chat_versions_pkey" }),
+]);

@@ -8,7 +8,8 @@ import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { identities, type User } from '../db/repo.ts'
+import { identities, messages, type User } from '../db/repo.ts'
+import { changed } from '../db/changes.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
 import { mediaUrl, verifyMedia } from '../storage/media.ts'
@@ -17,7 +18,7 @@ import { isAdmin } from '../admins.ts'
 import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
 import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
-import { alertEach, alertLabelOf, labelOf, type Labelled } from '../gateway/adapters/app.ts'
+import { alertEach, alertLabelOf, labelOf, SEEN_EVERY_MS, type Labelled } from '../gateway/adapters/app.ts'
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -273,10 +274,29 @@ export async function ensureAppIdentity(userId: string) {
   if (!(await identities.find('app', userId))) await identities.upsert(userId, 'app', userId)
 }
 
-/** The chat is on their screen now (written at most every 5 s), or was put away (null). */
+/** The chat is on their screen now (written at most every 30 s), or was put away (null). */
 export async function markSeen(userId: string, now: Date | null) {
   if (!now) return void (await orm().update(t.users).set({ appSeenAt: null }).where(eq(t.users.id, userId)))
-  await orm().update(t.users).set({ appSeenAt: now }).where(and(eq(t.users.id, userId), sql`(${t.users.appSeenAt} is null or ${t.users.appSeenAt} < ${new Date(now.getTime() - 5000)})`))
+  await orm().update(t.users).set({ appSeenAt: now }).where(and(eq(t.users.id, userId), sql`(${t.users.appSeenAt} is null or ${t.users.appSeenAt} < ${new Date(now.getTime() - SEEN_EVERY_MS)})`))
+}
+
+/**
+ * What a chat's answer depends on, in one statement: how many times the person's own view of it and (for a group)
+ * the group have changed (chat_versions, counted by db/changes.ts), with the look marked as markSeen marks it. Each
+ * row is found by its primary key. Nothing for a group they are not in. The minute is part of it, so an answer is
+ * made in full at least once a minute whatever the counts say: a count that was missed is never trusted for long.
+ */
+async function versionOf(userId: string, groupId: string | undefined, now: Date): Promise<string | undefined> {
+  const [r] = await q<{ mine: number; theirs: number; member: boolean }>(
+    `WITH member AS (SELECT $3::text IS NULL OR EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.group_id = $3 AND m.user_id = $1 AND g.channel = 'app') AS ok),
+     seen AS (UPDATE users SET app_seen_at = $4 WHERE id = $1 AND (SELECT ok FROM member) AND (app_seen_at IS NULL OR app_seen_at < $5) RETURNING 1)
+     SELECT (SELECT ok FROM member) AS member,
+       coalesce((SELECT v FROM chat_versions WHERE owner = $1 AND thread = $2), 0) AS mine,
+       coalesce((SELECT v FROM chat_versions WHERE owner = $3 AND thread = ''), 0) AS theirs`,
+    [userId, groupId ?? IMPULSE, groupId ?? null, now, new Date(now.getTime() - SEEN_EVERY_MS)],
+  )
+  if (!r?.member) return undefined
+  return `${r.mine}.${r.theirs}.${Math.floor(now.getTime() / 60_000)}`
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -308,7 +328,8 @@ export async function createGroup(u: User, name: string): Promise<AppGroup> {
   const [g] = await orm().insert(t.groups).values({ channel: 'app', externalId: inviteCode(), name, notes: '(new group: introduce yourself briefly once someone writes)' }).returning()
   // Their Impulse asks them once, the first time the group needs it, before it connects (as Instinct's does, R11.4).
   await orm().insert(t.groupMembers).values({ groupId: g!.id, externalId: u.id, userId: u.id })
-  await orm().insert(t.messages).values({ groupId: g!.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} created the group "${name}"`, meta: { from: u.id } })
+  await messages.put({ groupId: g!.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} created the group "${name}"`, meta: { from: u.id } })
+  changed.groups(u.id)
   return g!
 }
 
@@ -330,7 +351,8 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g.id))
-    await orm().insert(t.messages).values({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} joined`, meta: { from: u.id } })
+    await messages.put({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} joined`, meta: { from: u.id } })
+    changed.groups(u.id)
   }
   return g
 }
@@ -366,14 +388,22 @@ route('GET', '/api/chat', async (req, res, ctx) => {
   const before = ctx.url.searchParams.get('before')
   const at = before ? new Date(before) : undefined
   if (at && Number.isNaN(at.getTime())) throw new AuthError('Bad request.')
-  const g = await threadOf(u, ctx.url.searchParams.get('thread'))
-  await ensureAppIdentity(u.id)
+  const thread = ctx.url.searchParams.get('thread')
+  const groupId = thread && thread !== IMPULSE ? thread : undefined
+  const now = new Date()
+  // The newest page asked for again: when nothing it shows has changed, one read answers it (and marks the look).
   // Asking is being here: the chat is open, so messages appear in it with no notification.
-  await markSeen(u.id, new Date())
+  const version = !at && (!groupId || UUID.test(groupId)) ? await versionOf(u.id, groupId, now) : undefined
+  const asked = req.headers['if-none-match']
+  if (version && typeof asked === 'string' && asked.startsWith(`"${version}.`)) return void res.writeHead(304, { etag: asked, 'cache-control': 'no-store' }).end()
+  const g = await threadOf(u, thread)
+  await ensureAppIdentity(u.id)
+  if (!version) await markSeen(u.id, now)
   const page = await history(u.id, { ...(at ? { before: at } : {}), ...(g ? { group: g.id } : {}) })
   const info = g ? { title: g.name ?? 'Group', ...(g.picture ? { picture: g.picture } : {}), isGroup: true, members: await groupMembersOf(g.id), invite: inviteLink(g.externalId) } : undefined
   const body = { ...page, ...(at ? {} : { busy: g ? await groupBusy(g.id) : await busy(u.id) }), ...(info ? { info } : {}) }
-  const tag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`
+  const hash = createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)
+  const tag = version ? `"${version}.${hash}"` : `"${hash}"`
   if (req.headers['if-none-match'] === tag) return void res.writeHead(304, { etag: tag, 'cache-control': 'no-store' }).end()
   json(res, 200, body, { etag: tag })
 })
@@ -432,7 +462,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   await markSeen(u.id, new Date())
   const r = await handleInbound(e)
   // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
-  if (b.noCard === true && text) await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, base.id))
+  if (b.noCard === true && text) await messages.noCard(base.id)
   if (g && r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
   json(res, 200, { ok: true, action: r.action })
 })
@@ -450,7 +480,7 @@ route('POST', '/api/chat/react', async (_req, res, ctx) => {
   await ensureAppIdentity(u.id)
   // Taking a reaction away is only remembered: there is nothing for Impulse to act on.
   if (!emoji) {
-    await orm().insert(t.messages).values({ userId: g ? null : u.id, groupId: g?.id ?? null, channel: 'app', direction: 'in', kind: 'reaction', body: '', providerId: `${u.id}:${randomUUID()}`, meta: { target, from: u.id } })
+    await messages.put({ userId: g ? null : u.id, groupId: g?.id ?? null, channel: 'app', direction: 'in', kind: 'reaction', body: '', providerId: `${u.id}:${randomUUID()}`, meta: { target, from: u.id } })
     return json(res, 200, { ok: true })
   }
   const e: Inbound = { id: `${u.id}:${randomUUID()}`, channel: 'app', from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), kind: 'reaction', emoji, target, ...(g ? { groupId: g.externalId } : {}) }
@@ -621,6 +651,7 @@ route('POST', '/api/chat/star', async (_req, res, ctx) => {
   const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
   await setStar(u.id, m.id, b.on !== false)
+  changed.thread(u.id, m.groupId ?? undefined)
   json(res, 200, { ok: true })
 })
 
@@ -634,6 +665,7 @@ route('POST', '/api/chat/delete', async (_req, res, ctx) => {
   const mine = (await Promise.all(ids.map((id) => ownMessage(u.id, id)))).filter((m): m is Row => !!m)
   if (!mine.length) throw new AuthError('Not found.', 404)
   await hide(u.id, mine.map((m) => m.id))
+  for (const thread of new Set(mine.map((m) => m.groupId ?? undefined))) changed.thread(u.id, thread)
   json(res, 200, { ok: true, deleted: mine.length })
 })
 
@@ -744,7 +776,8 @@ route('POST', '/api/chat/leave', async (_req, res, ctx) => {
   if (!g) throw new AuthError('Not found.', 404)
   await orm().delete(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id)))
   await orm().delete(t.chatState).where(and(eq(t.chatState.userId, u.id), eq(t.chatState.thread, g.id)))
-  await orm().insert(t.messages).values({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
+  await messages.put({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
+  changed.groups(u.id)
   json(res, 200, { ok: true })
 })
 

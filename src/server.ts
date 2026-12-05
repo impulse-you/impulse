@@ -720,7 +720,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   } as typeof res.writeHead
   res.once('finish', () => {
     const ms = performance.now() - t0
-    if (ms >= SLOW_MS) console.warn(`[slow] ${req.method} ${plainPath(url.pathname)} took ${Math.round(ms)} ms (${res.statusCode})`)
+    // A live stream (web/live.ts) is open for minutes by design: it is not a slow answer.
+    if (ms >= SLOW_MS && !String(res.getHeader('content-type') ?? '').startsWith('text/event-stream')) console.warn(`[slow] ${req.method} ${plainPath(url.pathname)} took ${Math.round(ms)} ms (${res.statusCode})`)
   })
   // Once the edge is the only door (IMPULSE_EDGE_ONLY=1), anything that came round it is refused before any
   // work is done. The host's own health check comes from inside and is let through.
@@ -829,6 +830,9 @@ export async function start(port = config.port) {
     if (leaving) return
     leaving = true
     const t0 = Date.now()
+    // Screens holding a live stream here are let go first, so they reconnect to a copy that is staying.
+    const { hub } = await import('./web/live.ts')
+    hub.drain()
     const { stopWorker, runningJobs } = await import('./worker.ts')
     console.log(`[shutdown] ${signal} received by ${REPLICA.slice(0, 8)}; ${runningJobs()} job(s) running, finishing them`)
     stopWorker()
