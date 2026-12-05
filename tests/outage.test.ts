@@ -7,13 +7,18 @@ import { jobs } from '../src/db/repo.ts'
 import { stopWorker, workLoop } from '../src/worker.ts'
 import { leaving } from '../src/replica.ts'
 import '../src/routes.ts'
+import { ticks } from '../src/ticks.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
+// The periodic work is not under test, and its capacity checks would ask E2B, Twilio, WhatsApp and Linq with
+// the .env's real keys.
+const periodic = ticks.splice(0)
 before(async () => {
   if (hasDb) await wipe()
   process.env.IMPULSE_INITIATIVE = '0'
 })
 after(async () => {
+  ticks.push(...periodic)
   leaving.now = false
   if (hasDb) await closeDb()
 })

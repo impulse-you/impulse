@@ -1,4 +1,5 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
+import './helpers/no-numbers.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
