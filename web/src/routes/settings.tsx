@@ -338,7 +338,7 @@ export function Settings() {
           <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit && user.currency ? `Pays up to ${shownMoney(user.autopayLimit, user.currency)} without asking` : `Asks before paying, ${choice} theme`} />
         </Card>
         <Card className="divide-y divide-line/70">
-          <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail={user.trainingOptIn ? 'Helping improve Impulse' : 'Not helping improve Impulse'} />
+          <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail="How your data is kept safe" />
           <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" detail="Delete your account" />
         </Card>
       </nav>
