@@ -85,3 +85,10 @@ export async function eraseCases(userId: string): Promise<void> {
   const person = personKey(userId)
   if (person) await q(`DELETE FROM learning_cases WHERE person = $1`, [person])
 }
+
+/** The person's task touched in the last two hours, which a correction is most likely about, with its site. */
+export async function recentTask(userId: string): Promise<{ title: string; site: string | null } | undefined> {
+  const [t] = await q<{ title: string; site: string | null }>(`SELECT t.title, o.site FROM tasks t LEFT JOIN task_outcomes o ON o.task_id = t.id
+    WHERE t.user_id = $1 AND t.updated_at > now() - interval '2 hours' ORDER BY t.updated_at DESC LIMIT 1`, [userId])
+  return t
+}

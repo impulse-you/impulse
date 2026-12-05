@@ -180,3 +180,27 @@ test('someone known to write in another language is read whatever words they use
   await learnFrom((await users.byId(u.id))!, [said('mi esposa es alérgica al maní')], a.judge)
   assert.equal(a.seen.length, 1, 'Spanish is always read')
 })
+
+test('a correction of what Impulse did is kept as a case by the same look, only for people who help improve Impulse', opts, async () => {
+  process.env.IMPULSE_CASE_SALT = 'test-salt'
+  try {
+    const u = await person()
+    await turn(u, 'book a table at Masque for Friday', new ScriptedModel([{ calls: [say('Masque has a table at 8pm on Friday.'), end] }]))
+    const fixed = new ScriptedModel([{ calls: [say('Sorry about that.'), end] }], [{ notes: [], correction: 'Asked for a Friday dinner booking. The assistant booked 8pm but they wanted 9pm, and it did not check the time with them.' }])
+    await turn(u, 'no, that\'s wrong, I said 9', fixed)
+    assert.equal(fixed.decisions.length, 1, 'one look, which also flags the correction')
+    assert.match(String(fixed.decisions[0]!.system), /correction/)
+    const kept = await q<{ kind: string; summary: string; outcome: string }>(`SELECT kind, summary, outcome FROM learning_cases`)
+    assert.deepEqual(kept.map((c) => [c.kind, c.outcome]), [['correction', 'corrected']])
+    assert.match(kept[0]!.summary, /did not check the time/)
+
+    // Someone who does not help: "not that one" says nothing about them, so no model is asked at all.
+    await users.update(u.id, { trainingOptIn: false })
+    const off = new ScriptedModel([{ calls: [say('Sure.'), end] }])
+    await turn(u, 'not that one', off)
+    assert.equal(off.decisions.length, 0)
+    assert.equal((await q(`SELECT 1 FROM learning_cases`)).length, 1)
+  } finally {
+    delete process.env.IMPULSE_CASE_SALT
+  }
+})
