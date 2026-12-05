@@ -226,6 +226,34 @@ test('a forgotten habit is not learned again by the daily pass', opts, async () 
   assert.deepEqual(kept.map((k) => k.payload), [{ kind: 'pattern', key: 'airport-departure', text: 'Leaves for the airport about 2h45m before domestic flights' }])
 })
 
+test('a habit is something done regularly: the pass never sees its own old guesses, and one not found again is retired', opts, async () => {
+  const sam = await person()
+  for (const t of ['Goa trip', 'Delhi trip', 'Mumbai trip', 'Pune trip', 'Jaipur trip']) await memory.add(sam.u.id, 'timeline', `${t} in November`)
+  // Two late-night snack orders once made a habit (the owner, 2026-12-06), and a real one is kept too.
+  await memory.add(sam.u.id, 'pattern', 'Orders Maggi and tender coconut late at night (evidence: 2 Dec, 4 Dec; confidence medium)', 'late-night-snacks')
+  await memory.add(sam.u.id, 'pattern', 'Reorders milk on Sundays (evidence: 2 Nov, 9 Nov; confidence high)', 'sunday-milk')
+  const model = new ScriptedModel([], [{ patterns: [
+    { key: 'sunday-milk', pattern: 'Reorders milk on Sundays', evidence: '2 Nov, 9 Nov, 16 Nov, 23 Nov', confidence: 'high' },
+  ] }]).install()
+  try {
+    await learnPatterns(sam.u.id)
+    const asked = model.decisions[0]!
+    const said = String(asked.messages[0]!.content)
+    const system = typeof asked.system === 'string' ? asked.system : asked.system.map((b) => b.text).join('')
+    assert.doesNotMatch(said, /Maggi|late at night|Reorders milk/, 'its own earlier habits are not shown to it as evidence')
+    assert.match(system, /at least three consistent examples on different days, spread over at least three weeks/)
+    assert.match(system, /An occasional purchase is not a habit/)
+    model.done()
+  } finally {
+    uninstall()
+  }
+  const habits = (await memory.all(sam.u.id)).filter((m) => m.kind === 'pattern').map((m) => m.subject)
+  assert.deepEqual(habits, ['sunday-milk'], 'the snack habit, not found again, is retired')
+  // Retired is not forgotten: nothing is kept to stop it being found again if it becomes real.
+  const forgotten = await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
+  assert.equal(forgotten.length, 0)
+})
+
 test('the download has what Impulse keeps, and never what is in the vault', opts, async () => {
   const sam = await person()
   const other = await person('Kim Lee')
