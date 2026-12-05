@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { handleInbound } from '../src/gateway/inbound.ts'
-import { events, identities, users } from '../src/db/repo.ts'
+import { events, identities, memory, users } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { agentTurn } from '../src/agent/turn.ts'
 import { mainTools } from '../src/agent/tools.ts'
@@ -137,4 +137,46 @@ test('what is read is their own words: a voice note\'s transcript, never a forwa
 test('the cheap look lets through what may be about them and skips the rest', () => {
   for (const s of ['I\'m vegetarian', 'my wife Priya is allergic to peanuts', 'aisle seat always', 'meri beti ko peanuts se allergy hai', 'मैं शाकाहारी हूँ']) assert.ok(mayBeAboutThem(s), s)
   for (const s of ['what\'s the weather', 'book dinner Friday', 'thanks!', 'ok', 'is it raining in Pune', 'order Lay\'s wafers']) assert.ok(!mayBeAboutThem(s), s)
+})
+
+const said = (text: string, extra: Record<string, unknown> = {}) => ({ id: `e${++n}`, kind: 'message', payload: { channel: 'whatsapp', providerId: `p${n}`, kind: 'text', text, ...extra }, createdAt: new Date() })
+const answers = (...notes: Array<Record<string, unknown>>) => {
+  const seen: string[] = []
+  return { seen, judge: (async (o: { input: string }) => (seen.push(o.input), { notes })) as never }
+}
+
+test('a correction rewrites what was known instead of sitting beside it, and only ever their own note', opts, async () => {
+  const u = await person()
+  const veg = await memory.add(u.id, 'preference', 'Is vegetarian', 'diet')
+  const other = await users.create('+919800000842', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'learn2@mail.impulse.you' })
+  const theirs = await memory.add(other.id, 'preference', 'Is vegan', 'diet')
+  const a = answers({ kind: 'preference', subject: 'diet', text: 'Eats fish, otherwise vegetarian', replaces: veg })
+  assert.equal(await learnFrom(u, [said('I eat fish now')], a.judge), 1)
+  assert.match(a.seen[0]!, new RegExp(`- \\[preference: diet\\] Is vegetarian \\(id ${veg}\\)`), 'the model is shown each known note with its id')
+  assert.deepEqual(await notes(u.id), [{ kind: 'preference', subject: 'diet', text: 'Eats fish, otherwise vegetarian' }])
+  // An id that is not one of the notes it was shown (here another person's) changes nothing: the fact is added.
+  const b = answers({ kind: 'preference', subject: 'coffee', text: 'Takes coffee black', replaces: theirs })
+  assert.equal(await learnFrom(u, [said('I always take my coffee black')], b.judge), 1)
+  assert.deepEqual((await notes(u.id)).map((x) => x.text), ['Eats fish, otherwise vegetarian', 'Takes coffee black'])
+  assert.deepEqual((await notes(other.id)).map((x) => x.text), ['Is vegan'])
+})
+
+test('"home" is kept for where they live, which is what the assistant reads as their home', opts, async () => {
+  const u = await person()
+  assert.match(LEARN_RULE, /subject "home"/)
+  const a = answers({ kind: 'preference', subject: 'Home', text: 'Keeps the house at 22 degrees', replaces: '' }, { kind: 'fact', subject: 'home', text: 'Lives in Bandra, Mumbai', replaces: '' })
+  assert.equal(await learnFrom(u, [said('we live in Bandra and I like the house at 22 degrees')], a.judge), 2)
+  assert.deepEqual(await notes(u.id), [{ kind: 'preference', subject: null, text: 'Keeps the house at 22 degrees' }, { kind: 'fact', subject: 'home', text: 'Lives in Bandra, Mumbai' }])
+  assert.equal((await memory.home(u.id))?.text, 'Lives in Bandra, Mumbai')
+})
+
+test('someone known to write in another language is read whatever words they use', opts, async () => {
+  const u = await person()
+  const a = answers()
+  await users.update(u.id, { language: 'en-IN' })
+  assert.equal(await learnFrom((await users.byId(u.id))!, [said('cuál es el clima')], a.judge), 0)
+  assert.equal(a.seen.length, 0, 'English is looked at first')
+  await users.update(u.id, { language: 'es' })
+  await learnFrom((await users.byId(u.id))!, [said('mi esposa es alérgica al maní')], a.judge)
+  assert.equal(a.seen.length, 1, 'Spanish is always read')
 })
