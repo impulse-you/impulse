@@ -233,3 +233,16 @@ test('a finish the page shows done settles the payment, so the shop can be paid 
   assert.equal((await q<{ outcome: string }>(`SELECT meta->>'outcome' outcome FROM questions WHERE id = $1`, [yes]))[0]!.outcome, 'placed')
   assert.equal((await questions.unsettled({ userId: user.id })).length, 0)
 })
+
+test('a failure the page confirms settles the payment as not made, so the shop can be tried again', opts, async () => {
+  const { user, tools, yes } = await paid()
+  await page.setContent('<html><body><h1>Payment failed</h1><p>Your bank declined the card. No order was placed.</p></body></html>')
+  const m = new ScriptedModel([], [{ supported: true, missing: '' }]).install()
+  try {
+    assert.equal(await tools.finish!.run({ result: 'The bank declined the card, nothing was ordered.', success: false }), 'Done.')
+  } finally {
+    uninstall()
+  }
+  assert.equal((await q<{ outcome: string }>(`SELECT meta->>'outcome' outcome FROM questions WHERE id = $1`, [yes]))[0]!.outcome, 'not_placed')
+  assert.equal((await questions.unsettled({ userId: user.id })).length, 0)
+})

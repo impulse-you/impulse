@@ -972,8 +972,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           })
           details = v
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
-          // The page showed it done: a payment this task made is no longer in doubt.
-          if (i.success) for (const a of await questions.unsettled({ userId: user.id, taskId: task.id })) await questions.merge(a.id, { outcome: 'placed' })
+          // The page showed how it ended, done or not: a payment this task made is no longer in doubt.
+          for (const a of await questions.unsettled({ userId: user.id, taskId: task.id })) await questions.merge(a.id, { outcome: i.success ? 'placed' : 'not_placed' })
         }
         // Recorded only once the page shows the order placed: what "my usual" is read from. When the check above did
         // not run on this finish (a second finish, or a result with no word of an order), the page is read for the
