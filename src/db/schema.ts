@@ -4,8 +4,24 @@
 //
 // Timestamps are `timestamp(3)` holding UTC (see pool.ts). Ids are random
 // UUIDs made by the app.
+//
+// Growing tables. Each has a retention rule (src/db/retention.ts removes what is past it, a bounded batch at a
+// time) or is the person's own data, kept until they erase it:
+// - jobs: removed 7 days after they are done.
+// - seen_events: removed after 30 days (a provider retries a webhook for hours, never weeks).
+// - events: the record of a check-in considered and not sent (initiative_check) is removed after 90 days. The
+//   rest is what the person said and what was done for them, and is theirs.
+// - spend: rolled up into spend_days, one row per person per day, after 30 whole days.
+// - messages and memory_notes: the person's, never removed by age.
+//
+// Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
+// rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
+// the parent. Every hot read already bounds created_at or reads a person's latest rows through
+// (user_id, created_at), so it prunes to the newest partitions; retention then drops a whole old partition of
+// spend or of check-in events instead of deleting rows. Move to it with a new partitioned table filled in
+// batches behind the old one, then a rename in one short transaction.
 import { randomUUID } from 'node:crypto'
-import { customType, pgTable, varchar, timestamp, text, integer, foreignKey, index, jsonb, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
+import { customType, pgTable, varchar, timestamp, text, integer, foreignKey, index, jsonb, unique, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" })
@@ -82,12 +98,17 @@ export const messages = pgTable("messages", {
 	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
 	index("messages_provider_id_idx").on(table.providerId),
 	index("messages_user_id_created_at_idx").on(table.userId, table.createdAt),
+	// The last place a person shared (every turn): without it, someone who never shared one had every message read.
+	index("messages_user_location").on(table.userId, table.createdAt).where(sql`kind = 'location' AND direction = 'in'`),
 ]);
 
 export const seenEvents = pgTable("seen_events", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
 	seenAt: timestamp("seen_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (table) => [
+	// For the retention pass, which removes them by age.
+	index("seen_events_seen_at").on(table.seenAt),
+]);
 
 export const tasks = pgTable("tasks", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -171,6 +192,8 @@ export const questions = pgTable("questions", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("questions_thread_key_message_id_idx").on(table.threadKey, table.messageId),
+	// A person's open questions, read every turn.
+	index("questions_user_id_created_at").on(table.userId, table.createdAt),
 ]);
 
 export const connectors = pgTable("connectors", {
@@ -308,6 +331,7 @@ export const pages = pgTable("pages", {
 			foreignColumns: [users.id],
 			name: "pages_user_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
+	index("pages_user_id").on(table.userId),
 ]);
 
 export const memoryNotes = pgTable("memory_notes", {
@@ -320,6 +344,8 @@ export const memoryNotes = pgTable("memory_notes", {
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
 }, (table) => [
 	index("memory_notes_user_id_kind_idx").on(table.userId, table.kind),
+	// Where the person lives (memory.home, every turn).
+	index("memory_notes_user_id_subject").on(table.userId, sql`lower(${table.subject})`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -340,6 +366,8 @@ export const schedules = pgTable("schedules", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),
+	// A person's own schedules, listed every turn.
+	index("schedules_user_id").on(table.userId),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -370,7 +398,10 @@ export const calls = pgTable("calls", {
 	summary: text(),
 	startedAt: timestamp("started_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	endedAt: timestamp("ended_at", { precision: 3, mode: 'date' }),
-});
+}, (table) => [
+	// A person's calls today and lately (minutes used, recent calls in the context), every turn.
+	index("calls_user_id_started_at").on(table.userId, table.startedAt),
+]);
 
 export const identities = pgTable("identities", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -400,6 +431,11 @@ export const events = pgTable("events", {
 	consumedAt: timestamp("consumed_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	index("events_user_id_consumed_at_idx").on(table.userId, table.consumedAt),
+	// A person's events of a kind, latest first: links from the last two days (every turn), the last forgotten
+	// note, the last check-in considered.
+	index("events_user_id_kind_created_at").on(table.userId, table.kind, table.createdAt),
+	// For the retention pass, which removes these by age.
+	index("events_initiative_check_created_at").on(table.createdAt).where(sql`kind = 'initiative_check'`),
 ]);
 
 export const spend = pgTable("spend", {
@@ -415,6 +451,22 @@ export const spend = pgTable("spend", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("spend_created_at_idx").on(table.createdAt),
+	// A person's spend today (their allowance, every turn; pictures made today).
+	index("spend_user_id_created_at").on(table.userId, table.createdAt),
+]);
+
+/**
+ * Spend older than 30 whole days, rolled up (src/db/retention.ts): one row per person per UTC day, and one for
+ * spend tied to no one. Every reader of spend over a span that can reach that far back adds these rows.
+ */
+export const spendDays = pgTable("spend_days", {
+	userId: text("user_id"),
+	day: date({ mode: 'string' }).notNull(),
+	usd: doublePrecision().notNull(),
+	calls: integer().notNull(),
+}, (table) => [
+	unique("spend_days_user_id_day").on(table.userId, table.day).nullsNotDistinct(),
+	index("spend_days_day").on(table.day),
 ]);
 
 export const usage = pgTable("usage", {

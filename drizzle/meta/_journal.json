@@ -232,6 +232,13 @@
       "when": 1796463698207,
       "tag": "0032_chat_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796464738539,
+      "tag": "0033_hot_paths",
+      "breakpoints": true
     }
   ]
 }

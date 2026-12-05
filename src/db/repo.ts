@@ -216,14 +216,23 @@ export const messages = {
   },
   /**
    * The apps the person writes to Impulse on, most used first: by messages from them in the past week (the
-   * latest breaking a tie), then any they used before that, latest first. Not email.
+   * latest breaking a tie), then any they used before that, latest first. Not email. Read on every message sent,
+   * so both reads are bounded whatever the person's history: the week's messages, and their last 200 before it,
+   * each through messages_user_id_created_at.
    */
   async channelsByUse(userId: string, now = new Date()): Promise<string[]> {
-    const rows = await orm().select({ c: t.messages.channel, n: sql<number>`count(*) filter (where ${t.messages.createdAt} >= ${new Date(now.getTime() - 7 * 86400_000)})::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
-      .where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email')))
+    const weekAgo = new Date(now.getTime() - 7 * 86400_000)
+    const theirs = and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))
+    const week = await orm().select({ c: t.messages.channel, n: sql<number>`count(*)::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
+      .where(and(theirs, gte(t.messages.createdAt, weekAgo)))
       .groupBy(t.messages.channel)
-    rows.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
-    return rows.map((r) => r.c)
+    week.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
+    const before = orm().select({ c: t.messages.channel, at: t.messages.createdAt }).from(t.messages)
+      .where(and(theirs, lt(t.messages.createdAt, weekAgo))).orderBy(desc(t.messages.createdAt)).limit(200).as('before')
+    const older = await orm().select({ c: before.c, last: sql<Date>`max(${before.at})` }).from(before).groupBy(before.c)
+    older.sort((a, b) => new Date(b.last).getTime() - new Date(a.last).getTime())
+    const used = week.map((r) => r.c)
+    return [...used, ...older.map((r) => r.c).filter((c) => !used.includes(c))]
   },
   /** The channel of the person's last message (not email). */
   async lastInboundChannel(userId: string): Promise<string | undefined> {
