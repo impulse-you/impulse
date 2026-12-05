@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { route, json } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
 import { config } from '../config.ts'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { connectors } from '../db/schema.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -91,6 +91,30 @@ interface Tokens {
 const aad = (userId: string, provider: string) => `connector:${userId}:${provider}`
 const theirs = (userId: string, provider: string) => and(eq(connectors.userId, userId), eq(connectors.provider, provider))
 
+/** A token endpoint's refusal, with the provider's own error code ("invalid_grant") as well as its words. */
+export class OAuthError extends Error {
+  readonly code: string
+  constructor(provider: string, code: string, description?: string) {
+    super(`${provider} token: ${code}${description ? `: ${description}` : ''}`)
+    this.code = code
+  }
+}
+
+/**
+ * The account no longer lets Impulse in: the person removed its access, changed their password, or the provider
+ * expired the grant. Only connecting it again mends it, so nothing tries it until then. Its code stays the
+ * provider's, and its words tell the agent what to do.
+ */
+export class ConnectorBroken extends OAuthError {
+  readonly provider: string
+  readonly account: string
+  constructor(provider: string, account: string) {
+    super(providers()[provider]?.name ?? provider, 'invalid_grant', `${account || provider} no longer lets Impulse in. Send the person a connect link (connect_account ${provider}) to connect again.`)
+    this.provider = provider
+    this.account = account
+  }
+}
+
 /** Which providers a person has connected. */
 export async function connectedProviders(userId: string): Promise<Set<string>> {
   return new Set((await connectedAccounts(userId)).keys())
@@ -158,7 +182,7 @@ async function tokenRequest(p: Provider, body: Record<string, string>): Promise<
   const r = await fetchWith('oauth', p.tokenUrl, { method: 'POST', headers, body: form })
   const d = (await r.json()) as Record<string, any>
   const access = d.access_token ?? d.authed_user?.access_token
-  if (!access) throw new Error(`${p.name} token: ${d.error_description ?? d.error ?? r.status}`)
+  if (!access) throw new OAuthError(p.name, String(d.error ?? r.status), d.error_description ? String(d.error_description) : undefined)
   return {
     access_token: access,
     ...(d.refresh_token ?? d.authed_user?.refresh_token ? { refresh_token: d.refresh_token ?? d.authed_user?.refresh_token } : {}),
@@ -167,19 +191,46 @@ async function tokenRequest(p: Provider, body: Record<string, string>): Promise<
   }
 }
 
+const scopesOf = (t: Tokens) => (t.scope ?? '').split(/[ ,]+/).filter(Boolean)
+
 export async function saveTokens(userId: string, provider: string, t: Tokens, account?: string) {
   const sealed = Buffer.from(await seal(t, aad(userId, provider)))
-  const scopes = (t.scope ?? '').split(/[ ,]+/).filter(Boolean)
-  // Connecting the same account again refreshes it; a different account is added beside it.
+  const scopes = scopesOf(t)
+  // Connecting the same account again refreshes it, and mends it when it was broken: it is read again at the next
+  // pass rather than six hours after the last pass skipped it. A different account is added beside it.
   await orm()
     .insert(connectors)
     .values({ userId, provider, account: (account ?? '').toLowerCase(), scopes, sealed })
-    .onConflictDoUpdate({ target: [connectors.userId, connectors.provider, connectors.account], set: { scopes, sealed } })
+    .onConflictDoUpdate({
+      target: [connectors.userId, connectors.provider, connectors.account],
+      set: { scopes, sealed, brokenAt: null, indexedAt: sql`CASE WHEN ${connectors.brokenAt} IS NULL THEN ${connectors.indexedAt} END` },
+    })
 }
 
-/** The accounts connected on a provider, the first connected (the main one) first. */
-export async function accountsOf(userId: string, provider: string): Promise<string[]> {
-  return (await orm().select({ a: connectors.account }).from(connectors).where(theirs(userId, provider)).orderBy(connectors.createdAt)).map((r) => r.a)
+/**
+ * The accounts connected on a provider, the first connected (the main one) first. `working` leaves out the ones
+ * that no longer let Impulse in, for what reads them on its own (the six-hourly read).
+ */
+export async function accountsOf(userId: string, provider: string, o: { working?: boolean } = {}): Promise<string[]> {
+  const where = o.working ? and(theirs(userId, provider), isNull(connectors.brokenAt)) : theirs(userId, provider)
+  return (await orm().select({ a: connectors.account }).from(connectors).where(where).orderBy(connectors.createdAt)).map((r) => r.a)
+}
+
+/** For each provider, the accounts that no longer let Impulse in, which Settings offers to reconnect. */
+export async function brokenAccounts(userId: string): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  for (const r of await orm().select({ p: connectors.provider, a: connectors.account }).from(connectors).where(and(eq(connectors.userId, userId), isNotNull(connectors.brokenAt))).orderBy(connectors.createdAt)) out.set(r.p, [...(out.get(r.p) ?? []), r.a])
+  return out
+}
+
+/**
+ * Marks an account broken, once: only the read that saw these tokens marks it, so a reconnect that landed while the
+ * refresh was refused is not undone. The first to mark it tells the agent, which sends one reconnect link.
+ */
+async function markBroken(userId: string, provider: string, row: { id: string; account: string; sealed: Buffer }): Promise<void> {
+  const [marked] = await orm().update(connectors).set({ brokenAt: new Date() })
+    .where(and(eq(connectors.id, row.id), eq(connectors.sealed, row.sealed), isNull(connectors.brokenAt))).returning({ id: connectors.id })
+  if (marked) await events.add(userId, 'connector_broken', { provider, account: row.account })
 }
 
 /** The Google account a tool call is acting on, set around each call (see connect/google.ts). */
@@ -187,17 +238,31 @@ export const currentAccount = new AsyncLocalStorage<string | undefined>()
 
 /** A working access token for a connected account, refreshed when it is about to expire. */
 export async function accessToken(userId: string, provider: string, account = currentAccount.getStore()): Promise<string> {
-  const rows = await orm().select({ sealed: connectors.sealed, account: connectors.account }).from(connectors).where(theirs(userId, provider)).orderBy(connectors.createdAt)
+  const rows = await orm().select({ id: connectors.id, sealed: connectors.sealed, account: connectors.account, brokenAt: connectors.brokenAt }).from(connectors).where(theirs(userId, provider)).orderBy(connectors.createdAt)
   const want = account?.trim().toLowerCase()
   const row = want ? rows.find((r) => r.account === want) : rows[0]
   if (!rows.length) throw new Error(`${provider} is not connected. Send the person a connect link (connect_account).`)
   if (!row) throw new Error(`${account} is not one of their connected ${provider} accounts (${rows.map((r) => r.account).join(', ')}).`)
+  if (row.brokenAt) throw new ConnectorBroken(provider, row.account)
   const t = await unseal<Tokens>(row.sealed, aad(userId, provider))
   if (!t.expires_at || t.expires_at > Date.now() + 60_000) return t.access_token
   if (!t.refresh_token) throw new Error(`${provider} access expired; ask the person to connect again.`)
   const p = providers()[provider]!
-  const fresh = await tokenRequest(p, { grant_type: 'refresh_token', refresh_token: t.refresh_token })
-  await saveTokens(userId, provider, { ...t, ...fresh, refresh_token: fresh.refresh_token ?? t.refresh_token }, row.account)
+  let fresh: Tokens
+  try {
+    fresh = await tokenRequest(p, { grant_type: 'refresh_token', refresh_token: t.refresh_token })
+  } catch (err) {
+    // Only a refresh refused for good marks the account. Anything else (the provider down, a network fault) is
+    // tried again on the next use.
+    if (!(err instanceof OAuthError) || err.code !== 'invalid_grant') throw err
+    await markBroken(userId, provider, row)
+    throw new ConnectorBroken(provider, row.account)
+  }
+  // Written to this row only: an account disconnected while the provider answered stays gone, and one marked
+  // broken in the meantime stays broken.
+  const kept = { ...t, ...fresh, refresh_token: fresh.refresh_token ?? t.refresh_token }
+  await orm().update(connectors).set({ sealed: Buffer.from(await seal(kept, aad(userId, provider))), scopes: scopesOf(kept) })
+    .where(and(eq(connectors.id, row.id), isNull(connectors.brokenAt)))
   return fresh.access_token
 }
 

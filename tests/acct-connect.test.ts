@@ -257,7 +257,7 @@ test('an access token about to expire is refreshed, keeping the refresh token wh
   // A refresh the provider refuses says so.
   await saveTokens(a.u.id, 'google', { access_token: 'x', refresh_token: 'revoked', expires_at: Date.now() - 1 }, 'me@gmail.com')
   on('https://oauth2.googleapis.com/token', () => jsonResponse({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400))
-  await assert.rejects(accessToken(a.u.id, 'google'), /Google token: Token has been expired or revoked\./)
+  await assert.rejects(accessToken(a.u.id, 'google'), /Google token: invalid_grant: me@gmail\.com no longer lets Impulse in/)
   await assert.rejects(accessToken(a.u.id, 'github'), /github is not connected\. Send the person a connect link/)
   assert.equal(await connected(a.u.id, 'github'), false)
   assert.equal(await connected(a.u.id, 'google'), true)
