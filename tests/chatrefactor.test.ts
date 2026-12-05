@@ -102,9 +102,12 @@ test("a message's link card is made only for an open account, and only for a mes
 
 // ---- One label for a message without words --------------------------------------------------------------------
 
+/** Turns notifications on for a person, on one device. Answers the device's address. */
 async function subscribe(cookie: string) {
-  const r = await api('/api/push/subscribe', cookie, { endpoint: `https://fcm.googleapis.com/fcm/send/${uuid()}`, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } })
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${uuid()}`
+  const r = await api('/api/push/subscribe', cookie, { endpoint, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } })
   assert.equal(r.status, 200)
+  return endpoint
 }
 /** An app group of a's that b has joined, with its invite code. */
 async function group(a: { cookie: string }, b: { cookie: string }) {
@@ -131,4 +134,27 @@ test('a message without words is called the same in a quoted reply as on the cha
   await api('/api/chat/send', a.cookie, { id: uuid(), thread: g.id, files: [{ key: `inbound/${a.u.id}/${uuid()}.mp4`, mime: 'video/mp4' }] })
   await new AppChannel().send(g.code, { kind: 'text', text: '', attachments: [{ url: 'r2:outbound/clip.mp4', mime: 'video/mp4' }] })
   assert.deepEqual(pushed.map((p) => p.body.body), ['Asha Rao: Video', 'Impulse: Video'])
+})
+
+// ---- One alert loop for a group -------------------------------------------------------------------------------
+
+test("a group's notifications stack as one chat, from a member or its Impulse, and skip whoever muted it or is looking", opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Ben Cole' })
+  const c = await person({ name: 'Cy Doe' })
+  const d = await person({ name: 'Di Lee' })
+  const g = await group(a, b)
+  for (const x of [c, d]) await api('/api/chat/join', x.cookie, { code: g.code })
+  const [eb, ec, ed] = [await subscribe(b.cookie), await subscribe(c.cookie), await subscribe(d.cookie)]
+  // Cy muted the group; Di has it on screen.
+  assert.equal((await api('/api/chat/state', c.cookie, { thread: g.id, mute: true })).status, 200)
+  await api(`/api/chat?thread=${g.id}`, d.cookie)
+  await api('/api/chat/send', a.cookie, { id: uuid(), thread: g.id, text: 'Hotel is booked' })
+  await new AppChannel().send(g.code, { kind: 'text', text: 'I added it to the trip' })
+  // A message in Ben's own chat with Impulse keeps its own tag.
+  await new AppChannel().send(b.u.id, { kind: 'text', text: 'Just you' })
+  const to = (e: string) => pushed.filter((p) => p.endpoint === e).map((p) => [p.body.tag, p.body.body])
+  assert.deepEqual(to(eb), [[g.id, 'Asha Rao: Hotel is booked'], [g.id, 'Impulse: I added it to the trip'], [b.u.id, 'Just you']])
+  assert.deepEqual(to(ec), [], 'a muted member is not alerted')
+  assert.deepEqual(to(ed), [], 'nor one looking at the chat')
 })

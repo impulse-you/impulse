@@ -15,9 +15,9 @@ import { mediaUrl, verifyMedia } from '../storage/media.ts'
 import { putStream } from '../storage/r2.ts'
 import { isAdmin } from '../admins.ts'
 import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
-import { hide, IMPULSE, isMuted, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
+import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
-import { alertLabelOf, labelOf, type Labelled } from '../gateway/adapters/app.ts'
+import { alertEach, alertLabelOf, labelOf, type Labelled } from '../gateway/adapters/app.ts'
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -337,16 +337,10 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
 
 /** Everyone in an app group who should hear about a new message, but the one who wrote it. */
 export async function alertGroup(g: AppGroup, writer: string | undefined, text: string) {
-  const { notify } = await import('./push.ts')
-  const { appOpen } = await import('../gateway/adapters/app.ts')
   const members = await groupMembersOf(g.id)
   const name = members.find((m) => m.id === writer)?.name
-  for (const m of members) {
-    if (m.id === writer || (await appOpen(m.id))) continue
-    if (await isMuted(m.id, g.id)) continue
-    const badge = (await unreadTotal(m.id).catch(() => 0)) + 1
-    await notify(m.id, { title: g.name ?? 'Group', body: name ? `${name}: ${text}` : text, tag: g.id, url: `/chat/${g.id}`, badge }).catch(() => 0)
-  }
+  const others = members.filter((m) => m.id !== writer).map((m) => ({ userId: m.id, title: g.name ?? 'Group', url: `/chat/${g.id}`, thread: g.id }))
+  await alertEach(others, name ? `${name}: ${text}` : text, g.id)
 }
 
 // ---- The routes ---------------------------------------------------------------------------------------------

@@ -57,6 +57,33 @@ export function notificationText(m: Outbound): string | undefined {
   return one.length > 140 ? `${one.slice(0, 139).trimEnd()}…` : one
 }
 
+/** Someone a new message in the app may alert: the chat's name on the notification, where a tap opens, and the chat a mute is kept under. */
+export interface Hearer { userId: string; title: string; url: string; thread: string }
+
+/**
+ * Alerts each of them who is not looking at the chat and has not muted it. One loop for a member's message in an
+ * app group (alertGroup in web/chat.ts) and for Impulse's (send below), so the two cannot drift apart again: they
+ * used to tag a group's notifications differently, and a phone, which stacks them by tag, showed one group as two.
+ * `tag` is the group's id for a group. A failure for one person is logged once and the others are still alerted.
+ */
+export async function alertEach(people: Hearer[], body: string, tag: string): Promise<void> {
+  const { notify } = await import('../../web/push.ts')
+  const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
+  for (const p of people) {
+    try {
+      // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
+      if (await appOpen(p.userId)) continue
+      // A muted chat stays quiet; its messages still count on its row in the list.
+      if (await isMuted(p.userId, p.thread)) continue
+      // The number on the icon: everything unread, and one for this message.
+      const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
+      await notify(p.userId, { title: p.title, body, tag, url: p.url, badge })
+    } catch (err) {
+      console.warn('[push]', String(err).slice(0, 160))
+    }
+  }
+}
+
 export class AppChannel implements Channel {
   readonly kind = 'app' as const
   readonly capabilities = CAPABILITIES.app
@@ -69,20 +96,12 @@ export class AppChannel implements Channel {
     const messageId = randomUUID()
     const text = notificationText(message)
     if (text) {
-      const { notify } = await import('../../web/push.ts')
       const { groupAudience } = await import('../../groups/app.ts')
       const group = threadId.startsWith('g_')
       const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat', thread: 'impulse' }]
-      for (const p of people) {
-        // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
-        if (await appOpen(p.userId)) continue
-        // A muted chat stays quiet; its messages still count on its row in the list.
-        const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
-        if (await isMuted(p.userId, p.thread)) continue
-        // The number on the icon: everything unread, this message included (it is stored just after this).
-        const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
-        await notify(p.userId, { title: p.title, body: group ? `Impulse: ${text}` : text, tag: threadId, url: p.url, badge }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
-      }
+      // A group's notifications are tagged with its id (each member's thread here), as a member's message in it is.
+      // The row this message becomes is stored just after this, so the badge's one more is this message.
+      await alertEach(people, group ? `Impulse: ${text}` : text, group ? (people[0]?.thread ?? threadId) : threadId)
     }
     return { messageId }
   }
