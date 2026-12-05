@@ -199,6 +199,11 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload()
 })
 
+// Whether the page was reached through the history (Back, Forward, the iPhone's edge swipe) rather than as a new
+// step: then it is put back as it was left, not started again from its top (lib/page.ts focusHeading).
+let throughHistory = false
+router.history.subscribe(({ action }) => void (throughHistory = action.type === 'BACK' || action.type === 'FORWARD' || action.type === 'GO'))
+
 // Analytics on public pages only (see lib/analytics.ts).
 pageChanged(location.pathname)
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
@@ -219,7 +224,7 @@ router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
     wait()
   }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
-  if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading()
+  if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading(throughHistory ? { from: fromLocation.pathname } : undefined)
 })
 
 declare module '@tanstack/react-router' {
