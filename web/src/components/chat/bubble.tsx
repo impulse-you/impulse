@@ -372,8 +372,9 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
       <Link className="size-3 shrink-0" strokeWidth={2.4} aria-hidden />
       <span className="min-w-0 flex-1 truncate">{host}</span>
       {/* The site's own icon, fetched once by the server and kept with the card (never asked of the site by a reader's
-          phone, which would tell it who read the message); gone if the site has none. */}
-      {icon && p.icon ? <img src={p.icon} alt="" loading="lazy" className="-mr-1 h-[17px] w-auto max-w-[26px] shrink-0 rounded-[3px] object-contain" onError={(e) => e.currentTarget.remove()} /> : null}
+          phone, which would tell it who read the message); gone if the site has none. Hidden, not taken out: React
+          still draws it, and takes it out itself when the card turns compact. */}
+      {icon && p.icon ? <img src={p.icon} alt="" loading="lazy" className="-mr-1 h-[17px] w-auto max-w-[26px] shrink-0 rounded-[3px] object-contain" onError={(e) => (e.currentTarget.style.display = 'none')} /> : null}
     </span>
   )
   const open = { href: p.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: React.MouseEvent) => e.stopPropagation() }
