@@ -43,6 +43,9 @@ export interface PageHubOptions {
 
 /** How soon a page's EventSource opens its stream again once it is let go. */
 const RETRY_MS = 3000
+/** What may wait to be sent to one stream. A page is at most 64 KB; a reader this far behind is let go, and comes
+ * back to the page as it is then. */
+const MOST_BEHIND = 256 * 1024
 
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
@@ -77,17 +80,29 @@ export function createPageHub(o: PageHubOptions = {}) {
     s.res.end()
   }
 
+  type Found = Awaited<ReturnType<typeof pageAndData>>
+  /** The page as each kind of stream is told it, made once for all of them: one may change it, the other not. */
+  const told = (found: NonNullable<Found>) => {
+    const made = new Map<boolean, string>()
+    return (edit: boolean) => {
+      let text = made.get(edit)
+      if (!text) made.set(edit, (text = `data: ${JSON.stringify({ v: found.v, data: found.data ?? {}, edit })}\n\n`))
+      return text
+    }
+  }
+
   /** Sends one stream the page as it now is, when that is news to it; lets it go when it may no longer open it. */
-  function tell(s: Stream, found: Awaited<ReturnType<typeof pageAndData>>) {
+  function tell(s: Stream, found: Found, text: ((edit: boolean) => string) | undefined) {
     const may = found && access(found.page, s.token)
-    if (!may) {
+    if (!may || !text) {
       s.res.write('event: gone\ndata: {}\n\n')
       return end(s)
     }
     if (found.v <= s.v && may.edit === s.edit) return
+    if (s.res.writableLength > MOST_BEHIND) return end(s)
     s.v = Math.max(s.v, found.v)
     s.edit = may.edit
-    s.res.write(`data: ${JSON.stringify({ v: found.v, data: found.data ?? {}, edit: may.edit })}\n\n`)
+    s.res.write(text(may.edit))
   }
 
   /** Reads a changed page once and tells every stream held for it here. */
@@ -99,7 +114,8 @@ export function createPageHub(o: PageHubOptions = {}) {
       do {
         again.delete(id)
         const found = await pageAndData(id)
-        for (const s of [...(held.get(id) ?? [])]) tell(s, found)
+        const text = found ? told(found) : undefined
+        for (const s of [...(held.get(id) ?? [])]) tell(s, found, text)
       } while (again.has(id) && held.has(id))
     } finally {
       reading.delete(id)
@@ -143,6 +159,8 @@ export function createPageHub(o: PageHubOptions = {}) {
     if (!byPage) return refuse(429, SAY.slow)
     const byNetwork = takeSlot(`pagelive:net:${from}`, ceilings.pageStreamsPerNetwork())
     if (!byNetwork) return (byPage(), refuse(429, SAY.slow))
+    // A reader that left while this was being opened would never be heard to close: it holds nothing.
+    if (res.destroyed || !res.socket || res.socket.destroyed) return (byPage(), byNetwork())
     const s: Stream = { res, pageId: found.page.id, token, v: -1, edit: !may.edit, until: Date.now() + maxAgeMs * (1 + Math.random() / 5), release: () => (byPage(), byNetwork()) }
     const set = held.get(s.pageId) ?? new Set<Stream>()
     set.add(s)
@@ -151,7 +169,7 @@ export function createPageHub(o: PageHubOptions = {}) {
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' })
     res.on('close', () => remove(s))
     res.write(`retry: ${RETRY_MS}\n\n`)
-    tell(s, found)
+    tell(s, found, told(found))
     if (!beat) {
       beat = setInterval(heartbeat, heartbeatMs)
       beat.unref?.()

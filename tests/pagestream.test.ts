@@ -206,13 +206,14 @@ test('a quiet stream gets a comment now and then, and is let go after a while to
 
 test('a page with the helper never asks on a timer: it holds one stream, and asks once when it comes back into view', () => {
   const timers: number[] = []
+  const later: Array<{ f: () => void; ms: number }> = []
   const listening: Record<string, () => void> = {}
   const asked: string[] = []
-  const sources: Array<{ url: string; closed: boolean; onmessage?: (e: { data: string }) => void }> = []
+  const sources: Array<{ url: string; closed: boolean; readyState: number; onmessage?: (e: { data: string }) => void; onerror?: () => void }> = []
   const doc = { hidden: false, addEventListener: (e: string, f: () => void) => (listening[e] = f) }
   const win: Record<string, unknown> = {
     setInterval: (_f: unknown, ms: number) => timers.push(ms),
-    setTimeout: () => 0,
+    setTimeout: (f: () => void, ms: number) => (later.push({ f, ms }), later.length),
     clearTimeout: () => undefined,
     addEventListener: (e: string, f: () => void) => (listening[e] = f),
     document: doc,
@@ -220,7 +221,9 @@ test('a page with the helper never asks on a timer: it holds one stream, and ask
     EventSource: class {
       url: string
       closed = false
+      readyState = 1
       onmessage?: (e: { data: string }) => void
+      onerror?: () => void
       constructor(u: string) {
         this.url = u
         sources.push(this)
@@ -228,6 +231,7 @@ test('a page with the helper never asks on a timer: it holds one stream, and ask
       addEventListener() {}
       close() {
         this.closed = true
+        this.readyState = 2
       }
     },
     Promise,
@@ -254,5 +258,86 @@ test('a page with the helper never asks on a timer: it holds one stream, and ask
   assert.match(asked[0]!, /\/p\/pg1\/data\?v=3$/)
   assert.equal(sources.length, 2)
   assert.equal(sources[1]!.closed, false)
+  // Refused (a server that is restarting, a cap), the browser gives up for good: it is tried again after a wait
+  // that grows, and only then. That is one retry after a failure, not a timer.
+  sources[1]!.readyState = 2
+  sources[1]!.onerror!()
+  assert.equal(later.length, 1)
+  assert.ok(later[0]!.ms >= 500 && later[0]!.ms <= 1500, `about a second (${later[0]!.ms} ms)`)
+  later[0]!.f()
+  assert.equal(sources.length, 3, 'opened again')
+  sources[2]!.readyState = 2
+  sources[2]!.onerror!()
+  assert.ok(later[1]!.ms >= 1000 && later[1]!.ms <= 3000, `longer the second time (${later[1]!.ms} ms)`)
+  // Heard from again, the wait starts from the beginning.
+  later[1]!.f()
+  sources[3]!.onmessage!({ data: JSON.stringify({ v: 4, data: { a: 2 }, edit: true }) })
+  sources[3]!.readyState = 2
+  sources[3]!.onerror!()
+  assert.ok(later[2]!.ms <= 1500)
   assert.deepEqual(timers, [])
+})
+
+test('a page printed to a PDF holds no stream: the file is made from the page as it is', () => {
+  const sources: string[] = []
+  const win: Record<string, unknown> = {
+    setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => undefined, addEventListener: () => undefined,
+    document: { hidden: false, addEventListener: () => undefined },
+    fetch: () => new Promise(() => {}),
+    EventSource: class { constructor(u: string) { sources.push(u) } addEventListener() {} close() {} },
+    Promise,
+  }
+  win.window = win
+  const js = /<script>([\s\S]*)<\/script>/.exec(helperScript('pg1', { v: 1, data: { a: 1 } }, { canEdit: false, live: false }))![1]!
+  runInNewContext(js, win)
+  let seen: unknown
+  ;(win as { impulse: { watch(f: (d: unknown) => void): void } }).impulse.watch((d) => (seen = d))
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), { a: 1 })
+  assert.deepEqual(sources, [])
+})
+
+test('a stream that is not read is let go before what waits for it grows, and the rest are told once', opts, async () => {
+  const u = await owner()
+  const p = await pages.create(u.id, 'List', CHECKLIST, { isPublic: true })
+  const h = createPageHub({ connect: () => new pg.Client({ connectionString: databaseUrls().direct }) })
+  others.push({ hub: h, server: createServer() })
+  const fake = (backlog: () => number) => {
+    const out: string[] = []
+    let ended = false
+    const res = {
+      setHeader() {}, writeHead() { return res }, on() { return res },
+      write: (x: string) => (out.push(x), true),
+      end: () => ((ended = true), res),
+      get writableLength() { return backlog() },
+      destroyed: false,
+      socket: { destroyed: false },
+    }
+    const req = { headers: {}, socket: { remoteAddress: '10.7.0.1', setNoDelay() {} } }
+    return { req, res, out, ended: () => ended }
+  }
+  let behind = 0
+  const slow = fake(() => behind)
+  const fine = fake(() => 0)
+  await h.serve(slow.req as never, slow.res as never, p.id, new URL('http://x/'))
+  await h.serve(fine.req as never, fine.res as never, p.id, new URL('http://x/'))
+  assert.equal(h.size(), 2)
+  await save(p.id, { a: 'x'.repeat(1000) })
+  await h.deliver(p.id)
+  assert.ok(slow.out.some((x) => x.includes('"v":1')) && fine.out.some((x) => x.includes('"v":1')))
+  behind = 10 * 1024 * 1024
+  await save(p.id, { b: 1 })
+  await h.deliver(p.id)
+  assert.equal(slow.ended(), true, 'the one that reads nothing is let go; it comes back to the page as it is then')
+  assert.equal(fine.ended(), false)
+  assert.equal(h.size(), 1)
+})
+
+test('a page whose reader left while the stream was being opened holds nothing', opts, async () => {
+  const u = await owner()
+  const p = await pages.create(u.id, 'List', CHECKLIST, { isPublic: true })
+  const h = createPageHub({ connect: () => new pg.Client({ connectionString: databaseUrls().direct }) })
+  others.push({ hub: h, server: createServer() })
+  const res = { setHeader() {}, writeHead() { return res }, on() { return res }, write: () => true, end: () => res, writableLength: 0, destroyed: true, socket: null }
+  await h.serve({ headers: {}, socket: { remoteAddress: '10.7.0.2', setNoDelay() {} } } as never, res as never, p.id, new URL('http://x/'))
+  assert.equal(h.size(), 0)
 })

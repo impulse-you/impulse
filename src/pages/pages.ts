@@ -159,7 +159,7 @@ export interface RenderOptions {
   map?: string | null
   now?: Date
   /** What was entered on the page, the owner's token when it is theirs, and whether this viewer may change it. */
-  entered?: { entered: Entered; token?: string; canEdit: boolean }
+  entered?: { entered: Entered; token?: string; canEdit: boolean; live?: boolean }
 }
 
 /**

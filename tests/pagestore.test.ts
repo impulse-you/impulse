@@ -319,4 +319,5 @@ test('a page printed as a PDF shows what was entered, and can change nothing', o
   assert.match(printed, /"item-eggs":true/, 'with the ticks in it')
   assert.match(printed, /var tok="";/)
   assert.match(printed, /var edit=false;/)
+  assert.match(printed, /var live=false;/, 'and opens no stream from the computer that prints it')
 })

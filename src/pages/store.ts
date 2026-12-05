@@ -176,23 +176,24 @@ const inScript = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c').repl
  *
  * A change is shown at once, and taken back with a short note when it was not kept. Only once its script has used
  * one of these does a page open its stream, so a plan or an itinerary opens none. Put away, the page lets its
- * stream go; back in view, it asks once for what it missed and opens it again. Told it may no longer open the page,
- * it stops.
+ * stream go; back in view, it asks once for what it missed and opens it again. Refused (a copy that is restarting,
+ * a cap), the browser gives up on a stream for good, so it is opened again after a wait that grows with each
+ * failure. Told it may no longer open the page, it stops. A PDF's copy (live false) opens nothing.
  */
-export function helperScript(id: string, entered: Entered, o: { token?: string; canEdit: boolean }): string {
+export function helperScript(id: string, entered: Entered, o: { token?: string; canEdit: boolean; live?: boolean }): string {
   const say = { full: SAY.full, offline: SAY.offline, locked: SAY.locked }
-  return `<script>(function(){var url=${inScript(dataLink(id))};var tok=${inScript(o.token ?? '')};var v=${entered.v};var data=${inScript(entered.data)};var edit=${o.canEdit};var say=${inScript(say)},fns=[],pend=[],busy=false,started=false,note;
+  return `<script>(function(){var url=${inScript(dataLink(id))};var tok=${inScript(o.token ?? '')};var v=${entered.v};var data=${inScript(entered.data)};var edit=${o.canEdit};var live=${o.live !== false};var say=${inScript(say)},fns=[],pend=[],busy=false,started=false,note;
 function at(x){return url+'?'+(tok?'t='+encodeURIComponent(tok)+(x?'&':''):'')+(x||'')}
 function now(){var d={},k,i;for(k in data)d[k]=data[k];for(i=0;i<pend.length;i++)for(k in pend[i]){if(pend[i][k]===null)delete d[k];else d[k]=pend[i][k]}return d}
 function tell(){var d=now();fns.forEach(function(f){try{f(d)}catch(e){setTimeout(function(){throw e})}})}
 function take(r){if(!r)return;var lock=typeof r.edit==='boolean'&&r.edit!==edit;if(lock)edit=r.edit;if(r.v>v){v=r.v;data=r.data;tell();return true}if(lock)tell()}
 function show(m){if(!note){note=document.createElement('div');note.setAttribute('role','status');note.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#16171a;color:#fbfbfa;font:14px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;padding:10px 18px;border-radius:999px;z-index:50;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(note)}note.textContent=m;note.hidden=false;clearTimeout(show.t);show.t=setTimeout(function(){note.hidden=true},5000)}
 function pull(){if(busy||document.hidden)return;busy=true;fetch(at('v='+v),{credentials:'omit',cache:'no-store'}).then(function(r){return r.status===200?r.json():null}).then(take,function(){}).then(function(){busy=false})}
-var es=null,gone=false;
-function open(){if(es||gone||document.hidden||!window.EventSource)return;es=new EventSource(url+'/stream'+(tok?'?t='+encodeURIComponent(tok):''));es.onmessage=function(e){try{take(JSON.parse(e.data))}catch(x){}};es.addEventListener('gone',function(){gone=true;shut()})}
-function shut(){if(es){es.close();es=null}}
-function back(){if(document.hidden){shut();return}if(!es||es.readyState===2){shut();pull();open()}}
-function start(){if(started)return;started=true;open();document.addEventListener('visibilitychange',back);addEventListener('focus',back);addEventListener('online',back)}
+var es=null,gone=false,fails=0,wait=null;
+function open(){if(es||gone||!live||document.hidden||!window.EventSource)return;var e=new EventSource(url+'/stream'+(tok?'?t='+encodeURIComponent(tok):''));es=e;e.onmessage=function(m){fails=0;try{take(JSON.parse(m.data))}catch(x){}};e.addEventListener('gone',function(){gone=true;shut()});e.onerror=function(){if(es!==e||e.readyState!==2)return;es=null;e.close();fails++;var w=1000*Math.pow(2,Math.min(fails-1,6));wait=setTimeout(function(){wait=null;open()},Math.min(60000,w/2+Math.random()*w))}}
+function shut(){clearTimeout(wait);wait=null;if(es){es.close();es=null}}
+function back(){if(document.hidden){shut();return}if(!es){shut();pull();open()}}
+function start(){if(started||!live)return;started=true;open();document.addEventListener('visibilitychange',back);addEventListener('focus',back);addEventListener('online',back)}
 function drop(p){var i=pend.indexOf(p);if(i>=0)pend.splice(i,1)}
 window.impulse={
 get data(){return now()},get canEdit(){return edit},

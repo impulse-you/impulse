@@ -7,6 +7,9 @@
 //
 // The pages come from shared-page-seed.ts, which prints PAGE_URL, LOCKED_URL and PLAIN_URL for a server run on a
 // test database. Screenshots go to SHOTS (a folder), when set.
+//
+// With RECYCLE_MS set to the server's IMPULSE_LIVE_MAX_AGE_MS (a server started with streams that last a few
+// seconds), it checks only that a page whose stream was let go opens another by itself and still hears a tick.
 import { createRequire } from 'node:module'
 const url = process.env.PAGE_URL ?? ''
 const lockedUrl = process.env.LOCKED_URL ?? ''
@@ -110,6 +113,39 @@ async function check(name, launch, options, items) {
     console.log(`${name}: screenshot at ${shots}/${name}.png`)
   }
   await b.close()
+}
+
+/** A stream the server lets go is opened again by the page, and a tick still arrives at once after it. */
+async function recycled(name, launch, options, key) {
+  const b = await launch()
+  const open = async () => {
+    const page = await (await b.newContext(options)).newPage()
+    await page.goto(url, { waitUntil: 'load' })
+    await page.waitForFunction(() => !!window.impulse)
+    return page
+  }
+  const a = await open()
+  const streams = []
+  const other = await open()
+  other.on('request', (r) => r.url().includes('/data/stream') && streams.push(r.url()))
+  // Longer than a stream lasts and the wait before the browser opens it again.
+  await other.waitForTimeout(Number(process.env.RECYCLE_MS) * 1.2 + 4000)
+  console.log(`${name}: the stream was let go and opened again by itself:`, streams.length >= 1)
+  const box = (page) => page.locator(`#item-${key}`)
+  const was = await box(a).isChecked()
+  await box(a).click()
+  const t0 = Date.now()
+  await other.waitForFunction(([k, t]) => document.getElementById(`item-${k}`)?.checked === t, [key, !was], { timeout: 8000, polling: 50 })
+  const ms = Date.now() - t0
+  console.log(`${name}: after that a tick still showed on the other device after ${ms} ms, within about a second:`, ms <= WITHIN)
+  await b.close()
+}
+
+if (process.env.RECYCLE_MS) {
+  await recycled('iphone', () => webkit.launch(), { ...devices['iPhone 15'] }, 'eggplant')
+  await recycled('android', () => chromium.launch(), { ...devices['Pixel 7'] }, 'garlic')
+  await recycled('computer', () => chromium.launch(), { viewport: { width: 1280, height: 860 } }, 'parsley')
+  process.exit(0)
 }
 
 await check('iphone', () => webkit.launch(), { ...devices['iPhone 15'] }, ['eggplant', 'lemons'])

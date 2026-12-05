@@ -190,8 +190,8 @@ export const ceilings = {
   pageWritesPerNetworkPerMinute: () => num('IMPULSE_PAGE_WRITES_PER_NETWORK_PER_MINUTE', 240),
   /** Streams open at once on one page, on one copy (web/pagelive.ts). A list shared with a big group is a few hundred people; a script holds thousands. */
   pageStreamsPerPage: () => num('IMPULSE_PAGE_STREAMS_PER_PAGE', 300),
-  /** Streams one network holds open at once on one copy, whichever pages they are. An office or a household has a few tabs each. */
-  pageStreamsPerNetwork: () => num('IMPULSE_PAGE_STREAMS_PER_NETWORK', 60),
+  /** Streams one network holds open at once on one copy, whichever pages they are. Generous on purpose: a phone carrier puts thousands of people behind one address. A stream costs a few kilobytes; a script holding tens of thousands is what this stops. */
+  pageStreamsPerNetwork: () => num('IMPULSE_PAGE_STREAMS_PER_NETWORK', 1000),
 }
 
 /**
