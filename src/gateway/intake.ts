@@ -14,7 +14,7 @@
 // - A phone call is not stored: it is live, and is answered as it rings or not at all.
 import type pg from 'pg'
 import { tx } from '../db/pool.ts'
-import { events, identities, jobs, messages, seenEvents, type Job } from '../db/repo.ts'
+import { events, identities, jobs, messages, seenEvents, THREAD_LOCK, type Job } from '../db/repo.ts'
 import { leaving, REPLICA } from '../replica.ts'
 import type { ChannelKind, Inbound } from './types.ts'
 import type { LateFailure } from './adapters/whatsapp.ts'
@@ -62,12 +62,13 @@ export async function intake(items: IntakeItem[]): Promise<Job[]> {
   const here = inline.on && !leaving.now
   return tx(async (c) => {
     const mine: Job[] = []
+    // Two copies taking messages of one chat at once take turns here, so the order they store them in is the order
+    // they are handled in, and only one of them can find the chat free and run its message at once. All of a
+    // delivery's chats are locked first, in one order, so two deliveries that share chats never wait on each other.
+    for (const thread of [...new Set(items.flatMap((i) => (i.thread ? [i.thread] : [])))].sort()) await c.query(THREAD_LOCK, [thread])
     for (const it of items) {
       const fresh = await c.query(`INSERT INTO seen_events (id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id`, [it.key])
       if (!fresh.rowCount) continue
-      // Two copies taking two messages of one chat at once take turns here, so the order they store them in is the
-      // order they are handled in, and only one of them can find the chat free and run its message at once.
-      if (it.thread) await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [it.thread])
       const free = here && running.size + mine.length < INLINE_MAX && !(it.thread && (await earlier(c, it.thread)))
       const r = await c.query<Job>(
         `INSERT INTO jobs (id, kind, user_id, payload, run_at, priority, attempts, locked_at, heartbeat_at, locked_by)

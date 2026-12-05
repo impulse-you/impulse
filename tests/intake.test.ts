@@ -168,3 +168,32 @@ test('a message that cannot be handled in its five tries is closed, and the owne
   assert.ok(said.some((l) => l.includes(`inbound job ${id} gave up`)), said.join('\n'))
   assert.ok(said.some((l) => l.startsWith('[alert]') && l.includes('incoming message could not be handled')), 'the owner is told')
 })
+
+/** Runs a message's job once, then runs it again as a second try would after the first stopped before closing it. */
+async function twice(id: string, between: () => Promise<unknown> = async () => {}) {
+  inline.on = false
+  assert.equal(await post(waBody([text(id, 'send me the receipt')])), 200)
+  const [job] = await inbound()
+  await q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, attempts = 0 WHERE id = $1`, [job!.id])
+  await runJob((await jobs.claim('copy-a'))!)
+  await between()
+  // The first try's copy died before the job was marked done: it is open again, its worker gone.
+  await q(`UPDATE jobs SET done_at = NULL, locked_at = now() - interval '10 minutes', heartbeat_at = now() - interval '10 minutes', locked_by = 'gone' WHERE id = $1`, [job!.id])
+  const again = (await jobs.claim('copy-b'))!
+  assert.equal(again.attempts, 2)
+  await runJob(again)
+}
+
+test('a second try of a message the first try fully handled keeps nothing twice and tells the agent once', opts, async () => {
+  const u = await person()
+  await twice('wamid.T1')
+  assert.equal((await stored('wamid.T1')).length, 1)
+  assert.equal((await events.pending(u.id)).length, 1)
+})
+
+test('a second try of a message the first kept but stopped before telling the agent tells it once, keeping no second copy', opts, async () => {
+  const u = await person()
+  await twice('wamid.T2', () => q(`DELETE FROM events WHERE user_id = $1`, [u.id]))
+  assert.equal((await stored('wamid.T2')).length, 1)
+  assert.deepEqual((await events.pending(u.id)).map((e) => (e.payload as { providerId: string }).providerId), ['wamid.T2'])
+})

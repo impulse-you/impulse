@@ -343,6 +343,12 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
              WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
                AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
 
+/**
+ * The lock one chat's inbound messages are stored and taken in turn under (gateway/intake.ts). In the two-number
+ * form, whose keys never meet the one-number lock the leading copy holds (leader.ts).
+ */
+export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(7301, hashtext($1))`
+
 /** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
 const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
        WHERE id = (
@@ -377,7 +383,7 @@ export const jobs = {
    */
   claimThread: (thread: string, worker: string) =>
     tx(async (c) => {
-      await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [thread])
+      await c.query(THREAD_LOCK, [thread])
       return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
     }),
   /** Removes jobs finished a while ago, a batch at a time: one inbound job is made for every message that arrives. */
