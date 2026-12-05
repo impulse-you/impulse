@@ -149,8 +149,9 @@ test('a guide’s map: pins numbered like the cards, the public place starred, c
   assert.ok(html.indexOf('class="map big"') < html.indexOf('class="stays"'), 'location: the large map first')
   // Lakend, sent first as the pick, is now 2: its pin is the pick's.
   assert.equal(g.guide.pick, 2)
-  assert.match(html, /<a class="pin" href="#o1" style="left:[\d.]+%;top:[\d.]+%">1<\/a><a class="pin pick" href="#o2" style="left:[\d.]+%;top:[\d.]+%">2<\/a>/)
-  assert.match(html, /<span class="pin spot"[^>]*>★<\/span>/)
+  // The pins go in from the last back, so the first card's number is drawn on top.
+  assert.match(html, /<a class="pin pick" href="#o2" style="left:[\d.]+%;top:[\d.]+%">2<\/a><a class="pin" href="#o1" style="left:[\d.]+%;top:[\d.]+%">1<\/a>/)
+  assert.match(html, /<span class="pin spot"[^>]*>★<\/span><a class="pin/, 'the star beneath the pins')
   assert.match(html, /<a href="https:\/\/www\.openstreetmap\.org\/copyright"[^>]*>© OpenStreetMap<\/a>/)
   assert.match(html, /id="o3">(?:(?!<\/article>)[\s\S])*Not on the map/)
   assert.doesNotMatch(html.slice(html.indexOf('id="o1"'), html.indexOf('id="o3"')), /Not on the map/)

@@ -361,6 +361,7 @@ export const GUIDE_CSS = `
 .map .frame img{display:block;width:100%;height:auto;border-radius:0}
 .map .pin{position:absolute;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .map .pin.pick{background:#1f6f4a}.map .spot{background:#b4461f;font-size:13px}
+@media(max-width:600px){.map .pin{min-width:22px;height:22px;padding:0 6px;font-size:12px}}
 .map figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint);margin-top:8px}
 .map figcaption a{color:inherit}
 @media(min-width:720px){.map.big{margin-left:-22px;margin-right:-22px}}
@@ -417,10 +418,12 @@ function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest
 }
 
 /** The map with its numbered pins over it, credited to OpenStreetMap as its licence asks. */
+// The star goes in first and the pins from the last card back, so where they crowd together the place marked
+// lies beneath and the first cards' numbers, the ones the priority put first, stay on top.
 function mapFigure(g: Guide, m: GuideMap, v: GuideView, big: boolean): string {
   const pin = (p: GuideMap['pins'][number]) => `<a class="pin${p.n === g.pick ? ' pick' : ''}" href="#o${p.n}" style="left:${p.x}%;top:${p.y}%">${p.n}</a>`
   const spot = m.anchor && g.anchor ? `<span class="pin spot" style="left:${m.anchor.x}%;top:${m.anchor.y}%">★</span>` : ''
-  return `<figure class="map${big ? ' big' : ''}"><div class="frame"><img src="${esc(v.picture(m.key))}" alt="Map of the stays in ${esc(g.place)}" width="720" height="480">${m.pins.map(pin).join('')}${spot}</div>`
+  return `<figure class="map${big ? ' big' : ''}"><div class="frame"><img src="${esc(v.picture(m.key))}" alt="Map of the stays in ${esc(g.place)}" width="720" height="480">${spot}${[...m.pins].reverse().map(pin).join('')}</div>`
     + `<figcaption><span>${spot ? `★ ${esc(g.anchor!.name)}` : ''}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></figcaption></figure>`
 }
 
