@@ -45,6 +45,27 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 - **Before a PR:** both typechecks, the web build, the full suite, and the browser checks for the surfaces you
   touched.
 
+## Scale and robustness
+
+Impulse is built for millions of people. Every change holds these:
+
+- **Every query on a growing table has an index that serves it.** Name it in the PR.
+- **No work proportional to all people runs on one copy.** A periodic pass claims a bounded batch (`UPDATE … SKIP
+  LOCKED LIMIT n RETURNING`), marks what it took in the same statement, never overlaps itself, and enqueues jobs that
+  workers on every copy run.
+- **Webhooks verify, store the event as a job, then answer.** Downloads, transcription and model calls run only
+  inside jobs, so a deploy or a scale change never loses a message.
+- **Every external call has a timeout and a retry budget.** Retries back off with jitter and honour the provider's
+  retry-after.
+- **Every job is idempotent.** Running it twice never sends twice, and a completion is checked against the worker
+  that holds the job.
+- **No promise is left unhandled.** Every `void` call carries its own catch.
+- **Every growing table has a retention rule or a partition plan** beside its schema.
+- **No hot rows.** Nothing updates one shared row per message, turn or model call. Totals are cached or rolled up.
+- **State that must hold across copies lives in Postgres.** Memory is only a cache that may be lost.
+- **The app never polls for what can be pushed,** and a check that finds nothing new costs one indexed read.
+- **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
+
 ## Interface
 
 - **Keep Impulse's own look:** warm paper, ink, serif headings, white cards with a hairline ring, pill controls.
