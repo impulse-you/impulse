@@ -121,8 +121,8 @@ function useLiveChats(on: boolean) {
     const off = onLive(() => {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
-        void qc.invalidateQueries({ queryKey: ['chats'] })
-        void qc.invalidateQueries({ queryKey: ['chat-unread'] })
+        void qc.invalidateQueries({ queryKey: ['chats'] }).catch(() => {})
+        void qc.invalidateQueries({ queryKey: ['chat-unread'] }).catch(() => {})
       }, 100)
     })
     return () => {

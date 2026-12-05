@@ -111,15 +111,15 @@ export function useChat(thread: string) {
     }
   }, [])
   useEffect(() => onLive((e) => {
-    if (e.t === 'ready' || ((e.t === 'thread' || e.t === 'typing') && e.id === thread)) void refresh()
+    if (e.t === 'ready' || ((e.t === 'thread' || e.t === 'typing') && e.id === thread)) void refresh().catch(() => {})
   }), [thread, refresh])
 
   // Ask now, and again when the screen comes back into view; say so when it is put away.
   useEffect(() => {
-    void refresh()
+    void refresh().catch(() => {})
     const away = () => {
       if (document.visibilityState === 'hidden') void fetch('/api/chat/away', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
-      else void refresh()
+      else void refresh().catch(() => {})
     }
     document.addEventListener('visibilitychange', away)
     window.addEventListener('pagehide', away)
@@ -136,7 +136,7 @@ export function useChat(thread: string) {
     if (!down) return
     let timer: number | undefined
     const tick = () => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible') void refresh().catch(() => {})
       timer = window.setTimeout(tick, SLOW_CHAT_MS)
     }
     timer = window.setTimeout(tick, SLOW_CHAT_MS)
@@ -162,7 +162,7 @@ export function useChat(thread: string) {
       try {
         await api('/chat/send', { ...p.body, ...(q ? { thread } : {}) })
         etag.current = undefined
-        void refresh()
+        void refresh().catch(() => {})
       } catch (e) {
         // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
         setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true } : x)))
