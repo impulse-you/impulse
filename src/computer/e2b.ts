@@ -197,6 +197,14 @@ export interface FoundSandbox {
   envdUnresponsiveAtPause?: boolean
 }
 
+/** A sandbox as E2B lists it. */
+export interface ListedSandbox {
+  sandboxId: string
+  metadata: Record<string, string>
+  state: 'running' | 'paused'
+  startedAt: Date
+}
+
 /** The E2B calls this module makes, so tests can stand in for the service. */
 export interface SandboxApi {
   create(template: string, opts: Record<string, unknown>): Promise<SandboxLike>
@@ -207,6 +215,10 @@ export interface SandboxApi {
   setProxy(sandboxId: string, proxy: EgressProxy): Promise<void>
   /** The username of the proxy a sandbox goes online through now, if any. */
   proxyOf(sandboxId: string): Promise<string | undefined>
+  /** Every running or paused sandbox with this metadata, all pages of it; it throws rather than give part. */
+  list(metadata: Record<string, string>): Promise<ListedSandbox[]>
+  /** Kills a sandbox. False when E2B had no such sandbox (already gone); a failure throws. */
+  kill(sandboxId: string): Promise<boolean>
 }
 
 /**
@@ -220,7 +232,8 @@ export interface SandboxApi {
  */
 export interface SandboxRegistry {
   token(sandboxId: string): Promise<string | undefined>
-  setToken(sandboxId: string, token: string): Promise<void>
+  /** `userId` is the person a sandbox without a pinned row belongs to (a fork), so it is found when they go. */
+  setToken(sandboxId: string, token: string, userId?: string): Promise<void>
   primary(userId: string, kind: MachineKind): Promise<string | undefined>
   setPrimary(userId: string, kind: MachineKind, sandboxId: string): Promise<void>
   /**
@@ -239,7 +252,7 @@ export class MemorySandboxRegistry implements SandboxRegistry {
   async token(id: string) {
     return this.tokens.get(id)
   }
-  async setToken(id: string, token: string) {
+  async setToken(id: string, token: string, _userId?: string) {
     this.tokens.set(id, token)
   }
   async primary(userId: string, kind: MachineKind) {
@@ -347,6 +360,17 @@ function e2bApi(apiKey: string): SandboxApi {
     // The update replaces the sandbox's whole egress configuration; ours is only the proxy.
     setProxy: (id, proxy) => Sandbox.updateNetwork(id, { egressProxy: proxy }, { apiKey }),
     proxyOf: async (id) => ((await Sandbox.getInfo(id, { apiKey })) as { network?: { egressProxy?: { username?: string } } }).network?.egressProxy?.username,
+    async list(metadata) {
+      const pages = Sandbox.list({ apiKey, query: { metadata, state: ['running', 'paused'] } })
+      const all: ListedSandbox[] = []
+      // Every page or nothing: whoever acts on a listing must see all of it. A failed page throws.
+      for (let n = 0; pages.hasNext; n++) {
+        if (n === 100) throw new Error('the sandbox listing had more than 100 pages')
+        for (const s of await pages.nextItems()) all.push({ sandboxId: s.sandboxId, metadata: s.metadata, state: s.state, startedAt: s.startedAt })
+      }
+      return all
+    },
+    kill: (id) => Sandbox.kill(id, { apiKey }),
   }
 }
 
@@ -554,7 +578,8 @@ export class E2BMachines {
         failures.push(r)
         continue
       }
-      if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken)
+      // With the person's id: a fork has no pinned row, and its row must go when their account does.
+      if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken, userId)
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
@@ -570,6 +595,28 @@ export class E2BMachines {
     }
     if (leases.length === 0) throw new Error(`no browser fork came up: ${failures.map((f) => f.message).join('; ')}`)
     return leases
+  }
+
+  /**
+   * Kills every sandbox a person has: those E2B lists under their id, forks included (a fork carries its
+   * primary's metadata), and the `known` ones. Returns those still alive because their kill failed; one E2B no
+   * longer has counts as gone. A listing that fails does not stop the rest, and the sweep finds what it missed.
+   */
+  async destroyAll(userId: string, known: string[] = []): Promise<string[]> {
+    const ids = new Set(known)
+    try {
+      for (const s of await this.api.list({ app: 'impulse', userId })) ids.add(s.sandboxId)
+    } catch (err) {
+      this.warn(`could not list the sandboxes of ${userId}`, err)
+    }
+    const alive: string[] = []
+    for (const id of ids) {
+      await this.api.kill(id).catch((err) => {
+        alive.push(id)
+        this.warn(`could not kill sandbox ${id} of ${userId}`, err)
+      })
+    }
+    return alive
   }
 
   /** Runs a command in the user's computer. */

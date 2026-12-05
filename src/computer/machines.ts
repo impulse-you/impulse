@@ -25,3 +25,6 @@ export function e2b(): E2BMachines {
 export function setMachines(m: E2BMachines | undefined) {
   machines = m
 }
+
+/** Whether there are machines to reach: E2B is configured, or something stands in for it (tests). */
+export const hasMachines = () => !!machines || !!config.e2bKey

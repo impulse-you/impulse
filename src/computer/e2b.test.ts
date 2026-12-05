@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GuestUnresponsiveError } from 'e2b'
-import { CHROME_POLICY, E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
+import { CHROME_POLICY, E2BMachines, MemoryProfileStore, MemorySandboxRegistry, createKey, type FoundSandbox, type SandboxApi, type SandboxLike, type SandboxRegistry } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
 import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.ts'
 
@@ -9,7 +9,7 @@ import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.
 process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; registry?: SandboxRegistry; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -105,6 +105,14 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
       proxies.set(id, proxy.username ?? '')
       log.push(`proxy ${id} ${proxy.username}`)
     },
+    async list(metadata) {
+      return [...sandboxes].filter(([, s]) => Object.entries(metadata).every(([k, v]) => s.metadata[k] === v)).map(([sandboxId, s]) => ({ sandboxId, metadata: s.metadata, state: 'running' as const, startedAt: new Date(clock) }))
+    },
+    async kill(id) {
+      log.push(`kill ${id}`)
+      killed.add(id)
+      return sandboxes.delete(id)
+    },
     async fork(id, o) {
       return Array.from({ length: o.count as number }, (_, i) => {
         if (i === 1) return new Error('no capacity')
@@ -136,6 +144,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async (cdp, c) => void log.push(`cookies ${c.length} -> ${cdp.wsEndpoint.split('/').pop()}`) },
     ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh, anyNetwork) } : {}),
     ...(opts.offline ? { offline: opts.offline } : {}),
+    ...(opts.registry ? { registry: opts.registry } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
@@ -326,6 +335,20 @@ test('forks are throwaway copies: killed on release, capped at five browsers per
   assert.ok(!f.log.some((l) => l.startsWith(`run ${leases[0]!.sandboxId} /usr/local/bin/impulse-profile`)), 'a fork never exports a profile')
   const more = await f.machines.forkBrowsers('u1', 1)
   for (const l of [...more, leases[1]!]) await l.release()
+})
+
+test('each fork is recorded with its person, so deleting their account finds it', async () => {
+  const rows: Array<[string, string, string | undefined]> = []
+  class Recording extends MemorySandboxRegistry {
+    override async setToken(id: string, token: string, userId?: string) {
+      rows.push([id, token, userId])
+      await super.setToken(id, token)
+    }
+  }
+  const f = fakeE2B({ registry: new Recording() })
+  const [fork] = await f.machines.forkBrowsers('u1', 1)
+  assert.deepEqual(rows.find(([id]) => id === fork!.sandboxId), [fork!.sandboxId, `ftok-${fork!.sandboxId.slice(4)}`, 'u1'])
+  await fork!.release()
 })
 
 test('user ids that could not be metadata are refused', async () => {

@@ -487,9 +487,10 @@ export class PgSandboxRegistry implements SandboxRegistry {
     this.keep(sandboxId, token)
     return token
   }
-  async setToken(sandboxId: string, token: string) {
+  async setToken(sandboxId: string, token: string, userId?: string) {
     const sealed = SEALED_TOKEN + Buffer.from(await seal(token, tokenContext(sandboxId))).toString('base64')
-    await orm().insert(t.sandboxes).values({ id: sandboxId, token: sealed }).onConflictDoUpdate({ target: t.sandboxes.id, set: { token: sealed } })
+    const set = { token: sealed, ...(userId ? { userId } : {}) }
+    await orm().insert(t.sandboxes).values({ id: sandboxId, ...set }).onConflictDoUpdate({ target: t.sandboxes.id, set })
     this.keep(sandboxId, token)
   }
   async primary(userId: string, kind: MachineKind) {
@@ -516,6 +517,10 @@ export class PgSandboxRegistry implements SandboxRegistry {
   /** Every sandbox a person has had (to destroy them when the account is deleted). */
   async all(userId: string) {
     return (await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(eq(t.sandboxes.userId, userId))).map((r) => r.id)
+  }
+  /** Records a sandbox as this person's: one that would not die when their account was deleted. */
+  async remember(sandboxId: string, userId: string) {
+    await orm().insert(t.sandboxes).values({ id: sandboxId, userId }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId } })
   }
 }
 
