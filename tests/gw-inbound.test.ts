@@ -276,7 +276,7 @@ test('when storage refuses, the message still arrives with the file where it was
   assert.equal((await events.pending(u.id)).length, 1)
 })
 
-test('a file whose download is refused is not kept as if it were the file', { ...opts, todo: 'inbound.ts keepAttachments() (fetch by link, as for iMessage files) does not check the response status: a 403 or 404 error page is stored as the attachment and the agent is pointed at it' }, async () => {
+test('a file whose download is refused is not kept as if it were the file', opts, async () => {
   const u = await person('+15550007441')
   const stop = standIn('cdn.linqapp.com', () => new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403, headers: { 'content-type': 'application/xml' } }))
   try {
@@ -315,7 +315,7 @@ test('a voice note from a channel without its own download is fetched by link an
   }
 })
 
-test('a voice note whose download is refused is not put into words or kept', { ...opts, todo: 'inbound.ts noteSound() (fetch by link, as for iMessage voice memos) does not check the response status: an error page is sent to the speech model and stored as the voice note' }, async () => {
+test('a voice note whose download is refused is not put into words or kept', opts, async () => {
   const u = await person('+15550007521', 'active', 'imessage', { agentAddr: 'chat_vn2' })
   const stop = standIn('cdn.linqapp.com', () => new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403, headers: { 'content-type': 'application/xml' } }))
   const heard: string[] = []

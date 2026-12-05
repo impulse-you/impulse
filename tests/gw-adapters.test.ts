@@ -207,7 +207,7 @@ test('WhatsApp: downloads media in two steps with the token, and answers, reject
   await gone.rejectCall('wacid.3')
 })
 
-test('WhatsApp: a media download the provider refuses is not passed on as the file', { todo: 'whatsapp.ts media() does not check the download\'s status: a 404 or 401 page is returned as the file\'s bytes, and inbound.ts then keeps it as the photo or voice note (email.ts media() does check)' }, async () => {
+test('WhatsApp: a media download the provider refuses is not passed on as the file', async () => {
   const { ch } = waOut((s) => (s.url.includes('graph.facebook.com') ? Response.json({ url: 'https://lookaside.fbsbx.com/x', mime_type: 'image/jpeg' }) : new Response('<html>Not Found</html>', { status: 404, headers: { 'content-type': 'text/html' } })))
   await assert.rejects(ch.media('wa-media:expired'))
 })
@@ -334,9 +334,10 @@ test('Telegram: refusals are errors with Telegram\'s words; typing never throws;
   assert.deepEqual(calls.at(-1)!.body, { url: 'https://app.impulse.you/api/webhooks/telegram', secret_token: 'tg-secret', allowed_updates: ['message', 'edited_message', 'message_reaction'], drop_pending_updates: false })
 })
 
-test('Telegram: a file download Telegram refuses is not passed on as the file', { todo: 'telegram.ts media() does not check the download\'s status: an error page is returned as the file\'s bytes and kept as the attachment (email.ts media() does check)' }, async () => {
+test('Telegram: a file download Telegram refuses is not passed on as the file', async () => {
   const { ch } = tgOut((s) => (s.url.endsWith('/getFile') ? Response.json({ ok: true, result: { file_path: 'x' } }) : new Response('Not Found', { status: 404 })))
-  await assert.rejects(ch.media('tg-file:gone'))
+  // Only the status is told: the download address carries the bot's token.
+  await assert.rejects(ch.media('tg-file:gone'), { message: 'file download 404' })
 })
 
 // ---- Twilio SMS ---------------------------------------------------------------------------------------------
@@ -399,7 +400,7 @@ test('Twilio: a refusal carries Twilio\'s words; media and number setup use the 
   await assert.rejects(bad.configureNumber('PN9', 'https://x'), /Twilio number config 404/)
 })
 
-test('Twilio: a media download Twilio refuses is not passed on as the file', { todo: 'twilio.ts media() does not check the download\'s status: an error page is returned as the file\'s bytes and kept as the attachment (email.ts media() does check)' }, async () => {
+test('Twilio: a media download Twilio refuses is not passed on as the file', async () => {
   const { ch } = twOut(() => new Response('<TwilioResponse><RestException>Not Found</RestException></TwilioResponse>', { status: 404, headers: { 'content-type': 'application/xml' } }))
   await assert.rejects(ch.media('https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/MM1/Media/gone'))
 })
