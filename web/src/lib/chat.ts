@@ -54,17 +54,20 @@ export function newId(): string {
 /** Where a message was said, as a label. None for the app itself. */
 export const CHANNEL_NAME: Record<string, string> = { whatsapp: 'WhatsApp', messages: 'Messages', telegram: 'Telegram', email: 'Email' }
 
-const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+/** A local calendar day as a whole number, so days apart are counted by the calendar, never by 24-hour spans. */
+const calendarDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
 
-/** The pill over each day: Today, Yesterday, a weekday within the week, else the date. */
+/**
+ * The pill over each day: Today, Yesterday, a weekday within the week, else the date. Counted in calendar days, as
+ * WhatsApp counts them: a weekday name only for two to six days ago, so the same weekday last week (seven days ago,
+ * whatever the hour) is a date and never reads as today's name.
+ */
 export function dayLabel(at: string | Date, now = new Date(), locale?: string): string {
   const d = new Date(at)
-  if (sameDay(d, now)) return 'Today'
-  const y = new Date(now)
-  y.setDate(now.getDate() - 1)
-  if (sameDay(d, y)) return 'Yesterday'
-  const days = (now.getTime() - d.getTime()) / 86_400_000
-  if (days < 7 && days > 0) return d.toLocaleDateString(locale, { weekday: 'long' })
+  const days = calendarDay(now) - calendarDay(d)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days > 1 && days < 7) return d.toLocaleDateString(locale, { weekday: 'long' })
   return d.toLocaleDateString(locale, { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 

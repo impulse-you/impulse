@@ -203,7 +203,7 @@ test('the pill over each day: Today, Yesterday, a weekday within the week, else 
   assert.equal(dayLabel(now.toISOString(), now, 'en-GB'), 'Today', 'from the server’s ISO time')
 })
 
-test('a message from the same weekday last week is shown by its date, never by today’s weekday name', { todo: 'chat.ts:66-67 counts 24-hour spans, so last Saturday at 11:00 seen on Saturday at 10:00 (6.96 days) reads "Saturday"' }, () => {
+test('a message from the same weekday last week is shown by its date, never by today’s weekday name', () => {
   const now = new Date(2026, 11, 5, 10, 0)
   assert.equal(dayLabel(new Date(2026, 10, 28, 11, 0), now, 'en-GB'), '28 November')
 })
