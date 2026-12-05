@@ -141,12 +141,14 @@ test('an iCloud address links to the signed-in account', opts, async () => {
   assert.ok(me.data.channels.some((c: { channel: string; address: string }) => c.channel === 'imessage' && c.address === 'asha@icloud.com'))
 })
 
-test('an iCloud address linked to one account cannot be taken by another', { ...opts, todo: 'POST /api/me/icloud (src/web/api.ts:105) upserts the identity, and identities.upsert moves an existing one to the caller (src/db/repo.ts:85): anyone who types someone else’s iCloud address gets that person’s iMessages to Impulse routed to their own account' }, async () => {
+test('an iCloud address linked to one account cannot be taken by another', opts, async () => {
   const a = await person()
   const b = await person()
   await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })
-  await api('/api/me/icloud', { cookie: b.cookie, body: { email: 'asha@icloud.com' } })
+  const taken = await api('/api/me/icloud', { cookie: b.cookie, body: { email: 'asha@icloud.com' } })
+  assert.deepEqual([taken.status, taken.data.error], [409, 'That address is already linked to another Impulse account.'])
   assert.equal((await identities.find('imessage', 'asha@icloud.com'))!.userId, a.u.id)
+  assert.equal((await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })).status, 200, 'its owner can save it again')
 })
 
 test('“Connect WhatsApp” gives a link with a plain greeting, or a one-time code for another number', opts, async () => {
