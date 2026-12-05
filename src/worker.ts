@@ -6,8 +6,8 @@ import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, users, type Job } from './db/repo.ts'
-import { agentTurn } from './agent/turn.ts'
+import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
+import { agentTurn, gaveUp } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { claimSchedule } from './agent/tools.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
@@ -52,6 +52,11 @@ export function busyFor(err: unknown): number | undefined {
 export const pauseFor = (job: Pick<Job, 'kind'>, err: unknown) => (job.kind === 'task_run' ? undefined : busyFor(err))
 
 export async function runJob(job: Job): Promise<void> {
+  const started = new Date()
+  // A wake on its last try that fails leaves the person who wrote with nothing: they are told (see gaveUp).
+  const last = async (tries: number) => {
+    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
+  }
   const beat = () => jobs.heartbeat(job.id).then(() => {})
   const timer = setInterval(() => void beat(), 30_000)
   try {
@@ -68,7 +73,7 @@ export async function runJob(job: Job): Promise<void> {
     if (pause !== undefined) {
       // Not a failure: a provider asked us to slow down. Back in the queue, the try not counted.
       console.warn(`[worker] ${job.kind} ${job.id} put back for ${Math.round(pause / 1000)} s: ${String(err instanceof Error ? err.message : err).slice(0, 140)}`)
-      await jobs.later(job.id, String(err), pause)
+      await last(await jobs.later(job.id, String(err), pause))
       return
     }
     console.error(`[worker] ${job.kind} ${job.id} failed:`, err)
@@ -78,6 +83,7 @@ export async function runJob(job: Job): Promise<void> {
       if (job.userId && (job.kind === 'agent_turn' || job.kind === 'task_run')) await busyNotice(job.userId)
     }
     else await jobs.failed(job.id, String(err), 30_000 * 2 ** job.attempts)
+    await last(job.attempts)
   } finally {
     clearInterval(timer)
   }

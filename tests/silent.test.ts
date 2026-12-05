@@ -5,13 +5,14 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, identities, messages, tasks, users } from '../src/db/repo.ts'
+import { events, identities, jobs, messages, tasks, users } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import type { ChannelKind, Outbound } from '../src/gateway/types.ts'
 import { sendToUser } from '../src/agent/outbox.ts'
 import { mainTools } from '../src/agent/tools.ts'
-import { agentTurn } from '../src/agent/turn.ts'
+import { agentTurn, GAVE_UP } from '../src/agent/turn.ts'
+import { runJob } from '../src/worker.ts'
 import { ON_ITS_OWN } from '../src/agent/policy.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
@@ -245,4 +246,68 @@ test('a WhatsApp refusal of a reminder they set goes by email when nothing else 
   const u = await person(['email'])
   const r = await sendToUser(u, { kind: 'text', text: 'Time to take your evening medicine.' }, { origin: 'reminder', userScheduled: true })
   assert.deepEqual([r.sent, r.channel, r.refused?.code], [true, 'email', '131042'])
+})
+
+// ---- A turn that gives up says so ---------------------------------------------------------------------------------
+
+test('the one line has no colons, semicolons or dashes, as Impulse writes', () => {
+  assert.doesNotMatch(GAVE_UP, /[:;—–]/)
+})
+
+test('a turn that keeps failing tells the person once, on its last try, and lets that message go', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'message', { text: 'What time is my dentist on Friday?', channel: 'whatsapp', providerId: 'wamid.q1' })
+  // No model is installed (afterEach): every call fails, as during an outage.
+  for (let i = 1; i <= 5; i++) {
+    await q(`UPDATE jobs SET run_at = now() - interval '1 second'`)
+    const job = await jobs.claim('copy-a')
+    assert.equal(job?.attempts, i, `try ${i}`)
+    await runJob(job!)
+    assert.deepEqual(wa.transcript(PHONE), i < 5 ? [] : [GAVE_UP], `after try ${i}`)
+  }
+  await q(`UPDATE jobs SET run_at = now() - interval '1 second'`)
+  assert.equal(await jobs.claim('copy-a'), undefined, 'and then it stops')
+  assert.equal((await events.pending(u.id)).length, 0, 'what it held is let go: they were asked to send it again')
+  // Their next message is a wake of its own, which does not repeat the line.
+  await events.add(u.id, 'message', { text: 'What time is my dentist on Friday?', channel: 'whatsapp', providerId: 'wamid.q2' })
+  new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'Friday at 4.' } }, { name: 'end_turn' }] }]).install()
+  await runJob((await jobs.claim('copy-a'))!)
+  assert.deepEqual(wa.transcript(PHONE), [GAVE_UP, 'Friday at 4.'])
+})
+
+test('a wake held up by a busy model for over half an hour also says so on its last counted try', opts, async () => {
+  const { setModelClient } = await import('../src/agent/claude.ts')
+  const busy = async () => {
+    throw Object.assign(new Error('429 {"type":"error","error":{"type":"rate_limit_error"}}'), { status: 429, headers: { 'retry-after': '1' } })
+  }
+  setModelClient({ beta: { messages: { create: busy } }, messages: { create: busy } })
+  const u = await person()
+  await events.add(u.id, 'message', { text: 'What time is my dentist on Friday?', channel: 'whatsapp', providerId: 'wamid.q1' })
+  // Past the half hour in which waiting out a provider costs no tries.
+  await q(`UPDATE jobs SET created_at = now() - interval '40 minutes', attempts = 4`)
+  await runJob((await jobs.claim('copy-a'))!)
+  assert.deepEqual(wa.transcript(PHONE), [GAVE_UP])
+})
+
+test('a wake nobody is waiting on (a check-in) fails quietly: there is nothing to send again', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'initiative', {})
+  for (let i = 1; i <= 5; i++) {
+    await q(`UPDATE jobs SET run_at = now() - interval '1 second'`)
+    await runJob((await jobs.claim('copy-a'))!)
+  }
+  assert.equal(wa.sent.length, 0)
+})
+
+test('a reply that no way can carry ends with the one line, by email', opts, async () => {
+  use(new Refusing('whatsapp', BILLING))
+  const u = await person(['email'])
+  await events.add(u.id, 'message', { text: 'What time is my dentist on Friday?', channel: 'whatsapp', providerId: 'wamid.q1' })
+  const reply = { calls: [{ name: 'send_message', input: { text: 'Friday at 4.' } }, { name: 'end_turn' }] }
+  const m = new ScriptedModel([reply, reply]).install()
+  await agentTurn(u.id)
+  m.done()
+  assert.equal(mail.sent.length, 1)
+  const sent = mail.sent[0]!.message
+  assert.ok(sent.kind === 'text' && sent.text.endsWith(GAVE_UP))
 })

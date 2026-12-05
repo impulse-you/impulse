@@ -186,6 +186,30 @@ export { slowReplyMs }
 const HOLD_NEWS_MS = 7 * 86400_000
 
 /** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
+/** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
+export const GAVE_UP = "Sorry, something went wrong on my side and I couldn't finish that. Could you send it again?"
+
+/** Sends GAVE_UP on the channel they wrote on, else whatever reaches them, email included (it is asked for). */
+async function sayGaveUp(user: User, channel: string | undefined): Promise<void> {
+  await sendToUser(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, ...(channel ? { channel } : {}) })
+    .catch((e) => console.error(`[turn] ${user.id.slice(0, 8)} could not be told their message failed:`, String(e).slice(0, 200)))
+}
+
+/**
+ * A wake that failed on its last try (the worker's TRIES) would leave someone who wrote waiting for ever. They are
+ * told in one plain line, and what that wake held (what arrived before its last try began) is let go: they were
+ * asked to send it again, and one message that breaks every wake must not break the next ones too. Only when they
+ * wrote: a check-in or a finding that failed is nobody's loss, and keeps waiting as before.
+ */
+export async function gaveUp(userId: string, began: Date): Promise<void> {
+  const evs = (await events.pending(userId)).filter((e) => e.createdAt <= began)
+  const user = await users.byId(userId)
+  if (!user || user.status !== 'active' || originOf(evs).origin !== 'reply') return
+  const said = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')?.payload as { channel?: string } | undefined
+  await sayGaveUp(user, said?.channel)
+  await events.consume(evs.map((e) => e.id))
+}
+
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
@@ -290,8 +314,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     r = await once(`## Note\nYour last attempt at this wake ended without sending them anything, and they are waiting.${done} Check the open tasks below for anything you already started and do not start it again. Reply now: answer what they said and pass on anything new below (a reaction alone is fine if nothing needs saying).\n\n${await buildContext(user, evs, now)}`)
     r = { ...r, usd: r.usd + first }
   }
+  // They wrote, and every way to reach them refused what was said: one plain line by whatever still reaches them,
+  // email included, rather than nothing.
+  if (theirs.length && state.sent === 0 && state.undelivered) await sayGaveUp(user, state.channel)
   // A reply wake that sent nothing would leave the person hanging; say so plainly.
-  if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
+  else if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
   await consume()

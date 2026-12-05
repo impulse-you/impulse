@@ -36,6 +36,8 @@ export interface TurnState {
   userScheduled?: boolean
   /** This wake carries the outcome of a task the person started: what it sends may go by email as the last resort. */
   asked?: boolean
+  /** Something this wake sent reached them by no way at all. */
+  undelivered?: boolean
   /** Links in what woke the agent (messages, group requests): passed to any task it starts. */
   links?: string[]
   /** The latest group request this work may be for, so its result goes back to the group. */
@@ -120,6 +122,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
+    }, (err) => {
+      state.undelivered = true
+      throw err
     })
   return [
     {
