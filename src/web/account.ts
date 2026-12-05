@@ -88,6 +88,7 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.cvvHolders).where(eq(t.cvvHolders.userId, userId))
   await db.delete(t.browserLeases).where(eq(t.browserLeases.userId, userId))
   await db.delete(t.chatState).where(eq(t.chatState.userId, userId))
+  await db.delete(t.chatVersions).where(eq(t.chatVersions.owner, userId))
   await db.delete(t.messageState).where(eq(t.messageState.userId, userId))
   await db.delete(t.groupMembers).where(eq(t.groupMembers.userId, userId))
 }

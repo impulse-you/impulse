@@ -275,7 +275,7 @@ test('a message in the app alerts the person only when the chat is closed and no
   // Open on screen: it just appears.
   await api('/api/chat', cookie)
   assert.equal(await appOpen(u.id), true)
-  assert.equal(await appOpen(u.id, new Date(Date.now() + OPEN_MS + 1)), false, 'half a minute without a look: closed')
+  assert.equal(await appOpen(u.id, new Date(Date.now() + OPEN_MS + 1)), false, 'a minute without a look: closed')
   await app.send(u.id, { kind: 'text', text: 'seen live' })
   assert.equal(sent.length, 1)
   await api('/api/chat/away', cookie, {})

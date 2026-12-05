@@ -1,7 +1,7 @@
 // Chat's live connection (src/web/live.ts, src/db/changes.ts): a signed-in tab's stream hears which of its chats
 // changed the moment a write is made, on whichever copy of the server holds it, and nothing about anyone else's.
 // Through the real server and database; a second hub with its own listening connection stands in for another copy.
-import { after, before, beforeEach, test } from 'node:test'
+import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -14,6 +14,7 @@ import { AppChannel, appOpen } from '../src/gateway/adapters/app.ts'
 import { messages, jobs } from '../src/db/repo.ts'
 import { changed, decode, encode, sent } from '../src/db/changes.ts'
 import { createHub, hub, type Hub, type LiveEvent } from '../src/web/live.ts'
+import { db } from '../src/db/pool.ts'
 import { session, AuthError } from '../src/web/auth.ts'
 import { onJob, runJob } from '../src/worker.ts'
 
@@ -113,8 +114,8 @@ const message = (o: { userId?: string; groupId?: string; body?: string }) =>
 test('a message written for a person reaches their open stream as a thread change, and nobody else hears it', opts, async () => {
   const a = await person('Asha Rao')
   const b = await person('Ben Cole')
-  const sa = await open(a.cookie)
-  const sa2 = await open(a.cookie)
+  // Two tabs opening at the same moment.
+  const [sa, sa2] = await Promise.all([open(a.cookie), open(a.cookie)])
   const sb = await open(b.cookie)
   assert.equal(sa.headers.get('content-type'), 'text/event-stream; charset=utf-8')
   assert.equal(sa.headers.get('cache-control'), 'no-cache, no-transform')
@@ -195,8 +196,10 @@ test('reading, keeping and joining are heard by the person’s other tabs', opts
   assert.deepEqual(heard(sa)[3], { t: 'thread', id: 'impulse' })
   // A group started after the stream opened: the copy learns she is in it, and its messages reach her.
   const sb = await open(b.cookie)
+  const lists = () => heard(sa).filter((e) => e.t === 'list').length
+  const had = lists()
   const g = await group('Goa', b, a)
-  await until(() => heard(sa).some((e) => e.t === 'list'), 'joined')
+  await until(() => lists() > had, 'joined')
   const n = heard(sa).length
   await message({ groupId: g.id })
   await until(() => heard(sa).length > n && heard(sb).some((e) => e.t === 'thread' && e.id === g.id), 'the group’s message')
@@ -296,7 +299,7 @@ test('a copy that cannot listen refuses the stream, so the screen falls back to 
 // ---- Looking at a conversation ------------------------------------------------------------------------------
 
 test('a stream with a conversation on screen keeps its person marked as looking, and one on the list does not', opts, async () => {
-  const two = await copy({ heartbeatMs: 40 })
+  const two = await copy({ heartbeatMs: 40, seenEveryMs: 100 })
   const a = await person('Asha Rao')
   const b = await person('Ben Cole')
   await open(a.cookie, { at: two.at, open: true })
@@ -305,9 +308,87 @@ test('a stream with a conversation on screen keeps its person marked as looking,
   assert.equal(await appOpen(b.u.id), false)
   await q(`UPDATE users SET app_seen_at = now() - interval '1 hour' WHERE id = $1`, [a.u.id])
   assert.equal(await appOpen(a.u.id), false)
-  await sleep(150)
-  assert.equal(await appOpen(a.u.id), true, 'marked again on the next beat')
+  await sleep(30)
+  assert.equal(await appOpen(a.u.id), false, 'not written again on every beat')
+  await sleep(200)
+  assert.equal(await appOpen(a.u.id), true, 'but again once enough time has passed')
   assert.equal(await appOpen(b.u.id), false)
+})
+
+// ---- Asking with nothing new (the slow asking while a stream cannot connect) --------------------------------------
+
+/** How many statements the server ran for one request. */
+async function counted<T>(t: TestContext, f: () => Promise<T>): Promise<{ out: T; statements: number }> {
+  const pool = db()
+  let statements = 0
+  const real = pool.query.bind(pool)
+  t.mock.method(pool, 'query', (...a: unknown[]) => (statements++, (real as (...x: unknown[]) => unknown)(...a)))
+  const out = await f()
+  t.mock.restoreAll()
+  return { out, statements }
+}
+
+test('a chat asked for again with nothing new costs one read besides the session, and any change to it is seen', opts, async (t) => {
+  const a = await person('Asha Rao')
+  const b = await person('Ben Cole')
+  await message({ userId: a.u.id, body: 'first' })
+  await sent()
+  const first = await api('/api/chat', a.cookie)
+  assert.equal(first.status, 200)
+  const tag = first.etag!
+  const again = await counted(t, () => api('/api/chat', a.cookie, undefined, { 'if-none-match': tag }))
+  assert.deepEqual([again.out.status, again.out.etag, again.statements], [304, tag, 2], 'the session, then one statement')
+  // A new message, Impulse starting to type, a star: each is a full answer once.
+  const news = async (what: string, change: () => Promise<unknown>) => {
+    const was = (await api('/api/chat', a.cookie)).etag!
+    await change()
+    await sent()
+    const r = await api('/api/chat', a.cookie, undefined, { 'if-none-match': was })
+    assert.equal(r.status, 200, what)
+  }
+  await news('a message', () => message({ userId: a.u.id, body: 'second' }))
+  await news('typing', async () => changed.typing({ userId: a.u.id }))
+  const id = await message({ userId: a.u.id, body: 'keep' })
+  await news('a star', () => api('/api/chat/star', a.cookie, { id, on: true }))
+  // Someone else's news is not hers.
+  const quiet = (await api('/api/chat', a.cookie)).etag!
+  await message({ userId: b.u.id })
+  await sent()
+  assert.equal((await api('/api/chat', a.cookie, undefined, { 'if-none-match': quiet })).status, 304)
+  // An answer is made in full at least once a minute, whatever the counts say.
+  const old = quiet.replace(/^"(\d+)\.(\d+)\.(\d+)\./, (_m, x, y, z) => `"${x}.${y}.${Number(z) - 1}.`)
+  assert.equal((await api('/api/chat', a.cookie, undefined, { 'if-none-match': old })).status, 200)
+})
+
+test('in a group the cheap answer follows the group’s changes and the person’s own, and is for members only', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Ben Cole')
+  const c = await person('Cy Doe')
+  const g = await group('Goa', a, b)
+  const tag = (await api(`/api/chat?thread=${g.id}`, b.cookie)).etag!
+  assert.equal((await api(`/api/chat?thread=${g.id}`, b.cookie, undefined, { 'if-none-match': tag })).status, 304)
+  await message({ groupId: g.id, body: 'from the group' })
+  await sent()
+  assert.equal((await api(`/api/chat?thread=${g.id}`, b.cookie, undefined, { 'if-none-match': tag })).status, 200)
+  // Not a member: refused as before, whatever tag is sent, and never marked as looking.
+  const r = await api(`/api/chat?thread=${g.id}`, c.cookie, undefined, { 'if-none-match': tag })
+  assert.equal(r.status, 404)
+  assert.equal((await q<{ at: Date | null }>(`SELECT app_seen_at AS at FROM users WHERE id = $1`, [c.u.id]))[0]!.at, null)
+  assert.equal((await api(`/api/chat?thread=not-a-group`, b.cookie, undefined, { 'if-none-match': tag })).status, 404)
+})
+
+test('asking for the chat marks the person as looking at most every 30 s', opts, async () => {
+  const a = await person('Asha Rao')
+  const seen = async () => (await q<{ at: Date | null }>(`SELECT app_seen_at AS at FROM users WHERE id = $1`, [a.u.id]))[0]!.at
+  await api('/api/chat', a.cookie)
+  assert.ok(await seen())
+  const recent = new Date(Date.now() - 20_000)
+  await q(`UPDATE users SET app_seen_at = $2 WHERE id = $1`, [a.u.id, recent])
+  await api('/api/chat', a.cookie)
+  assert.equal((await seen())!.getTime(), recent.getTime(), 'twenty seconds ago: not written again')
+  await q(`UPDATE users SET app_seen_at = now() - interval '31 seconds' WHERE id = $1`, [a.u.id])
+  await api('/api/chat', a.cookie)
+  assert.ok(Date.now() - (await seen())!.getTime() < 5000, 'over thirty: written')
 })
 
 // ---- The changes themselves ---------------------------------------------------------------------------------

@@ -15,7 +15,8 @@
 // no new ones, so screens move to another copy.
 //
 // While a stream says a conversation is on screen (?open=1), the copy marks its person as looking (users.app_seen_at)
-// with each comment, in one statement for all of them, so a message there simply appears and sends no notification.
+// at most every 30 s, on the comments, in one statement for all of them, so a message there simply appears and sends
+// no notification.
 // When the copy dies, the mark stops being renewed and runs out (OPEN_MS in gateway/adapters/app.ts).
 import pg from 'pg'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -27,6 +28,7 @@ import { q } from '../db/pool.ts'
 import { CHANNEL, decode } from '../db/changes.ts'
 import { allow, ceilings, takeSlot } from '../safety/limits.ts'
 import { IMPULSE } from './chatstate.ts'
+import { SEEN_EVERY_MS } from '../gateway/adapters/app.ts'
 import type { User } from '../db/repo.ts'
 
 /** What a screen is told. */
@@ -46,6 +48,8 @@ interface Stream {
 interface Held {
   streams: Set<Stream>
   groups: Set<string>
+  /** When this copy last marked the person as looking. */
+  markedAt: number
 }
 
 export interface HubOptions {
@@ -53,6 +57,8 @@ export interface HubOptions {
   heartbeatMs?: number
   /** How long a stream lasts before it is ended for the screen to open another; up to a fifth more, spread at random. */
   maxAgeMs?: number
+  /** How often a looking person is marked at most. */
+  seenEveryMs?: number
   /** The listening connection (tests break it to see it come back). */
   connect?: () => pg.Client
 }
@@ -73,6 +79,7 @@ export type Hub = ReturnType<typeof createHub>
 /** One copy's streams and its listening connection. The server has one (`hub`); tests make several, as copies. */
 export function createHub(o: HubOptions = {}) {
   const heartbeatMs = o.heartbeatMs ?? num('IMPULSE_LIVE_HEARTBEAT_MS', 20_000)
+  const seenEveryMs = o.seenEveryMs ?? SEEN_EVERY_MS
   const maxAgeMs = o.maxAgeMs ?? num('IMPULSE_LIVE_MAX_AGE_MS', 5 * 60_000)
   const connect = o.connect ?? (() => new pg.Client({ connectionString: need('DATABASE_URL'), keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000 }))
   const held = new Map<string, Held>()
@@ -100,14 +107,17 @@ export function createHub(o: HubOptions = {}) {
   }
 
   function setGroups(userId: string, h: Held, ids: string[]) {
-    for (const g of h.groups) members.get(g)?.delete(userId)
+    for (const g of h.groups) {
+      const set = members.get(g)
+      set?.delete(userId)
+      if (set && !set.size) members.delete(g)
+    }
     h.groups = new Set(ids)
     for (const g of ids) {
       const set = members.get(g) ?? new Set<string>()
       set.add(userId)
       members.set(g, set)
     }
-    for (const [g, set] of members) if (!set.size) members.delete(g)
   }
 
   function remove(s: Stream) {
@@ -192,7 +202,10 @@ export function createHub(o: HubOptions = {}) {
         if (now >= s.until) end(s)
         else {
           s.res.write(': \n\n')
-          if (s.open) looking.add(s.userId)
+          if (s.open && now - h.markedAt >= seenEveryMs) {
+            looking.add(s.userId)
+            h.markedAt = now
+          }
         }
       }
     }
@@ -213,13 +226,24 @@ export function createHub(o: HubOptions = {}) {
       } catch {
         throw new AuthError('Live updates are resting. Try again.', 503)
       }
-      const h = held.get(user.id) ?? { streams: new Set<Stream>(), groups: new Set<string>() }
-      if (!held.has(user.id)) setGroups(user.id, h, await groupsOf(user.id))
-      held.set(user.id, h)
+      // Two tabs opening at once share one entry: it is looked up again after the groups have been loaded.
+      let h = held.get(user.id)
+      if (!h) {
+        const ids = await groupsOf(user.id)
+        h = held.get(user.id)
+        if (!h) {
+          h = { streams: new Set<Stream>(), groups: new Set<string>(), markedAt: 0 }
+          setGroups(user.id, h, ids)
+          held.set(user.id, h)
+        }
+      }
       const open = url.searchParams.get('open') === '1'
       s = { res, userId: user.id, session: hashToken(token), open, until: Date.now() + maxAgeMs * (1 + Math.random() / 5), release }
       h.streams.add(s)
-      if (open) await q(`UPDATE users SET app_seen_at = now() WHERE id = $1`, [user.id])
+      if (open && Date.now() - h.markedAt >= seenEveryMs) {
+        h.markedAt = Date.now()
+        await q(`UPDATE users SET app_seen_at = now() WHERE id = $1`, [user.id])
+      }
     } catch (err) {
       if (s) remove(s)
       else release()
@@ -231,7 +255,7 @@ export function createHub(o: HubOptions = {}) {
     res.on('close', () => remove(stream))
     write(stream, { t: 'ready' })
     if (!beat) {
-      beat = setInterval(() => void heartbeat(), heartbeatMs)
+      beat = setInterval(() => void heartbeat().catch((err) => console.warn('[live] beat:', String(err).slice(0, 160))), heartbeatMs)
       beat.unref?.()
     }
   }

@@ -6,11 +6,11 @@
 // alerted there; it never counts here, so the number on the icon agrees with "one message, one alert".
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { orm, q } from '../db/pool.ts'
-import { changed } from '../db/changes.ts'
+import { changed, IMPULSE } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 
 export type ChatState = typeof t.chatState.$inferSelect
-export const IMPULSE = 'impulse'
+export { IMPULSE }
 
 export async function statesOf(userId: string): Promise<Map<string, ChatState>> {
   const rows = await orm().select().from(t.chatState).where(eq(t.chatState.userId, userId))

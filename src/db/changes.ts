@@ -7,9 +7,16 @@
 // are gathered for one turn of the event loop and sent in one statement, the same one once, so a burst of writes
 // (a turn storing several messages) costs one round trip. Sending is never awaited by the writer and never fails
 // it: a change that is lost is put right when the screen next connects, which it does at least every few minutes.
+//
+// A change to what a chat shows also counts one more on that chat's row of chat_versions, just before it is told,
+// so a screen asking for a chat with nothing new costs one read of that row (web/chat.ts). It is its own statement,
+// never in the writer's transaction and never in the NOTIFY's: a NOTIFY holds a lock across the whole database
+// while its transaction commits, which must stay as short as possible.
 import { beforeClose, q } from './pool.ts'
 
 export const CHANNEL = 'chat_live'
+/** The person's own chat with Impulse, as a thread is named on the screen and in chat_versions. */
+export const IMPULSE = 'impulse'
 
 /**
  * One change, as sent: `<what>|<scope>|<id>|<thread>`.
@@ -41,13 +48,40 @@ const queued = new Set<string>()
 let flushing: Promise<void> | undefined
 let hooked = false
 
-function flush(): Promise<void> {
+/**
+ * The row of chat_versions a change counts on, if it changes what a chat shows: a person's own view of one of their
+ * chats (owner the person, thread the chat), or what every member of a group sees (owner the group, no thread).
+ */
+export function versionOf(c: Change): { owner: string; thread: string } | undefined {
+  if (c.what !== 't' && c.what !== 'y') return undefined
+  if (c.scope === 'g') return { owner: c.id, thread: '' }
+  if (c.scope === 'u') return { owner: c.id, thread: c.what === 't' ? (c.thread ?? IMPULSE) : IMPULSE }
+  return undefined
+}
+
+async function flush(): Promise<void> {
   const list = [...queued]
   queued.clear()
-  if (!list.length) return Promise.resolve()
-  return q(`SELECT pg_notify($1, p) FROM unnest($2::text[]) AS p`, [CHANNEL, list])
-    .then(() => {})
-    .catch((err) => console.warn('[live] a change was not sent:', String(err?.message ?? err).slice(0, 160)))
+  if (!list.length) return
+  const rows = new Map<string, { owner: string; thread: string }>()
+  for (const p of list) {
+    const r = versionOf(decode(p)!)
+    if (r) rows.set(`${r.owner} ${r.thread}`, r)
+  }
+  try {
+    // Counted first, so a screen that asks on hearing the change is never told nothing is new.
+    if (rows.size) {
+      const all = [...rows.values()]
+      await q(
+        `INSERT INTO chat_versions (owner, thread, v) SELECT o, t, 1 FROM unnest($1::text[], $2::text[]) AS x(o, t)
+         ON CONFLICT (owner, thread) DO UPDATE SET v = CASE WHEN chat_versions.v >= 2147483646 THEN 0 ELSE chat_versions.v + 1 END`,
+        [all.map((r) => r.owner), all.map((r) => r.thread)],
+      )
+    }
+    await q(`SELECT pg_notify($1, p) FROM unnest($2::text[]) AS p`, [CHANNEL, list])
+  } catch (err) {
+    console.warn('[live] a change was not sent:', String((err as Error)?.message ?? err).slice(0, 160))
+  }
 }
 
 /** Queues a change to be sent with the others of this turn. */
