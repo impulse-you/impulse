@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
-import { one, orm, q } from './pool.ts'
+import { one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -329,12 +329,29 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
            AND NOT (j.kind = 'task_run' AND (
              SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
+           -- A chat's messages are handled in the order they came (gateway/intake.ts): one waits while an earlier
+           -- message of its chat is yet to have its first try, or is being handled now. One that failed, or whose
+           -- tries are spent, holds nothing up: a message that cannot be handled must not silence the chat.
+           AND NOT (j.kind = 'inbound' AND j.user_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'inbound' AND o.done_at IS NULL AND o.id <> j.id
+               AND (o.payload->>'seq')::numeric < (j.payload->>'seq')::numeric
+               AND ((o.error IS NULL AND o.attempts < ${TRIES}) OR (o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes'))))
            -- A card's security code lives only in the memory of the copy that received it. While another
            -- copy that is alive and taking work holds one for this person, their task is left for that copy.
            AND NOT (j.kind = 'task_run' AND EXISTS (
              SELECT 1 FROM cvv_holders h JOIN replicas r ON r.id = h.replica
              WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
                AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
+
+/** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
+const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
+       WHERE id = (
+         SELECT j.id FROM jobs j
+         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+         ORDER BY j.priority, j.run_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1)
+       RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`
 
 export const jobs = {
   async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0): Promise<string> {
@@ -347,21 +364,25 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean } = {}): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
-    return one<Job>(
-      `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
-       WHERE id = (
-         SELECT j.id FROM jobs j
-         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run')
-         ORDER BY j.priority, j.run_at
-         FOR UPDATE SKIP LOCKED
-         LIMIT 1)
-       RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`,
-      [worker, tasksAtOnce, o.tasks !== false],
-    )
+    return one<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])
+  },
+  /**
+   * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
+   * the chat's lock, as the webhook's intake stores one (gateway/intake.ts): a message stored while the one before
+   * it was finishing is either found here or finds the chat free there, never neither.
+   */
+  claimThread: (thread: string, worker: string) =>
+    tx(async (c) => {
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [thread])
+      return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
+    }),
+  /** Removes jobs finished a while ago, a batch at a time: one inbound job is made for every message that arrives. */
+  async prune(olderThanDays = 3, limit = 5000): Promise<number> {
+    return (await q(`DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE done_at < now() - $1 * interval '1 day' LIMIT $2) RETURNING id`, [olderThanDays, limit])).length
   },
   /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
   async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
@@ -826,6 +847,12 @@ export const events = {
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
     else if (priority === 0) await orm().update(t.jobs).set({ priority: 0 }).where(eq(t.jobs.id, waiting.id))
   },
+  /**
+   * The event that told the agent of a message (by its provider id), if one was made: unconsumed, or consumed in the
+   * last day. Asked only when an inbound job runs a second time (gateway/inbound.ts).
+   */
+  forProvider: async (userId: string, providerId: string) =>
+    first(await orm().select({ id: t.events.id, consumedAt: t.events.consumedAt }).from(t.events).where(and(eq(t.events.userId, userId), sql`${t.events.payload}->>'providerId' = ${providerId}`, sql`(${t.events.consumedAt} IS NULL OR ${t.events.consumedAt} > now() - interval '1 day')`)).limit(1)),
   /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
   pending: async (userId: string) =>
     (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt))).orderBy(asc(t.events.createdAt))) as AgentEvent[],

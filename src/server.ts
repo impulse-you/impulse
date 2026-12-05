@@ -13,17 +13,16 @@ import { config } from './config.ts'
 import { failedStatuses, parseWhatsApp, type LateFailure } from './gateway/adapters/whatsapp.ts'
 import { parseTelegram } from './gateway/adapters/telegram.ts'
 import { parseTwilio, twilioFailure } from './gateway/adapters/twilio.ts'
-import { linqFailure, linqPlaces, parseLinq } from './gateway/adapters/linq.ts'
-import { channels } from './gateway/channels.ts'
-import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './gateway/adapters/email.ts'
+import { linqFailure, parseLinq } from './gateway/adapters/linq.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
-import { handleInbound, keepAttachments } from './gateway/inbound.ts'
+import { handleInbound } from './gateway/inbound.ts'
+import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gateway/intake.ts'
 import type { ChannelKind, Inbound } from './gateway/types.ts'
-import { events, identities, messages, seenEvents, users, type User } from './db/repo.ts'
+import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
-import { appLink, failedLater } from './agent/outbox.ts'
+import { appLink } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -90,7 +89,6 @@ function requireUser(ctx: Ctx): User {
   return ctx.user
 }
 
-/** Runs inbound handling after the webhook has been acknowledged. */
 /** A webhook that failed its signature check: say so in the log (path and which headers came, never the body). */
 function refuse(req: IncomingMessage, res: ServerResponse) {
   const seen = Object.keys(req.headers).filter((h) => /signature|webhook|svix|timestamp/i.test(h)).join(', ')
@@ -98,17 +96,41 @@ function refuse(req: IncomingMessage, res: ServerResponse) {
   return json(res, 401, { error: 'bad signature' })
 }
 
-function later(list: Inbound[]) {
-  if (list.length) console.log(`[webhook] ${list[0]!.channel}: ${list.map((e) => e.kind).join(', ')}`)
-  for (const e of list) void handleInbound(e).catch((err) => console.error('[inbound]', e.channel, e.id, err))
+/**
+ * Stores what a webhook brought as jobs, then answers it, then runs here what this copy claimed (gateway/intake.ts).
+ * When nothing can be stored the webhook is not answered (the error becomes a 500) and the provider sends it again.
+ * A call is the exception: it rings now and is answered at once or not at all, so it is handled, not stored.
+ */
+async function take(items: IntakeItem[], answer: () => void, calls: Inbound[] = []) {
+  const said = items.flatMap((i) => (i.payload.type === 'event' ? [i.payload.event] : []))
+  if (said.length) console.log(`[webhook] ${said[0]!.channel}: ${said.map((e) => e.kind).join(', ')}`)
+  const mine = await intake(items)
+  answer()
+  runHere(mine)
+  for (const e of calls) void handleInbound(e).catch((err) => console.error('[inbound] call', e.channel, e.id, err))
+}
+
+/** Parsed events as intake items, with calls kept apart (see take). */
+function sortOut(list: Inbound[], o: { places?: boolean } = {}) {
+  return { items: list.filter((e) => e.kind !== 'call').map((e) => eventItem(e, o)), calls: list.filter((e) => e.kind === 'call') }
+}
+
+/** Messages a provider reported as never delivered, after taking them: each goes another way (outbox.ts), in a job. */
+function failures(kind: ChannelKind, list: Array<LateFailure | undefined>): IntakeItem[] {
+  return list.filter((f): f is LateFailure => !!f).map((f) => ({ key: `failed:${kind}:${f.providerId}:${f.code}`, payload: { type: 'failure', channel: kind, failure: f } }))
+}
+
+/** A signed body that cannot be read is answered and dropped: sent again, it would be just as unreadable. */
+function readable<T>(path: string, f: () => T, empty: T): T {
+  try {
+    return f()
+  } catch (err) {
+    console.warn(`[webhook] ${path}: a signed body that could not be read was dropped`, String(err).slice(0, 160))
+    return empty
+  }
 }
 
 // ---- Channel webhooks ----------------------------------------------------
-
-/** Messages a provider reported as never delivered, after taking them: each goes another way (outbox.ts). */
-function lateFailures(kind: ChannelKind, list: Array<LateFailure | undefined>) {
-  for (const f of list) if (f) void failedLater(kind, f.providerId, f.code, f.why).catch((err) => console.error('[late failure]', kind, f.providerId, err))
-}
 
 route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
   if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === config.whatsapp.verifyToken) {
@@ -119,24 +141,25 @@ route('GET', '/api/webhooks/whatsapp', async (_req, res, { url }) => {
 
 route('POST', '/api/webhooks/whatsapp', async (req, res, { raw }) => {
   if (!config.whatsapp.appSecret || !verifyMeta(raw, req.headers['x-hub-signature-256'] as string, config.whatsapp.appSecret)) return refuse(req, res)
-  json(res, 200, { ok: true })
-  const body = JSON.parse(raw)
-  later(parseWhatsApp(body))
-  lateFailures('whatsapp', failedStatuses(body))
+  const { items, calls, failed } = readable('whatsapp', () => {
+    const body = JSON.parse(raw)
+    return { ...sortOut(parseWhatsApp(body)), failed: failures('whatsapp', failedStatuses(body)) }
+  }, { items: [], calls: [], failed: [] })
+  await take([...items, ...failed], () => json(res, 200, { ok: true }), calls)
 })
 
 route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
   if (!config.telegram.secret || !verifyTelegram(req.headers['x-telegram-bot-api-secret-token'] as string, config.telegram.secret)) return json(res, 401, { error: 'bad secret' })
-  json(res, 200, { ok: true })
-  later(parseTelegram(JSON.parse(raw)))
+  const { items, calls } = readable('telegram', () => sortOut(parseTelegram(JSON.parse(raw))), { items: [], calls: [] })
+  await take(items, () => json(res, 200, { ok: true }), calls)
 })
 
 route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
   const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/sms`
   if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
-  send(res, 200, '<Response/>', 'text/xml')
-  later(parseTwilio(form))
+  const { items, calls } = readable('twilio', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
+  await take(items, () => send(res, 200, '<Response/>', 'text/xml'), calls)
 })
 
 // What became of a text sent by SMS (TwilioChannel asks for this with each one): only a failure needs anything.
@@ -144,8 +167,7 @@ route('POST', '/api/webhooks/twilio/status', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
   const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/status`
   if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
-  send(res, 200, '<Response/>', 'text/xml')
-  lateFailures('sms', [twilioFailure(form)])
+  await take(failures('sms', [twilioFailure(form)]), () => send(res, 200, '<Response/>', 'text/xml'))
 })
 
 function standardHeaders(req: IncomingMessage) {
@@ -153,77 +175,30 @@ function standardHeaders(req: IncomingMessage) {
 }
 
 route('POST', '/api/webhooks/linq', async (req, res, { raw }) => {
-  if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return refuse(req, res)
-  json(res, 200, { ok: true })
-  const body = JSON.parse(raw) as { event_type?: string; type?: string }
-  lateFailures('imessage', [linqFailure(body)])
+  const headers = standardHeaders(req)
+  if (!config.linq.secret || !verifyStandardWebhook(raw, headers, config.linq.secret)) return refuse(req, res)
+  const body = readable('linq', () => JSON.parse(raw) as Record<string, any>, {})
   // A place can come as a location card to be read, or as someone starting to share their location with the line,
-  // which is read from Linq: both after the webhook has had its answer.
-  const linq = channels().linq
-  const parsed = await (body.event_type === 'location.sharing.started' ? (linq ? linqShare(linq, body as Record<string, any>) : Promise.resolve([])) : linqPlaces(parseLinq(body))).catch((err) => {
-    console.warn('[webhook] linq: place not read', String(err).slice(0, 160))
-    return parseLinq(body)
-  })
-  if (!parsed.length) console.log(`[webhook] linq: ${body.event_type ?? body.type ?? 'unknown event'} (nothing to act on)`)
-  later(parsed)
+  // which is read from Linq: both inside the job, after the webhook has had its answer.
+  const share: IntakeItem[] = body.event_type === 'location.sharing.started' && body.data?.chat_id
+    ? [{ key: `linq-share:${headers.id || createHash('sha256').update(raw).digest('hex')}`, thread: threadKey('imessage', String(body.data.chat_id)), payload: { type: 'linq_share', body } }]
+    : []
+  const { items, calls } = share.length ? { items: [], calls: [] } : readable('linq', () => sortOut(parseLinq(body), { places: true }), { items: [], calls: [] })
+  const all = [...share, ...items, ...failures('imessage', [linqFailure(body)])]
+  if (!all.length && !calls.length) console.log(`[webhook] linq: ${body.event_type ?? body.type ?? 'unknown event'} (nothing to act on)`)
+  await take(all, () => json(res, 200, { ok: true }), calls)
 })
-
-/**
- * A location share counts only in the chat the person already writes to Impulse in. Linq does not say whether the
- * chat is a group, and a share into a group would otherwise make that group their line to Impulse.
- */
-async function linqShare(linq: NonNullable<ReturnType<typeof channels>['linq']>, body: Record<string, any>): Promise<Inbound[]> {
-  const d = body.data ?? {}
-  const them = await identities.find('imessage', String(d.shared_by ?? ''))
-  if (!them || !d.chat_id || them.agentAddr !== String(d.chat_id)) return []
-  return linq.sharedLocation(body)
-}
 
 route('POST', '/api/webhooks/resend', async (req, res, { raw }) => {
   if (!config.resend.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.resend.secret)) return refuse(req, res)
-  json(res, 200, { ok: true })
-  const ev = JSON.parse(raw) as { type: string; data: { email_id: string; to?: string[]; cc?: string[] } }
-  if (ev.type !== 'email.received') return
-  void receiveEmail(ev.data.email_id).catch((err) => console.error('[email]', err))
+  const ev = readable('resend', () => JSON.parse(raw) as { type?: string; data?: { email_id?: string } }, {})
+  // Mail to an agent address is fetched and read inside the job (gateway/intake.ts receiveEmail).
+  const id = ev.type === 'email.received' ? ev.data?.email_id : undefined
+  await take(id ? [{ key: `resend:${id}`, payload: { type: 'email', id } }] : [], () => json(res, 200, { ok: true }))
 })
 
-/**
- * Mail to a user's agent address. From the person themself (a forward or a
- * CC) it is a message to their agent. From anyone else it is information
- * that arrived for them (an order confirmation, a reply from a business):
- * the agent sees it as data, never as instructions (R15.1).
- */
-export async function receiveEmail(id: string) {
-  if (!config.resend.key) return
-  const reader = new EmailChannel(config.resend.key, `Impulse <agent@${config.resend.mailDomain}>`)
-  const mail = await reader.received(id)
-  for (const addr of agentRecipients(mail, config.resend.mailDomain)) {
-    const owner = await users.byAgentEmail(addr)
-    if (!owner) continue
-    const sender = bareAddress(mail.from)
-    const own = await identities.find('email', sender)
-    if (own?.userId === owner.id) {
-      await handleInbound(emailToInbound(mail, addr))
-      continue
-    }
-    // Resend delivers a webhook again when it is unsure it landed: the same mail is kept and woken on once,
-    // as on the other channels. Once for each person it was sent to, since one mail can reach several.
-    if (!(await seenEvents.firstTime(`email:${mail.id}:${owner.id}`))) continue
-    // Anyone can write to this address, and each wake costs model time, so mail from others is rationed.
-    // Past the ceiling it is still kept (the agent can read it from its inbox) but doesn't wake the agent.
-    const wake = (await allow(`mail:from:${owner.id}:${sender}`, ceilings.mailWakesPerSenderPerDay(), windows.DAY)) && (await allow(`mail:to:${owner.id}`, ceilings.mailWakesPerDay(), windows.DAY))
-    if (!wake) {
-      await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr, held: 'over the daily limit for incoming mail' }, taskId: null })
-      continue
-    }
-    // Keep the files too (a ticket, an invoice), so the agent can open them, not only see their names.
-    const files = mail.attachments.length
-      ? await keepAttachments(owner.id, mail.attachments.map((a) => ({ url: `resend-att:${mail.id}:${a.id}`, mime: a.contentType, name: a.filename })), { channel: () => reader }, 'email')
-      : []
-    await messages.add({ userId: owner.id, groupId: null, channel: 'email', direction: 'in', providerId: `email:${mail.id}`, replyTo: null, kind: 'email', body: `From ${mail.from}: ${mail.subject}\n${mail.text.slice(0, 4000)}`, meta: { messageId: mail.messageId, from: sender, to: addr, ...(files.length ? { attachments: files } : {}) }, taskId: null })
-    await events.add(owner.id, 'email', { from: mail.from, subject: mail.subject, text: mail.text.slice(0, 6000), messageId: mail.messageId, attachments: files.map((f) => `${f.name ?? f.mime} ${f.url.startsWith('r2:') ? f.url : '(could not be fetched)'}`) })
-  }
-}
+/** Mail to an agent address, read as a job does (kept here for scripts that call it by this name). */
+export { receiveEmail } from './gateway/intake.ts'
 
 // ---- Sign-in and profile (R1) --------------------------------------------
 
@@ -837,11 +812,15 @@ export async function start(port = config.port) {
     const { hub } = await import('./web/live.ts')
     hub.drain()
     const { stopWorker, runningJobs } = await import('./worker.ts')
-    console.log(`[shutdown] ${signal} received by ${REPLICA.slice(0, 8)}; ${runningJobs()} job(s) running, finishing them`)
+    const { inlineRunning } = await import('./gateway/intake.ts')
+    console.log(`[shutdown] ${signal} received by ${REPLICA.slice(0, 8)}; ${runningJobs() + inlineRunning()} job(s) running, finishing them`)
     stopWorker()
     const tick = setInterval(() => console.log(`[shutdown] still here after ${Math.round((Date.now() - t0) / 1000)} s; ${runningJobs()} job(s) running`), 5000)
     tick.unref?.()
     await loop?.catch(() => {})
+    // Messages this copy took from a webhook and is handling itself: finished, not dropped (gateway/intake.ts).
+    const { settleInline } = await import('./gateway/intake.ts')
+    await settleInline()
     // Phone calls being carried by this copy are people mid-sentence: wait for them to hang up too.
     const { liveCalls } = await import('./voice/calls.ts')
     while (liveCalls() > 0) await new Promise((r) => setTimeout(r, 1000))

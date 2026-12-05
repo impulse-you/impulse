@@ -58,6 +58,8 @@ export async function runJob(job: Job): Promise<void> {
   // A wake on its last try that fails leaves the person who wrote with nothing: they are told (see gaveUp).
   const last = async (tries: number) => {
     if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
+    // A message that came in and could not be handled in five tries never reaches the person's Impulse.
+    if (job.kind === 'inbound' && tries >= TRIES) await deadInbound(job)
   }
   // Every send made for this job first checks the job is still this claim's (held.ts): one that stalled and lost
   // it to another worker must not send again what that worker sends.
@@ -192,6 +194,13 @@ export async function reportUnknownZones() {
   return odd.length
 }
 
+/** Tells the owner, once an hour, that an incoming message was given up on: it is in the jobs table (kind inbound). */
+async function deadInbound(job: Job) {
+  console.error(`[intake] inbound job ${job.id} gave up after ${TRIES} tries`)
+  const { alertOwner } = await import('./safety/alerts.ts')
+  await alertOwner('inbound-dead', `an incoming message could not be handled in ${TRIES} tries and was given up on (job ${job.id}). Its error is on the job row.`, 3600_000)
+}
+
 export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
     // Closed first, and only by one caller, so the person is told once.
@@ -201,6 +210,7 @@ export async function reportOrphans() {
   // who wrote with nothing, so they are told, as when the last try fails (see gaveUp).
   for (const job of await jobs.closeDead()) {
     if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
+    if (job.kind === 'inbound') await deadInbound(job)
   }
 }
 
@@ -432,7 +442,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       // passes at once.
       if (!periodic && (await leading().catch(() => false))) {
         periodic = true
-        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
+        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans(), jobs.prune()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
       }
     }
     for (const t of ticks) {

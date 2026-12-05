@@ -15,7 +15,7 @@ import { transcribe } from '../voice/speech.ts'
 import { putObject } from '../storage/r2.ts'
 import { extOf } from '../storage/keys.ts'
 import { randomUUID } from 'node:crypto'
-import { interpret } from './interpret.ts'
+import { interpret, type SeenEvents } from './interpret.ts'
 import type { Attachment, Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
@@ -38,7 +38,16 @@ export interface InboundDeps {
   glance?: (user: User, said: string, before: string | undefined) => Promise<Glance>
   /** Turns a voice note's sound into words. Tests stand in for the speech model. */
   transcribe?: (data: Uint8Array, mime: string) => Promise<string>
+  /**
+   * Set when this runs as an inbound job (intake.ts). The event was marked seen when the job was stored, so it is
+   * not checked for a duplicate again. `retry`: an earlier try may have stopped half way, so what it already kept
+   * is not kept twice.
+   */
+  job?: { retry: boolean }
 }
+
+/** For an event that came as a job, whose duplicate check was made when it was stored. */
+const ALREADY_CHECKED: SeenEvents = { firstTime: async () => true }
 
 /** The reactions every chat app can show. */
 const GLANCES = ['', '👀', '⏰', '✅', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
@@ -97,7 +106,7 @@ export function readGlance(out: { reaction?: unknown; plain?: unknown }): Glance
   return ONE_EMOJI.test(reaction) && reaction.length <= 16 ? { reaction, plain: plain || '👀' } : { reaction: plain, plain }
 }
 
-const live: InboundDeps = {
+export const liveDeps: InboundDeps = {
   channel: (k) => channels().get(k),
   group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
   call: async (e, user) => (await import('../voice/wire.ts')).whatsappCall(e.callId, e.sdp, user),
@@ -216,9 +225,10 @@ export async function keepSound(userId: string, sound: { data: Uint8Array; mime:
   }
 }
 
-export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
+export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): Promise<InboundResult> {
+  const seen = deps.job ? ALREADY_CHECKED : seenEvents
   if (e.groupId) {
-    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    if (!(await seen.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
     await deps.group?.(e)
     return { action: 'group' }
   }
@@ -238,7 +248,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     return { ...(user ? { userId: user.id } : {}), action: 'call' }
   }
   if (!user) {
-    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    if (!(await seen.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
     const ch = deps.channel(e.channel)
     // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
     if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY)) && (await allow('stranger:all', ceilings.strangerRepliesPerDay(), windows.DAY))) {
@@ -262,8 +272,18 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     const said = await (await import('../pages/pages.ts')).bookingSaid(user.id, e.text).catch(() => undefined)
     if (said) e = { ...e, text: said }
   }
-  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents }, user.id)
+  const intent = await interpret(e, { questions: pendingQuestions, seen }, user.id)
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  // A second try of a job that stopped half way: what the first kept is not kept again. When it went as far as
+  // telling the agent, all that is left is to make sure the agent is woken.
+  const kept = deps.job?.retry ? await messages.byProviderIdFor(user.id, e.id) : undefined
+  if (kept) {
+    const told = await events.forProvider(user.id, e.id)
+    if (told) {
+      if (!told.consumedAt) await events.wake(user.id)
+      return { userId: user.id, action: 'woke' }
+    }
+  }
   // A voice note or a file gets a reaction at once (🎧, 👀), before it is transcribed or read, so they know it
   // landed while Impulse works on it. Plain messages get none: the reply itself is the answer.
   const ack = e.kind === 'voice_note' ? '🎧' : e.kind === 'text' && e.attachments?.length ? '👀' : undefined
@@ -289,7 +309,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
       e = { ...note, audio: kept }
     }
   }
-  await messages.add({
+  if (!kept) await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
     replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
     meta: {
@@ -307,7 +327,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   })
   // A text gets its reaction at first glance, without waiting for the reply to be thought through. It is
   // noted on the message once it has landed, so nothing later replaces it or counts the message as unseen.
-  if (e.kind === 'text' && !e.attachments?.length && e.text.trim() && user.status === 'active' && deps.glance) {
+  if (!kept && e.kind === 'text' && !e.attachments?.length && e.text.trim() && user.status === 'active' && deps.glance) {
     const to = deps.channel(e.channel)
     const { id: providerId, threadId, text: said } = e
     const before = (await messages.recent(user.id, 4)).filter((m) => m.direction === 'out' && m.kind === 'text').at(-1)?.body ?? undefined
