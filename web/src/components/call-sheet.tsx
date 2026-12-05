@@ -31,7 +31,9 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const [muted, setMuted] = useState(false)
   // The earpiece and the loudspeaker, when the phone lets the page choose (see `pickOutputs`); the call starts on the
   // earpiece, as a phone call does, and the Speaker button moves it between the two.
-  const [outputs, setOutputs] = useState<{ ear: string; speaker: string }>()
+  // `sink`: the call's sound is moved by choosing its output (an iPhone). `mic`: by choosing the microphone, which on
+  // Android moves the whole call (see `pickOutputs`).
+  const [outputs, setOutputs] = useState<{ by: 'sink' | 'mic'; ear: string; speaker: string }>()
   const [loud, setLoud] = useState(false)
   const earpiece = !!outputs && !loud
   // On the earpiece the phone is at the ear: a web page cannot read the proximity sensor that turns WhatsApp's screen
@@ -62,28 +64,71 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     diag({ call: 'outputs', sink: !!sink, outs: outs.map((d) => d.label || '(no label)') })
     // Only a phone has an earpiece. A computer's outputs read "Speakers" and "Headphones", which would otherwise
     // move its call to the headphones and darken its screen as if at an ear.
-    if (!sink || habits() === 'web') return
+    if (habits() === 'web') return
     // With headphones or a Bluetooth headset connected the call is already where the person wants it: it stays there.
     if (outs.some((d) => /airpods|bluetooth|headphone|headset|earphone|earbud|buds|wired|usb/i.test(d.label))) return
     const speaker = outs.find((d) => /speaker/i.test(d.label))
     const ear = outs.find((d) => d !== speaker && /receiver|earpiece|handset|iphone|(?<!head|ear)phone/i.test(d.label))
-    if (!speaker || !ear) return
+    if (!sink || !speaker || !ear) return void (habits() === 'android' && (await pickAndroidRoute()))
     try {
       await sink(ear.deviceId)
     } catch {
       return
     }
-    setOutputs({ ear: ear.deviceId, speaker: speaker.deviceId })
+    setOutputs({ by: 'sink', ear: ear.deviceId, speaker: speaker.deviceId })
     setLoud(false)
+  }
+  /*
+   * Chrome on Android lists only "default" among its speakers, so the above finds nothing there, and with no choice
+   * made it puts a call on the loudspeaker (the owner's Galaxy Fold 7). But it lists the phone's call routes as its
+   * microphones, "Speakerphone" and "Headset earpiece" (and "Wired headset", "Bluetooth headset", "USB audio"), and
+   * opening one of them moves the whole call there, its sound too (Chromium's audio_manager_android.cc,
+   * MakeLowLatencyInputStream: SetCommunicationDevice). So the call moves to the earpiece by opening that microphone,
+   * and the Speaker button reopens the other. With headphones connected the call stays where Chrome put it.
+   */
+  const pickAndroidRoute = async (): Promise<boolean> => {
+    const ins = (await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[])).filter((d) => d.kind === 'audioinput')
+    diag({ call: 'routes', ins: ins.map((d) => d.label || '(no label)') })
+    if (ins.some((d) => /^(wired headset|bluetooth headset|usb audio)/i.test(d.label))) return false
+    const ear = ins.find((d) => /earpiece/i.test(d.label))
+    const speaker = ins.find((d) => /speakerphone/i.test(d.label))
+    if (!ear || !speaker || !(await openMic(ear.deviceId))) return false
+    setOutputs({ by: 'mic', ear: ear.deviceId, speaker: speaker.deviceId })
+    setLoud(false)
+    return true
+  }
+  /** The call's microphone opened afresh on one route, the old one closed once the new one feeds the call. */
+  const openMic = async (deviceId: string): Promise<boolean> => {
+    const l = live.current
+    if (!l?.ctx || !l.node) return false
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+    } catch {
+      return false
+    }
+    if (live.current !== l) return (stream.getTracks().forEach((t) => t.stop()), false)
+    const src = l.ctx.createMediaStreamSource(stream)
+    src.connect(l.node)
+    l.src?.disconnect()
+    l.stream?.getTracks().forEach((t) => t.stop())
+    l.stream = stream
+    l.src = src
+    return true
   }
   const toggleLoud = async () => {
     const audio = live.current?.audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined
-    if (!outputs || !audio?.setSinkId) return
-    try {
-      await audio.setSinkId(loud ? outputs.ear : outputs.speaker)
-      setLoud(!loud)
-    } catch {
-      /* the phone kept the output it had */
+    if (!outputs || !audio) return
+    if (outputs.by === 'mic') {
+      if (await openMic(loud ? outputs.ear : outputs.speaker)) setLoud(!loud)
+    } else {
+      if (!audio.setSinkId) return
+      try {
+        await audio.setSinkId(loud ? outputs.ear : outputs.speaker)
+        setLoud(!loud)
+      } catch {
+        /* the phone kept the output it had */
+      }
     }
     // The phone stops the call's playback as it moves it: started again here, with the sound engine behind it.
     const l = live.current
@@ -98,7 +143,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const [small, setSmall] = useState(false)
   // Back shrinks a call to the bar at the top, as a phone's own call screen does; it never ends it.
   useBackClose(!small, () => setSmall(true))
-  const live = useRef<{ ws?: WebSocket; ctx?: AudioContext; stream?: MediaStream; audio?: HTMLAudioElement; lock?: { release(): Promise<void> }; timer?: number; hidden?: number; started?: number } | undefined>(undefined)
+  const live = useRef<{ ws?: WebSocket; ctx?: AudioContext; stream?: MediaStream; node?: AudioWorkletNode; src?: MediaStreamAudioSourceNode; audio?: HTMLAudioElement; lock?: { release(): Promise<void> }; timer?: number; hidden?: number; started?: number } | undefined>(undefined)
   const mutedRef = useRef(false)
   mutedRef.current = muted
 
@@ -155,7 +200,9 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       } catch {
         return end("This device can't make the call's sound. Try calling from another browser.")
       }
-      ctx.createMediaStreamSource(l.stream).connect(node)
+      l.node = node
+      l.src = ctx.createMediaStreamSource(l.stream)
+      l.src.connect(node)
       // Played through an audio element, so the browser's echo cancelling knows what is being played.
       const out = ctx.createMediaStreamDestination()
       node.connect(out)
