@@ -53,7 +53,9 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
+export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number; /** A video's first frame, as a picture. */ poster?: string }
+/** The card under a link (see web/preview.ts), as kept on its message and, its pictures signed, as the screen draws it. */
+export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
 /** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -80,7 +82,7 @@ export interface ChatItem {
   email?: { subject: string; who: string }
   call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
   /** The picture card under a link (see web/preview.ts): undefined until it has been made, null when the page has none. */
-  preview?: { url: string; title: string; site: string; image?: string; description?: string; icon?: string } | null
+  preview?: Preview | null
   /** A link in it whose card can be asked for. */
   link?: string
 }

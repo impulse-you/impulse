@@ -25,9 +25,7 @@ import { appLink } from '../agent/outbox.ts'
 import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
 import { linkCard } from './cards.ts'
 import { allow, windows } from '../safety/limits.ts'
-import { firstLink } from './chat.ts'
-
-export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
+import { firstLink, type Preview } from './chat.ts'
 
 /** Whether an address is one a fetch must never reach: private, local, link-local, shared or reserved. */
 export function privateAddress(ip: string): boolean {
