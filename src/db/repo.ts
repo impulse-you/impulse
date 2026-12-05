@@ -3,6 +3,7 @@
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
+import { queryWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
@@ -573,7 +574,7 @@ export const memory = {
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
   /** Simple relevance: notes whose words overlap the query, newest first. */
   search(userId: string, query: string, limit = 15) {
-    const words = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.slice(0, 12) ?? []
+    const words = queryWords(query)
     const base = orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
     if (!words.length) return base.orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
     const hay = sql`lower(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`

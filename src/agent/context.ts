@@ -105,11 +105,23 @@ export function progressOf(notes: string | null | undefined, at?: Date | null, n
   return `its own latest note${at ? `, written ${ago(at, now)} ago` : ''}: ${last.length > 500 ? `…${last.slice(-500)}` : last} (nothing is known of it after that note)`
 }
 
+/**
+ * What an event says in words, to look up what is remembered about it. A voice note's text is only its
+ * "[voice note]" stand-in, and some people speak nearly everything they send, so its transcript is what counts.
+ * A file sent with no words goes by its name ("passport-scan.jpg").
+ */
+export function wordsOf(e: AgentEvent): string {
+  const p = e.payload as { kind?: string; text?: string; title?: string; transcript?: string; attachments?: Array<{ name?: string }> }
+  if (p.kind === 'voice_note') return p.transcript ?? String(p.text ?? '').replace(/^\[voice note\]\s*/, '')
+  const said = String(p.text ?? p.title ?? '').trim()
+  return said || (p.attachments ?? []).map((a) => a.name ?? '').join(' ').trim()
+}
+
 export async function buildContext(user: User, evs: AgentEvent[], now = new Date()): Promise<string> {
   const tz = user.timeZone
   const ids = await identities.forUser(user.id)
   const rules = await memory.rules(user.id)
-  const query = evs.map((e) => String((e.payload as any).text ?? (e.payload as any).title ?? '')).join(' ')
+  const query = evs.map(wordsOf).join(' ')
   const recalled = (await memory.search(user.id, query, 18)).filter((m) => m.kind !== 'rule' && m.kind !== 'howto').slice(0, 15)
   const observations = await memory.observations(user.id, 12)
   const reset = evs.some((e) => e.kind === 'reset')
