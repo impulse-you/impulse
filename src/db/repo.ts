@@ -309,6 +309,13 @@ const STALE = sql`now() - interval '2 minutes'`
 export const TRIES = 5
 /** The tries a job of this kind has, in SQL over the jobs row `j`. A task gets one: it may have paid before it stopped. */
 const TRIES_OF = (j: string) => `CASE WHEN ${j}.kind = 'task_run' THEN 1 ELSE ${TRIES} END`
+/**
+ * What closing a job clears, when it closes (`closing`, in SQL). An inbound job carries the message as it came, and
+ * its chat (a phone number) as its key: once it is closed, neither is needed, so neither is kept. The retention
+ * pass (retention.ts) removes the empty row with other finished jobs.
+ */
+const SCRUB = (closing: string) => `payload = CASE WHEN kind = 'inbound' AND (${closing}) THEN '{}'::jsonb ELSE payload END,
+         user_id = CASE WHEN kind = 'inbound' AND (${closing}) THEN NULL ELSE user_id END`
 /** Only the claim that holds a job may end it or put it back: one that stalled and lost it changes nothing ($n is the holder, or null). */
 const HELD = (n: number) => `AND ($${n}::text IS NULL OR locked_by = $${n})`
 
@@ -386,10 +393,7 @@ export const jobs = {
       await c.query(THREAD_LOCK, [thread])
       return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
     }),
-  /** Removes jobs finished a while ago, a batch at a time: one inbound job is made for every message that arrives. */
-  async prune(olderThanDays = 3, limit = 5000): Promise<number> {
-    return (await q(`DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE done_at < now() - $1 * interval '1 day' LIMIT $2) RETURNING id`, [olderThanDays, limit])).length
-  },
+
   /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
   async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
     // Only what people are waiting on: Impulse's own follow-ups and check-ins can wait, and must not add copies.
@@ -399,6 +403,14 @@ export const jobs = {
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
   async heartbeat(id: string, holder?: string): Promise<boolean> {
     return (await q(`UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+  },
+  /**
+   * Removes the inbound jobs still open for these chats, with the messages they carry: deleting an account takes
+   * them at once (web/account.ts). Closed ones keep nothing to remove (SCRUB). Served by jobs_open_user.
+   */
+  async eraseInbound(threads: string[]): Promise<number> {
+    if (!threads.length) return 0
+    return (await q(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[]) RETURNING id`, [threads])).length
   },
   /** Whether this claim still holds the job: what a send asks before it goes (held.ts). */
   async holds(id: string, holder: string): Promise<boolean> {
@@ -412,13 +424,13 @@ export const jobs = {
    * in the index of open work for ever. A batch at a time. Returns them, so a reply's person can be told.
    */
   closeDead: async (limit = 500) =>
-    q<Job & { createdAt: Date }>(`UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try')
+    q<Job & { createdAt: Date }>(`UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try'), ${SCRUB('true')}
        WHERE id IN (SELECT id FROM jobs j WHERE done_at IS NULL AND kind <> 'task_run' AND locked_at IS NOT NULL
          AND heartbeat_at < now() - interval '2 minutes' AND attempts >= ${TRIES_OF('j')} LIMIT $1 FOR UPDATE SKIP LOCKED)
        RETURNING id, kind, user_id AS "userId", payload, attempts, created_at AS "createdAt"`, [limit]),
   /** Ends a job. With its holder, only if that claim still holds it: true when this call closed it. */
   async done(id: string, holder?: string): Promise<boolean> {
-    return (await q(`UPDATE jobs SET done_at = now(), locked_at = NULL WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+    return (await q(`UPDATE jobs SET done_at = now(), locked_at = NULL, ${SCRUB('true')} WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
   },
   /** Closes a job, but only if it is still open: true for the one caller that did. */
   async close(id: string): Promise<boolean> {
@@ -437,11 +449,12 @@ export const jobs = {
     (await q<{ attempts: number }>(`UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
          done_at = CASE WHEN created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')} THEN now() END,
+         ${SCRUB(`created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')}`)},
          error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING attempts`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
   /** A try failed: it runs again after `retryInMs`, or, with no tries left, it is closed. False when not held. */
   failed: async (id: string, error: string, retryInMs: number, holder?: string): Promise<boolean> => {
     return (await q(`UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
-       done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END
+       done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END, ${SCRUB(`attempts >= ${TRIES_OF('j')}`)}
        WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
   },
   pending: async (userId: string, kind: string) =>

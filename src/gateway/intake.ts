@@ -41,6 +41,21 @@ export interface IntakeItem {
 /** The chat an event belongs to, as kept in an inbound job's user_id. */
 export const threadKey = (channel: string, threadId: string) => `in:${channel}:${threadId}`
 
+/**
+ * Every chat a person can write to Impulse from, as inbound jobs key them: by each identity's id on its channel,
+ * the line it writes to (an iMessage chat), its WhatsApp user id, and their phone number on the phone channels.
+ */
+export function threadsOf(ids: Array<{ channel: string; externalId: string; agentAddr?: string | null; bsuid?: string | null }>, phone?: string | null): string[] {
+  const out = new Set<string>()
+  for (const i of ids) {
+    out.add(threadKey(i.channel, i.externalId))
+    if (i.agentAddr) out.add(threadKey(i.channel, i.agentAddr))
+    if (i.bsuid) out.add(threadKey(i.channel, `bsuid:${i.bsuid}`))
+  }
+  if (phone?.startsWith('+')) for (const ch of ['whatsapp', 'sms', 'imessage']) out.add(threadKey(ch, phone))
+  return [...out]
+}
+
 /** One event from a channel as an intake item. */
 export function eventItem(e: Inbound, o: { places?: boolean } = {}): IntakeItem {
   return { key: `${e.channel}:${e.id}`, thread: threadKey(e.channel, e.threadId), payload: { type: 'event', event: e, ...(o.places ? { places: true } : {}) } }

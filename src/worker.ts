@@ -442,7 +442,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       // passes at once.
       if (!periodic && (await leading().catch(() => false))) {
         periodic = true
-        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans(), jobs.prune()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
+        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
       }
     }
     for (const t of ticks) {

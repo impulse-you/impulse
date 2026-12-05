@@ -14,7 +14,7 @@ import { events, identities, jobs, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
-import { inline, settleInline } from '../src/gateway/intake.ts'
+import { inline, runInbound, settleInline } from '../src/gateway/intake.ts'
 import { runJob } from '../src/worker.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -175,10 +175,10 @@ async function twice(id: string, between: () => Promise<unknown> = async () => {
   assert.equal(await post(waBody([text(id, 'send me the receipt')])), 200)
   const [job] = await inbound()
   await q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, attempts = 0 WHERE id = $1`, [job!.id])
-  await runJob((await jobs.claim('copy-a'))!)
+  // The first try does all its work, and its copy stops before it can mark the job done.
+  await runInbound((await jobs.claim('copy-a'))!)
   await between()
-  // The first try's copy died before the job was marked done: it is open again, its worker gone.
-  await q(`UPDATE jobs SET done_at = NULL, locked_at = now() - interval '10 minutes', heartbeat_at = now() - interval '10 minutes', locked_by = 'gone' WHERE id = $1`, [job!.id])
+  await q(`UPDATE jobs SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [job!.id])
   const again = (await jobs.claim('copy-b'))!
   assert.equal(again.attempts, 2)
   await runJob(again)
@@ -243,4 +243,45 @@ test('a copy that stops mid-job, part way through a download, loses nothing, and
   } finally {
     stop()
   }
+})
+
+test('a handled message leaves nothing of itself on its job: not its words, not its chat', opts, async () => {
+  await person()
+  assert.equal(await post(waBody([text('wamid.P1', 'my card ends 4242')])), 200)
+  await until(async () => (await stored('wamid.P1')).length === 1, 'the message')
+  await settleInline()
+  const [row] = await q<{ payload: unknown; user_id: string | null; done: boolean }>(`SELECT payload, user_id, done_at IS NOT NULL AS done FROM jobs WHERE kind = 'inbound'`)
+  assert.deepEqual([row!.done, row!.payload, row!.user_id], [true, {}, null])
+})
+
+test("deleting an account removes the person's messages still waiting to be handled", opts, async () => {
+  const { deleteAccount } = await import('../src/web/account.ts')
+  const u = await person()
+  inline.on = false
+  assert.equal(await post(waBody([text('wamid.E1', 'here is my passport number')])), 200)
+  // Someone else's waiting message stays.
+  const other = await jobs.add('inbound', 'in:whatsapp:+19995550000', { type: 'event', seq: 1 })
+  assert.equal((await inbound()).length, 2)
+  await deleteAccount(u.id)
+  assert.deepEqual((await inbound()).map((j) => j.id), [other])
+})
+
+test('the clean-up of accounts deleted before deletion erased everything removes their waiting messages too', opts, async () => {
+  const { cleanupDeleted } = await import('../src/web/cleanup.ts')
+  const u = await person()
+  inline.on = false
+  assert.equal(await post(waBody([text('wamid.E2', 'call me on this number')])), 200)
+  // Deleted the old way: the row made a tombstone, everything else left.
+  await q(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id WHERE id = $1`, [u.id])
+  // Stored files are not what this is about (and the storage stand-in here does not list).
+  const bucket = config.r2.bucket
+  config.r2.bucket = ''
+  try {
+    const { found, left } = await cleanupDeleted(true)
+    assert.equal(found.rows['messages waiting to be handled'], 1, 'found and reported')
+    assert.equal(left?.rows['messages waiting to be handled'], undefined)
+  } finally {
+    config.r2.bucket = bucket
+  }
+  assert.equal((await inbound()).length, 0)
 })
