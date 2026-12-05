@@ -282,6 +282,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     }
   }
   async function start(): Promise<boolean> {
+    const mine = press.current
     setError(undefined)
     const type = recordingType()
     if (!type || !navigator.mediaDevices?.getUserMedia) {
@@ -308,8 +309,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      // Let go (or cancelled) before the microphone was ready: nothing to record.
-      if (phaseRef.current === 'idle') {
+      // Let go, cancelled or slid to the bin before the microphone was ready: nothing to record.
+      if (mine !== press.current) {
         stream.getTracks().forEach((t) => t.stop())
         return false
       }
@@ -387,6 +388,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     }
   }
   function stop(cancel: boolean) {
+    press.current++
     const s = rec.current
     rec.current = undefined
     if (s) {
@@ -443,6 +445,10 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
   // the locked bar and a hold to the held one, as WhatsApp keeps them apart on both phones (the owner, 2026-12-05: a tap
   // showed the held bar first).
   const pressTimer = useRef<number | undefined>(undefined)
+  // Each press's own number, moved on as a recording stops or another press begins: a microphone that opens for a
+  // press already over is closed again at once. (Slid to the bin before it was ready, one went on recording unseen,
+  // the bin's own phase not counting as over, and the next held press sent it.)
+  const press = useRef(0)
   const becomeHeld = () => {
     window.clearTimeout(pressTimer.current)
     if (phaseRef.current !== 'pressing' || !origin.current) return
@@ -456,6 +462,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     setPhase('pressing')
     window.clearTimeout(pressTimer.current)
     pressTimer.current = window.setTimeout(becomeHeld, 350)
+    press.current++
     void start()
   }
   function micMove(e: React.PointerEvent) {
