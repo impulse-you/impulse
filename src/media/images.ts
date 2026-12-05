@@ -6,7 +6,7 @@ import { and, count, eq, gte } from 'drizzle-orm'
 import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { spend } from '../db/schema.ts'
-import type { User } from '../db/repo.ts'
+import { spend as spendLedger, type User } from '../db/repo.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { localMidnight } from '../agent/usage.ts'
 import type { Tool } from '../agent/claude.ts'
@@ -23,7 +23,8 @@ async function madeToday(u: User): Promise<number> {
 async function keep(u: User, b64: string): Promise<string> {
   const key = `images/${u.id}/${randomUUID()}.png`
   await putObject(key, Buffer.from(b64, 'base64'), 'image/png')
-  await orm().insert(spend).values({ userId: u.id, model: IMAGE_MODEL, purpose: 'image', inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, usd: 0.04 })
+  // Through the ledger, so the picture counts against the person's allowance and the caps at once.
+  await spendLedger.add({ userId: u.id, model: IMAGE_MODEL, purpose: 'image', inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, usd: 0.04 })
   return key
 }
 

@@ -804,6 +804,8 @@ export const spend = {
     const { recordToLedger } = await import('../agent/claude.ts')
     recordToLedger(f.usd)
     await orm().insert(t.spend).values({ ...f, userId: f.userId ?? null })
+    // This copy's own spending counts against the caps at once, without waiting for the cache to be read again.
+    ;(await import('../agent/spent.ts')).noteSpent(f.userId ?? null, f.usd)
   },
   total: async (since?: Date) => Number(first(await orm().select({ usd: sql<number>`coalesce(sum(${t.spend.usd}), 0)` }).from(t.spend).where(gte(t.spend.createdAt, since ?? new Date(0))))?.usd ?? 0),
 }
