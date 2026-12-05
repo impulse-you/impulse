@@ -78,7 +78,7 @@ export const gauges: Gauge[] = [
     name: 'Copies of the app',
     async read() {
       const [r] = await q<{ n: number }>(`SELECT count(*)::int n FROM replicas WHERE heartbeat_at > now() - interval '45 seconds' AND NOT draining`)
-      return { used: r!.n, limit: scaleKnobs().max, unit: 'copies', raise: 'IMPULSE_SCALE_MAX on Railway (each copy uses about 11 of the database\'s 500 connections).' }
+      return { used: r!.n, limit: scaleKnobs().max, unit: 'copies', raise: 'IMPULSE_SCALE_MAX on Railway (each copy uses about 12 of the database\'s 500 connections, its pool and the one that listens for Chat\'s changes).' }
     },
   },
   {
