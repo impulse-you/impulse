@@ -11,6 +11,7 @@ import pg from 'pg'
 import { databaseUrls } from './config.ts'
 import { LEADER_LOCK } from './db/locks.ts'
 import { beforeClose } from './db/pool.ts'
+import { oneAtATime } from './db/serial.ts'
 
 const LOCK = LEADER_LOCK
 
@@ -19,6 +20,8 @@ let connecting: Promise<void> | undefined
 
 const end = (c: pg.Client) => void c.end().catch(() => {})
 let hooked = false
+/** Asked by more than one caller at once, the lead's connection answers one at a time. */
+const inTurn = oneAtATime()
 
 async function tryToLead(): Promise<void> {
   // Probed when idle and limited per query, like the pool's: a connection that died without a word must not hold
@@ -47,14 +50,17 @@ async function tryToLead(): Promise<void> {
  * gone, and another copy may already hold it. If nobody leads, this copy tries to.
  */
 export async function leading(): Promise<boolean> {
-  if (client) {
+  const c = client
+  if (c) {
     try {
-      const r = await client.query<{ held: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = $1 AND granted) AS held`, [LOCK])
+      const r = await inTurn(() => c.query<{ held: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = $1 AND granted) AS held`, [LOCK]))
       if (r.rows[0]?.held) return true
     } catch { /* the connection is gone; fall through and give it up */ }
-    const dead = client
-    client = undefined
-    end(dead)
+    // Another caller asking at the same moment may have given it up already.
+    if (client === c) {
+      client = undefined
+      end(c)
+    }
   }
   connecting ??= tryToLead().catch(() => {}).finally(() => { connecting = undefined })
   await connecting
@@ -66,6 +72,6 @@ export async function stopLeading(): Promise<void> {
   const c = client
   client = undefined
   if (!c) return
-  await c.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {})
+  await inTurn(() => c.query('SELECT pg_advisory_unlock($1)', [LOCK])).catch(() => {})
   end(c)
 }

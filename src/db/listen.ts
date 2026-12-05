@@ -9,6 +9,7 @@
 import pg from 'pg'
 import { databaseUrls } from '../config.ts'
 import { listenLost } from '../metrics.ts'
+import { oneAtATime } from './serial.ts'
 
 type Heard = (payload: string) => void
 interface Sub { channel: string; heard: Heard; back?: () => void }
@@ -29,6 +30,8 @@ export function createListener(o: { connect?: () => pg.Client } = {}) {
   let listening: Promise<void> | undefined
   let retry: NodeJS.Timeout | undefined
   let failures = 0
+  /** Channels are taken and let go in the same moment by different callers: one statement at a time. */
+  const inTurn = oneAtATime()
 
   const channels = () => new Set([...subs].map((s) => s.channel))
 
@@ -105,14 +108,15 @@ export function createListener(o: { connect?: () => pg.Client } = {}) {
       if (isNew && listening && current) {
         const client = current
         listening = listening.then(async () => {
-          await client.query(`LISTEN ${channel}`)
+          await inTurn(() => client.query(`LISTEN ${channel}`))
         })
         listening.catch(() => lost(client))
       }
       return async () => {
         if (!subs.delete(s)) return
         if (!subs.size) return stop()
-        if (!channels().has(channel)) await listener?.query(`UNLISTEN ${channel}`).catch(() => {})
+        const c = listener
+        if (c && !channels().has(channel)) await inTurn(() => c.query(`UNLISTEN ${channel}`)).catch(() => {})
       }
     },
     /** Resolves once listening; rejects when the connection cannot be made (it is tried again meanwhile). */
