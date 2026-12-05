@@ -1,7 +1,8 @@
-// The app comes back into view on an old build while a chat is open, and loads the new one (lib/fresh.ts). Back must
-// then go to the Chats list once and leave it the next time, as before the reload. The reload used to put a second
-// list under the chat, so the second Back stayed on the list. On an iPhone the list beneath is also drawn again by the
-// new build before the chat goes over it, so the swipe back's picture of it is current.
+// The app comes back into view while a chat is open. On the same build the list under the chat is asked for again,
+// so what shows after Back is current. On an old build it loads the new one (lib/fresh.ts), and Back must then go to
+// the Chats list once and leave it the next time, as before the reload. The reload used to put a second list under
+// the chat, so the second Back stayed on the list. On an iPhone the list beneath is also drawn again by the new build
+// before the chat goes over it, so the swipe back's picture of it is current.
 import { createRequire } from 'node:module'
 const CHAT_BASE = process.env.CHAT_BASE ?? 'http://localhost:3110'
 const CHAT_SESSION = process.env.CHAT_SESSION ?? ''
@@ -33,17 +34,26 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   const p = await ctx.newPage()
   await p.goto(base + '/', { waitUntil: 'load' }); await p.waitForTimeout(2500)
   const opened = new URL(p.url()).pathname
-  // A new build has gone out; the app is put away and brought back.
-  await p.route('**/api/version', (r) => r.fulfill({ contentType: 'application/json', body: '{"build":"a-newer-build"}' }))
-  await p.evaluate(() => {
+  const flip = () => p.evaluate(() => {
     for (const v of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v })
       document.dispatchEvent(new Event('visibilitychange'))
     }
   })
+  // A new build has gone out; the app is put away and brought back.
+  await p.route('**/api/version', (r) => r.fulfill({ contentType: 'application/json', body: '{"build":"a-newer-build"}' }))
+  await flip()
   await p.waitForFunction(() => window.__load > 1, null, { timeout: 15000 }).catch(() => {})
   await p.unroute('**/api/version')
   await p.waitForTimeout(3000)
+  // Brought back again, now on the same build: the list under the chat is asked for again (the live stream opens again and says
+  // "ready"), so what shows after Back is current. Its picture is not drawn again (see lib/back.ts reloadOverList).
+  const asked = []
+  const note = (r) => new URL(r.url()).pathname === '/api/chats' && asked.push(r.url())
+  p.on('request', note)
+  await flip(); await p.waitForTimeout(1500)
+  p.off('request', note)
+  console.log(`${name}: brought back into view, the list under the chat is asked for again (${asked.length}):`, asked.length > 0)
   const load = await p.evaluate(() => window.__load)
   const where = new URL(p.url()).pathname
   console.log(`${name}: the new build loaded (load ${load}) and is back on the chat (${where}):`, load > 1 && where === opened && opened.startsWith('/chat'))
