@@ -238,3 +238,40 @@ test("a doctor's visit for Mum uses her details and insurance from the vault, as
     await browser.close()
   }
 })
+
+test('a routine is offered with nothing dated behind it only now and then: once a fortnight each, one a day at most', opts, async () => {
+  const { u } = await person({ timeZone: 'Asia/Kolkata' })
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  // Something on the calendar, so the planner runs at all.
+  calendar().set('e1', { id: 'e1', summary: 'Dentist', start: { dateTime: '2026-12-07T10:00:00+05:30' } })
+  await memory.add(u.id, 'pattern', 'Reorders milk and bread on Sunday mornings (evidence: 4 Sundays; confidence high)', 'sunday-milk')
+  await memory.add(u.id, 'pattern', 'Buys fruit on Wednesdays (evidence: 4 Wednesdays; confidence high)', 'wednesday-fruit')
+  const offer = (key: string, at: string, habit: string | null) => ({ key, at, offer: `Offer ${key}`, deadline: null, mode: 'ask', habit })
+  const plan = async (now: Date, offers: unknown[]) => {
+    const model = new ScriptedModel([], [{ offers }]).install()
+    try {
+      const made = await anticipate(u.id, now)
+      model.done()
+      return made.map((o) => o.key)
+    } finally {
+      uninstall()
+    }
+  }
+  const day1 = new Date('2026-12-06T09:00:00+05:30')
+  assert.deepEqual(await plan(day1, [
+    offer('milk-1', '2026-12-06T10:00:00+05:30', 'sunday-milk'),
+    // A second routine on the same day waits: one such offer a day at most.
+    offer('fruit-1', '2026-12-06T11:00:00+05:30', 'wednesday-fruit'),
+    // Not a routine that is kept (a guess, or an occasional purchase): never offered.
+    offer('snacks-1', '2026-12-06T22:00:00+05:30', 'late-night-snacks'),
+  ]), ['milk-1'])
+  await q(`UPDATE schedules SET last_run_at = next_run_at, active = false WHERE user_id = $1`, [u.id])
+  // A week later the same routine is not offered again; another one now is.
+  assert.deepEqual(await plan(new Date('2026-12-13T09:00:00+05:30'), [
+    offer('milk-2', '2026-12-13T10:00:00+05:30', 'sunday-milk'),
+    offer('fruit-2', '2026-12-13T11:00:00+05:30', 'wednesday-fruit'),
+  ]), ['fruit-2'])
+  await q(`UPDATE schedules SET last_run_at = next_run_at, active = false WHERE user_id = $1`, [u.id])
+  // A fortnight after it was last raised, it may come up once more.
+  assert.deepEqual(await plan(new Date('2026-12-20T12:00:00+05:30'), [offer('milk-3', '2026-12-20T13:00:00+05:30', 'sunday-milk')]), ['milk-3'])
+})

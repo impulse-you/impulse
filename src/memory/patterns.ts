@@ -83,7 +83,15 @@ interface Anticipation {
   offer: string
   deadline: string | null
   mode: 'ask' | 'do'
+  /** The routine an offer repeats with nothing dated behind it ("the usual groceries?"), or null. */
+  habit?: string | null
 }
+
+/**
+ * How often one routine may be offered with nothing dated behind it: hearing the same offer night after night is
+ * nagging, even for a real habit (the owner, 2026-12-06). And no more than one such offer in a day, of any routine.
+ */
+export const HABIT_OFFER_EVERY_MS = 14 * DAY
 
 /** Matches the person's patterns to what is coming up, and schedules offers for the right moment. */
 /**
@@ -111,7 +119,7 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   // Something they have to get done by a date (a form, a registration, a renewal) is planned for even with no habit behind it.
   const dueAhead = upcoming.slice(0, 60).some((o) => /\b(due|deadline|last date|last day|expir\w*|closes?|submit\w*|renew\w*|regist\w*|rsvp)\b/i.test(o.text))
   const rules = await memory.rules(userId)
-  const planned = await orm().select({ payload: t.schedules.payload, at: t.schedules.nextRunAt }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
+  const planned = await orm().select({ payload: t.schedules.payload, at: sql<Date | null>`coalesce(${t.schedules.lastRunAt}, ${t.schedules.nextRunAt})`.mapWith(t.schedules.nextRunAt) }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
   const plannedKeys = new Set(planned.map((p) => (p.payload as { key?: string } | null)?.key).filter(Boolean))
   let calendar = ''
   const { connected } = await import('../connect/oauth.ts')
@@ -128,7 +136,7 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     userId,
     purpose: 'anticipate',
     model: config.models.main,
-    system: `You are a personal assistant planning helpful offers for the dated things ahead of a person: an event on their calendar, a booking, a flight, something due by a date. Their habits tell you what to offer for such a thing (the usual cab, the usual time to leave, the usual table), never that an offer is due: a habit with no dated thing coming up plans nothing. Never plan an offer to order or buy something because they often do ("snack run tonight?", "the usual groceries?"). ${MAIL_WORTH_RAISING} So never plan an offer about an account notice (a password reset, a sign-in alert, a security code) or about something already reported to them in chat. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
+    system: `You are a personal assistant planning helpful offers for the dated things ahead of a person: an event on their calendar, a booking, a flight, something due by a date. Their habits tell you what to offer for such a thing (the usual cab, the usual time to leave, the usual table), never that an offer is due: a habit with no dated thing coming up plans nothing. An offer to repeat a routine with nothing dated behind it (the usual groceries, a regular reorder) is allowed only for a real routine, never for a preference or an occasional purchase, and only now and then: set habit to that routine's key, and the system holds each one to once every two weeks. Hearing the same offer night after night is nagging, so when in doubt, plan none. For every other offer, habit is null. ${MAIL_WORTH_RAISING} So never plan an offer about an account notice (a password reset, a sign-in alert, a security code) or about something already reported to them in chat. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
     input: [
       `Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`,
       `\nTheir patterns:\n${patterns.map((p) => `- ${p.subject}: ${p.text}`).join('\n')}`,
@@ -139,14 +147,22 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     ].join('\n'),
     schema: {
       type: 'object',
-      properties: { offers: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, at: { type: 'string' }, offer: { type: 'string' }, deadline: { type: ['string', 'null'] }, mode: { type: 'string', enum: ['ask', 'do'] } }, required: ['key', 'at', 'offer', 'deadline', 'mode'], additionalProperties: false } } },
+      properties: { offers: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, at: { type: 'string' }, offer: { type: 'string' }, deadline: { type: ['string', 'null'] }, mode: { type: 'string', enum: ['ask', 'do'] }, habit: { type: ['string', 'null'] } }, required: ['key', 'at', 'offer', 'deadline', 'mode', 'habit'], additionalProperties: false } } },
       required: ['offers'],
       additionalProperties: false,
     },
   })
   const made: Anticipation[] = []
+  const routines = new Set(patterns.map((p) => p.subject).filter(Boolean))
+  const habitOffers = planned.map((p) => ({ habit: (p.payload as { habit?: string } | null)?.habit, at: p.at })).filter((p) => p.habit)
+  let habitToday = habitOffers.some((p) => p.at && Math.abs(p.at.getTime() - now.getTime()) < DAY)
   for (const o of out.offers) {
     if (plannedKeys.has(o.key)) continue
+    if (o.habit) {
+      // Only a routine still kept, at most one a day, and each no more than once a fortnight.
+      if (!routines.has(o.habit) || habitToday) continue
+      if (habitOffers.some((p) => p.habit === o.habit && p.at && Math.abs(p.at.getTime() - now.getTime()) < HABIT_OFFER_EVERY_MS)) continue
+    }
     let at = new Date(o.at)
     if (Number.isNaN(at.getTime()) || at.getTime() < now.getTime() - 60_000) continue
     const deadline = o.deadline ? new Date(o.deadline) : undefined
@@ -160,7 +176,8 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     const instructions = o.mode === 'do'
       ? `This is yours to get done without waiting to be asked: ${o.offer}.${o.deadline ? ` It has to be done by ${o.deadline}.` : ''} First check that you have everything it needs, that it costs nothing, and that no house rule says to ask first. If so, do it (start_task) and tell them once it is done what you did. If something is missing or there is a real choice, ask now instead.`
       : `Offer this in one or two short messages, with the specifics: ${o.offer}. Ask; don't act until they say yes.${o.deadline ? ` It is time-critical: if they haven't answered by ${o.deadline}, call them (call_person) if you can, otherwise send one short reminder.` : ''}`
-    await orm().insert(t.schedules).values({ userId, kind: 'anticipate', title: o.offer.slice(0, 120), nextRunAt: at, payload: { instructions, key: o.key, deadline: o.deadline } })
+    await orm().insert(t.schedules).values({ userId, kind: 'anticipate', title: o.offer.slice(0, 120), nextRunAt: at, payload: { instructions, key: o.key, deadline: o.deadline, ...(o.habit ? { habit: o.habit } : {}) } })
+    if (o.habit) { habitOffers.push({ habit: o.habit, at }); habitToday = true }
     made.push(o)
   }
   await events.note(userId, 'anticipated', { count: made.length })
