@@ -1,6 +1,8 @@
 // Who can open a page Impulse made (R13.8): its owner chooses between only
 // themselves and anyone with the link, and copies the link from here. The
-// page itself links to this screen, for its owner only.
+// page itself links to this screen, for its owner only. A page people fill in
+// (a checklist, a trip splitter) can also be locked here, so what was entered
+// stays as it is.
 import { useParams } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
@@ -11,7 +13,7 @@ import { CopyButton } from '@/components/ui/copy'
 import { ErrorText } from '@/components/ui/misc'
 
 /** closesAt and closed are a hotel guide's: open by link until its check-in day, then to its owner only. */
-type Shared = { title: string; public: boolean; link: string; closesAt?: string; closed?: boolean }
+type Shared = { title: string; public: boolean; link: string; interactive?: boolean; locked?: boolean; closesAt?: string; closed?: boolean }
 
 export function PageShare() {
   const { id } = useParams({ strict: false }) as { id: string }
@@ -20,6 +22,10 @@ export function PageShare() {
   const set = useMutation({
     mutationFn: (open: boolean) => api<{ public: boolean }>(`/pages/${id}`, { public: open }),
     onSuccess: (r) => qc.setQueryData<Shared>(['page', id], (d) => (d ? { ...d, public: r.public } : d)),
+  })
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<{ locked: boolean }>(`/pages/${id}`, { locked }),
+    onSuccess: (r) => qc.setQueryData<Shared>(['page', id], (d) => (d ? { ...d, locked: r.locked } : d)),
   })
   useTitle('Share')
   if (page.isLoading) return <AuthSkeleton />
@@ -35,6 +41,18 @@ export function PageShare() {
       aria-pressed={open === to}
       disabled={set.isPending || (to && d.closed)}
       onClick={() => open !== to && set.mutate(to)}
+    >
+      {label}
+    </Button>
+  )
+  const failed = set.error ?? lock.error
+  const lockChoice = (to: boolean, label: string) => (
+    <Button
+      variant={!!d.locked === to ? 'default' : 'outline'}
+      className="flex-1"
+      aria-pressed={!!d.locked === to}
+      disabled={lock.isPending}
+      onClick={() => !!d.locked !== to && lock.mutate(to)}
     >
       {label}
     </Button>
@@ -56,7 +74,19 @@ export function PageShare() {
                 : 'Only you can open it, signed in. Anyone else is asked to sign in and is turned away.'}
           </p>
         </div>
-        <ErrorText>{set.error ? (set.error instanceof ApiError ? set.error.message : 'Something went wrong.') : undefined}</ErrorText>
+        {d.interactive && (
+          <div>
+            <p id="edit" className="mb-2 text-sm text-ink-soft">Who can change what is filled in</p>
+            <div role="group" aria-labelledby="edit" className="flex gap-2">
+              {lockChoice(false, 'Anyone who opens it')}
+              {lockChoice(true, 'Only me')}
+            </div>
+            <p className="mt-2 text-sm text-ink-soft">
+              {d.locked ? 'It is locked. Everyone who opens it sees what was filled in, and only you can change it.' : 'Anyone who opens it can tick and fill it in, and everyone sees the same.'}
+            </p>
+          </div>
+        )}
+        <ErrorText>{failed ? (failed instanceof ApiError ? failed.message : 'Something went wrong.') : undefined}</ErrorText>
         <div className="flex items-center gap-2 border-y border-line py-2">
           <span className="min-w-0 flex-1 truncate text-sm">{d.link.replace(/^https?:\/\//, '')}</span>
           <CopyButton value={d.link} what="link" />
