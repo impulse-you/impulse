@@ -185,7 +185,6 @@ export { slowReplyMs }
 /** How long what a new connection showed waits for the person's first message before it is dropped as stale. */
 const HOLD_NEWS_MS = 7 * 86400_000
 
-/** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
 /** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
 export const GAVE_UP = "Sorry, something went wrong on my side and I couldn't finish that. Could you send it again?"
 
@@ -210,6 +209,7 @@ export async function gaveUp(userId: string, began: Date): Promise<void> {
   await events.consume(said.map((e) => e.id))
 }
 
+/** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
