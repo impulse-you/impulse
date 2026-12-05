@@ -116,14 +116,24 @@ export function computerFor(session: BrowserSession, userId?: string) {
         await page.waitForTimeout(300)
         return 'OK'
       }
-      case 'type':
-        // Typing presses a key for each letter: a newline is Enter and a space is Space, so each one is checked
-        // against whatever has the focus at that moment, which the letters before it may have moved.
+      case 'type': {
+        // Typing presses a key for each letter: a newline is Enter and a space is Space. Each newline is checked
+        // against whatever has the focus then, since the Enter before it may have moved on to the next step.
+        // Letters and spaces leave the focus where it is, so one check covers the spaces up to the next newline:
+        // a check for every space made a long note seconds slower on a remote browser.
+        let spaceChecked = false
         for (const part of String(input.text).match(/[\n\r ]|[^\n\r ]+/g) ?? []) {
-          if (part.length === 1) await refusePay(page, { key: part })
+          if (part === '\n' || part === '\r') {
+            await refusePay(page, { key: part })
+            spaceChecked = false
+          } else if (part === ' ' && !spaceChecked) {
+            await refusePay(page, { key: part })
+            spaceChecked = true
+          }
           await page.keyboard.type(part, { delay: 15 })
         }
         return 'OK'
+      }
       case 'key': {
         const combo = keyCombo(String(input.text))
         // Checked before every press: the press before may have moved the focus or the page to the pay button.
