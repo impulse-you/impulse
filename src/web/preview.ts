@@ -25,6 +25,7 @@ import { appLink } from '../agent/outbox.ts'
 import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
 import { linkCard } from './cards.ts'
 import { allow, windows } from '../safety/limits.ts'
+import { firstLink } from './chat.ts'
 
 export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
 
@@ -322,8 +323,6 @@ export async function cardFor(link: string, userId: string): Promise<Preview | u
 
 /** A saved card as the screen loads it: a picture in our storage becomes a signed link. */
 export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.startsWith('r2:') ? { image: mediaUrl(p.image.slice(3)) } : {}), ...(p.icon?.startsWith('r2:') ? { icon: mediaUrl(p.icon.slice(3)) } : { icon: undefined }) })
-
-const firstLink = (text: string) => text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?.replace(/[.,;:!?]+$/, '')
 
 /**
  * The card for a link being typed, as WhatsApp shows one above the field before sending. The address is one

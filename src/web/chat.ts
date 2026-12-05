@@ -8,7 +8,7 @@ import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { identities, users, type User } from '../db/repo.ts'
+import { identities, type User } from '../db/repo.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
 import { mediaUrl, verifyMedia } from '../storage/media.ts'
@@ -697,7 +697,7 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
     const e: Inbound | undefined =
       m.kind === 'location' && Number.isFinite(Number(meta.lat)) ? { ...base, kind: 'location', lat: Number(meta.lat), lon: Number(meta.lon), ...(typeof meta.label === 'string' ? { label: meta.label } : {}), ...(typeof meta.address === 'string' ? { address: meta.address } : {}) }
       : audio ? { ...base, kind: 'voice_note', audio }
-      : text || files.length ? { ...base, kind: 'text', text: m.kind === 'email' ? text : text, ...(files.length ? { attachments: files } : {}) }
+      : text || files.length ? { ...base, kind: 'text', text, ...(files.length ? { attachments: files } : {}) }
       : undefined
     if (!e) continue
     await sendAllowed(u.id)
