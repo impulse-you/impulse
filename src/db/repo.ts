@@ -532,6 +532,21 @@ export const tasks = {
   update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
   /** Appends a line to the task's working notes. `own`: the task wrote it about its own progress (not something the person added, which is passed `false`). */
   note: (id: string, line: string, own = true) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date(), ...(own ? { progressAt: new Date() } : {}) }).where(eq(t.tasks.id, id)),
+  /**
+   * Resumes a task waiting on its person, once: it is moved to running and its run queued together, only while it
+   * is still waiting, so the same answer taken twice (two copies at once, a job run again) starts one run, and a
+   * failure between the two never leaves it running with nothing to run it. `job` is the run's payload beside the
+   * task id (what it resumes with). In the caller's transaction when given one. True when this call resumed it.
+   */
+  async resume(id: string, job: Record<string, unknown>, c?: Querier): Promise<boolean> {
+    const go = async (t: Querier) => {
+      const { rows: [task] } = await t.query<{ user_id: string }>(`UPDATE tasks SET status = 'running', waiting_for = NULL, updated_at = now() WHERE id = $1 AND status = 'waiting_on_user' RETURNING user_id`, [id])
+      if (!task) return false
+      await t.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'task_run', $1, $2, now(), 0)`, [task.user_id, JSON.stringify({ taskId: id, ...job })])
+      return true
+    }
+    return c ? go(c) : tx(go)
+  },
   /** Cancels an open task of this person. */
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),

@@ -298,8 +298,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const t = await tasks.byId(String(i.task_id))
         if (!t || t.userId !== user.id) throw new Error('No such task.')
         if (t.status !== 'waiting_on_user') return `Task is ${t.status}, not waiting.`
-        await tasks.update(t.id, { status: 'running', waitingFor: null })
-        await jobs.add('task_run', user.id, { taskId: t.id, resume: String(i.answer) })
+        // Only while it is still waiting: the same answer passed on twice at once resumes it once.
+        if (!(await tasks.resume(t.id, { resume: String(i.answer) }))) return `Task is ${(await tasks.byId(t.id))?.status ?? 'gone'}, not waiting.`
         return `Resumed with their answer. Whether it worked is not known yet: say you have passed it on, not that it went through.${await thumbsUp()}`
       },
     },

@@ -2,6 +2,7 @@
 // waiting on that answer (a purchase approval) is resumed directly, in code,
 // so an approval never depends on the main agent remembering to pass it on.
 import { tx } from '../db/pool.ts'
+import { tasks } from '../db/repo.ts'
 
 /** What a resumed task is told, by the kind of question answered. */
 function resumeLine(kind: string, id: string, text: string, yes: boolean): string {
@@ -36,11 +37,7 @@ export async function applyAnswer(questionId: string, yes: boolean, by?: string)
        WHERE id = $1 AND answer IS NULL RETURNING id, task_id, kind, text`, [questionId, yes, by ?? null])
     if (!qn) return { resumed: false }
     if (!qn.task_id) return { resumed: false, kind: qn.kind }
-    const { rows: [task] } = await c.query<{ user_id: string }>(
-      `UPDATE tasks SET status = 'running', waiting_for = NULL, updated_at = now() WHERE id = $1 AND status = 'waiting_on_user' RETURNING user_id`, [qn.task_id])
-    if (!task) return { resumed: false, kind: qn.kind }
-    await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid(), 'task_run', $1, $2, now(), 0)`,
-      [task.user_id, JSON.stringify({ taskId: qn.task_id, resume: resumeLine(qn.kind, qn.id, qn.text, yes) })])
-    return { resumed: true, kind: qn.kind }
+    const resumed = await tasks.resume(qn.task_id, { resume: resumeLine(qn.kind, qn.id, qn.text, yes) }, c)
+    return { resumed, kind: qn.kind }
   })
 }

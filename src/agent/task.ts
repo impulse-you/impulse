@@ -817,6 +817,20 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
   return true
 }
 
+/**
+ * How long one run of a task may take. A run is fifty steps at most, but one call that never returns (a browser that
+ * hangs, a connection that stalls) kept it heartbeating for ever: its worker held, the task "running" with nothing
+ * moving, and the person waiting. Tests shorten it.
+ */
+export const taskLimits = { runMs: 40 * 60_000 }
+
+/** Thrown when a run passes taskLimits.runMs. */
+class RanTooLong extends Error {
+  constructor() {
+    super('it ran too long without finishing')
+  }
+}
+
 export async function runTask(job: Job, heartbeat: () => Promise<void> = async () => {}): Promise<void> {
   const { taskId, resume } = job.payload as { taskId: string; resume?: string }
   const task = await tasks.byId(taskId)
@@ -835,8 +849,10 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       if (t?.status === 'cancelled') s.cancelled = true
     }, (err) => console.warn('[task] status', String(err).slice(0, 160)))
   }, 20_000)
+  let limit: NodeJS.Timeout | undefined
+  let over = false
   try {
-    const r = await runAgent({
+    const run = runAgent({
       userId: user.id,
       purpose: 'task',
       // Steps that pay, order or book run on the most careful model; finding things and filling a cart on a faster one.
@@ -860,9 +876,19 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       // Also when this copy of the app has been asked to stop: the run ends between two steps (never inside
       // one, so never half-way through a payment) and another copy carries on.
       shouldStop: () => s.stop || s.cancelled || leaving.now,
+      abandoned: () => over,
       interject: (tool) => newlyAdded(task.id, s, tool),
       interjectAsMessage: true,
       guard: guardFor(async () => ({ userId: user.id, request: await requestOf(task, resume), rules: (await memory.rules(user.id)).map((r) => r.text) })),
+    })
+    // At the limit the run is stopped before its next step and its browser closed (finally, below), so a call that
+    // does return late can do nothing more; what it ends with is only logged.
+    const r = await Promise.race([run, new Promise<never>((_, no) => (limit = setTimeout(() => no(new RanTooLong()), taskLimits.runMs)))]).catch((err) => {
+      if (err instanceof RanTooLong) {
+        s.stop = over = true
+        run.catch((e) => console.warn(`[task] ${task.id.slice(0, 8)} ended after its limit:`, String(e).slice(0, 160)))
+      }
+      throw err
     })
     if (!s.stop && !s.cancelled && leaving.now) {
       const where = session.open ? (await session.page().then((p) => p.url()).catch(() => '')) : ''
@@ -880,6 +906,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
     await tasks.update(task.id, { status: 'failed', result: String(err).slice(0, 500) })
     await events.add(user.id, 'task_failed', { taskId: task.id, title: task.title, error: `${String(err).slice(0, 300)}${s.ordered ? ' An order may have been placed; check before retrying.' : ''}`, replyTo: task.startedBy })
   } finally {
+    clearTimeout(limit)
     clearInterval(beat)
     await session.close()
     // Only once the browser has been let go: the copy that carries on must find it free, not take a
@@ -901,7 +928,9 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
 export async function reportOrphan(job: Job) {
   const { taskId } = job.payload as { taskId: string }
   const task = await tasks.byId(taskId)
-  if (task && (task.status === 'running' || task.status === 'waiting_on_user')) {
+  // Only one that was running: a task waiting on the person had finished its run (it asked them and stopped), and
+  // their answer still resumes it.
+  if (task?.status === 'running') {
     await tasks.update(task.id, { status: 'failed', result: 'interrupted' })
     await events.add(task.userId, 'task_failed', { taskId: task.id, title: task.title, error: 'It was interrupted partway. Before starting it again, check whether anything was already ordered or booked (orders page or confirmation email).', replyTo: task.startedBy })
   }
