@@ -74,7 +74,7 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
 
-test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', { ...opts, todo: 'deleteAccount (src/web/account.ts:17-48) never deletes connections, connect_links, agent_messages or passkeys, though its header says connections are erased: the other person keeps what this person’s Impulse told theirs, and the old connect link still answers (see acct-people)' }, async () => {
+test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', { ...opts, todo: 'deleteAccount (src/web/account.ts:18-50) never deletes connections, connect_links, agent_messages or passkeys, though its header says connections are erased: the other person keeps what this person’s Impulse told theirs, and the old connect link still answers (see acct-people)' }, async () => {
   const a = await person({ name: 'Asha Rao' })
   const b = await person({ name: 'Vikram Rao' })
   await accept(b.u, (await requestConnection(a.u, b.u.phone)).connectionId!)

@@ -99,7 +99,7 @@ test('a chat link connects for its owner only, works once and for a day', opts, 
   assert.equal((await api(path, { cookie: a.cookie })).status, 410, 'a day later')
   const used = new URL(await connectLink(a.u.id, 'google')).searchParams.get('t')!
   google()
-  await callback('google', { state: used, code: 'c' })
+  assert.equal((await callback('google', { state: used, code: 'c' }, a.cookie)).location, '/settings?connected=google')
   assert.equal((await api(`/api/connect/google?t=${used}`, { cookie: a.cookie })).status, 410, 'once used')
 })
 

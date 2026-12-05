@@ -281,7 +281,7 @@ test('guessing codes from one network is cut off', opts, async () => {
   assert.equal((await enter('+12025550429', '000000', { ip: '198.51.100.81' })).status, 400, 'another network is not')
 })
 
-test('only wrong codes count against the ceiling on wrong codes from one network', { ...opts, todo: 'POST /api/auth/verify counts every attempt against verify:addr (src/server.ts:212) before the code is checked, so right codes use up the "wrong sign-in codes per address" ceiling (limits.ts:90) and a busy shared network is cut off after 60 sign-ins an hour' }, async () => {
+test('only wrong codes count against the ceiling on wrong codes from one network', { ...opts, todo: 'POST /api/auth/verify counts every attempt against verify:addr (src/server.ts:212) before the code is checked, so right codes use up the "wrong sign-in codes per address" ceiling (src/safety/limits.ts:90) and a busy shared network is cut off after 60 sign-ins an hour' }, async () => {
   limitsOn({ IMPULSE_WRONG_CODES_PER_ADDRESS_PER_HOUR: '3' })
   for (let i = 0; i < 4; i++) {
     const phone = `+1202555043${i}`
@@ -564,10 +564,17 @@ test('a passkey of a deleted account does not sign in, and one person cannot rem
   assert.equal((await api(`/api/passkeys/${encodeURIComponent(b64u(key.id))}/delete`, { cookie: b.cookie, body: {} })).status, 200)
   assert.equal(await rows('passkeys', a.u.id), 1, 'still there')
   assert.equal((await passkeySignIn(key)).r.status, 200)
+  // An account marked deleted is refused by name.
+  await q(`UPDATE users SET status = 'deleted' WHERE id = $1`, [a.u.id])
+  const marked = (await passkeySignIn(key)).r
+  assert.deepEqual([marked.status, marked.data.error], [403, 'This account was deleted.'])
+  assert.equal(marked.headers.get('set-cookie'), null)
+  // An account really deleted signs in with nothing.
+  await q(`UPDATE users SET status = 'active' WHERE id = $1`, [a.u.id])
   await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
-  const r = (await passkeySignIn(key)).r
-  assert.deepEqual([r.status, r.data.error], [403, 'This account was deleted.'])
-  assert.equal(r.headers.get('set-cookie'), null)
+  const gone = (await passkeySignIn(key)).r
+  assert.ok(gone.status >= 400, String(gone.status))
+  assert.equal(gone.headers.get('set-cookie'), null)
   // The owner removes theirs.
   const c = await person()
   await aged(c.token)

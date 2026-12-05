@@ -132,6 +132,15 @@ test('asking someone who already asked you connects you both at once', opts, asy
   await assert.rejects(requestConnection(a.u, a.u.phone), /your own number/)
 })
 
+test('the first to ask hears when the other’s own request completes the link', { ...opts, todo: 'when B asks A after A asked B, requestConnection calls accept(A, …) (src/people/people.ts:77-79), which tells only B (people.ts:130); A was told “you will hear when they accept” (src/people/wire.ts:41) and never hears' }, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  await requestConnection(a.u, b.u.phone)
+  await events.take(b.u.id)
+  await requestConnection(b.u, a.u.phone)
+  assert.ok((await kinds(a.u)).includes('connection_accepted'))
+})
+
 test('a request to a number not on Impulse reaches that person when they sign up through the sign-in page', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   const phone = '+12025550777'

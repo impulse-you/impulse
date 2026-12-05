@@ -123,7 +123,7 @@ test('someone else signed in is not shown a private page', opts, async () => {
   assert.doesNotMatch(JSON.stringify(r.data), /PNR/)
 })
 
-test('a signed-in person who does not own a private page is not sent round in a loop', { ...opts, todo: 'GET /p/:id sends a signed-in non-owner to /signin?next=/p/:id (src/server.ts:317-319), and pageRedirect sends anyone signed in from /signin straight to next (src/web/boot.ts:429), so the browser loops until it gives up with "too many redirects"' }, async () => {
+test('a signed-in person who does not own a private page is not sent round in a loop', { ...opts, todo: 'GET /p/:id sends a signed-in non-owner to /signin?next=/p/:id (src/server.ts:317-319), and pageRedirect sends anyone signed in from /signin straight to next (src/web/boot.ts:56), so the browser loops until it gives up with "too many redirects"' }, async () => {
   const a = await person()
   const b = await person()
   const closed = await pages.create(a.u.id, 'Bookings', '<p>PNR 4XK2.</p>')
