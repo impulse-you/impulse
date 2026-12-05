@@ -45,8 +45,8 @@ export function VaultForm({ kind, site, onSave, submitLabel = 'Save' }: { kind: 
     >
       {kind === 'login' ? (
         <>
-          <Field label="Site name"><Input {...bind('label')} placeholder="Blinkit" required /></Field>
-          <Field label="Used on" hint="Websites this login works on, separated by commas."><Input {...bind('sites')} placeholder="blinkit.com" /></Field>
+          <Field label="Site name"><Input {...bind('label')} placeholder="Amazon" required /></Field>
+          <Field label="Used on" hint="Websites this login works on, separated by commas."><Input {...bind('sites')} placeholder="amazon.com" /></Field>
           <Field label="Username, email or phone"><Input {...bind('username')} autoComplete="off" /></Field>
           <Field label="Password"><Input type="password" {...bind('password')} autoComplete="new-password" /></Field>
           {totp ? (

@@ -152,7 +152,7 @@ export function GeneralPage() {
   ]
   return (
     <SettingsPage title="General">
-      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. If you like, it can pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
+      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. If you like, it can pay without asking from balances you top up yourself, such as a store's own wallet or a gift card balance, up to a limit per purchase. Cards always ask.">
         <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Always asks first'} detail="You'll still get a message each time it pays." stack={editing}>
           {editing ? (
             <Edit
