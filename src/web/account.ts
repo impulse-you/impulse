@@ -96,10 +96,12 @@ async function forgetBetween(userId: string) {
     const theirs = inArray(t.events.userId, others)
     const p = t.events.payload
     const requests = connections.length ? and(eq(t.events.kind, 'connection_request'), inArray(sql`${p}->>'connectionId'`, connections.map((c) => c.id))) : sql`false`
+    // Nothing from this person is left waiting for the other's assistant: a message, a request or an accept from
+    // someone who is gone is marked handled, so it is never acted on. This is done first, while their id is
+    // still there to find it by.
+    await db.update(t.events).set({ consumedAt: new Date() }).where(and(theirs, isNull(t.events.consumedAt), or(sql`${p}->>'fromUserId' = ${userId}`, sql`${p}->>'byUserId' = ${userId}`, requests)))
     await db.update(t.events).set({ payload: sql`(${p} - 'fromUserId' - 'fromPhone') || ${JSON.stringify({ fromName: GONE })}::jsonb` }).where(and(theirs, or(sql`${p}->>'fromUserId' = ${userId}`, requests)))
     await db.update(t.events).set({ payload: sql`(${p} - 'byUserId') || ${JSON.stringify({ byName: GONE })}::jsonb` }).where(and(theirs, sql`${p}->>'byUserId' = ${userId}`))
-    // A request they never answered no longer exists, so it is not put to them.
-    await db.update(t.events).set({ consumedAt: new Date() }).where(and(theirs, isNull(t.events.consumedAt), requests))
   }
   await db.delete(t.agentMessages).where(said)
   await db.delete(t.connections).where(linked)

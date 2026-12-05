@@ -89,6 +89,7 @@ test('deleting an account erases the trusted people, connect link and passkeys t
   await messageAgent(a.u, b.u, 'The booking', { fileKey: sent })
   await messageAgent(b.u, a.u, 'The menu', { fileKey: got })
   await connectLink(a.u.id)
+  await events.add(b.u.id, 'note', { about: 'something else' })
   await q(`INSERT INTO passkeys (id, user_id, public_key, counter) VALUES ('pk-a', $1, '\\x00', 0)`, [a.u.id])
   // Everything else kept per person, one row each.
   const session = (await q<{ id: string }>(`SELECT id FROM sessions WHERE user_id = $1`, [a.u.id]))[0]!.id
@@ -113,8 +114,9 @@ test('deleting an account erases the trusted people, connect link and passkeys t
   assert.ok(!r2.has(sent) && !r2.has(got), 'files sent either way are gone')
   // What b’s and c’s assistants were told stays theirs, naming a only as a deleted account.
   const told = await q<{ kind: string; payload: Record<string, unknown>; consumed_at: Date | null }>(`SELECT kind, payload, consumed_at FROM events WHERE user_id = ANY($1) ORDER BY created_at`, [[b.u.id, c.u.id]])
-  assert.deepEqual(told.filter((e) => e.kind === 'agent_message').map((e) => [e.payload.fromName, e.payload.body]), [['Deleted account', 'Asha is free on Saturday after 6'], ['Deleted account', 'The booking']])
+  assert.deepEqual(told.filter((e) => e.kind === 'agent_message').map((e) => [e.payload.fromName, e.payload.body, e.consumed_at !== null]), [['Deleted account', 'Asha is free on Saturday after 6', true], ['Deleted account', 'The booking', true]], 'and a message b’s assistant had not read yet is marked handled, so it never acts on it')
   assert.ok(told.every((e) => !JSON.stringify(e.payload).includes(a.u.id) && !JSON.stringify(e.payload).includes(a.u.phone) && !/"(from|by)Name":"Asha/.test(JSON.stringify(e.payload))), 'nothing there points at a')
+  assert.deepEqual(told.filter((e) => e.kind === 'note').map((e) => e.consumed_at), [null], 'what b has waiting from anyone else still waits')
   const asked = told.filter((e) => e.kind === 'connection_request')
   assert.deepEqual(asked.map((e) => [e.payload.fromName, e.consumed_at !== null]), [['Deleted account', true], ['Deleted account', true]], 'a request c never answered is not put to them')
   assert.equal((await users.byId(b.u.id))!.status, 'active')
