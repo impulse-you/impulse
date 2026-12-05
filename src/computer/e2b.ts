@@ -160,6 +160,13 @@ export const devtoolsCookies: CookieJar = {
 }
 const UNRESPONSIVE = 'sandbox_snapshot_guest_agent_unresponsive'
 
+/**
+ * Whether E2B refused to resume a snapshot with its memory. The SDK (2.64.0) puts the server's code on the error's
+ * class, GuestUnresponsiveError, and passes on the server's own message, which need not hold the code. The message
+ * is checked as well, because the server's wording has not been seen.
+ */
+const unresumable = (err: unknown): boolean => err instanceof Error && (err.name === 'GuestUnresponsiveError' || err.message.includes(UNRESPONSIVE))
+
 export type MachineKind = 'computer' | 'browser'
 export interface EgressProxy {
   address: string
@@ -465,7 +472,7 @@ export class E2BMachines {
     try {
       return await this.api.connect(found.sandboxId, { timeoutMs: this.idleMs })
     } catch (err) {
-      if (err instanceof Error && err.message.includes(UNRESPONSIVE)) return reboot()
+      if (unresumable(err)) return reboot()
       throw err
     }
   }

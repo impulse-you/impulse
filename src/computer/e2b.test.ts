@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { GuestUnresponsiveError } from 'e2b'
 import { CHROME_POLICY, E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
 import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.ts'
@@ -8,7 +9,7 @@ import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.
 process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -79,6 +80,10 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
       // E2B answers 409 for such a snapshot whether or not the caller saw the flag.
       if ((opts.connectThrows?.has(id) || opts.unresponsive?.has(id)) && o.onResume !== 'reboot') {
         throw new Error('409: sandbox_snapshot_guest_agent_unresponsive')
+      }
+      // As the SDK (2.64.0) throws it: the code is on the class, and the message is the server's own words.
+      if (opts.sdkRefuses?.has(id) && o.onResume !== 'reboot') {
+        throw new GuestUnresponsiveError('Sandbox snapshot cannot be resumed with its memory. Resume the sandbox with `onResume: \'reboot\'`.')
       }
       log.push(`connect ${id}${o.onResume ? ` ${o.onResume}` : ''}`)
       return make(id, undefined)
@@ -270,6 +275,15 @@ test('a snapshot that cannot resume with memory is cold-booted and Chrome restar
   await refused.machines.ensure('u1', 'computer')
   assert.ok(refused.log.includes('connect sbx1 reboot'))
   assert.ok(!refused.log.some((l) => l.includes('impulse-browser-start')), 'no Chrome to start on a computer')
+})
+
+test('the SDK\'s own refusal of such a snapshot is known by its name, whatever its message says', async () => {
+  // Unflagged in the listing, refused on connect: without the cold boot the person could never use it again.
+  const f = fakeE2B({ sdkRefuses: new Set(['sbx1']) })
+  await f.machines.ensure('u1', 'browser')
+  await f.machines.ensure('u1', 'browser')
+  assert.ok(f.log.includes('connect sbx1 reboot'))
+  assert.ok(f.log.includes('run sbx1 bg /usr/local/bin/impulse-browser-start'))
 })
 
 test('forks are throwaway copies: killed on release, capped at five browsers per user', async () => {
