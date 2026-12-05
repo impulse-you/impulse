@@ -20,6 +20,15 @@ import { ago, arrange, bookLink, copyFault, dayStart, readGuide, readStart, rend
 import { taskTools } from '../src/agent/task.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import { handleInbound } from '../src/gateway/inbound.ts'
+import { existsSync } from 'node:fs'
+import { chromium } from 'playwright-core'
+import jpeg from 'jpeg-js'
+import { PNG } from 'pngjs'
+import { listingOf } from '../src/agent/listing.ts'
+import { deleteAccount } from '../src/web/account.ts'
+import { listKeys, getObject } from '../src/storage/r2.ts'
+import { pagePdf } from '../src/pages/pdf.ts'
+import { setMachines } from '../src/computer/machines.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 
@@ -241,9 +250,9 @@ test('a Book tap on Telegram reaches Impulse as the same words, only for the per
 // ---- Making, reading back and closing ---------------------------------------------------------------------------
 
 const session: BrowserSession = { page: async () => { throw new Error('no browser in this test') }, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: false }
-async function toolsOf(user: User) {
+async function toolsOf(user: User, s = session) {
   const task = await tasks.create(user.id, 'Hotel guide for Udaipur', null, 'whatsapp', 'Make a guide', false)
-  const tools = Object.fromEntries((await taskTools(user, task, session, { stop: false, ordered: false, careful: false, finishAttempts: 0, cancelled: false })).map((t) => [t.name, t]))
+  const tools = Object.fromEntries((await taskTools(user, task, s, { stop: false, ordered: false, careful: false, finishAttempts: 0, cancelled: false })).map((t) => [t.name, t]))
   return { task, tools }
 }
 
@@ -311,4 +320,123 @@ test('a guide is open to anyone with the link until check-in day, then only to i
   const text = await mine.text()
   assert.match(words(text), /These dates have passed\. Ask me for a new guide\./)
   assert.doesNotMatch(text, /class="book"/, 'and the Book buttons are gone')
+})
+
+// ---- A listing's picture and place ------------------------------------------------------------------------------
+
+const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
+const withBrowser = { skip: !(hasDb && config.r2.accessKeyId) ? 'needs the test database and R2' : exe ? false : 'no local Chromium' }
+/** A plain picture of one colour, as a page would show it. */
+const picture = (width: number, height: number, [r, g, b]: number[]) => {
+  const png = new PNG({ width, height })
+  for (let i = 0; i < png.data.length; i += 4) (png.data[i] = r!), (png.data[i + 1] = g!), (png.data[i + 2] = b!), (png.data[i + 3] = 255)
+  return `data:image/png;base64,${PNG.sync.write(png).toString('base64')}`
+}
+/** The colour in the middle of a stored JPEG, and its size. */
+async function middle(key: string) {
+  const img = jpeg.decode((await getObject(key))!.data, { useTArray: true })
+  const i = (Math.floor(img.height / 2) * img.width + Math.floor(img.width / 2)) * 4
+  return { width: img.width, height: img.height, rgb: [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!] }
+}
+
+test('capture_listing keeps the largest picture on screen and the place from the page’s own data, and shows the task neither', withBrowser, async () => {
+  const u = await users.create('+919800000046', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'g46@mail.impulse.you' })
+  const browser = await chromium.launch({ executablePath: exe!, headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const s: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+    const { tools } = await toolsOf((await users.byId(u.id))!, s)
+    const capture = async () => {
+      const out = await tools.capture_listing!.run({})
+      assert.equal(typeof out, 'string', 'words only: no picture goes to the model')
+      const id = /Listing ([0-9a-f]{10}):/.exec(String(out))![1]!
+      made.add(`shots/${u.id}/listing-${id}.json`).add(`shots/${u.id}/listing-${id}.jpg`)
+      return { out: String(out), id, kept: (await listingOf(u.id, id))! }
+    }
+    // A logo, then the gallery's big red picture far down the page, scrolled to; the place in JSON-LD.
+    await page.setContent(`<html><body style="margin:0"><img src="${picture(90, 40, [0, 0, 255])}"><div style="height:1200px"></div><img id="hero" src="${picture(640, 400, [210, 30, 30])}"><script type="application/ld+json">[{"@type":"Hotel","name":"Lakend","geo":{"@type":"GeoCoordinates","latitude":"24.6012","longitude":73.6801}}]</script></body></html>`)
+    await page.locator('#hero').scrollIntoViewIfNeeded()
+    const a = await capture()
+    assert.match(a.out, /its picture and its place on the map/)
+    assert.equal(a.kept.lat, 24.6012)
+    assert.equal(a.kept.lon, 73.6801)
+    assert.equal(a.kept.photo, `shots/${u.id}/listing-${a.id}.jpg`)
+    const m = await middle(a.kept.photo!)
+    assert.deepEqual([m.width, m.height], [640, 400], 'the picture itself, clipped where it is on screen')
+    assert.ok(m.rgb[0]! > 180 && m.rgb[1]! < 70 && m.rgb[2]! < 70, `the red picture, not the page around it: ${m.rgb}`)
+    assert.deepEqual(s.screenshots, [], 'not a screenshot to send the person')
+    // Booking.com's map link, no picture large enough: the place is still kept.
+    await page.setContent(`<html><body><a data-atlas-latlng="24.5801,73.6912" href="#map">Show on map</a><img src="${picture(120, 80, [0, 200, 0])}"></body></html>`)
+    const b = await capture()
+    assert.match(b.out, /no picture .* and its place on the map/)
+    assert.deepEqual([b.kept.lat, b.kept.lon, b.kept.photo], [24.5801, 73.6912, undefined])
+    // A maps link with the point in it; nothing at all on another page.
+    await page.setContent(`<html><body><a href="https://www.google.com/maps/search/?api=1&query=24.5712%2C73.6915">Map</a></body></html>`)
+    assert.deepEqual([(await capture()).kept.lat], [24.5712])
+    await page.setContent('<html><body><p>Lakend</p></body></html>')
+    assert.match((await capture()).out, /no place on the map \(the guide looks it up by name\)/)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('a guide copies its listings’ pictures beside it, shows the pick on its card, prints them inside its PDF, and they go with the account', withBrowser, async () => {
+  const u = await users.create('+919800000047', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'g47@mail.impulse.you' })
+  const owner = (await users.byId(u.id))!
+  const browser = await chromium.launch({ executablePath: exe!, headless: true })
+  const ids: string[] = []
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const s: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+    const { tools } = await toolsOf(owner, s)
+    for (const [k, colour] of [[0, [200, 0, 0]], [1, [0, 0, 200]]] as const) {
+      await page.setContent(`<html><body style="margin:0"><img src="${picture(500, 300, [...colour])}"><meta property="place:location:latitude" content="24.5${k}"><meta property="place:location:longitude" content="73.6${k}"></body></html>`)
+      const id = /Listing ([0-9a-f]{10}):/.exec(String(await tools.capture_listing!.run({})))![1]!
+      made.add(`shots/${u.id}/listing-${id}.json`).add(`shots/${u.id}/listing-${id}.jpg`)
+      ids.push(id)
+    }
+  } finally {
+    await browser.close()
+  }
+  const other = await users.create('+919800000048', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'g48@mail.impulse.you' })
+  const listed = sent()
+  listed.options = [{ ...listed.options[0]!, listing: ids[0] }, { ...listed.options[1]!, listing: ids[1] }, listed.options[2]!] as typeof listed.options
+  await assert.rejects((await toolsOf((await users.byId(other.id))!)).tools.make_guide!.run(listed), /no listing .* was captured/, 'another person’s listing cannot be used')
+  const out = String(await (await toolsOf(owner)).tools.make_guide!.run(listed))
+  const id = /\/p\/([A-Za-z0-9_-]{8})\b/.exec(out)![1]!
+  made.add(`pages/${id}.json`)
+  const row = (await pages.byId(id))!
+  const g = (await pages.guide(row))!
+  const byName = (n: string) => g.options.find((o) => o.name === n)!
+  assert.equal(byName('Lakend').photo, `pages/${id}/listing-${ids[0]}.jpg`)
+  assert.deepEqual([byName('Lakend').lat, byName('Lakend').lon], [24.5, 73.6])
+  assert.equal(byName('Amet Haveli').photo, undefined)
+  assert.equal(row.imageKey, byName('Jagat Niwas').photo, 'the link’s card shows the pick')
+  assert.ok((await middle(byName('Jagat Niwas').photo!)).rgb[2]! > 150, 'the pick’s own blue picture')
+  assert.deepEqual((await listKeys(`pages/${id}/`)).sort(), [byName('Lakend').photo!, byName('Jagat Niwas').photo!].sort())
+  const html = render(row, JSON.stringify(g), {})
+  assert.match(html, new RegExp(`<img src="[^"]+/m/pages/${id}/listing-${ids[0]}\\.jpg\\?s=[^"]+" alt="Lakend"`))
+  assert.match(html, new RegExp(`og:image" content="[^"]+/m/pages/${id}/listing-${ids[1]}\\.jpg`))
+
+  // The PDF: printed from a file with the pictures inside it.
+  const wrote = new Map<string, string>()
+  setMachines({ ensure: async () => ({ commands: { run: async () => undefined }, files: { write: async (path: string, data: string) => void wrote.set(path, data), read: async () => new TextEncoder().encode('%PDF-1.7 made') } }) } as never)
+  try {
+    const f = await pagePdf(owner, row)
+    made.add(f.id)
+  } finally {
+    setMachines(undefined)
+  }
+  const printed = [...wrote.values()][0]!
+  assert.equal(printed.match(/<img src="data:image\/jpeg;base64,/g)?.length, 2, 'both photos inside the file')
+  assert.doesNotMatch(printed, /<img src="[^"]*\/m\/pages\//, 'none fetched while printing')
+  assert.doesNotMatch(printed, /class="book"/, 'a printed guide has no Book buttons')
+
+  // Replaced without one of them: its copy goes. The account's deletion takes the rest.
+  const fewer = sent()
+  fewer.options = [{ ...fewer.options[0]!, listing: ids[0] }, fewer.options[1]!, fewer.options[2]!] as typeof fewer.options
+  await pages.saveGuide(owner, readGuide(fewer), { id, listings: [await listingOf(u.id, ids[0]!), undefined, undefined] })
+  assert.deepEqual(await listKeys(`pages/${id}/`), [`pages/${id}/listing-${ids[0]}.jpg`])
+  await deleteAccount(u.id)
+  assert.deepEqual(await listKeys(`pages/${id}/`), [], 'erased with the account')
 })

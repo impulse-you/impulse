@@ -71,7 +71,10 @@ export function copyFault(s: string): string | undefined {
 }
 
 /** An option as the task sent it, before the server has put it in order and stamped it. */
-export type DraftOption = Omit<GuideOption, 'n' | 'checkedAt' | 'photo' | 'lat' | 'lon'>
+export type DraftOption = Omit<GuideOption, 'n' | 'checkedAt' | 'photo' | 'lat' | 'lon'> & {
+  /** What capture_listing kept of it (its picture and place), by the id it gave. */
+  listing?: string
+}
 export interface Draft extends Omit<Guide, 'options' | 'pick' | 'anchor'> {
   title: string
   summary?: string
@@ -146,6 +149,8 @@ export function readGuide(i: Record<string, unknown>): Draft {
     const reviews = num(o.reviews, `${at} reviews`, false)
     const area = text(o.area, `${at} area`, 60, false)
     const cancellation = text(o.cancellation, `${at} cancellation`, 120, false)
+    const listing = typeof o.listing === 'string' && o.listing.trim() ? o.listing.trim() : undefined
+    if (listing && !/^[0-9a-f]{10}$/.test(listing)) problems.push(`${at} listing must be the id capture_listing gave`)
     return {
       name: text(o.name, `${at} name`, 80) ?? '',
       ...(area ? { area } : {}),
@@ -161,6 +166,7 @@ export function readGuide(i: Record<string, unknown>): Draft {
       why: text(o.why, `${at} why`, 240) ?? '',
       link,
       site: text(o.site, `${at} site`, 30) ?? '',
+      ...(listing ? { listing } : {}),
     }
   })
   const pick = Number(i.pick)

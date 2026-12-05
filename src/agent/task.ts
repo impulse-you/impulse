@@ -28,6 +28,7 @@ import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
+import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 
@@ -469,6 +470,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
                 why: { type: 'string', description: 'One or two sentences on why it fits them.' },
                 link: { type: 'string', description: "The listing's https address." },
                 site: { type: 'string', description: 'The site, e.g. "MakeMyTrip"' },
+                listing: { type: 'string', description: 'The id capture_listing gave on its page: its picture and place.' },
               },
               required: ['name', 'room', 'per_night', 'total', 'taxes_included', 'facts', 'why', 'link', 'site'],
               additionalProperties: false,
@@ -480,10 +482,22 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
       async run(i) {
         const d = readGuide(i)
-        const g = await pages.saveGuide(user, d, typeof i.page_id === 'string' && i.page_id.trim() ? { id: i.page_id.trim() } : {})
+        // Only listings this person's own tasks captured: the id names a file of theirs.
+        const listings = await Promise.all(d.options.map((o) => (o.listing ? listingOf(user.id, o.listing) : undefined)))
+        const lost = d.options.filter((o, k) => o.listing && !listings[k]).map((o) => o.listing)
+        if (lost.length) throw new Error(`The guide was not made: no listing ${lost.join(', ')} was captured. Use the ids capture_listing gave, or leave listing out.`)
+        const g = await pages.saveGuide(user, d, { listings, ...(typeof i.page_id === 'string' && i.page_id.trim() ? { id: i.page_id.trim() } : {}) })
         // In the notes too, so a run resumed with their choice books from what the page shows.
         await tasks.note(task.id, `[guide ${g.id}] ${g.url} ${guideText(g.guide, g.id).replace(/\n/g, ' | ')}`)
         return `Guide made: ${g.url}\n${guideText(g.guide, g.id)}\n\nNow ask_person which one to book, giving the link and your pick (option ${g.guide.pick}) in one line, and stop. They answer with the option's number.`
+      },
+    },
+    {
+      name: 'capture_listing',
+      description: "For a hotel guide: on a listing's own page, with its main picture on screen, keep that picture and where the place is. You are not shown the picture. Returns a listing id to give make_guide for that stay.",
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        return captureListing(user.id, session)
       },
     },
     {

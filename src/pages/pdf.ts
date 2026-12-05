@@ -7,6 +7,8 @@ import { appLink } from '../agent/outbox.ts'
 import { e2b } from '../computer/machines.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { pages, render, type PageRow } from './pages.ts'
+import type { Guide } from './guide.ts'
+import { mediaUrl } from '../storage/media.ts'
 
 /**
  * The fonts and the logotype, put inside the file that is printed: a PDF whose lettering depends on a download
@@ -34,9 +36,19 @@ export function pdfName(title: string): string {
 export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; name: string }> {
   const stored = await pages.html(page)
   if (!stored) throw new Error('The page is gone.')
-  // The picture goes into the file itself, so printing never waits on a download.
-  const picture = page.imageKey ? await getObject(page.imageKey) : undefined
-  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: `data:image/jpeg;base64,${Buffer.from(picture.data).toString('base64')}` } : {}) }))
+  // The pictures go into the file itself, so printing never waits on a download: the one at the top, or a
+  // guide's photos.
+  const inline = (o: { data: Uint8Array; contentType: string }) => `data:${o.contentType.startsWith('image/') ? o.contentType : 'image/jpeg'};base64,${Buffer.from(o.data).toString('base64')}`
+  const picture = page.imageKey && page.kind !== 'guide' ? await getObject(page.imageKey) : undefined
+  const inside = new Map<string, string>()
+  if (page.kind === 'guide') {
+    const g = JSON.parse(stored) as Guide
+    for (const key of g.options.flatMap((o) => (o.photo ? [o.photo] : []))) {
+      const o = await getObject(key).catch(() => undefined)
+      if (o) inside.set(key, inline(o))
+    }
+  }
+  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: inline(picture) } : {}), pictures: (k) => inside.get(k) ?? mediaUrl(k) }))
   const sbx = await e2b().ensure(user.id, 'computer')
   const dir = `/home/user/.impulse/pdf/${page.id}`
   await e2b().run(sbx, `rm -rf ${dir} && mkdir -p ${dir}`)

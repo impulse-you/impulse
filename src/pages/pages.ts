@@ -10,13 +10,14 @@ import { PNG } from 'pngjs'
 import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { pages as table } from '../db/schema.ts'
-import { deleteObject, getObject, putObject } from '../storage/r2.ts'
+import { deleteObject, getObject, listKeys, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
 import { identities, messages, users, type User } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type Reach } from './guide.ts'
+import type { Listing } from '../agent/listing.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -326,7 +327,7 @@ export const pages = {
    * priority's order and numbered, and each price is stamped with when it was read. Public by link until the
    * start of check-in day where the owner lives; it carries no name.
    */
-  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date } = {}): Promise<{ id: string; url: string; guide: Guide }> {
+  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date; listings?: Array<Listing | undefined> } = {}): Promise<{ id: string; url: string; guide: Guide }> {
     const now = o.now ?? new Date()
     const before = o.id ? await pages.byId(o.id) : undefined
     if (o.id && (!before || before.userId !== user.id || before.kind !== 'guide')) throw new Error(`There is no guide ${o.id} of theirs to replace.`)
@@ -334,16 +335,31 @@ export const pages = {
     const id = before?.id ?? randomBytes(6).toString('base64url')
     const times = stamp(d.options, old, now)
     const anchor = d.anchor ? { name: d.anchor } : undefined
-    const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, d.options.map((x, k) => ({ ...x, checkedAt: times[k]! })), d.pick)
+    // Each listing's picture is copied under the guide (pages/<id>/), where it is erased with the guide's owner.
+    const placed = await Promise.all(d.options.map(async ({ listing: _l, ...x }, k) => {
+      const l = o.listings?.[k]
+      let photo: string | undefined
+      if (l?.photo) {
+        const got = await getObject(l.photo).catch(() => undefined)
+        if (got) await putObject((photo = `pages/${id}/${l.photo.split('/').pop()}`), got.data, 'image/jpeg')
+      }
+      return { ...x, checkedAt: times[k]!, ...(photo ? { photo } : {}), ...(l?.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}) }
+    }))
+    const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, placed, d.pick)
     const guide: Guide = { place: d.place, checkIn: d.checkIn, checkOut: d.checkOut, guests: d.guests, priority: d.priority, intro: d.intro, currency: d.currency, pick, ...(anchor ? { anchor } : {}), options }
     const r2Key = `pages/${id}.json`
     await putObject(r2Key, JSON.stringify(guide), 'application/json')
     const summary = d.summary ?? `${options.length} places to stay in ${d.place}, ${stayDates(d)}.`
     const publicUntil = dayStart(d.checkIn, user.timeZone)
+    // The card a chat app draws for the link shows the pick.
+    const imageKey = options[pick - 1]?.photo ?? options.find((x) => x.photo)?.photo ?? null
     if (before) {
-      await orm().update(table).set({ title: d.title, summary, publicUntil, version: sql`${table.version} + 1`, updatedAt: now }).where(and(eq(table.id, id), eq(table.userId, user.id)))
+      await orm().update(table).set({ title: d.title, summary, publicUntil, imageKey, version: sql`${table.version} + 1`, updatedAt: now }).where(and(eq(table.id, id), eq(table.userId, user.id)))
+      // Pictures of options the new guide dropped.
+      const kept = new Set(options.flatMap((x) => (x.photo ? [x.photo] : [])))
+      for (const k of await listKeys(`pages/${id}/`).catch(() => [])) if (!kept.has(k)) await deleteObject(k).catch(() => {})
     } else {
-      await orm().insert(table).values({ id, userId: user.id, title: d.title, isPublic: true, r2Key, summary, kind: 'guide', publicUntil })
+      await orm().insert(table).values({ id, userId: user.id, title: d.title, isPublic: true, r2Key, summary, kind: 'guide', publicUntil, imageKey })
     }
     return { id, url: pageLink({ id, title: d.title }), guide }
   },
