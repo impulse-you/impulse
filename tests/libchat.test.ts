@@ -20,7 +20,6 @@ import {
   fileType,
   hostOf,
   href,
-  isAudio,
   isImage,
   isVideo,
   linkify,
@@ -89,8 +88,8 @@ test('a run is one sender’s messages in a row; a call is in its caller’s run
     item({ at: at(3, 9, 5), from: 'me' }),
     item({ at: at(3, 9, 6), from: 'me', channel: 'whatsapp' }),
     item({ at: at(3, 9, 7), from: 'me', channel: 'whatsapp' }),
-    item({ at: at(3, 23, 59), from: 'Asha', who: 'Asha' }),
-    item({ at: at(3, 23, 59), from: 'Ravi', who: 'Ravi' }),
+    item({ at: at(3, 23, 59), from: 'Asha' }),
+    item({ at: at(3, 23, 59), from: 'Ravi' }),
   ])
   assert.deepEqual(r.map((x) => x.first), [true, false, false, true, true, true, true, false, true, true])
   assert.deepEqual(r.map((x) => x.last), [false, false, true, true, true, true, false, true, true, true])
@@ -222,7 +221,7 @@ test('the time inside a bubble, a call’s length, a note’s clock, a file’s 
   assert.equal(fileType({ mime: 'application/x-zip-compressed' }), 'ZIP-C')
   assert.equal(fileType({ mime: 'text/plain', name: 'notes.abcdef' }), 'PLAIN', 'an ending longer than five is not a type')
   assert.equal(fileType({ mime: 'octet' }), 'FILE')
-  assert.deepEqual([isImage, isVideo, isAudio].map((f) => ['image/png', 'video/mp4', 'audio/ogg', 'application/pdf'].filter((mime) => f({ mime }))), [['image/png'], ['video/mp4'], ['audio/ogg']])
+  assert.deepEqual([isImage, isVideo].map((f) => ['image/png', 'video/mp4', 'audio/ogg', 'application/pdf'].filter((mime) => f({ mime }))), [['image/png'], ['video/mp4']])
 })
 
 test('a call row says what kind of call, and whether it was missed or not answered', () => {

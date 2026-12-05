@@ -5,8 +5,9 @@
 import type { ChatItem } from '@/lib/chat'
 import { warmItems } from '@/lib/warm'
 
-export interface ThreadInfoLike { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
-export interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfoLike; at: number }
+/** A chat's name, picture and members, as GET /api/chat sends them with its messages. */
+export interface ThreadInfo { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
+export interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfo; at: number }
 
 const PREFIX = 'impulse:chat-cache:'
 const KEEP = 60
@@ -65,7 +66,7 @@ export function prefetch(thread: string): void {
   const q = thread === 'impulse' ? '' : `?thread=${encodeURIComponent(thread)}`
   void fetch(`/api/chat${q}`, { credentials: 'same-origin' })
     .then((r) => (r.ok ? r.json() : undefined))
-    .then((d: { items?: ChatItem[]; more?: boolean; info?: ThreadInfoLike } | undefined) => {
+    .then((d: { items?: ChatItem[]; more?: boolean; info?: ThreadInfo } | undefined) => {
       if (d?.items) writeCache(thread, { items: d.items, more: !!d.more, ...(d.info ? { info: d.info } : {}) })
     })
     .catch(() => {})

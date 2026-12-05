@@ -2,7 +2,7 @@
 // and costs almost nothing), older pages on scrolling up, and messages written here shown at once and replaced
 // by the stored copy when it arrives. The server learns the chat is open from the asking itself, and that it
 // was put away from /api/chat/away, so a message then needs a notification.
-import { readCache, writeCache } from '@/lib/chat-cache'
+import { readCache, writeCache, type ThreadInfo } from '@/lib/chat-cache'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '@/lib/api'
 import { merge, newId, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -26,8 +26,6 @@ export interface Pending {
   /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */
   again?: () => void
 }
-
-export interface ThreadInfo { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
 
 const POLL_MS = 2500
 

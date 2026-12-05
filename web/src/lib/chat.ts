@@ -25,8 +25,6 @@ export interface ChatItem {
   cid?: string
   at: string
   from: 'me' | 'impulse' | string
-  /** The name shown over a message in a group chat. */
-  who?: string
   channel: string
   kind: 'text' | 'voice' | 'location' | 'email' | 'call' | 'note'
   text: string
@@ -117,7 +115,6 @@ export function fileType(f: Pick<ChatFile, 'mime' | 'name'>): string {
 
 export const isImage = (f: Pick<ChatFile, 'mime'>) => /^image\//.test(f.mime)
 export const isVideo = (f: Pick<ChatFile, 'mime'>) => /^video\//.test(f.mime)
-export const isAudio = (f: Pick<ChatFile, 'mime'>) => /^audio\//.test(f.mime)
 
 export type Piece = { text: string } | { link: string }
 /** Text cut into plain words and links, so links can be tapped. */

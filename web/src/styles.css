@@ -248,17 +248,15 @@ h1[tabindex="-1"]:focus { outline: none; }
   /* WhatsApp's read blue, sampled from the owner's iPhone: deeper in light, its own lighter blue in dark (below). */
   --chat-tick-read: #3579f3;
   --chat-blue: #53bdeb;
-  /* Buttons that act (send, record, new chat) are ink, as every primary button in Impulse. */
+  /* Buttons that send (send, record, forward, a place) are WhatsApp's green, with a white glyph. */
   --chat-mic: #50a768;
   --chat-mic-ink: #ffffff;
-  /* The forward shortcut beside a picture or link: WhatsApp's grey circle and light arrow. */
-  --chat-share: #bdbdbd;
-  --chat-share-ink: #f2f2f2;
   /* Presses, floating things and menus. */
   --chat-press: color-mix(in srgb, var(--color-ink) 6%, transparent);
   --chat-press-strong: color-mix(in srgb, var(--color-ink) 12%, transparent);
   --chat-glass: color-mix(in srgb, var(--color-paper) 82%, transparent);
   --chat-float: var(--color-surface);
+  /* The forward shortcut beside a picture or link: a soft circle with a light arrow. */
   --chat-share: color-mix(in srgb, var(--color-ink) 22%, transparent);
   --chat-share-ink: var(--color-paper);
   --chat-menu: var(--color-surface);
@@ -273,7 +271,6 @@ h1[tabindex="-1"]:focus { outline: none; }
   --chat-ring: color-mix(in srgb, var(--color-ink) 18%, transparent);
   /* Campfire's soft six-layer shadow (utilities.css .shadow). */
   --chat-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0.2em 1.6em -0.8em rgb(0 0 0 / 0.2), 0 0.4em 2.4em -1em rgb(0 0 0 / 0.3), 0 0.4em 0.8em -1.2em rgb(0 0 0 / 0.4), 0 0.8em 1.2em -1.6em rgb(0 0 0 / 0.5), 0 1.2em 1.6em -2em rgb(0 0 0 / 0.6);
-  /* Each person's name colour in a group (owner's screenshots, #235, #239): the name, and their letter picture. */
   /* Each person's colour in a group (names, quote bars, letter pictures): warm, muted earth tones that sit with
      Impulse's own neutrals, never a navy or teal, and never plain black or white (the owner, 2026-12-04). Impulse is
      slot 2, moss green. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */

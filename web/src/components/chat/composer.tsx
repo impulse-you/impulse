@@ -1,5 +1,5 @@
 // The bar at the bottom of the chat (issue #242). Drawn in Impulse's look everywhere (Campfire's composer.css: one
-// pill field with a hairline and a soft ring on focus, and a round ink button that is the mic while the field is
+// pill field with a hairline and a soft ring on focus, and a round green button that is the mic while the field is
 // empty and Send once something is written), and arranged as WhatsApp arranges it on each platform: on an iPhone
 // "+" left of the field, emoji inside it, then camera and mic; on Android emoji inside on the left, attach and
 // camera inside on the right, the mic outside; on a computer "+" and emoji on the left. A reply shows above it.
