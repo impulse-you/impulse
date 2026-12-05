@@ -72,7 +72,7 @@ function sessionCookie(token: string, maxAgeS: number) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`
 }
 
-function body<T = Record<string, unknown>>(ctx: Ctx): T {
+export function body<T = Record<string, unknown>>(ctx: Ctx): T {
   try {
     return (ctx.raw ? JSON.parse(ctx.raw) : {}) as T
   } catch {

@@ -4,7 +4,7 @@
 // counting as reachable after one message.
 import { and, count, desc, eq, notInArray } from 'drizzle-orm'
 import webpush from 'web-push'
-import { route, json, type Ctx } from '../server.ts'
+import { route, json, body, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { hashToken } from './tokens.ts'
 import { orm } from '../db/pool.ts'
@@ -76,7 +76,7 @@ route('GET', '/api/push/key', async (_req, res, ctx) => {
 
 route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
+  const b = body<{ endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(ctx)
   const endpoint = typeof b.endpoint === 'string' ? b.endpoint : ''
   const p256dh = typeof b.keys?.p256dh === 'string' ? b.keys.p256dh : ''
   const auth = typeof b.keys?.auth === 'string' ? b.keys.auth : ''
@@ -94,7 +94,7 @@ route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
 
 route('POST', '/api/push/unsubscribe', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown }
+  const b = body<{ endpoint?: unknown }>(ctx)
   if (typeof b.endpoint === 'string') await orm().delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, u.id), eq(pushSubscriptions.endpoint, b.endpoint)))
   json(res, 200, { ok: true })
 })

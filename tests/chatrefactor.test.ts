@@ -158,3 +158,16 @@ test("a group's notifications stack as one chat, from a member or its Impulse, a
   assert.deepEqual(to(ec), [], 'a muted member is not alerted')
   assert.deepEqual(to(ed), [], 'nor one looking at the chat')
 })
+
+// ---- A body that is not JSON ----------------------------------------------------------------------------------
+
+test('a body that is not JSON is a bad request, not a server error', opts, async (t) => {
+  const errors = t.mock.method(console, 'error', () => {})
+  const a = await person()
+  for (const path of ['/api/chat/send', '/api/chat/card', '/api/push/subscribe']) {
+    const r = await api(path, a.cookie, '{"id": "half')
+    assert.equal(r.status, 400, path)
+    assert.equal(r.data.error, 'Bad request body.', path)
+  }
+  assert.deepEqual(errors.mock.calls.filter((c) => c.arguments[0] === '[server]').map((c) => c.arguments.slice(0, 3)), [], 'nothing is logged as a fault of the server')
+})

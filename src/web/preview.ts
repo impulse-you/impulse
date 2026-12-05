@@ -15,7 +15,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
-import { route, json } from '../server.ts'
+import { route, json, body } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -330,7 +330,7 @@ export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.start
  */
 route('POST', '/api/chat/card', async (_req, res, ctx) => {
   const u = open(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { url?: unknown }
+  const b = body<{ url?: unknown }>(ctx)
   const link = typeof b.url === 'string' ? firstLink(b.url.slice(0, 2000)) : undefined
   if (!link) throw new AuthError('Bad request.')
   if (!(await allow(`preview:${u.id}`, ceilings.linkCardsPerPersonPerDay(), windows.DAY))) return json(res, 200, { preview: null })
@@ -346,7 +346,7 @@ route('POST', '/api/chat/card', async (_req, res, ctx) => {
  */
 route('POST', '/api/chat/preview', async (_req, res, ctx) => {
   const u = open(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown }
+  const b = body<{ id?: unknown }>(ctx)
   const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
   const meta = (m.meta ?? {}) as Record<string, unknown>

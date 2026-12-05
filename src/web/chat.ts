@@ -3,7 +3,7 @@
 // between the server's copies, and corrects itself); an answer that has not changed costs a 304.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm'
-import { route, json, RAW_BODY, type Ctx } from '../server.ts'
+import { route, json, body, RAW_BODY, type Ctx } from '../server.ts'
 import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q } from '../db/pool.ts'
@@ -401,7 +401,7 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }
+  const b = body<{ id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }>(ctx)
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
   await sendAllowed(u.id)
@@ -440,7 +440,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
 /** A reaction from the person on a message in the chat (an empty one takes theirs away). */
 route('POST', '/api/chat/react', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; emoji?: unknown; thread?: unknown }
+  const b = body<{ id?: unknown; emoji?: unknown; thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   const emoji = typeof b.emoji === 'string' ? b.emoji.trim() : ''
   if (emoji.length > 16 || /[\w<>]/.test(emoji)) throw new AuthError('Bad request.')
@@ -584,7 +584,7 @@ route('GET', '/api/chat/search', async (_req, res, ctx) => {
 /** The newest message of a chat is on the person's screen: all of it is read. */
 route('POST', '/api/chat/read', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const b = body<{ thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   await markRead(u.id, g ? g.id : IMPULSE)
   json(res, 200, { ok: true })
@@ -593,7 +593,7 @@ route('POST', '/api/chat/read', async (_req, res, ctx) => {
 /** Pin, mute, archive, or mark a chat unread (or read), as its row on the list offers. */
 route('POST', '/api/chat/state', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown; pin?: unknown; mute?: unknown; archive?: unknown; unread?: unknown }
+  const b = body<{ thread?: unknown; pin?: unknown; mute?: unknown; archive?: unknown; unread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   const thread = g ? g.id : IMPULSE
   const patch: Parameters<typeof setState>[2] = {}
@@ -617,7 +617,7 @@ export async function ownMessage(userId: string, id: unknown): Promise<Row | und
 
 route('POST', '/api/chat/star', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; on?: unknown }
+  const b = body<{ id?: unknown; on?: unknown }>(ctx)
   const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
   await setStar(u.id, m.id, b.on !== false)
@@ -627,7 +627,7 @@ route('POST', '/api/chat/star', async (_req, res, ctx) => {
 /** Deletes messages from this person's own Chat. */
 route('POST', '/api/chat/delete', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { ids?: unknown }
+  const b = body<{ ids?: unknown }>(ctx)
   const ids = Array.isArray(b.ids) ? b.ids.slice(0, 100) : []
   const mine = (await Promise.all(ids.map((id) => ownMessage(u.id, id)))).filter((m): m is Row => !!m)
   if (!mine.length) throw new AuthError('Not found.', 404)
@@ -682,7 +682,7 @@ export function carried(a: Record<string, unknown>): Attachment | undefined {
  */
 route('POST', '/api/chat/forward', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; to?: unknown }
+  const b = body<{ id?: unknown; to?: unknown }>(ctx)
   const m = await ownMessage(u.id, b.id)
   const to = Array.isArray(b.to) ? [...new Set(b.to)].slice(0, 5) : []
   if (!m || !to.length) throw new AuthError('Not found.', 404)
@@ -713,7 +713,7 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
 
 route('POST', '/api/chat/groups', async (_req, res, ctx) => {
   const u = open(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { name?: unknown }
+  const b = body<{ name?: unknown }>(ctx)
   const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
   if (!name) throw new AuthError('Give the group a name.')
   if (!(await allow(`groups:${u.id}`, ceilings.newGroupsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many new groups today.', 429)
@@ -724,7 +724,7 @@ route('POST', '/api/chat/groups', async (_req, res, ctx) => {
 
 route('POST', '/api/chat/join', async (_req, res, ctx) => {
   const u = open(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { code?: unknown }
+  const b = body<{ code?: unknown }>(ctx)
   if (!(await allow(`join:${u.id}`, ceilings.joinTriesPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many tries today.', 429)
   const g = typeof b.code === 'string' ? await joinGroup(u, b.code) : undefined
   if (!g) throw new AuthError('This invite link is not valid.', 404)
@@ -735,7 +735,7 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
 /** Leaves an app group: the person is no longer a member, the others see that they left, and it is gone from their list. */
 route('POST', '/api/chat/leave', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const b = body<{ thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   if (!g) throw new AuthError('Not found.', 404)
   await orm().delete(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id)))
@@ -752,7 +752,7 @@ route('POST', '/api/chat/leave', async (_req, res, ctx) => {
 route('POST', '/api/chat/diag', async (req, res, ctx) => {
   const u = me(ctx)
   if (!isAdmin(u.phone)) throw new AuthError('Not found.', 404)
-  const b = JSON.parse(ctx.raw.slice(0, 20_000) || '{}') as Record<string, unknown>
+  const b = body<Record<string, unknown>>({ ...ctx, raw: ctx.raw.slice(0, 20_000) })
   console.log(`[chat-diag] ${JSON.stringify({ ua: String(req.headers['user-agent'] ?? '').slice(0, 160), ...b }).slice(0, 8000)}`)
   json(res, 200, { ok: true })
 })
