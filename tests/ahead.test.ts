@@ -116,6 +116,8 @@ test('a task uses the yes ahead of time once, for the same purchase at no more t
   assert.equal(wa.transcript(PHONE).at(-1), 'Buying Nike Pegasus 41, UK 9, 1 pair from Nike for ₹11,499, as you said yes to ahead of time.')
   await tools.place_order!.run({ approval_id: id(out), target: '#pay' })
   assert.equal(await page.title(), 'ORDERED 1')
+  // The first task saw its order placed (its finish checks the page), so Nike is no longer in doubt.
+  await q(`UPDATE questions SET meta = meta || '{"outcome":"placed"}' WHERE meta->>'advance' = $1`, [qid])
   // Used: a second task asks again.
   const second = await taskFor(user, `Buy another pair. Advance approval id ${qid}.`)
   assert.match(String(await second.tools.request_purchase_approval!.run({ ...buy, advance_approval_id: qid })), /requested/)

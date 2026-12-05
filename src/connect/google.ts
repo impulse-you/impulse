@@ -7,6 +7,7 @@ import { approvedEmail, emailOf, givenOf, hashOf, sendFailed, spendEmailYes, typ
 import { randomUUID } from 'node:crypto'
 import { putObject } from '../storage/r2.ts'
 import { fetchWith } from '../http.ts'
+import { aboutPayment, codeIn, hideBankCodes } from './codes.ts'
 
 type Json = Record<string, any>
 
@@ -155,15 +156,16 @@ export async function findCodes(userId: string, from?: string, minutes = 15) {
   for (const m of found) {
     if (m.date && new Date(m.date).getTime() < cutoff) continue
     const full = await readMail(userId, m.id)
-    const code = `${full.subject} ${full.text}`.match(/\b(\d{4,8})\b(?=[^\d]{0,80}(code|otp|verif|expire|valid))|(?:code|otp|pin)[^\d]{0,30}(\d{4,8})\b/i)
-    const c = code?.[1] ?? code?.[3]
+    // A bank's code for a payment is never taken from the inbox: the person gives it in chat (codes.ts).
+    if (aboutPayment(`${full.subject} ${full.text}`)) continue
+    const c = codeIn(`${full.subject} ${full.text}`)
     if (c) out.push({ from: m.from, subject: m.subject, code: c })
   }
   return out
 }
 
 const wrapMail = (m: { from: string; subject: string; date?: string; text?: string; snippet?: string; id: string; threadId?: string }) =>
-  `<email id="${m.id}"${m.threadId ? ` thread="${m.threadId}"` : ''} from="${m.from.replace(/"/g, "'")}" subject="${m.subject.replace(/"/g, "'")}"${m.date ? ` date="${m.date}"` : ''}>\n${m.text ?? m.snippet ?? ''}\n</email>`
+  `<email id="${m.id}"${m.threadId ? ` thread="${m.threadId}"` : ''} from="${m.from.replace(/"/g, "'")}" subject="${hideBankCodes(m.subject, m.text ?? m.snippet).replace(/"/g, "'")}"${m.date ? ` date="${m.date}"` : ''}>\n${hideBankCodes(m.text ?? m.snippet ?? '', m.subject)}\n</email>`
 
 /**
  * The edits that fill a new deck: its own first slide becomes the title slide, then one titled slide per item.

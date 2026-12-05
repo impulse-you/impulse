@@ -9,7 +9,9 @@
 //   before it reports (R15.3).
 // - A task is never retried automatically after a crash: it may have placed
 //   an order. The person is told and the agent checks first.
+import { randomUUID } from 'node:crypto'
 import { leaving } from '../replica.ts'
+import { q } from '../db/pool.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
@@ -372,6 +374,8 @@ interface RunState {
   site?: string
   /** The lessons learned from other tasks that this run was shown (improve/lessons.ts). */
   lessons?: Set<string>
+  /** The bank's code the person sent for this payment, held for enter_bank_code to type once; the model never sees it. */
+  bankCode?: string
 }
 
 /**
@@ -529,6 +533,12 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // The total is checked against the page when paying, so it must say which currency it is in.
         // A booking that charges nothing now has no total to check.
         if (i.payment !== 'nothing_now' && !priceOf(String(i.total), currencyOfCountry(user.country))) throw new Error('Give the total with its currency, as the page shows it (₹412, $28.40, €95, THB 2,535).')
+        // A payment there that may have gone through is checked before anything is paid there again.
+        const [doubt] = await questions.unsettled({ userId: user.id, seller: String(i.seller) })
+        if (doubt) {
+          const d = (doubt.meta ?? {}) as Record<string, unknown>
+          throw new Error(`Not asked. An earlier payment to ${d.seller} (${d.item}, ${d.total}) may have gone through, and nobody has seen how it ended. Open the site's orders page, then call check_orders with seller "${d.seller}", before paying there again.`)
+        }
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
         // From here on the task is about money: when it resumes, it runs on the careful model.
         if (!task.careful) await tasks.update(task.id, { careful: true })
@@ -619,6 +629,63 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         await events.add(user.id, 'task_waiting', { taskId: task.id, title: task.title, question: String(i.question), replyTo: task.startedBy })
         s.stop = true
         return 'Asked. Stop now.'
+      },
+    },
+    {
+      name: 'ask_bank_code',
+      description: "After place_order, when the bank's page asks for the code it sent the person (an OTP, a one-time password): ask them for it in chat, within the time the page gives. Then stop; you are resumed when they send it, and enter_bank_code types it. Never look for the code in their mail or messages yourself.",
+      input_schema: { type: 'object', properties: { minutes: { type: 'number', description: 'How long the page says the code is valid for, in minutes (often 3 to 10). Leave out if it does not say.' } }, additionalProperties: false },
+      async run(i) {
+        const [a] = await questions.unsettled({ userId: user.id, taskId: task.id })
+        if (!a) throw new Error("A bank's code is asked for only after place_order, when the bank's page asks for it.")
+        const m = (a.meta ?? {}) as Record<string, unknown>
+        const minutes = Math.min(15, Math.max(1, Math.round(Number(i.minutes) || 5)))
+        const ask = randomUUID()
+        await questions.merge(a.id, { codeAsk: ask, codeGiven: false, codeMinutes: minutes })
+        const waitingFor = `the bank's code for ${m.total} at ${m.seller}`
+        await savePlace(waitingFor)
+        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor })
+        await sendToUser(user, { kind: 'text', text: `Your bank is asking for the code it just sent you, for ${m.total} at ${m.seller}. Send it to me here within ${minutes} minute${minutes === 1 ? '' : 's'}.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+        // When the page's time is up, a task still waiting for this code is stopped and they are told.
+        await jobs.add('bank_code_late', user.id, { taskId: task.id, approvalId: a.id, ask }, new Date(Date.now() + minutes * 60_000))
+        s.stop = true
+        return 'Asked them for the code. Stop now; you are resumed when they send it.'
+      },
+    },
+    {
+      name: 'enter_bank_code',
+      description: "Type the bank's code the person sent into the code box on the bank's page, once. You are not shown the code. Then press the page's own button to submit it.",
+      input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The code box.' } }, required: ['target'], additionalProperties: false },
+      async run(i) {
+        const code = s.bankCode
+        if (!code) throw new Error("There is no code from them to type: it was already used, or none came. If the bank's page asks again, use ask_bank_code.")
+        // Used once: a code that did not work is not tried again.
+        delete s.bankCode
+        await locate(await session.page(), String(i.target)).fill(code, { timeout: 15_000 })
+        return 'Typed their code. Submit it with the page\'s own button, then look at the page.'
+      },
+    },
+    {
+      name: 'check_orders',
+      description: "When an earlier payment may have gone through (request_purchase_approval said so, or a run stopped after place_order), open the site's orders page (or bookings) and call this. It reads the page and says whether that order is there. Only then can you pay there again.",
+      input_schema: { type: 'object', properties: { seller: { type: 'string', description: 'The shop or site, as the earlier purchase named it.' } }, required: ['seller'], additionalProperties: false },
+      async run(i) {
+        const page = await session.page()
+        const these = await questions.unsettled({ userId: user.id, seller: String(i.seller) })
+        if (!these.length) return `No payment to ${i.seller} is in doubt. Carry on.`
+        const list = these.map((a) => { const m = (a.meta ?? {}) as Record<string, unknown>; return `- ${m.item} from ${m.seller}, total ${m.total}, paid for at ${a.createdAt.toISOString()}` }).join('\n')
+        const v = await decide<{ orders_page: boolean; placed: boolean; seen: string }>({
+          userId: user.id,
+          purpose: 'did_it_happen',
+          system: "You read a shop's or booking site's page for an assistant that may have paid for an order and does not know whether it went through. Answer orders_page: whether this page is the person's list of orders, bookings or purchases on the site (not a cart, a checkout or a product page). Answer placed: whether it shows the order below placed (the same item, about that total, on or after that time). seen: one short line of what the page shows about it.",
+          input: `The order in doubt:\n${list}\n\nThe page:\n${await outline(page, session.secrets, 14_000)}`,
+          schema: { type: 'object', properties: { orders_page: { type: 'boolean' }, placed: { type: 'boolean' }, seen: { type: 'string' } }, required: ['orders_page', 'placed', 'seen'], additionalProperties: false },
+        })
+        if (!v.orders_page) return `This is not the orders page (${v.seen}). Open the site's list of orders or bookings, then call check_orders again.`
+        for (const a of these) await questions.merge(a.id, { outcome: v.placed ? 'placed' : 'not_placed' })
+        return v.placed
+          ? `It went through: ${v.seen}. Do not pay again. Finish with what the page shows.`
+          : `It did not go through: ${v.seen}. Nothing was paid, so you may ask for their yes again with request_purchase_approval.`
       },
     },
     {
@@ -872,6 +939,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           })
           details = v
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
+          // The page showed it done: a payment this task made is no longer in doubt.
+          if (i.success) for (const a of await questions.unsettled({ userId: user.id, taskId: task.id })) await questions.merge(a.id, { outcome: 'placed' })
         }
         // Recorded only once the page shows the order placed: what "my usual" is read from. When the check above did
         // not run on this finish (a second finish, or a result with no word of an order), the page is read for the
@@ -1000,14 +1069,20 @@ class RanTooLong extends Error {
 }
 
 export async function runTask(job: Job, heartbeat: () => Promise<void> = async () => {}): Promise<void> {
-  const { taskId, resume } = job.payload as { taskId: string; resume?: string }
+  const { taskId } = job.payload as { taskId: string }
   const task = await tasks.byId(taskId)
   if (!task || task.status === 'cancelled' || task.status === 'done') return
   const user = await users.byId(task.userId)
   if (!user) return
-  // Additions already in the notes are part of what this run is given at its start.
-  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length, lessons: new Set() }
+  // A bank's code they sent is taken out of what the model is shown and held for enter_bank_code to type once.
+  const taken = await takeBankCode(task, job.payload ? (job.payload as { resume?: string }).resume : undefined)
+  const resume = taken.resume
+  // Additions already in the notes are part of what this run is given at its start. A payment an earlier run of
+  // this task made, with its outcome not yet seen, counts as ordered here too: the finish is checked against it.
+  const paid = (await questions.unsettled({ userId: user.id, taskId: task.id })).length > 0
+  const s: RunState = { stop: false, ordered: paid, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length, lessons: new Set(), ...(taken.code ? { bankCode: taken.code } : {}) }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
+  if (taken.code) session.secrets.add(taken.code)
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
   const beat = setInterval(() => {
@@ -1094,6 +1169,36 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       })
     }
   }
+}
+
+/**
+ * The bank's code in the answer a task resumes with, when it is waiting for one (ask_bank_code). The code is taken
+ * out of what the model is shown, so it can only be typed by enter_bank_code, once; each ask takes one code.
+ */
+export async function takeBankCode(task: Task, resume: string | undefined): Promise<{ code?: string; resume?: string }> {
+  if (!resume) return { resume }
+  const [a] = await questions.unsettled({ userId: task.userId, taskId: task.id })
+  const m = (a?.meta ?? {}) as Record<string, unknown>
+  const code = resume.match(/\b\d{4,8}\b/)?.[0]
+  if (!a || !m.codeAsk || m.codeGiven || !code) return { resume }
+  await questions.merge(a.id, { codeGiven: true })
+  return { code, resume: resume.replace(new RegExp(`\\b${code}\\b`, 'g'), '[the code they sent, which enter_bank_code types for you]') }
+}
+
+/**
+ * When a bank's code was asked for and the page's time is up: a task still waiting for that code is stopped, and
+ * the person told. The payment was not finished, and nothing is paid there again before its orders page is checked.
+ */
+export async function bankCodeLate(job: Job): Promise<void> {
+  const { taskId, approvalId, ask } = job.payload as { taskId: string; approvalId: string; ask: string }
+  const a = await questions.byId(approvalId)
+  const m = (a?.meta ?? {}) as Record<string, unknown>
+  if (!a || m.codeAsk !== ask || m.codeGiven) return
+  const why = `The bank's code did not come within ${m.codeMinutes} minute${m.codeMinutes === 1 ? '' : 's'}, so the payment to ${m.seller} was not finished. Before any new try, its orders page is checked so nothing is paid twice.`
+  // Only while it still waits: an answer that came at the same moment resumed it, and wins.
+  const [stopped] = await q<{ title: string; started_by: string | null }>(`UPDATE tasks SET status = 'failed', result = $2, waiting_for = NULL, updated_at = now() WHERE id = $1 AND status = 'waiting_on_user' RETURNING title, started_by`, [taskId, why])
+  if (!stopped) return
+  await events.add(a.userId, 'task_failed', { taskId, title: stopped.title, error: why, replyTo: stopped.started_by })
 }
 
 /** A task whose worker died mid-run: never re-run blindly; tell the person and check. */

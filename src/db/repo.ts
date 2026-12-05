@@ -776,6 +776,22 @@ export const questions = {
   /** The latest unanswered purchase approval of a task. */
   pendingPurchase: async (taskId: string) =>
     first(await orm().select().from(t.questions).where(and(eq(t.questions.taskId, taskId), eq(t.questions.kind, 'purchase'), isNull(t.questions.answer))).orderBy(desc(t.questions.createdAt)).limit(1)),
+  /**
+   * Purchases whose pay button was pressed (the approval used) and whose outcome nobody has seen since: of one
+   * task, or of a person at one seller, in the last two days, newest first. One of these may have been paid, so
+   * nothing is paid there again until the site's orders page is checked (task.ts check_orders). Served by
+   * questions_user_id_created_at.
+   */
+  unsettled: (f: { userId: string; taskId?: string; seller?: string }) =>
+    orm().select().from(t.questions).where(and(
+      eq(t.questions.userId, f.userId),
+      gte(t.questions.createdAt, new Date(Date.now() - 2 * 86400_000)),
+      eq(t.questions.kind, 'purchase'),
+      sql`${t.questions.meta}->>'used' = 'true'`,
+      sql`${t.questions.meta}->'outcome' IS NULL`,
+      f.taskId ? eq(t.questions.taskId, f.taskId) : undefined,
+      f.seller !== undefined ? sql`lower(trim(${t.questions.meta}->>'seller')) = lower(trim(${f.seller}))` : undefined,
+    )).orderBy(desc(t.questions.createdAt)),
   /** Marks an approval used, once; false if it already was. `key` marks something else done once (an undo). */
   async useApproval(id: string, key = 'used'): Promise<boolean> {
     const r = await orm()
