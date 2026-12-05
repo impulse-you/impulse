@@ -7,6 +7,7 @@ trust.
 
 - **What it must do:** [docs/requirements.md](docs/requirements.md)
 - **How it runs on E2B:** [docs/e2b.md](docs/e2b.md)
+- **How to work on it (architecture, tests, interface, words):** [AGENTS.md](AGENTS.md)
 
 ## Layout
 
