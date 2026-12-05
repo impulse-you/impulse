@@ -251,11 +251,12 @@ test("a notification's words: the text on one line, cut as a messenger cuts it, 
   assert.equal(cut, `${'word '.repeat(27)}and…`, 'cut to 139 characters, the space at the end dropped, and an ellipsis')
   assert.ok(cut.length <= 140)
   assert.equal(notificationText({ kind: 'text', text: '', attachments: [file('image/jpeg')] }), 'Photo')
-  assert.equal(notificationText({ kind: 'text', text: '', attachments: [file('application/pdf')] }), 'File')
+  // One label everywhere (labelOf): a document without a name is a Document.
+  assert.equal(notificationText({ kind: 'text', text: '', attachments: [file('application/pdf')] }), 'Document')
   assert.equal(notificationText({ kind: 'text', text: '', attachments: [file('image/jpeg'), file('image/png')] }), '2 files')
   assert.equal(notificationText({ kind: 'text', text: 'look', attachments: [file('image/jpeg')] }), 'look')
   assert.equal(notificationText({ kind: 'text', text: '' }), undefined)
-  assert.equal(notificationText({ kind: 'voice_note', audio: file('audio/ogg'), transcript: 'call me' } as never), 'Voice note: call me')
+  assert.equal(notificationText({ kind: 'voice_note', audio: file('audio/ogg'), transcript: 'call me' } as never), 'Voice message: call me')
   assert.equal(notificationText({ kind: 'reaction', emoji: '👍', target: 'x' }), undefined)
   assert.equal(notificationText({ kind: 'contact_card' } as never), undefined)
 })
@@ -293,7 +294,7 @@ test("a message from a group's Impulse alerts each member who is not looking and
   await api(`/api/chat?thread=${g.id}`, a.cookie) // Asha is looking
   await setState(c.u.id, g.id, { muted: true })
   await new AppChannel().send(g.code, { kind: 'text', text: 'Flights are cheaper on Tuesday' })
-  assert.deepEqual(sent.map((s) => s.payload), [{ url: `/chat/${g.id}`, title: 'Goa', body: 'Impulse: Flights are cheaper on Tuesday', tag: g.code, badge: 1 }])
+  assert.deepEqual(sent.map((s) => s.payload), [{ url: `/chat/${g.id}`, title: 'Goa', body: 'Impulse: Flights are cheaper on Tuesday', tag: g.id, badge: 1 }])
   assert.equal(sent.length, 1, 'Ben only')
   await new AppChannel().send('g_unknowngroup1', { kind: 'text', text: 'nobody' })
   assert.equal(sent.length, 1, 'a group that does not exist has nobody to alert')

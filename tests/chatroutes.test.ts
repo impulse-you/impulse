@@ -169,7 +169,7 @@ test("a quoted reply names what it answers, cut short, and never quotes another 
   for (const [text, to] of [['re voice', 'q-voice'], ['re place', 'q-place'], ['re photo', 'q-photo'], ['re long', 'q-long'], ['re theirs', 'q-theirs']]) await row({ userId: u.id, body: text, replyTo: to, minutesAgo: 1 })
   const list = await items(cookie)
   const quote = (t: string) => find(list, t)!.reply
-  assert.deepEqual([quote('re voice')!.text, quote('re place')!.text, quote('re photo')!.text], ['Voice note', 'Location', 'Photo'])
+  assert.deepEqual([quote('re voice')!.text, quote('re place')!.text, quote('re photo')!.text], ['Voice message', 'Location', 'Photo'])
   assert.deepEqual([quote('re long')!.text, quote('re long')!.from], ['y'.repeat(160), 'impulse'])
   assert.equal(quote('re theirs'), undefined, "another person's message is never quoted")
   assert.ok(!JSON.stringify(list).includes("Ann's secret"))
@@ -283,10 +283,10 @@ test('a group is alerted with what was sent: words, a voice note, a place, a pho
   }
   const file = (ext: string, mime: string) => ({ key: ownKey(a.u.id, ext), mime })
   assert.equal((await send({ text: 'Beach at 5?' })).body, 'Asha Rao: Beach at 5?')
-  assert.equal((await send({ voice: file('webm', 'audio/webm') })).body, 'Asha Rao: Voice note')
+  assert.equal((await send({ voice: file('webm', 'audio/webm') })).body, 'Asha Rao: Voice message')
   assert.equal((await send({ location: { lat: 15.5, lon: 73.8 } })).body, 'Asha Rao: Location')
   assert.equal((await send({ files: [file('jpg', 'image/jpeg')] })).body, 'Asha Rao: Photo')
-  assert.equal((await send({ files: [file('pdf', 'application/pdf')] })).body, 'Asha Rao: File')
+  assert.equal((await send({ files: [file('pdf', 'application/pdf')] })).body, 'Asha Rao: Document')
   const last = await send({ files: [file('jpg', 'image/jpeg'), file('pdf', 'application/pdf')] })
   assert.deepEqual([last.body, last.title, last.tag, last.url], ['Asha Rao: 2 files', 'Goa', g.id, `/chat/${g.id}`])
   assert.equal(pushed.length, 6, 'one alert each, to the one member not looking')
