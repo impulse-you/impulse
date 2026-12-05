@@ -2,6 +2,7 @@ import './no-providers.ts' // never a real messaging provider, whatever the .env
 process.env.IMPULSE_TYPING_DELAY ??= '0' // no typing pauses in tests
 process.env.IMPULSE_DEBOUNCE_MS ??= '0' // no wait for more messages in tests
 process.env.IMPULSE_GLANCE ??= '0' // no model call for the first-glance reaction in tests
+process.env.IMPULSE_LEARN ??= '0' // no model call to learn from what the person wrote, unless a test turns it on
 process.env.IMPULSE_SANDBOX_SWEEP = '0' // never in tests, whatever .env says: the worker's loop runs here and the key is real
 // Import first in any test that touches Postgres: points the app at the test
 // database (never the dev one) and gives a wipe helper.

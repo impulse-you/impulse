@@ -2,6 +2,7 @@
 // let the agent reply (or stay silent), done. Waitlisted users get the fixed
 // waitlist replies from code, without a model call.
 import { noteWaiting } from './followthrough.ts'
+import { learnFrom } from '../memory/learn.ts'
 import { events, identities, jobs, memory, messages, tasks, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
 import { buildContext, describeEvent } from './context.ts'
@@ -294,6 +295,10 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   if (origin === 'reply' && state.sent > 0) for (const f of repliedHooks) await f(user, state.channel).catch((e) => console.error('[after reply]', e))
   // Whatever this reply left Impulse waiting for is noted, so it is followed up (see followthrough.ts).
   if (origin === 'reply' && state.sent > 0) await noteWaiting(user, state.channel).catch((e) => console.error('[follow-through]', String(e).slice(0, 200)))
+  // What they said about themselves or the people in their life is kept, said once or not (see learn.ts), and
+  // whatever the reply was: "I'm vegetarian" answered with a 👍 is still worth keeping. Only after the
+  // follow-through, never alongside it, so the two never run at once for one person.
+  if (origin === 'reply') await learnFrom(user, evs).catch((e) => console.error('[learn]', String(e).slice(0, 200)))
   return { events: evs.length, sent: state.sent, usd: r.usd }
 }
 

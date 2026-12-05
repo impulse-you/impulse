@@ -3,7 +3,8 @@
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
+import { queryWords, topicWords } from '../memory/terms.ts'
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -568,18 +569,61 @@ export const memory = {
     const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null }).returning({ id: t.memoryNotes.id })
     return r!.id
   },
+  /**
+   * Saves a note unless the same one is already kept: the same kind, and the same words once case and
+   * punctuation are set aside. The one already kept is freshened instead. What `remember` and learning from a
+   * message both use, so a thing said twice, or saved by both, is one note.
+   */
+  async keep(userId: string, kind: string, text: string, subject?: string): Promise<{ id: string; added: boolean }> {
+    const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
+    const old = kept.find((m) => same(m.text) === same(text))
+    if (old) {
+      await orm().update(t.memoryNotes).set({ updatedAt: new Date() }).where(mine(userId, old.id))
+      return { id: old.id, added: false }
+    }
+    return { id: await memory.add(userId, kind, text, subject), added: true }
+  },
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
   remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
-  /** Simple relevance: notes whose words overlap the query, newest first. */
-  search(userId: string, query: string, limit = 15) {
-    const words = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.slice(0, 12) ?? []
-    const base = orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
-    if (!words.length) return base.orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
-    const hay = sql`lower(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
-    const score = sql.join(words.map((w) => sql`(case when ${hay} like ${'%' + w + '%'} then 1 else 0 end)`), sql` + `)
-    return base.orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
+  /**
+   * Notes on what the query is about, best first: each of its words a note has counts twice, and being on the
+   * same subject (terms.ts) once. Words match at the start of a word, so "eat" never finds "seat". A note that
+   * matches nothing is left out, so the newest notes never stand in for relevant ones; with no words to go by,
+   * the newest. `kinds` keeps to those kinds, `except` leaves those out.
+   */
+  search(userId: string, query: string, limit = 15, only: { kinds?: string[]; except?: string[] } = {}) {
+    const words = queryWords(query)
+    const mine = and(
+      eq(t.memoryNotes.userId, userId),
+      only.kinds ? inArray(t.memoryNotes.kind, only.kinds) : undefined,
+      only.except ? notInArray(t.memoryNotes.kind, only.except) : undefined,
+    )
+    if (!words.length) return orm().select(NOTE).from(t.memoryNotes).where(mine).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
+    const hay = sql`(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
+    // Every word is letters, marks and digits only (queryWords, topicWords), so none needs escaping in a pattern.
+    const has = (ws: string[]) => sql`(case when ${hay} ~* ${`\\m(${ws.join('|')})`} then 1 else 0 end)`
+    const subject = topicWords(query)
+    const score = sql.join([...words.map((w) => sql`2 * ${has([w])}`), ...(subject.length ? [has(subject)] : [])], sql` + `)
+    return orm().select(NOTE).from(t.memoryNotes).where(and(mine, sql`${score} > 0`)).orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
   },
+  /**
+   * Notes of these kinds on the query's subject alone (terms.ts), newest first; none when it touches no subject.
+   * Kept apart from `search`, where shared words outscore a subject: mail is full of bookings and weekdays, and
+   * those took every place from the Swiggy order a dinner request was about.
+   */
+  async onSubject(userId: string, query: string, limit: number, kinds: string[]): Promise<MemoryNote[]> {
+    const subject = topicWords(query)
+    if (!subject.length) return []
+    const hay = sql`(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
+    return orm().select(NOTE).from(t.memoryNotes)
+      .where(and(eq(t.memoryNotes.userId, userId), inArray(t.memoryNotes.kind, kinds), sql`${hay} ~* ${`\\m(${subject.join('|')})`}`))
+      .orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
+  },
+  /** Every note of these kinds, newest first. */
+  ofKinds: (userId: string, kinds: string[]) =>
+    orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), inArray(t.memoryNotes.kind, kinds))).orderBy(desc(t.memoryNotes.updatedAt)),
   all: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId)).orderBy(asc(t.memoryNotes.kind), asc(t.memoryNotes.updatedAt)),
   /** Observations distilled from connected accounts, newest first. */
   observations: (userId: string, limit = 12) =>
