@@ -10,7 +10,7 @@ import { answer, asked, base, hasDb, limited, PNG as ONE_PIXEL, png, q, resetSta
 import { users } from '../src/db/repo.ts'
 import { ceilings } from '../src/safety/limits.ts'
 import { deleteObject, getObject, listKeys } from '../src/storage/r2.ts'
-import { keptTile, metresBetween, TileRefused } from '../src/place/osm.ts'
+import { keptTile, metresBetween, TILE_SHARDS, TILES_PER_DAY, TileRefused } from '../src/place/osm.ts'
 import { drawMap, frame, MAP_HEIGHT, MAP_WIDTH, placed, type TileSource } from '../src/pages/staticmap.ts'
 import { mapLink, pages, render } from '../src/pages/pages.ts'
 import { mapOf, readGuide } from '../src/pages/guide.ts'
@@ -102,11 +102,15 @@ test('a guideâ€™s tiles come from the shared cache and count against its ownerâ€
   made.add(`tiles/${t.z}/${t.x}/${t.y}.png`)
   answer(() => png(ONE_PIXEL))
   const count = async (key: string) => (await q<{ count: number }>(`SELECT count FROM limits WHERE key = $1`, [key]))[0]?.count ?? 0
-  const all = await count('tiles:all')
+  // The day's total across everyone is kept in several rows, so no one row is written by every map.
+  const all = async () => Number((await q<{ n: number }>(`SELECT coalesce(sum(count), 0) AS n FROM limits WHERE key LIKE 'tiles:all:%'`))[0]!.n)
+  const before = await all()
   assert.deepEqual(await limited(() => keptTile(u.id, t.z, t.x, t.y)), Buffer.from(ONE_PIXEL))
   assert.equal(asked.length, 1)
   assert.equal(await count(`tiles:${u.id}`), 1)
-  assert.equal(await count('tiles:all'), all + 1)
+  assert.equal(await all(), before + 1)
+  assert.equal(await count('tiles:all'), 0, 'no single row for everyone')
+  assert.ok(Number.isInteger(TILES_PER_DAY / TILE_SHARDS) && TILES_PER_DAY === 20_000, 'the shares add up to OpenStreetMap\'s 20,000 exactly')
   assert.deepEqual((await getObject(`tiles/${t.z}/${t.x}/${t.y}.png`))!.data, ONE_PIXEL, 'kept for everyone')
   await limited(() => keptTile(u.id, t.z, t.x, t.y))
   assert.equal(asked.length, 1, 'kept: not asked again, not counted again')

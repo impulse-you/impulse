@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { answer, api, asked, base, hasDb, limited, opts, person, png, PNG, q, resetStandIn, restoreFetch, spent, standIn, start, stop, unexpected, wipe, withR2 } from './helpers/chat.ts'
 import { deleteObject, getObject, putObject } from '../src/storage/r2.ts'
 import { ceilings } from '../src/safety/limits.ts'
+import { TILE_SHARDS, TILES_PER_DAY } from '../src/place/osm.ts'
 
 const DAY = 86_400_000
 /** Storage keys a test made or caused, deleted after it so a later run never finds them kept. */
@@ -342,12 +343,13 @@ test("past a person's or everyone's daily allowance, a kept square is still serv
   assert.deepEqual(JSON.parse(Buffer.from(refused.bytes).toString()), { error: 'Too many maps today.' })
   // The person has room, but everyone together has had the day's share.
   await spent(`tiles:${u.id}`, 0)
-  await spent('tiles:all', 20_000)
+  // The day's total is kept in TILE_SHARDS rows, so no one row is written by every map; all of them are used up here.
+  for (let i = 0; i < TILE_SHARDS; i++) await spent(`tiles:all:${i}`, TILES_PER_DAY / TILE_SHARDS)
   assert.equal((await limited(() => tile(square(), cookie))).status, 429)
   assert.deepEqual((await limited(() => tile(kept, cookie))).bytes, old)
   assert.equal(asked.length, 0, 'nothing was asked of the map')
   // Under both ceilings: asked.
-  await spent('tiles:all', 0)
+  for (let i = 0; i < TILE_SHARDS; i++) await spent(`tiles:all:${i}`, 0)
   const ok = square()
   tileKey(ok)
   assert.equal((await limited(() => tile(ok, cookie))).status, 200)
