@@ -9,6 +9,7 @@ import { identities, loops, memory, messages, questions, schedules, tasks, type 
 import { ADDED, localDay } from './policy.ts'
 import { paceLine, prefsOf } from './pace.ts'
 import { contacts } from '../people/people.ts'
+import { known, noteLine } from '../memory/recall.ts'
 
 export function localTime(d: Date, tz: string): string {
   try {
@@ -122,8 +123,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const ids = await identities.forUser(user.id)
   const rules = await memory.rules(user.id)
   const query = evs.map(wordsOf).join(' ')
-  const recalled = (await memory.search(user.id, query, 18)).filter((m) => m.kind !== 'rule' && m.kind !== 'howto').slice(0, 15)
-  const observations = await memory.observations(user.id, 12)
+  // What is known about them is shown whatever words they used; the search adds what else is on the subject.
+  const knownNow = await known(user.id, query)
+  const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
+  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
+  // Observations on what this is about first, then the newest: hundreds pile up from mail, and the newest are
+  // rarely the ones a request needs.
+  const onTopic = await memory.search(user.id, query, 8, { kinds: ['observation'] })
+  const observations = [...onTopic, ...(await memory.observations(user.id, 12)).filter((o) => !onTopic.some((x) => x.id === o.id))].slice(0, 12)
   const reset = evs.some((e) => e.kind === 'reset')
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
@@ -150,7 +157,11 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const people = await contacts(user)
   if (people.length) lines.push(`\n## Trusted people\n${people.map((c) => `- ${c.name} (${c.phone}) ${c.status}${c.status === 'active' ? `; may see: ${c.myGrant ?? 'nothing yet'}; lets you see: ${c.theirGrant ?? 'nothing yet'}` : ''}${c.status === 'pending_mine' ? ` (request id ${c.connectionId})` : ''}`).join('\n')}`)
   if (rules.length) lines.push(`\n## House rules (always follow)\n${rules.map((r) => `- ${r.text} (id ${r.id})`).join('\n')}`)
-  if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map((m) => `- [${m.kind}${m.subject ? `: ${m.subject}` : ''}] ${m.text} (id ${m.id})`).join('\n')}`)
+  if (knownNow.groups.length) {
+    lines.push(`\n## What you know about them (use it without being asked: their diet when booking a meal, their seat on a flight)\n${knownNow.groups.map((g) => `${g.title}:\n${g.notes.map(noteLine).join('\n')}`).join('\n')}`)
+    if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
+  }
+  if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
     // Everything up to your last message has been dealt with; what came after is what to answer now.

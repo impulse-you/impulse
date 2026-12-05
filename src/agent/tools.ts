@@ -23,6 +23,7 @@ import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
+import { recallTool } from '../memory/recall.ts'
 
 export interface TurnState {
   ended: boolean
@@ -353,19 +354,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         return 'Done.'
       },
     },
-    {
-      name: 'recall',
-      description: 'Search memory and past messages for something (a name, a size, an order, what they said about X).',
-      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
-      async run(i) {
-        const m = (await memory.search(user.id, String(i.query), 24)).filter((x) => x.kind !== 'howto').slice(0, 20)
-        const msgs = await messages.search(user.id, String(i.query), 10)
-        return [
-          m.length ? 'Memory:\n' + m.map((x) => `- [${x.kind}${x.subject ? `: ${x.subject}` : ''}] ${x.text} (id ${x.id})`).join('\n') : 'Memory: nothing.',
-          msgs.length ? 'Messages:\n' + msgs.map((x) => `- ${x.createdAt.toISOString().slice(0, 16)} ${x.direction === 'in' ? 'Them' : 'You'}: ${(x.body ?? '').slice(0, 300)}`).join('\n') : 'Messages: nothing.',
-        ].join('\n\n')
-      },
-    },
+    recallTool(user.id),
     {
       name: 'schedule',
       description: 'Schedule something. kind: reminder (tell them something), cron (a recurring job), watch (check something repeatedly, e.g. a price or a table, and tell them when it changes), follow_up (chase someone until they answer), brief (morning brief / evening recap). Give either `at` (local time "YYYY-MM-DD HH:MM", one-off) or `cron` (5-field, in their time zone, e.g. "15 19 * * 1-5"). instructions say what to do each time.',

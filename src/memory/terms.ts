@@ -22,3 +22,54 @@ export function queryWords(query: string): string[] {
   const all = query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? []
   return [...new Set(all)].filter((w) => !COMMON.has(w)).slice(0, MOST)
 }
+
+/**
+ * What a request can be about, and the words that mark a note on the same subject. "Book dinner Friday" shares
+ * no word with "Is vegetarian" or with "Swiggy order on 2 Nov", so overlap alone never found them. A small fixed
+ * table, matched on word starts. It is English only: a request in another language still finds notes by its own
+ * words, and what is known about the person is shown whatever the request says (see recall.ts).
+ */
+const TOPICS: Array<{ asks: string[]; about: string[] }> = [
+  // Eating out, ordering in, groceries.
+  {
+    asks: ['dinner', 'lunch', 'breakfast', 'brunch', 'restaurant', 'table', 'eat', 'food', 'meal', 'cafe', 'coffee', 'drinks', 'swiggy', 'zomato', 'grocer', 'blinkit', 'zepto', 'instamart', 'cook', 'recipe', 'cake', 'pizza', 'takeaway', 'takeout', 'snack'],
+    about: ['vegetarian', 'vegan', 'jain', 'halal', 'kosher', 'allerg', 'diet', 'gluten', 'lactose', 'dairy', 'peanut', 'nuts', 'spic', 'cuisine', 'restaurant', 'food', 'eat', 'dish', 'swiggy', 'zomato', 'blinkit', 'zepto', 'table', 'dinner', 'lunch', 'breakfast', 'coffee', 'drink', 'alcohol', 'wine', 'beer'],
+  },
+  // Trips, stays and getting about.
+  {
+    asks: ['flight', 'fly', 'trip', 'travel', 'hotel', 'stay', 'airbnb', 'airport', 'train', 'bus', 'cab', 'taxi', 'uber', 'ola', 'rapido', 'ride', 'holiday', 'vacation', 'visa', 'passport', 'checkin', 'boarding', 'ticket'],
+    about: ['flight', 'airline', 'seat', 'aisle', 'window', 'hotel', 'room', 'airport', 'train', 'cab', 'taxi', 'uber', 'ola', 'rapido', 'ride', 'trip', 'travel', 'passport', 'visa', 'frequent', 'loyalty', 'lounge', 'indigo', 'vistara', 'pnr', 'itinerar', 'boarding'],
+  },
+  // Shopping, clothes and gifts.
+  {
+    asks: ['buy', 'order', 'shop', 'gift', 'present', 'clothes', 'shirt', 'shoe', 'dress', 'jeans', 'kurta', 'size', 'amazon', 'flipkart', 'myntra'],
+    about: ['size', 'shoe', 'shirt', 'dress', 'jeans', 'kurta', 'fit', 'brand', 'colour', 'color', 'gift', 'order', 'delivered', 'amazon', 'flipkart', 'myntra', 'address'],
+  },
+  // Health.
+  {
+    asks: ['doctor', 'dentist', 'clinic', 'hospital', 'medicine', 'pharmacy', 'health', 'sick', 'fever', 'pain', 'checkup', 'gym', 'workout'],
+    about: ['doctor', 'dentist', 'clinic', 'hospital', 'appointment', 'medic', 'pharmacy', 'allerg', 'health', 'condition', 'blood', 'gym', 'insurance'],
+  },
+  // Bills and money.
+  {
+    asks: ['pay', 'bill', 'rent', 'renew', 'subscription', 'invoice', 'emi', 'loan', 'bank', 'upi', 'refund'],
+    about: ['bill', 'rent', 'renew', 'subscription', 'invoice', 'due', 'emi', 'loan', 'card', 'bank', 'upi', 'refund', 'paid', 'payment'],
+  },
+  // Meetings and plans.
+  {
+    asks: ['meeting', 'meet', 'call', 'schedule', 'calendar', 'free', 'busy', 'weekend', 'tonight', 'plan', 'event'],
+    about: ['meeting', 'calendar', 'call', 'appointment', 'event', 'weekend', 'morning', 'evening', 'office', 'hours'],
+  },
+  // The people in their life.
+  {
+    asks: ['wife', 'husband', 'partner', 'mom', 'mum', 'mother', 'dad', 'father', 'son', 'daughter', 'kid', 'child', 'brother', 'sister', 'friend', 'family', 'birthday', 'anniversary', 'party'],
+    about: ['wife', 'husband', 'partner', 'mom', 'mum', 'mother', 'dad', 'father', 'son', 'daughter', 'kid', 'child', 'brother', 'sister', 'friend', 'family', 'birthday', 'anniversary', 'born'],
+  },
+]
+
+/** The word starts that mark a note on any subject the query is about (none when it touches none). */
+export function topicWords(query: string): string[] {
+  const words = queryWords(query)
+  const touched = TOPICS.filter((t) => words.some((w) => t.asks.some((a) => w.startsWith(a))))
+  return [...new Set(touched.flatMap((t) => t.about))]
+}

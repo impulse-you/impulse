@@ -3,8 +3,8 @@
 // hand-written SQL (row locking and the one-wake-per-user rule).
 import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
-import { queryWords } from '../memory/terms.ts'
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
+import { queryWords, topicWords } from '../memory/terms.ts'
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -572,15 +572,30 @@ export const memory = {
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
   remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
-  /** Simple relevance: notes whose words overlap the query, newest first. */
-  search(userId: string, query: string, limit = 15) {
+  /**
+   * Notes on what the query is about, best first: each of its words a note has counts twice, and being on the
+   * same subject (terms.ts) once. Words match at the start of a word, so "eat" never finds "seat". A note that
+   * matches nothing is left out, so the newest notes never stand in for relevant ones; with no words to go by,
+   * the newest. `kinds` keeps to those kinds, `except` leaves those out.
+   */
+  search(userId: string, query: string, limit = 15, only: { kinds?: string[]; except?: string[] } = {}) {
     const words = queryWords(query)
-    const base = orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
-    if (!words.length) return base.orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
-    const hay = sql`lower(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
-    const score = sql.join(words.map((w) => sql`(case when ${hay} like ${'%' + w + '%'} then 1 else 0 end)`), sql` + `)
-    return base.orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
+    const mine = and(
+      eq(t.memoryNotes.userId, userId),
+      only.kinds ? inArray(t.memoryNotes.kind, only.kinds) : undefined,
+      only.except ? notInArray(t.memoryNotes.kind, only.except) : undefined,
+    )
+    if (!words.length) return orm().select(NOTE).from(t.memoryNotes).where(mine).orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
+    const hay = sql`(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
+    // Every word is letters, marks and digits only (queryWords, topicWords), so none needs escaping in a pattern.
+    const has = (ws: string[]) => sql`(case when ${hay} ~* ${`\\m(${ws.join('|')})`} then 1 else 0 end)`
+    const subject = topicWords(query)
+    const score = sql.join([...words.map((w) => sql`2 * ${has([w])}`), ...(subject.length ? [has(subject)] : [])], sql` + `)
+    return orm().select(NOTE).from(t.memoryNotes).where(and(mine, sql`${score} > 0`)).orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
   },
+  /** Every note of these kinds, newest first. */
+  ofKinds: (userId: string, kinds: string[]) =>
+    orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), inArray(t.memoryNotes.kind, kinds))).orderBy(desc(t.memoryNotes.updatedAt)),
   all: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(eq(t.memoryNotes.userId, userId)).orderBy(asc(t.memoryNotes.kind), asc(t.memoryNotes.updatedAt)),
   /** Observations distilled from connected accounts, newest first. */
   observations: (userId: string, limit = 12) =>

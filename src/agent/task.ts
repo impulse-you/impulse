@@ -28,6 +28,7 @@ import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
+import { known, recallTool } from '../memory/recall.ts'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
 export interface TaskVault {
@@ -200,6 +201,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   }
   const tools: Tool[] = [
     ...guarded,
+    // What the person said about themselves, their people and their past requests, as the assistant has it.
+    recallTool(user.id),
     {
       name: 'request_purchase_approval',
       description: 'Ask the person to approve a purchase before paying: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
@@ -459,7 +462,11 @@ export function siteKey(site: string): string {
 
 async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
   const rules = await memory.rules(user.id)
-  const related = (await memory.search(user.id, `${task.title} ${task.instructions ?? ''}`, 14)).filter((m) => m.kind !== 'howto').slice(0, 12)
+  // What is known about the person comes with every task, not only what the assistant thought to pass on.
+  const about = `${task.title} ${task.instructions ?? ''}`
+  const knownNow = await known(user.id, about)
+  const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
+  const related = (await memory.search(user.id, about, 12 + shown.size, { except: ['rule', 'howto'] })).filter((m) => !shown.has(m.id)).slice(0, 12)
   const sites = await memory.howToSites(user.id)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date())
   return [
@@ -467,7 +474,9 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
     `Instructions: ${task.instructions ?? task.title}`,
     `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups: ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
     rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',
-    related.length ? `\nWhat is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
+    ...knownNow.groups.map((g) => `\n${g.title}:\n${g.notes.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}`),
+    related.length ? `\nWhat else is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
+    knownNow.more ? `(${knownNow.more} more notes about them are not shown here; recall finds them.)` : '',
     vault ? `\nVault (use fill_from_vault with these ids):\n${await vault.list(user.id)}` : '',
     sites.length ? `\nYou have saved know-how for these sites (read it with site_know_how before working on one): ${sites.join(', ')}` : '',
     task.notes ? `\nYour notes so far:\n${task.notes}` : '',

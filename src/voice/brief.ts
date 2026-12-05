@@ -13,8 +13,9 @@ const at = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone:
 /** The briefing, as text for the voice model's instructions. Bounded, newest things kept. */
 export async function callBrief(u: User, now = new Date()): Promise<string> {
   const tz = u.timeZone
-  const [notes, seen, recent, open, done, scheds, phoned] = await Promise.all([
-    memory.search(u.id, '', 24),
+  const [remembered, seen, recent, open, done, scheds, phoned] = await Promise.all([
+    // Observations have their own line below: hundreds of them once pushed every note about the person out.
+    memory.search(u.id, '', 20, { except: ['rule', 'howto', 'observation'] }),
     memory.observations(u.id, 10),
     messages.recent(u.id, 40),
     tasks.open(u.id),
@@ -24,7 +25,6 @@ export async function callBrief(u: User, now = new Date()): Promise<string> {
   ])
   const lines: string[] = []
   lines.push(`Who they are: ${u.name ?? 'name not known'}${u.email ? `, ${u.email}` : ''}; country ${u.country ?? 'not known'}; it is ${at(now, tz)} where they are (${tz}).`)
-  const remembered = notes.filter((m) => !['rule', 'howto', 'observation'].includes(m.kind)).slice(0, 20)
   if (remembered.length) lines.push(`What you remember about them:\n${remembered.map((m) => `- ${clip(m.text, 240)}`).join('\n')}`)
   if (seen.length) lines.push(`Noticed in their connected accounts:\n${seen.map((o) => `- ${clip(o.text, 200)}`).join('\n')}`)
   const chat = recent.filter((m) => m.channel !== 'email' && m.body).slice(-30)
