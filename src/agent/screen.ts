@@ -109,7 +109,9 @@ export function computerFor(session: BrowserSession, userId?: string) {
       case 'scroll': {
         const amount = Number(input.scroll_amount ?? 3) * 100
         const dir = String(input.scroll_direction)
+        // The mouse stays where it scrolled, so a press after it is checked there.
         await page.mouse.move(at[0], at[1])
+        cursor = at
         await withMods(page, input.text, () => page.mouse.wheel(dir === 'left' ? -amount : dir === 'right' ? amount : 0, dir === 'up' ? -amount : dir === 'down' ? amount : 0))
         await page.waitForTimeout(300)
         return 'OK'

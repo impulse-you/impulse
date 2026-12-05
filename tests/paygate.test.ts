@@ -298,3 +298,25 @@ test('a pay button inside a shadow root is found; Enter with nothing focused pre
   assert.equal(await pressCommits(gone, { key: 'a' }), false, 'a letter presses nothing, so the page is not read')
   assert.equal(await page.title(), '')
 })
+
+test('a pay button in a payment provider\'s frame from another site is refused by a click and by Enter; scrolling over it moves the cursor there', opts, async () => {
+  const { computerFor } = await import('../src/agent/screen.ts')
+  const ctx = await browser.newContext()
+  const p = await ctx.newPage()
+  await p.route('https://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<html><body style="margin:0"><p style="height:60px;margin:0">Checkout</p><iframe id="gw" style="border:0;width:300px;height:100px" src="https://gateway.test/pay"></iframe></body></html>` }))
+  await p.route('https://gateway.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<button id="p" onclick="document.title='PAID'">Pay ₹412</button>` }))
+  await p.goto('https://shop.test/')
+  const gw = p.frame({ url: /gateway\.test/ })!
+  const s: BrowserSession = { page: async () => p, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  const b = (await p.frameLocator('#gw').locator('#p').boundingBox())!
+  const at: [number, number] = [b.x + 5, b.y + 5]
+  await assert.rejects(computerFor(s)('left_click', { coordinate: at }), /request_purchase_approval/)
+  await gw.focus('#p')
+  await assert.rejects(computerFor(s)('key', { text: 'Return' }), /request_purchase_approval/)
+  // A scroll leaves the mouse where it scrolled, so a press there is checked at that point.
+  const c = computerFor(s)
+  await c('scroll', { coordinate: at, scroll_direction: 'down', scroll_amount: 0 })
+  await assert.rejects(c('left_mouse_down', {}), /request_purchase_approval/)
+  assert.equal(await gw.title(), '')
+  await ctx.close()
+})
