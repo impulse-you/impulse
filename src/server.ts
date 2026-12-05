@@ -72,12 +72,16 @@ function sessionCookie(token: string, maxAgeS: number) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`
 }
 
+/** A request's JSON body, always an object: anything else (not JSON, or "null", "[]", "3") is a 400, never a 500. */
 export function body<T = Record<string, unknown>>(ctx: Ctx): T {
+  let v: unknown
   try {
-    return (ctx.raw ? JSON.parse(ctx.raw) : {}) as T
+    v = ctx.raw ? JSON.parse(ctx.raw) : {}
   } catch {
     throw new AuthError('Bad request body.')
   }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new AuthError('Bad request body.')
+  return v as T
 }
 
 function requireUser(ctx: Ctx): User {

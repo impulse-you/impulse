@@ -164,10 +164,13 @@ test("a group's notifications stack as one chat, from a member or its Impulse, a
 test('a body that is not JSON is a bad request, not a server error', opts, async (t) => {
   const errors = t.mock.method(console, 'error', () => {})
   const a = await person()
-  for (const path of ['/api/chat/send', '/api/chat/card', '/api/push/subscribe']) {
-    const r = await api(path, a.cookie, '{"id": "half')
-    assert.equal(r.status, 400, path)
-    assert.equal(r.data.error, 'Bad request body.', path)
+  // Not JSON, or JSON that is not an object: the chat's routes, and the account and passkey routes that parse the same way.
+  for (const path of ['/api/chat/send', '/api/chat/card', '/api/push/subscribe', '/api/me', '/api/me/icloud', '/api/me/delete']) {
+    for (const raw of ['{"id": "half', 'null', '[]', '3']) {
+      const r = await api(path, a.cookie, raw)
+      assert.equal(r.status, 400, `${path} ${raw}`)
+      assert.equal(r.data.error, 'Bad request body.', `${path} ${raw}`)
+    }
   }
   assert.deepEqual(errors.mock.calls.filter((c) => c.arguments[0] === '[server]').map((c) => c.arguments.slice(0, 3)), [], 'nothing is logged as a fault of the server')
 })

@@ -1,7 +1,7 @@
 // The workspace's account endpoints: settings, invites, deletion.
 import { drainWaitlist, letsInNow, room, signupOpen } from './admit.ts'
 import { onTick } from '../worker.ts'
-import { route, json, type Ctx } from '../server.ts'
+import { route, json, body, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { and, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
@@ -27,7 +27,7 @@ function me(ctx: Ctx): User {
 
 route('POST', '/api/me', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }
+  const b = body<{ name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }>(ctx)
   try {
     await updateAccount(u.id, b)
   } catch (e) {
@@ -80,7 +80,7 @@ route('POST', '/api/pages/:id', async (_req, res, ctx) => {
   const u = me(ctx)
   const page = await pages.byId(ctx.params.id!)
   if (!page || page.userId !== u.id) return json(res, 404, { error: 'This page isn’t here.' })
-  const b = JSON.parse(ctx.raw || '{}') as { public?: unknown }
+  const b = body<{ public?: unknown }>(ctx)
   if (typeof b.public !== 'boolean') return json(res, 400, { error: 'Say who can open it.' })
   await pages.update(u.id, page.id, { isPublic: b.public })
   json(res, 200, { public: b.public })
@@ -100,7 +100,7 @@ route('GET', '/api/connectors', async (_req, res, ctx) => {
 /** Links an iCloud email so iMessages sent from it reach the agent (R2.13). */
 route('POST', '/api/me/icloud', async (_req, res, ctx) => {
   const u = me(ctx)
-  const email = String(JSON.parse(ctx.raw || '{}').email ?? '').trim().toLowerCase()
+  const email = String(body<{ email?: unknown }>(ctx).email ?? '').trim().toLowerCase()
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AuthError('Enter the email you use for iMessage.')
   await identities.upsert(u.id, 'imessage', email)
   json(res, 200, { ok: true })
@@ -113,13 +113,13 @@ route('POST', '/api/me/icloud', async (_req, res, ctx) => {
  */
 route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
   const u = me(ctx)
-  const body = JSON.parse(ctx.raw || '{}') as { channel?: string; otherNumber?: boolean }
-  const channel = String(body.channel ?? '')
+  const b = body<{ channel?: string; otherNumber?: boolean }>(ctx)
+  const channel = String(b.channel ?? '')
   if (channel !== 'whatsapp') throw new AuthError('Only WhatsApp can be connected this way.')
   const n = await numbers()
   if (!n.whatsapp) throw new AuthError('WhatsApp is not available yet.', 503)
   const to = `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=`
-  if (!body.otherNumber) return json(res, 200, { link: to + encodeURIComponent('Hey Impulse!') })
+  if (!b.otherNumber) return json(res, 200, { link: to + encodeURIComponent('Hey Impulse!') })
   const token = (await createLink(u.id, 'connect_channel', { channel }, { ttlMs: 30 * 60_000 })).token
   json(res, 200, { link: to + encodeURIComponent(`Hey Impulse! Connect me ${token}`) })
 })
@@ -135,7 +135,7 @@ route('POST', '/api/me/delete-imported', async (_req, res, ctx) => {
 
 route('POST', '/api/me/delete', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { confirm?: string }
+  const b = body<{ confirm?: string }>(ctx)
   if (b.confirm !== 'DELETE') throw new AuthError('Type DELETE to confirm.')
   await deleteAccount(u.id)
   json(res, 200, { ok: true }, { 'set-cookie': 'imp_s=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' })

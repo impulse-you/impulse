@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto'
 import { and, eq, lt } from 'drizzle-orm'
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server'
-import { route, json, type Ctx } from '../server.ts'
+import { route, json, type Ctx, body } from '../server.ts'
 import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { passkeyChallenges, passkeys, sessions } from '../db/schema.ts'
@@ -77,7 +77,7 @@ route('POST', '/api/passkeys/verify', async (_req, res, ctx) => {
   const u = signedIn(ctx)
   const c = await takeChallenge(`reg:${u.id}`)
   if (!c) throw new AuthError('That took too long. Try again.')
-  const v = await verifyRegistrationResponse({ response: JSON.parse(ctx.raw), expectedChallenge: c.challenge, expectedOrigin: origin(), expectedRPID: rpID() }).catch((e) => {
+  const v = await verifyRegistrationResponse({ response: body(ctx) as never, expectedChallenge: c.challenge, expectedOrigin: origin(), expectedRPID: rpID() }).catch((e) => {
     throw new AuthError(`Passkey not saved. ${(e as Error).message}`)
   })
   if (!v.verified || !v.registrationInfo) throw new AuthError('Passkey not saved.')
@@ -102,7 +102,7 @@ route('POST', '/api/auth/passkey/options', async (_req, res) => {
 })
 
 route('POST', '/api/auth/passkey/verify', async (_req, res, ctx) => {
-  const b = JSON.parse(ctx.raw || '{}') as { key: string; response: { id: string } & Record<string, unknown> }
+  const b = body<{ key: string; response: { id: string } & Record<string, unknown> }>(ctx)
   const c = await takeChallenge(`auth:${b.key}`)
   if (!c) throw new AuthError('That took too long. Try again.')
   const [pk] = await orm().select().from(passkeys).where(eq(passkeys.id, String(b.response?.id ?? '')))
