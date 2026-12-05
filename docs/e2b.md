@@ -63,7 +63,7 @@ Each user has up to two long-lived sandboxes, found by metadata
   copy is older than `profileEveryMs` (default 6 h). It is restored into any
   browser sandbox that has to be made fresh: the old one was lost, or a new
   template version is rolled out (a paused sandbox keeps its old Chrome).
-  R2 holds it sealed as the vault is (`profile:<userId>`); a copy saved before
+  R2 holds it sealed as the vault is (`profile:<userId>`). A copy saved before
   sealing (plain gzip) is read as it is and sealed on the next save.
 - **Unresumable snapshot:** E2B refuses to resume with memory a snapshot
   taken while its guest agent was not answering (409
@@ -135,4 +135,6 @@ Not run yet: it needs `E2B_API_KEY`. `npm run e2b:spike` prints this table.
   `commands.run` calls: `impulse-profile` falls back to the profile path.
 - Chrome writes cookies to disk only every ~30 s, so a profile copied soon after
   a sign-in lost it. Each export now also saves the live cookies (read over
-  DevTools) into the profile, and a restore writes them back into Chrome.
+  DevTools) into the profile, and a restore writes them back into Chrome. The
+  cookie file and the archive are removed from the sandbox after each export
+  and each restore, whether or not it worked.
