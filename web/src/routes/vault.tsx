@@ -1,8 +1,9 @@
-// The Vault (R5.1): Logins, Cards, Personal info (added by you) and Agent
-// items (accounts Impulse made for you). Items can be deleted.
+// The Vault (R5.1): Logins, Cards, Personal info, Travel and Health insurance
+// (added by you) and Agent items (accounts Impulse made for you). Items can be
+// deleted.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CreditCard, KeyRound, Bot, Plus, Trash2, UserRound } from 'lucide-react'
+import { CreditCard, KeyRound, Bot, HeartPulse, Plane, Plus, Trash2, UserRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
@@ -15,7 +16,7 @@ import { VaultForm, type Kind } from '@/components/vault-forms'
 
 interface Item {
   id: string
-  section: 'login' | 'card' | 'personal' | 'agent'
+  section: 'login' | 'card' | 'personal' | 'travel' | 'insurance' | 'agent'
   label: string
   hint: string | null
   sites: string[]
@@ -25,6 +26,8 @@ const SECTIONS = [
   { id: 'login', title: 'Logins', description: 'Sites Impulse can sign in to for you.', icon: KeyRound },
   { id: 'card', title: 'Cards', description: 'Saving a card never authorises a purchase. You approve each one.', icon: CreditCard },
   { id: 'personal', title: 'Personal info', description: 'Addresses and details for forms and deliveries.', icon: UserRound },
+  { id: 'travel', title: 'Travel', description: 'Seats, meals, loyalty and passport details, used for every booking.', icon: Plane },
+  { id: 'insurance', title: 'Health insurance', description: 'For booking doctors in your network, for you or your family.', icon: HeartPulse },
   { id: 'agent', title: 'Agent items', description: 'Accounts Impulse created for you. They stay yours.', icon: Bot },
 ] as const
 
@@ -44,7 +47,7 @@ export function Vault() {
       {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
       {SECTIONS.map((s) => {
         const list = (items.data?.items ?? []).filter((i) => i.section === s.id)
-        const what = s.id === 'login' ? 'a login' : s.id === 'card' ? 'a card' : 'personal info'
+        const what = ({ login: 'a login', card: 'a card', personal: 'personal info', travel: 'a traveller', insurance: 'insurance', agent: '' } as const)[s.id]
         return (
           <Section
             key={s.id}
