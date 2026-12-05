@@ -8,7 +8,8 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { keepSwipePictures, navTypes, noteNav, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { keepSwipePictures, navTypes, noteNav, reloadOverList, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { REOPEN_KEY } from './lib/keys'
 import { habits } from './lib/habits'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
@@ -31,7 +32,7 @@ const queryClient = new QueryClient({
 startTheme()
 watchInstall()
 // A page left open, or the app on a home screen, moves itself to a new build when it comes back into view.
-keepFresh()
+keepFresh(() => reloadOverList(!backToListByItself()))
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 
@@ -175,7 +176,11 @@ function Broken({ reset }: { reset: () => void }) {
  */
 try {
   const p = location.pathname
-  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
+  // The new build, loaded on the list from a chat over it (lib/back.ts reloadOverList): the chat goes back over the list.
+  const again = sessionStorage.getItem(REOPEN_KEY)
+  sessionStorage.removeItem(REOPEN_KEY)
+  if (again && /^\/chat(\/(?!join\/)|$|\?|#)/.test(again) && p === '/chats' && matchMedia('(max-width: 639px)').matches && !backToListByItself()) launchTo = again
+  else if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
     sessionStorage.setItem('impulse:list-beneath', '1')
     launchTo = p + location.search + location.hash
     history.replaceState(null, '', '/chats')

@@ -257,8 +257,10 @@ test('an open page behind the server’s build reloads, at most one ask a minute
   assert.equal(await refreshIfBehind(ask('b2'), t0 + 180_000), false, 'a dialog open: wait for the next time')
   assert.deepEqual(reloads, [])
   page.d = doc({ build: 'b1' })
-  assert.equal(await refreshIfBehind(ask('b2'), t0 + 240_000), true)
-  assert.deepEqual(reloads, [1])
+  // The app loads its new build its own way (from the list under a chat, lib/back.ts), given here.
+  const own: number[] = []
+  assert.equal(await refreshIfBehind(ask('b2'), t0 + 240_000, () => void own.push(1)), true)
+  assert.deepEqual([reloads, own], [[], [1]])
   assert.equal(await refreshIfBehind(ask('b3'), t0 + 400_000), false, 'already reloading')
 })
 

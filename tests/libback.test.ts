@@ -7,7 +7,7 @@
 // window and router it meets, so the whole file shares one of each.
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, finger, media, put, settle, touch, win, lib } from './helpers/browser.ts'
+import { clock, finger, media, noStorage, put, settle, storage, touch, win, lib } from './helpers/browser.ts'
 import { mount, setRouter } from './helpers/hooks.ts'
 
 const back = await lib('back')
@@ -219,6 +219,49 @@ test('afterHistory runs only once the steps already asked for are done', async (
   back.afterHistory(() => ran++)
   await settle()
   assert.equal(ran, 2, 'with nothing under way, straight after')
+})
+
+test('a new build is loaded from the list under the chat, which the new page opens again, so no second list is put beneath', async (t) => {
+  const reloads: string[] = []
+  const loc = (pathname: string) => ({ pathname, search: '?x=1', hash: '', reload: () => void reloads.push(entries[at]!.pathname) })
+  const session = storage()
+  t.after(put({ sessionStorage: session }))
+  t.after(() => void delete (w as { location?: unknown }).location)
+  // A chat opened from the list: the step back is taken first, and the page loaded once it has happened.
+  entries = [page('/chats'), page('/chat')]
+  at = 1
+  Object.assign(w, { location: loc('/chat') })
+  back.noteNav('/chats', '/chat')
+  back.reloadOverList(true)
+  await settle()
+  assert.deepEqual(log, ['window back'])
+  assert.deepEqual(reloads, [], 'not before the step back')
+  assert.equal(session.getItem('impulse:reopen'), '/chat?x=1', 'the chat to open again over the list')
+  pop()
+  await settle()
+  assert.deepEqual(reloads, ['/chats'])
+  // Loaded where it is: where the app puts no list under a chat (Android), with nothing of the app's beneath, with a
+  // panel open over the chat, away from a chat, or with storage refused.
+  const inPlace = async (setup: () => void, listGoesBeneath = true) => {
+    log.length = 0
+    reloads.length = 0
+    session.clear()
+    entries = [page('/chats'), page('/chat')]
+    at = 1
+    Object.assign(w, { location: loc('/chat') })
+    back.noteNav('/chats', '/chat')
+    setup()
+    back.reloadOverList(listGoesBeneath)
+    await settle()
+    return log.length === 0 && reloads.length === 1 && session.getItem('impulse:reopen') === null
+  }
+  assert.ok(await inPlace(() => {}, false), 'Android')
+  assert.ok(await inPlace(() => back.noteNav(undefined, '/chat')), 'opened straight on the chat')
+  assert.ok(await inPlace(() => void (entries[1] = page('/chat', { overlay: true }))), 'a panel over the chat')
+  assert.ok(await inPlace(() => Object.assign(w, { location: loc('/settings') })), 'Settings')
+  const off = put({ sessionStorage: noStorage() })
+  assert.ok(await inPlace(() => {}), 'storage refused')
+  off()
 })
 
 test('handOff opens the next screen after the close’s step back, and then only after two frames', async (t) => {

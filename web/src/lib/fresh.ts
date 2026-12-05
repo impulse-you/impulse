@@ -23,7 +23,8 @@ export function safeToReload(doc: Document = document): boolean {
 
 let lastAsked = 0
 let reloading = false
-export async function refreshIfBehind(ask: () => Promise<string | null | undefined> = current, now = Date.now()): Promise<boolean> {
+/** `reload` loads the page again: by default where it is, and in the app the chat goes back over its list (main.tsx). */
+export async function refreshIfBehind(ask: () => Promise<string | null | undefined> = current, now = Date.now(), reload: () => void = () => location.reload()): Promise<boolean> {
   const build = mine()
   // Asked at most once a minute; a page with no build on it (a local development page) is left alone.
   if (!build || reloading || now - lastAsked < 60_000) return false
@@ -31,7 +32,7 @@ export async function refreshIfBehind(ask: () => Promise<string | null | undefin
   const latest = await ask().catch(() => undefined)
   if (!latest || latest === build || !safeToReload()) return false
   reloading = true
-  location.reload()
+  reload()
   return true
 }
 
@@ -45,8 +46,9 @@ async function current(): Promise<string | null> {
  * when its window is clicked back into. The last is for a laptop, where a browser window beside another window
  * never leaves view, so it would otherwise stay on the build it was opened with.
  */
-export function keepFresh() {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshIfBehind() })
-  window.addEventListener('focus', () => void refreshIfBehind())
-  window.addEventListener('pageshow', (e) => { if (e.persisted) void refreshIfBehind() })
+export function keepFresh(reload?: () => void) {
+  const check = () => void refreshIfBehind(current, Date.now(), reload)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+  window.addEventListener('focus', check)
+  window.addEventListener('pageshow', (e) => { if (e.persisted) check() })
 }
