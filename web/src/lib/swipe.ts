@@ -80,7 +80,12 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
       }
       const now = moved >= ARM
       if (now && !armed) {
-        tick()
+        // Android ticks as the reply arms, as WhatsApp does. An iPhone does not, for a swipe or for a held message:
+        // a web page there can buzz only for a real tap on the phone's own switch. The ways around that (the switch
+        // laid over each message for a swipe, see-through text for the phone's own long press to select) were built
+        // and tried on the owner's iPhone (2026-12-03): they cannot both work on one message, the second shows the
+        // phone's magnifier, and he chose to have neither.
+        tick(20)
         if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' })
       }
       armed = now
@@ -111,11 +116,17 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
     }
     const up = () => end(false)
     const cancel = () => end(true)
+    // The message was held until its menu opened: this touch is done as a swipe.
+    const held = () => {
+      if (row && !locked) row = undefined
+    }
     s.addEventListener('touchstart', start, { passive: true })
     s.addEventListener('touchmove', move, { passive: false })
     s.addEventListener('touchend', up)
     s.addEventListener('touchcancel', cancel)
+    s.addEventListener('holdstart', held)
     return () => {
+      s.removeEventListener('holdstart', held)
       s.removeEventListener('touchstart', start)
       s.removeEventListener('touchmove', move)
       s.removeEventListener('touchend', up)

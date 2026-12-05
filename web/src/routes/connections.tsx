@@ -140,7 +140,7 @@ export function Connections() {
             groups.data.groups.map((g) => (
               <Row
                 key={g.id}
-                title={g.channel === 'app' && canChat() ? <Link to="/chat/$id" params={{ id: g.id }} className="underline-offset-2 hover:underline">{g.name ?? 'Unnamed group'}</Link> : (g.name ?? 'Unnamed group')}
+                title={g.channel === 'app' && canChat() ? <Link to="/chat/$id" params={{ id: g.id }} className="-my-1 inline-block py-1 underline-offset-2 hover:underline">{g.name ?? 'Unnamed group'}</Link> : (g.name ?? 'Unnamed group')}
                 detail={`${g.channel === 'app' ? 'In Chat' : g.channel === 'imessage' ? 'On iMessage' : ''}${g.channel === 'app' || g.channel === 'imessage' ? ' · ' : ''}${g.trusted ? 'Can reach your Impulse' : 'Can’t reach your Impulse'}`}
               >
                 <Switch

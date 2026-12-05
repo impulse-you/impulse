@@ -52,7 +52,8 @@ export interface PolicyInput {
   cap?: number
 }
 
-export type PolicyResult = { ok: true } | { ok: false; reason: 'quiet_hours' | 'daily_cap' | 'back_off' | 'whatsapp_window' | 'link_in_first_message' }
+/** `no_channel` is never decided here: sendToUser gives it when the person has no app it can reach them on. */
+export type PolicyResult = { ok: true } | { ok: false; reason: 'quiet_hours' | 'daily_cap' | 'back_off' | 'whatsapp_window' | 'link_in_first_message' | 'no_channel' }
 
 export const DAILY_UNPROMPTED_CAP = 3
 export const BACK_OFF_AFTER = 2

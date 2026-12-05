@@ -3,23 +3,49 @@
 // between the server's copies, and corrects itself); an answer that has not changed costs a 304.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm'
-import { route, json, readBytes, RAW_BODY, type Ctx } from '../server.ts'
+import { route, json, body, RAW_BODY, type Ctx } from '../server.ts'
+import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { identities, users, type User } from '../db/repo.ts'
+import { identities, type User } from '../db/repo.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
-import { mediaUrl } from '../storage/media.ts'
-import { getObject, putObject } from '../storage/r2.ts'
+import { mediaUrl, verifyMedia } from '../storage/media.ts'
+import { putStream } from '../storage/r2.ts'
 import { isAdmin } from '../admins.ts'
-import { allow, ceilings, windows } from '../safety/limits.ts'
-import { hide, IMPULSE, isMuted, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
+import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
+import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
+import { alertEach, alertLabelOf, labelOf, type Labelled } from '../gateway/adapters/app.ts'
 
-function me(ctx: Ctx): User {
+export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
   return ctx.user
+}
+
+/**
+ * The same, for what costs Impulse something to do (keeping a file, fetching a map or a page, starting a group):
+ * only for someone whose account is open. A person still on the waitlist can sign in, and so could ask for these.
+ */
+export function open(ctx: Ctx): User {
+  const u = me(ctx)
+  if (u.status !== 'active') throw new AuthError('This opens when your spot on the waitlist does.', 403)
+  return u
+}
+
+/**
+ * One more message, reaction or forward from this person, counted by the minute. A person sends a handful; past the
+ * ceiling it is a script, and in a group each one reaches every member's phone.
+ */
+async function sendAllowed(userId: string): Promise<void> {
+  if (!(await allow(`chat:send:${userId}`, ceilings.chatSendsPerMinute(), 60_000))) throw new AuthError('You are sending very fast. Wait a moment and try again.', 429)
+}
+
+/** How many app groups this person is in. */
+async function groupsOf(userId: string): Promise<number> {
+  const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = $1 AND g.channel = 'app'`, [userId])
+  return r?.n ?? 0
 }
 
 /** How many messages one page of the conversation holds. */
@@ -28,7 +54,9 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number }
+export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number; /** A video's first frame, as a picture. */ poster?: string }
+/** The card under a link (see web/preview.ts), as kept on its message and, its pictures signed, as the screen draws it. */
+export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
 /** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -55,7 +83,7 @@ export interface ChatItem {
   email?: { subject: string; who: string }
   call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
   /** The picture card under a link (see web/preview.ts): undefined until it has been made, null when the page has none. */
-  preview?: { url: string; title: string; site: string; image?: string; description?: string } | null
+  preview?: Preview | null
   /** A link in it whose card can be asked for. */
   link?: string
 }
@@ -127,7 +155,9 @@ function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
   const url = String(p.url ?? ''), title = String(p.title ?? '')
   if (!url || !title) return null
   const image = typeof p.image === 'string' ? (p.image.startsWith('r2:') ? mediaUrl(p.image.slice(3)) : p.image) : undefined
-  return { url, title, site: String(p.site ?? ''), ...(image ? { image } : {}), ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}) }
+  // Only an icon in our storage is shown: a reader's phone never asks the linked site for anything.
+  const icon = typeof p.icon === 'string' && p.icon.startsWith('r2:') ? mediaUrl(p.icon.slice(3)) : undefined
+  return { url, title, site: String(p.site ?? ''), ...(image ? { image } : {}), ...(icon ? { icon } : {}), ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}) }
 }
 
 /** A call with Impulse as a row in the conversation. Calls Impulse made to a business are not here: it reports those in a message. */
@@ -193,7 +223,12 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     if (shown.length) item.reactions = shown
     if (r.replyTo) {
       const q = byPid.get(r.replyTo) ?? quoted.find((x) => x.providerId === r.replyTo)
-      if (q) item.reply = { id: q.id, text: (q.kind === 'voice_note' ? 'Voice note' : q.kind === 'location' ? 'Location' : (q.body ?? '').replace(/^\[voice note\]\s*/, '')).slice(0, 160) || 'Photo', from: itemOf(q, viewer).from }
+      if (q) {
+        // A file is named for what it is from what was stored, even one that could not be kept for showing.
+        const quotedItem = itemOf(q, viewer)
+        const stored = (q.meta as Record<string, unknown> | null)?.attachments
+        item.reply = { id: q.id, text: labelOf({ ...quotedItem, ...(Array.isArray(stored) ? { files: stored as Labelled['files'] } : {}) }).slice(0, 160), from: quotedItem.from }
+      }
     }
     items.push(item)
   }
@@ -281,6 +316,16 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
   if (!/^g_[A-Za-z0-9_-]{10,30}$/.test(code)) return undefined
   const [g] = await orm().select().from(t.groups).where(and(eq(t.groups.channel, 'app'), eq(t.groups.externalId, code)))
   if (!g) return undefined
+  // Someone already in it is simply shown it again. A newcomer needs room: every message in a group is sent to each
+  // member, so its size is held (WhatsApp holds its own), and so is how many one person is in.
+  const [[there], [size]] = await Promise.all([
+    orm().select({ id: t.groupMembers.userId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id))),
+    q<{ n: number }>(`SELECT count(*)::int AS n FROM group_members WHERE group_id = $1`, [g.id]),
+  ])
+  if (!there) {
+    if ((size?.n ?? 0) >= ceilings.groupMembers()) throw new AuthError('This group is full.', 409)
+    if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to join another.', 409)
+  }
   const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id }).onConflictDoNothing().returning()
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
@@ -292,16 +337,10 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
 
 /** Everyone in an app group who should hear about a new message, but the one who wrote it. */
 export async function alertGroup(g: AppGroup, writer: string | undefined, text: string) {
-  const { notify } = await import('./push.ts')
-  const { appOpen } = await import('../gateway/adapters/app.ts')
   const members = await groupMembersOf(g.id)
   const name = members.find((m) => m.id === writer)?.name
-  for (const m of members) {
-    if (m.id === writer || (await appOpen(m.id))) continue
-    if (await isMuted(m.id, g.id)) continue
-    const badge = (await unreadTotal(m.id).catch(() => 0)) + 1
-    await notify(m.id, { title: g.name ?? 'Group', body: name ? `${name}: ${text}` : text, tag: g.id, url: `/chat/${g.id}`, badge }).catch(() => 0)
-  }
+  const others = members.filter((m) => m.id !== writer).map((m) => ({ userId: m.id, title: g.name ?? 'Group', url: `/chat/${g.id}`, thread: g.id }))
+  await alertEach(others, name ? `${name}: ${text}` : text, g.id)
 }
 
 // ---- The routes ---------------------------------------------------------------------------------------------
@@ -362,9 +401,10 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
 /** The person writes in the app. `id` is made on their device, so a retry is the same message, stored once. */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }
+  const b = body<{ id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }>(ctx)
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
+  await sendAllowed(u.id)
   const text = typeof b.text === 'string' ? b.text.trim().slice(0, 4000) : ''
   const files = Array.isArray(b.files) ? b.files.slice(0, 10).map((f) => ownFile(u.id, f)) : []
   if (files.some((f) => !f)) throw new AuthError('That file could not be found. Try attaching it again.')
@@ -393,19 +433,20 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const r = await handleInbound(e)
   // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
   if (b.noCard === true && text) await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, base.id))
-  if (g && r.action === 'group') await alertGroup(g, u.id, voice ? 'Voice note' : location ? 'Location' : text || (files.length > 1 ? `${files.length} files` : /^image\//.test(files[0]?.mime ?? '') ? 'Photo' : 'File'))
+  if (g && r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
   json(res, 200, { ok: true, action: r.action })
 })
 
 /** A reaction from the person on a message in the chat (an empty one takes theirs away). */
 route('POST', '/api/chat/react', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; emoji?: unknown; thread?: unknown }
+  const b = body<{ id?: unknown; emoji?: unknown; thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   const emoji = typeof b.emoji === 'string' ? b.emoji.trim() : ''
   if (emoji.length > 16 || /[\w<>]/.test(emoji)) throw new AuthError('Bad request.')
   const target = await ownProviderId(u.id, b.id, g?.id)
   if (!target) throw new AuthError('That message cannot take a reaction.')
+  await sendAllowed(u.id)
   await ensureAppIdentity(u.id)
   // Taking a reaction away is only remembered: there is nothing for Impulse to act on.
   if (!emoji) {
@@ -439,31 +480,51 @@ RAW_BODY.add('/api/chat/upload')
  */
 export const appUploadMb = () => Math.max(ceilings.attachmentMb(), 64)
 route('POST', '/api/chat/upload', async (req, res, ctx) => {
-  const u = me(ctx)
-  if (!(await allow(`upload:${u.id}`, 300, windows.DAY))) throw new AuthError('Too many files today. Try again tomorrow.', 429)
-  const data = await readBytes(req, appUploadMb() * 1024 * 1024).catch((e) => {
-    throw e instanceof AuthError && e.status === 413 ? new AuthError(`Files can be up to ${appUploadMb()} MB.`, 413) : e
-  })
-  if (!data.length) throw new AuthError('That file is empty.')
-  const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-  const type = /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : 'application/octet-stream'
-  const name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')).slice(0, 200)
-  const own = name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase()
-  const key = `inbound/${u.id}/${randomUUID()}.${EXT[type] ?? own ?? 'bin'}`
-  await putObject(key, data, type)
-  json(res, 200, { key, url: mediaUrl(key) })
+  const u = open(ctx)
+  const limit = appUploadMb() * 1024 * 1024
+  // Its size is said up front (a browser always says it) and held to: storage is told the same number, and a body
+  // that turns out longer or shorter is not kept.
+  const size = Number(req.headers['content-length'])
+  if (!Number.isInteger(size) || size < 0) throw new AuthError('Bad request.', 411)
+  if (size === 0) throw new AuthError('That file is empty.')
+  if (size > limit) throw new AuthError(`Files can be up to ${appUploadMb()} MB.`, 413)
+  // A day's files are counted, and weighed: three hundred at the full size each would be 19 GB kept for one person.
+  const weight = `upload:kb:${u.id}`
+  const kb = Math.ceil(size / 1024)
+  const dayKb = ceilings.uploadMbPerPersonPerDay() * 1024
+  if (process.env.IMPULSE_LIMITS !== '0' && (await used(weight)) + kb > dayKb) throw new AuthError('That is more than a day of files. Try again tomorrow.', 429)
+  if (!(await allow(`upload:${u.id}`, ceilings.uploadsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many files today. Try again tomorrow.', 429)
+  // Only so many going up at the same moment for one person: a message carries ten at most.
+  const done = takeSlot(`upload:${u.id}`, ceilings.uploadsAtOnce())
+  if (!done) throw new AuthError('Too many files at once. Let those finish first.', 429)
+  try {
+    const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+    const type = /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : 'application/octet-stream'
+    const name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')).slice(0, 200)
+    const own = name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase()
+    const key = `inbound/${u.id}/${randomUUID()}.${EXT[type] ?? own ?? 'bin'}`
+    // Passed on to storage as it arrives: a 64 MB video is never held whole here, however many are going up.
+    await putStream(key, Readable.toWeb(req) as ReadableStream<Uint8Array>, size, type).catch((e) => {
+      console.warn('[upload]', String(e).slice(0, 160))
+      throw new AuthError('That file did not arrive whole. Try sending it again.', 400)
+    })
+    await allow(weight, dayKb, windows.DAY, kb)
+    json(res, 200, { key, url: mediaUrl(key) })
+  } finally {
+    done()
+  }
 })
 
-/** A message as one line on the chat list: its words, or what kind of thing it is. */
+/** A message as one line on the chat list: its words or what it is (labelOf), and what kind of thing it is. */
 export function lineOf(i: ChatItem): { text: string; kind: 'text' | 'photo' | 'video' | 'document' | 'voice' | 'location' | 'email' | 'call' | 'note' } {
-  if (i.kind === 'voice') return { text: i.audio?.seconds ? `${Math.floor(i.audio.seconds / 60)}:${String(i.audio.seconds % 60).padStart(2, '0')}` : 'Voice message', kind: 'voice' }
-  if (i.kind === 'location') return { text: i.location?.label ?? 'Location', kind: 'location' }
-  if (i.kind === 'email') return { text: i.email?.subject ?? 'Email', kind: 'email' }
+  if (i.kind === 'voice') return { text: i.audio?.seconds ? `${Math.floor(i.audio.seconds / 60)}:${String(i.audio.seconds % 60).padStart(2, '0')}` : labelOf(i), kind: 'voice' }
+  if (i.kind === 'location') return { text: labelOf(i), kind: 'location' }
+  if (i.kind === 'email') return { text: labelOf(i), kind: 'email' }
   if (i.kind === 'note') return { text: i.text, kind: 'note' }
   const f = i.files?.[0]
-  if (f && /^image\//.test(f.mime)) return { text: i.text || 'Photo', kind: 'photo' }
-  if (f && /^video\//.test(f.mime)) return { text: i.text || 'Video', kind: 'video' }
-  if (f) return { text: i.text || f.name || 'Document', kind: 'document' }
+  if (f && /^image\//.test(f.mime)) return { text: labelOf(i), kind: 'photo' }
+  if (f && /^video\//.test(f.mime)) return { text: labelOf(i), kind: 'video' }
+  if (f) return { text: labelOf(i), kind: 'document' }
   return { text: i.text, kind: 'text' }
 }
 
@@ -495,6 +556,11 @@ route('GET', '/api/chats', async (_req, res, ctx) => {
   json(res, 200, { chats })
 })
 
+/** Only the unread total, for pages outside Chat that show it on the Chats tab (the whole list costs a query per chat). */
+route('GET', '/api/chat/unread', async (_req, res, ctx) => {
+  json(res, 200, { unread: await unreadTotal(me(ctx).id) })
+})
+
 /** Messages that contain what was typed in the list's search, across the person's chats, newest first. */
 route('GET', '/api/chat/search', async (_req, res, ctx) => {
   const u = me(ctx)
@@ -518,7 +584,7 @@ route('GET', '/api/chat/search', async (_req, res, ctx) => {
 /** The newest message of a chat is on the person's screen: all of it is read. */
 route('POST', '/api/chat/read', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const b = body<{ thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   await markRead(u.id, g ? g.id : IMPULSE)
   json(res, 200, { ok: true })
@@ -527,7 +593,7 @@ route('POST', '/api/chat/read', async (_req, res, ctx) => {
 /** Pin, mute, archive, or mark a chat unread (or read), as its row on the list offers. */
 route('POST', '/api/chat/state', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown; pin?: unknown; mute?: unknown; archive?: unknown; unread?: unknown }
+  const b = body<{ thread?: unknown; pin?: unknown; mute?: unknown; archive?: unknown; unread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   const thread = g ? g.id : IMPULSE
   const patch: Parameters<typeof setState>[2] = {}
@@ -541,7 +607,7 @@ route('POST', '/api/chat/state', async (_req, res, ctx) => {
 })
 
 /** A message this person may act on: one in their own chat with Impulse, or in an app group they are in. */
-async function ownMessage(userId: string, id: unknown): Promise<Row | undefined> {
+export async function ownMessage(userId: string, id: unknown): Promise<Row | undefined> {
   if (typeof id !== 'string' || !UUID.test(id)) return undefined
   const [m] = (await orm().select().from(t.messages).where(eq(t.messages.id, id))) as Row[]
   if (!m) return undefined
@@ -551,7 +617,7 @@ async function ownMessage(userId: string, id: unknown): Promise<Row | undefined>
 
 route('POST', '/api/chat/star', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; on?: unknown }
+  const b = body<{ id?: unknown; on?: unknown }>(ctx)
   const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
   await setStar(u.id, m.id, b.on !== false)
@@ -561,8 +627,10 @@ route('POST', '/api/chat/star', async (_req, res, ctx) => {
 /** Deletes messages from this person's own Chat. */
 route('POST', '/api/chat/delete', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { ids?: unknown }
-  const ids = Array.isArray(b.ids) ? b.ids.slice(0, 100) : []
+  const b = body<{ ids?: unknown }>(ctx)
+  // Each message once: hide() writes a row per id in a single statement, and Postgres refuses a statement that
+  // changes the same row twice.
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids)].slice(0, 100) : []
   const mine = (await Promise.all(ids.map((id) => ownMessage(u.id, id)))).filter((m): m is Row => !!m)
   if (!mine.length) throw new AuthError('Not found.', 404)
   await hide(u.id, mine.map((m) => m.id))
@@ -587,13 +655,19 @@ route('GET', '/api/chat/starred', async (_req, res, ctx) => {
   json(res, 200, { items })
 })
 
-/** A stored file as something a new message can carry: our own storage by its key, wherever it is kept. */
-function carried(a: Record<string, unknown>): Attachment | undefined {
+/**
+ * A stored file as something a new message can carry: our own storage, by its key. A link counts only when it is one
+ * of ours, on our own address and with its signature: any other address that merely looked like one ("/m/...") would
+ * otherwise be turned into a key of our storage and then signed for whoever reads the forwarded message.
+ */
+export function carried(a: Record<string, unknown>): Attachment | undefined {
   const url = typeof a.url === 'string' ? a.url : ''
   const key = url.startsWith('r2:') ? url.slice(3) : (() => {
     try {
       const p = new URL(url)
-      return p.pathname.startsWith('/m/') ? decodeURIComponent(p.pathname.slice(3)) : undefined
+      if (p.host !== new URL(config.publicUrl).host || !p.pathname.startsWith('/m/')) return undefined
+      const k = decodeURIComponent(p.pathname.slice(3))
+      return verifyMedia(k, p.searchParams.get('s') ?? '') ? k : undefined
     } catch {
       return undefined
     }
@@ -610,16 +684,18 @@ function carried(a: Record<string, unknown>): Attachment | undefined {
  */
 route('POST', '/api/chat/forward', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { id?: unknown; to?: unknown }
+  const b = body<{ id?: unknown; to?: unknown }>(ctx)
   const m = await ownMessage(u.id, b.id)
   const to = Array.isArray(b.to) ? [...new Set(b.to)].slice(0, 5) : []
   if (!m || !to.length) throw new AuthError('Not found.', 404)
-  if (!(await allow(`forward:${u.id}`, 200, windows.DAY))) throw new AuthError('Too many forwards today.', 429)
+  // Every chat named is checked before anything is sent or counted: one that is missing or not theirs fails the whole
+  // forward, rather than after the chats named before it already have their copy.
+  const groups = await Promise.all(to.map((thread) => threadOf(u, thread === IMPULSE ? undefined : thread)))
+  if (!(await allow(`forward:${u.id}`, ceilings.forwardsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many forwards today.', 429)
   const meta = (m.meta ?? {}) as Record<string, unknown>
   await ensureAppIdentity(u.id)
   let sent = 0
-  for (const thread of to) {
-    const g = await threadOf(u, thread === IMPULSE ? undefined : thread)
+  for (const g of groups) {
     const base = { id: `${u.id}:${randomUUID()}`, channel: 'app' as const, from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), forwarded: true, ...(g ? { groupId: g.externalId } : {}) }
     const files = Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map(carried).filter((f): f is Attachment => !!f) : []
     const audio = m.kind === 'voice_note' && meta.audio ? carried(meta.audio as Record<string, unknown>) : undefined
@@ -627,9 +703,10 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
     const e: Inbound | undefined =
       m.kind === 'location' && Number.isFinite(Number(meta.lat)) ? { ...base, kind: 'location', lat: Number(meta.lat), lon: Number(meta.lon), ...(typeof meta.label === 'string' ? { label: meta.label } : {}), ...(typeof meta.address === 'string' ? { address: meta.address } : {}) }
       : audio ? { ...base, kind: 'voice_note', audio }
-      : text || files.length ? { ...base, kind: 'text', text: m.kind === 'email' ? text : text, ...(files.length ? { attachments: files } : {}) }
+      : text || files.length ? { ...base, kind: 'text', text, ...(files.length ? { attachments: files } : {}) }
       : undefined
     if (!e) continue
+    await sendAllowed(u.id)
     const r = await handleInbound(e)
     if (g && r.action === 'group') await alertGroup(g, u.id, text || 'Forwarded message')
     sent++
@@ -639,19 +716,20 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
 })
 
 route('POST', '/api/chat/groups', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { name?: unknown }
+  const u = open(ctx)
+  const b = body<{ name?: unknown }>(ctx)
   const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
   if (!name) throw new AuthError('Give the group a name.')
-  if (!(await allow(`groups:${u.id}`, 20, windows.DAY))) throw new AuthError('Too many new groups today.', 429)
+  if (!(await allow(`groups:${u.id}`, ceilings.newGroupsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many new groups today.', 429)
+  if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to start another.', 409)
   const g = await createGroup(u, name)
   json(res, 200, { id: g.id, invite: inviteLink(g.externalId) })
 })
 
 route('POST', '/api/chat/join', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { code?: unknown }
-  if (!(await allow(`join:${u.id}`, 50, windows.DAY))) throw new AuthError('Too many tries today.', 429)
+  const u = open(ctx)
+  const b = body<{ code?: unknown }>(ctx)
+  if (!(await allow(`join:${u.id}`, ceilings.joinTriesPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many tries today.', 429)
   const g = typeof b.code === 'string' ? await joinGroup(u, b.code) : undefined
   if (!g) throw new AuthError('This invite link is not valid.', 404)
   await ensureAppIdentity(u.id)
@@ -661,164 +739,13 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
 /** Leaves an app group: the person is no longer a member, the others see that they left, and it is gone from their list. */
 route('POST', '/api/chat/leave', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { thread?: unknown }
+  const b = body<{ thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   if (!g) throw new AuthError('Not found.', 404)
   await orm().delete(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id)))
   await orm().delete(t.chatState).where(and(eq(t.chatState.userId, u.id), eq(t.chatState.thread, g.id)))
   await orm().insert(t.messages).values({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
   json(res, 200, { ok: true })
-})
-
-/** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
-const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
-/** A kept tile is checked against the map again after this long (OpenStreetMap asks for at least seven days). */
-const TILE_FRESH_MS = 7 * 86_400_000
-
-/**
- * A map tile, for location bubbles and the full-screen map. The server fetches it from OpenStreetMap when
- * someone first looks at that square and keeps it, so a phone never contacts the map provider itself (which
- * would tell it where the person is looking). OpenStreetMap's tile rules are followed: we name ourselves,
- * fetch nothing ahead of need, keep each tile at least a week and then ask whether it has changed, and show
- * their credit on every map. If the map cannot be reached, a tile we already hold is served as it is.
- */
-route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const [z, x, y] = [ctx.params.z, ctx.params.x, ctx.params.y].map((n) => (/^\d{1,7}$/.test(n ?? '') ? Number(n) : -1)) as [number, number, number]
-  if (z < 3 || z > 18 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new AuthError('Bad request.')
-  const key = `tiles/${z}/${x}/${y}.png`
-  const headers = { 'content-type': 'image/png', 'cache-control': 'private, max-age=604800' }
-  const kept = await getObject(key).catch(() => undefined)
-  const age = kept ? Date.now() - Number(kept.meta.fetched ?? 0) : Infinity
-  if (kept && age < TILE_FRESH_MS) return void res.writeHead(200, headers).end(Buffer.from(kept.data))
-  const serveKept = () => void res.writeHead(200, headers).end(Buffer.from(kept!.data))
-  // New squares are rationed per person and overall: a map that is moved about needs many, a scraper needs more.
-  if (!(await allow(`tiles:${u.id}`, 2000, windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
-    if (kept) return serveKept()
-    throw new AuthError('Too many maps today.', 429)
-  }
-  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': OSM_AGENT, referer: 'https://app.impulse.you/', ...(kept?.meta.etag ? { 'if-none-match': kept.meta.etag } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => undefined)
-  if (kept && r?.status === 304) {
-    await putObject(key, kept.data, 'image/png', { fetched: String(Date.now()), ...(kept.meta.etag ? { etag: kept.meta.etag } : {}) }).catch(() => {})
-    return serveKept()
-  }
-  if (!r?.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) {
-    if (kept) return serveKept()
-    throw new AuthError('The map is not available right now.', 502)
-  }
-  const data = Buffer.from(await r.arrayBuffer())
-  if (data.length > 512 * 1024) throw new AuthError('The map is not available right now.', 502)
-  const etag = r.headers.get('etag')
-  await putObject(key, data, 'image/png', { fetched: String(Date.now()), ...(etag ? { etag } : {}) }).catch(() => {})
-  res.writeHead(200, headers).end(data)
-})
-
-let lastPlaceAt = 0
-
-/**
- * Places by name for the "Send location" screen, as WhatsApp lists them: what is around a point, or what
- * matches a search near it. From Photon, the open geocoder komoot runs on OpenStreetMap's data (its terms:
- * free for a project's use, "please be fair - extensive usage will be throttled"). OpenStreetMap's own services
- * do not allow this: their place listing forbids an app backend, their address service forbids search as you
- * type. As with tiles, our server asks and keeps the answer; the phone never contacts the provider, and who
- * asked is never sent. When Photon is slow, refuses or is gone, the list is simply empty.
- */
-export const PLACES_PER_DAY = 300
-let lastPhotonAt = 0
-const photonBase = () => (process.env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/+$/, '')
-export interface NamedPlace { lat: number; lon: number; label: string; address: string; kind: string; metres?: number }
-interface PhotonFeature { geometry?: { coordinates?: [number, number] }; properties?: Record<string, string | number | undefined> }
-function namedPlace(f: PhotonFeature, near?: { lat: number; lon: number }): NamedPlace | undefined {
-  const [lon, lat] = f.geometry?.coordinates ?? []
-  const pr = f.properties ?? {}
-  const label = String(pr.name ?? '').trim().slice(0, 80)
-  if (!label || !Number.isFinite(lat) || !Number.isFinite(lon)) return undefined
-  // A road on its own is not a place to send.
-  if (pr.osm_key === 'highway') return undefined
-  const street = [pr.housenumber, pr.street].filter(Boolean).join(' ')
-  const area = [pr.locality ?? pr.district, pr.city ?? pr.county, pr.state].filter(Boolean).map(String)
-  const address = [street, ...area].filter((v, n, all) => v && v !== label && all.indexOf(v) === n).join(', ').slice(0, 200)
-  const out: NamedPlace = { lat: Number(lat!.toFixed(6)), lon: Number(lon!.toFixed(6)), label, address, kind: String(pr.osm_value ?? pr.osm_key ?? '') }
-  if (near) out.metres = metresBetween(out, near)
-  return out
-}
-function metresBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const k = Math.PI / 180
-  const x = (a.lon - b.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k)
-  return Math.round(Math.hypot(x, (a.lat - b.lat) * k) * 6371000)
-}
-
-route('GET', '/api/chat/places', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const sp = ctx.url.searchParams
-  const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'))
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || sp.get('lat') === null || sp.get('lon') === null) throw new AuthError('Bad request.')
-  const words = (sp.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
-  if (sp.has('q') && words.length < 3) return json(res, 200, { places: [] })
-  const near = { lat, lon }
-  // Nearby: by position rounded to about 110 m, kept a week. A search: by its words near about 1 km, kept a day.
-  const key = words
-    ? `places/q/${createHash('sha256').update(`${words.toLowerCase()}|${lat.toFixed(2)}|${lon.toFixed(2)}`).digest('hex').slice(0, 32)}.json`
-    : `places/near/${lat.toFixed(3)}_${lon.toFixed(3)}.json`
-  const fresh = words ? 86_400_000 : 7 * 86_400_000
-  const kept = await getObject(key).catch(() => undefined)
-  if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < fresh) {
-    const list = JSON.parse(Buffer.from(kept.data).toString('utf8')) as NamedPlace[]
-    return json(res, 200, { places: list.map((p) => ({ ...p, metres: metresBetween(p, near) })) })
-  }
-  const none = () => json(res, 200, { places: [] })
-  if (!(await allow(`places:${u.id}`, PLACES_PER_DAY, windows.DAY))) return none()
-  // One request at a time, a second apart, across everyone: being fair to a free service.
-  const wait = lastPhotonAt + 1000 - Date.now()
-  lastPhotonAt = Math.max(Date.now(), lastPhotonAt + 1000)
-  if (wait > 4000) return none()
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-  const url = words
-    ? `${photonBase()}/api/?q=${encodeURIComponent(words)}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&limit=8&lang=en`
-    : `${photonBase()}/reverse?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=0.3&limit=20&lang=en`
-  const r = await fetch(url, { headers: { 'user-agent': OSM_AGENT }, signal: AbortSignal.timeout(5000) }).catch(() => undefined)
-  if (!r?.ok) return none()
-  const d = (await r.json().catch(() => ({}))) as { features?: PhotonFeature[] }
-  const seen = new Set<string>()
-  const list = (d.features ?? [])
-    .map((f) => namedPlace(f, near))
-    .filter((p): p is NamedPlace => !!p && !seen.has(p.label.toLowerCase()) && !!seen.add(p.label.toLowerCase()))
-    .sort((a, b) => (words ? 0 : (a.metres ?? 0) - (b.metres ?? 0)))
-    .slice(0, words ? 8 : 12)
-  await putObject(key, JSON.stringify(list.map(({ metres: _m, ...p }) => p)), 'application/json', { fetched: String(Date.now()) }).catch(() => {})
-  json(res, 200, { places: list })
-})
-/**
- * The name and address of a point on the map, for a place the person picked to send. Asked of OpenStreetMap's
- * Nominatim by our server (never by the phone), kept by position to about ten metres so the same spot is asked
- * once, and held to its rule of one request a second. Only a person's own pick asks; nothing is looked up in bulk.
- */
-route('GET', '/api/chat/place', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const lat = Number(ctx.url.searchParams.get('lat')), lon = Number(ctx.url.searchParams.get('lon'))
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new AuthError('Bad request.')
-  const key = `places/${lat.toFixed(4)}_${lon.toFixed(4)}.json`
-  const kept = await getObject(key).catch(() => undefined)
-  if (kept) return json(res, 200, JSON.parse(Buffer.from(kept.data).toString('utf8')))
-  const none = { label: '', address: '' }
-  if (!(await allow(`place:${u.id}`, 200, windows.DAY))) return json(res, 200, none)
-  const wait = lastPlaceAt + 1100 - Date.now()
-  lastPlaceAt = Math.max(Date.now(), lastPlaceAt + 1100)
-  if (wait > 4000) return json(res, 200, none)
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, signal: AbortSignal.timeout(6000) }).catch(() => undefined)
-  if (!r?.ok) return json(res, 200, none)
-  const d = (await r.json().catch(() => ({}))) as { name?: string; display_name?: string; address?: Record<string, string> }
-  const a = d.address ?? {}
-  const street = [a.house_number, a.road ?? a.pedestrian ?? a.neighbourhood].filter(Boolean).join(' ')
-  const town = a.city ?? a.town ?? a.village ?? a.suburb ?? a.county ?? ''
-  const address = [street, a.suburb && a.suburb !== town ? a.suburb : '', town, a.state].filter(Boolean).filter((v, n, all) => all.indexOf(v) === n).join(', ').slice(0, 200) || (d.display_name ?? '').slice(0, 200)
-  const label = (d.name || street || town || '').slice(0, 80)
-  // The name is not said twice: an address that begins with it carries on from after it.
-  const rest = address.startsWith(`${label}, `) ? address.slice(label.length + 2) : address === label ? '' : address
-  const out = { label, address: rest }
-  await putObject(key, JSON.stringify(out), 'application/json').catch(() => {})
-  json(res, 200, out)
 })
 
 /**
@@ -829,7 +756,9 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
 route('POST', '/api/chat/diag', async (req, res, ctx) => {
   const u = me(ctx)
   if (!isAdmin(u.phone)) throw new AuthError('Not found.', 404)
-  const b = JSON.parse(ctx.raw.slice(0, 20_000) || '{}') as Record<string, unknown>
+  // Read whole and cut when written: a body cut before it is read is no longer JSON. Every body is already held to
+  // 5 MB by the server.
+  const b = body<Record<string, unknown>>(ctx)
   console.log(`[chat-diag] ${JSON.stringify({ ua: String(req.headers['user-agent'] ?? '').slice(0, 160), ...b }).slice(0, 8000)}`)
   json(res, 200, { ok: true })
 })

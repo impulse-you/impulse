@@ -70,6 +70,19 @@ body {
   outline-offset: 2px;
 }
 :is(input, select, textarea):focus-visible { outline: none; }
+/* A menu's items show the one in reach by their highlight: the ring on top drew a white box round the first on opening. */
+:is([role='menu'], [role='menuitem'], [role='option']):focus-visible { outline: none; }
+/*
+ * Anything that can be clicked shows the hand, as the web always has (owner, 2026-12-03). Tailwind v4 and the
+ * latest shadcn stopped giving buttons a pointer by default; this puts it back across the whole app, and a
+ * disabled control shows the plain arrow.
+ */
+:where(button, a[href], summary, select, label[for], input:is([type=checkbox], [type=radio], [type=range], [type=file], [type=submit], [type=button], [type=reset]), [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], [role=switch], [role=checkbox], [role=radio], [role=link]):not(:disabled, [aria-disabled=true]) {
+  cursor: pointer;
+}
+:where(button, select, input, [role=button], [role=menuitem], [role=option], [role=switch]):is(:disabled, [aria-disabled=true]) {
+  cursor: default;
+}
 /* A heading given focus when the page changes (so a screen reader starts there) shows no ring. */
 h1[tabindex="-1"]:focus { outline: none; }
 
@@ -104,7 +117,8 @@ h1[tabindex="-1"]:focus { outline: none; }
  * trigger it, and pinch-zoom stays available to anyone who wants it.
  */
 @media (pointer: coarse) {
-  input, select, textarea { font-size: 16px !important; }
+  /* A field that sets its own size of 16px or more (the chat's message field, WhatsApp's 17 and 18) keeps it. */
+  input, select, textarea:not([data-own-size]) { font-size: 16px !important; }
 }
 
 /*
@@ -165,334 +179,389 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 
 /*
- * Chat (issue #172) is laid out and coloured as WhatsApp is, so it feels familiar at once: the beige wallpaper,
- * white bubbles from Impulse, pale green ones from the person, grey times and blue ticks.
+ * Chat in Impulse's own look (issue #242), built on Basecamp's Campfire (MIT, 37signals; docs/licenses/campfire-MIT.txt):
+ * paper, ink and mist like every other page, nearly no colour, nothing that shifts while you read. Only two colours
+ * carry meaning and stay: the blue of a read tick, and each person's name colour in a group. Where things sit and
+ * what gestures do still follow WhatsApp on each platform (lib/habits.ts); this file decides only how they look.
  */
-.wa {
+.chat {
   /*
    * Where Chat's headers start. iOS 26 and later draw a frosted band under the status bar of a Home Screen app
    * that reaches about 20px below it (WebKit 301994); pages cannot turn it off. Starting the header that much
    * lower keeps the name and picture sharp. Where there is no status bar the inset is 0, so nothing changes.
    */
   --status-clear: calc(env(safe-area-inset-top) + min(1.25rem, env(safe-area-inset-top)));
-  --wa-bg: #efeae2;
-  --wa-in: #ffffff;
-  --wa-out: #d9fdd3;
-  --wa-meta: #667781;
-  --wa-note: #ffffffe6;
-  --wa-blue: #53bdeb;
-  --wa-link: #027eb5;
-  --wa-green: #1daa61;
-  --wa-green-dark: #008069;
-  --wa-head: #f0f2f5;
-  --wa-head-ink: #111b21;
-  /* Surfaces and inks, so Chat can follow the phone into dark mode (below) as WhatsApp does. */
-  --wa-ink: #111b21;
-  --wa-ink-soft: #54656f;
-  --wa-surface: #ffffff;
-  --wa-list: #ffffff;
-  --wa-sheet: #f0f2f5;
-  --wa-bar: #f6f5f3;
-  --wa-panel: #ebecee;
-  --wa-search: #e3e3e8;
-  --wa-field: #ffffff;
-  --wa-line: #e9edef;
-  --wa-press: rgb(0 0 0 / 0.05);
-  --wa-press-strong: rgb(0 0 0 / 0.1);
-  --wa-glass: rgb(255 255 255 / 0.72);
-  --wa-doodles: url('/brand/chat-wallpaper.svg');
-  --wa-chip: #f0f2f5;
-  --wa-meta-out: var(--wa-meta);
-  /* The time on someone else's bubble, its size, the mic and Send, the field's outline, the share button. */
-  --wa-meta-in: var(--wa-meta);
-  --wa-time: 11px;
-  --wa-mic: var(--wa-green);
-  --wa-field-line: var(--wa-line);
-  --wa-share: rgb(0 0 0 / 0.25);
-  --wa-share-ink: #ffffff;
-  /* Round things floating on the chat (jump to latest, a message's reactions), the mic's icon, the press menu. */
-  --wa-float: var(--wa-surface);
-  --wa-mic-ink: #ffffff;
-  --wa-menu: var(--wa-surface);
-  --wa-menu-bar: var(--wa-surface);
-  --wa-menu-line: var(--wa-line);
-  --wa-menu-red: #ea0038;
-  --wa-menu-plus: var(--wa-press);
-  --wa-menu-plus-ink: var(--wa-ink-soft);
-  --wa-menu-dim: rgb(0 0 0 / 0.25);
-  /* A selected row on Android's list (WhatsApp's, measured), and the More sheet on an iPhone. */
-  --wa-selected: #d8fdd2;
-  /*
-   * A group member's colours as WhatsApp gives each sender: their name, and their letter picture (a pastel with a
-   * dark letter; dark mode turns it round). Green and brown are WhatsApp's own, measured from the owner's Android
-   * screenshots (2026-12-03); the other six take the same lightness and strength at their own hue.
-   */
-  --wa-sender-0: #1f7a56;
-  --wa-sender-1: #8f6630;
-  --wa-sender-2: #057989;
-  --wa-sender-3: #885789;
-  --wa-sender-4: #496ca2;
-  --wa-sender-5: #9b554c;
-  --wa-sender-6: #68732d;
-  --wa-sender-7: #6265a1;
-  --wa-sender-bg-0: #adfcab;
-  --wa-sender-bg-1: #ffe4af;
-  --wa-sender-bg-2: #b3f3ff;
-  --wa-sender-bg-3: #ffd7ff;
-  --wa-sender-bg-4: #d8e7fe;
-  --wa-sender-bg-5: #feddd8;
-  --wa-sender-bg-6: #e1f09f;
-  --wa-sender-bg-7: #e1e4fe;
-  --wa-sender-ink-0: #115c25;
-  --wa-sender-ink-1: #694b1b;
-  --wa-sender-ink-2: #015966;
-  --wa-sender-ink-3: #693b6a;
-  --wa-sender-ink-4: #2e4e82;
-  --wa-sender-ink-5: #7a3830;
-  --wa-sender-ink-6: #4c5509;
-  --wa-sender-ink-7: #464881;
-  --wa-more-bg: #f4f4f4;
-  --wa-more-card: #ffffff;
-  --wa-more-red: #d62e3f;
-  /* Ticks on one's own message: delivered, and read. */
-  --wa-tick: var(--wa-meta-out);
-  --wa-tick-read: var(--wa-blue);
-  --wa-chip-on: #d9fdd3;
-  --wa-chip-on-ink: #008069;
-  --wa-avatar: #dfe5e7;
-  --wa-avatar-ink: #8696a0;
-  --wa-switch-off: #d1d7db;
-  /* The size of message text: WhatsApp Web's on a computer, its Android size on a phone. */
-  --wa-text: 14.5px;
-  color: var(--wa-ink);
+  /* Message text: 15px with a mouse, 16px under a finger (below). Times a step smaller. */
+  --chat-text: 15px;
+  /* Campfire's .message__permalink: 0.8rem. */
+  --chat-time: 0.8rem;
+  /* Surfaces: the app's own. */
+  --chat-bg: var(--color-paper);
+  --chat-list: var(--color-paper);
+  --chat-sheet: var(--color-paper);
+  --chat-head: var(--color-paper);
+  /* The message bar, its field and the round send button: WhatsApp's, sampled from the owner's iPhone. */
+  --chat-bar: #f3f0eb;
+  /* The chat's header in WhatsApp's own ink on every platform (#0a0a0a; #fafafa in dark), a shade deeper than
+     Impulse's (the owner's screenshots and WhatsApp Web's page, 2026-12-04). */
+  --chat-head-ink: #0a0a0a;
+  --chat-surface: var(--color-surface);
+  --chat-panel: var(--color-surface);
+  --chat-search: var(--color-mist);
+  --chat-field: #ffffff;
+  --chat-field-line: #b2b2b2;
+  --chat-line: var(--color-line);
+  --chat-chip: var(--color-mist);
+  --chat-chip-on: var(--color-ink);
+  --chat-chip-on-ink: var(--color-paper);
+  --chat-selected: var(--color-mist);
+  --chat-avatar: var(--color-mist);
+  --chat-avatar-ink: var(--color-ink-soft);
+  --chat-switch-off: var(--color-field);
+  --chat-more-bg: var(--color-paper);
+  --chat-more-card: var(--color-surface);
+  --chat-more-red: var(--color-bad);
+  --chat-group-face: var(--color-mist);
+  --chat-group-face-ink: var(--color-ink-soft);
+  /* Messages in WhatsApp's own colours, sampled from the owner's iPhone (2026-12-04): theirs white, mine its pale
+     green, near-black text, its greys for times and ticks, its green links. The conversation sits on a plain warm
+     grey of Impulse's (no wallpaper), so white messages show on it. */
+  --chat-wall: #ecebe7;
+  --chat-in: #ffffff;
+  --chat-in-ink: #0a0a0a;
+  --chat-out: #dffbd6;
+  --chat-out-ink: #0a0a0a;
+  --chat-note: var(--color-mist);
+  --chat-ink: var(--color-ink);
+  --chat-ink-soft: var(--color-ink-soft);
+  --chat-meta: #666666;
+  --chat-meta-in: var(--chat-meta);
+  --chat-meta-out: #5a6456;
+  /* Links coloured and underlined, WhatsApp's green. */
+  --chat-link: #408559;
+  --chat-link-out: #408559;
+  --chat-card-panel-out: #dbf2d2;
+  --chat-card-ink-out: var(--chat-out-ink);
+  --chat-card-meta-out: var(--chat-meta-out);
+  /* The read tick keeps WhatsApp's blue: people read it without thinking. */
+  --chat-tick: #5a6456;
+  /* WhatsApp's read blue, sampled from the owner's iPhone: deeper in light, its own lighter blue in dark (below). */
+  --chat-tick-read: #3579f3;
+  --chat-blue: #53bdeb;
+  /* Buttons that send (send, record, forward, a place) are WhatsApp's green, with a white glyph. */
+  --chat-mic: #50a768;
+  --chat-mic-ink: #ffffff;
+  /* Presses, floating things and menus. */
+  --chat-press: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  --chat-press-strong: color-mix(in srgb, var(--color-ink) 12%, transparent);
+  --chat-glass: color-mix(in srgb, var(--color-paper) 82%, transparent);
+  --chat-float: var(--color-surface);
+  /* The forward shortcut beside a picture or link: a soft circle with a light arrow. */
+  --chat-share: color-mix(in srgb, var(--color-ink) 22%, transparent);
+  --chat-share-ink: var(--color-paper);
+  --chat-menu: var(--color-surface);
+  --chat-menu-bar: var(--color-surface);
+  --chat-menu-line: var(--color-line);
+  --chat-menu-red: var(--color-bad);
+  --chat-menu-plus: var(--color-mist);
+  --chat-menu-plus-ink: var(--color-ink-soft);
+  --chat-menu-dim: rgb(0 0 0 / 0.22);
+  --chat-doodles: none;
+  /* Hover is a soft ring, not a colour change (Campfire base.css), only where there is a mouse. */
+  --chat-ring: color-mix(in srgb, var(--color-ink) 18%, transparent);
+  /* Campfire's soft six-layer shadow (utilities.css .shadow). */
+  --chat-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0.2em 1.6em -0.8em rgb(0 0 0 / 0.2), 0 0.4em 2.4em -1em rgb(0 0 0 / 0.3), 0 0.4em 0.8em -1.2em rgb(0 0 0 / 0.4), 0 0.8em 1.2em -1.6em rgb(0 0 0 / 0.5), 0 1.2em 1.6em -2em rgb(0 0 0 / 0.6);
+  /* Each person's colour in a group (names, quote bars, letter pictures): warm, muted earth tones that sit with
+     Impulse's own neutrals, never a navy or teal, and never plain black or white (the owner, 2026-12-04). Impulse is
+     slot 2, moss green. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */
+  --chat-sender-0: #8c5534;
+  --chat-sender-1: #8a6224;
+  --chat-sender-2: #2f7547;
+  --chat-sender-3: #8a4a7d;
+  --chat-sender-4: #a3472f;
+  --chat-sender-5: #a83c64;
+  --chat-sender-6: #5c6b1f;
+  --chat-sender-7: #6550a8;
+  --chat-sender-bg-0: #f4dcc9;
+  --chat-sender-bg-1: #f6e3bd;
+  --chat-sender-bg-2: #cfeed8;
+  --chat-sender-bg-3: #f1d6ea;
+  --chat-sender-bg-4: #f8d6cc;
+  --chat-sender-bg-5: #f6d3df;
+  --chat-sender-bg-6: #e3ebc2;
+  --chat-sender-bg-7: #e1daf6;
+  --chat-sender-ink-0: #6b3c1f;
+  --chat-sender-ink-1: #6b4a17;
+  --chat-sender-ink-2: #1f5c34;
+  --chat-sender-ink-3: #6a3460;
+  --chat-sender-ink-4: #7d3322;
+  --chat-sender-ink-5: #82304e;
+  --chat-sender-ink-6: #48541a;
+  --chat-sender-ink-7: #4c3c86;
+  color: var(--chat-ink);
 }
 @media (pointer: coarse) {
-  .wa { --wa-text: 16px; }
+  .chat { --chat-text: 16px; }
 }
-/* WhatsApp on an iPhone: larger text, a warmer wallpaper, and headers and the composer that float over it. */
-.wa[data-look='ios'] {
-  /*
-   * WhatsApp on an iPhone, measured from the owner's screenshots at 3x (2026-12-03): the phone's own font (SF Pro),
-   * near-black text, the time on their bubbles #666666 at 12 pt, the mic #50a768, the field's hairline #b2b2b2.
-   */
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --wa-ink: #0a0a0a;
-  --wa-meta-in: #666666;
-  --wa-time: 12px;
-  --wa-mic: #50a768;
-  --wa-field-line: #b2b2b2;
-  --wa-share: #bdbdbd;
-  --wa-share-ink: #f2f2f2;
-  --wa-float: #ffffff;
-  /* The press menu (screenshots at 3x): frosted glass the colour WhatsApp's reads (#dfdfd7, the reactions #d4d4d0) over a 30% dim, Delete #a82435, the hairline #c3c3c2. */
-  --wa-menu: rgb(223 223 215 / 0.92);
-  --wa-menu-bar: rgb(212 212 208 / 0.92);
-  --wa-menu-line: #c3c3c2;
-  --wa-menu-red: #a82435;
-  --wa-menu-plus: #e6e5de;
-  --wa-menu-plus-ink: #6a6c6c;
-  --wa-menu-dim: rgb(0 0 0 / 0.3);
-  --wa-text: 17px;
-  /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
-  --wa-bg: #f4f1eb;
-  --wa-bar: #f3f0eb;
-  /* His own bubble, re-measured from three screenshots of 2026-12-03 (the earlier #dcf7c5 was off). */
-  --wa-out: #dffbd6;
-  /* A link card's panel and text on his own bubble (screenshot, 2026-12-03). */
-  --wa-card-panel-out: #dbf2d2;
-  --wa-card-ink-out: #343832;
-  --wa-card-meta-out: #727e6e;
-  /* WhatsApp's ticks and time on his own bubble on his iPhone (screenshots, 2026-12-03): dark grey, the ticks iOS blue once read. */
-  --wa-meta-out: #5a6456;
-  --wa-tick: #5a6456;
-  --wa-tick-read: #3579f3;
+/* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
+   rule above, which would otherwise win. */
+.chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
+/* A message's corners, as each platform's WhatsApp draws them (the owner's screenshots and WhatsApp Web, 2026-12-04):
+   19 on an iPhone (a one-line message is all but round at its ends), 10.56 on Android, 7.5 on a computer. */
+.chat { --br: 10.56px; }
+.chat.chat-ios { --br: 19px; }
+.chat.chat-web { --br: 7.5px; }
+/* A panel inside a message (a quote, a link's small card) sits this far in from its edge, and on an iPhone its corner is
+   the message's less that, so the rim between them is even all round, as WhatsApp's (10 pixels at 3x, 2026-12-05). */
+.chat { --qi: 4px; }
+.chat.chat-ios { --qi: 3.33px; }
+/* The faint shadow under a message, each platform's WhatsApp's: on a computer read from WhatsApp Web's page; on the
+   phones fitted to the owner's screenshots (the rows under a white message: an iPhone's two 6 and 12 darker at 3x,
+   Android's three 13, 14 and 7 darker), part of why WhatsApp's messages stand out from the wall. The tails draw
+   their own. */
+.chat { --chat-bshadow: 0 0 #0000; }
+.chat.chat-web { --chat-bshadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+/* An iPhone's is not a shadow but a hairline all round, half a point at 5% black, on its top edge as on its foot (the
+   owner's zoomed "Ok", 2026-12-04): it is what makes the green stand off the wall. The tail draws its own. */
+.chat.chat-ios { --chat-bshadow: 0 0 0 0.5px rgb(0 0 0 / 0.05); }
+.chat.chat-android { --chat-bshadow: 0 1px 0.5px rgb(0 0 0 / 0.05); }
+/* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
+   incoming messages' colour, its icons in the text's own colour. */
+.chat.chat-web { --chat-text: 14px; --chat-time: 12px; --chat-field: var(--chat-in); --chat-icon: var(--chat-ink); }
+/* The field's icons and its placeholder: WhatsApp's soft grey on Android (the owner's screenshots, 2026-12-04). */
+.chat { --chat-icon: var(--chat-ink); }
+.chat.chat-android { --chat-icon: #5d6266; }
+html[data-theme='dark'] .chat.chat-android { --chat-icon: #8d9598; }
+/* A quote's words and "You" in it: WhatsApp's colours on an iPhone, light theme (the owner's screenshots,
+   2026-12-04). Elsewhere, and in dark, the time's grey and the read ticks' blue. */
+.chat { --chat-quote-ink: var(--chat-meta); --chat-quote-ink-out: var(--chat-meta-out); --chat-quote-me: var(--chat-tick-read); }
+html:not([data-theme='dark']) .chat.chat-ios { --chat-quote-ink: #393939; --chat-quote-ink-out: #343832; --chat-quote-me: #367cb0; }
+/* A link card's description: WhatsApp's lighter grey on an iPhone (the owner's screenshots, 2026-12-04). */
+.chat { --chat-card-desc: var(--chat-meta); --chat-card-desc-out: var(--chat-meta-out); }
+html:not([data-theme='dark']) .chat.chat-ios { --chat-card-desc: #808080; --chat-card-desc-out: #727e6e; }
+/* An iPhone's WhatsApp paints its colours in the phone's wider range (Display P3), and these were read from the owner's
+   P3 screenshots: as plain web colours the same numbers came out duller (the owner, 2026-12-04: "the green pops more
+   in WhatsApp"). So on an iPhone they are given as P3 colours, the very ones WhatsApp paints. Greys are the same either
+   way, and dark was read from plain sRGB screenshots. */
+html:not([data-theme='dark']) .chat.chat-ios {
+  --chat-out: color(display-p3 0.8745 0.9843 0.8392);
+  --chat-meta-out: color(display-p3 0.3529 0.3922 0.3373);
+  --chat-tick: color(display-p3 0.3529 0.3922 0.3373);
+  --chat-tick-read: color(display-p3 0.2078 0.4745 0.9529);
+  --chat-link: color(display-p3 0.2510 0.5216 0.3490);
+  --chat-link-out: color(display-p3 0.2510 0.5216 0.3490);
+  --chat-card-panel-out: color(display-p3 0.8588 0.9490 0.8235);
+  --chat-mic: color(display-p3 0.3137 0.6549 0.4078);
+  --chat-blue: color(display-p3 0.3255 0.7412 0.9216);
+  --chat-quote-me: color(display-p3 0.2118 0.4863 0.6902);
+  --chat-quote-ink-out: color(display-p3 0.2039 0.2196 0.1961);
+  --chat-card-desc-out: color(display-p3 0.4471 0.4941 0.4314);
 }
-@media (max-width: 639px) {
-  .wa { --wa-head: #ffffff; }
+html[data-theme='dark'] .chat {
+  color-scheme: dark;
+  /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
+     screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
+  /* WhatsApp's dark colours, sampled from the owner's iPhone (2026-12-04), on Impulse's own dark page. */
+  --chat-wall: var(--color-paper);
+  --chat-link: #21c063;
+  --chat-link-out: #21c063;
+  --chat-in: #242626;
+  --chat-in-ink: #fafafa;
+  --chat-out: #144d37;
+  --chat-out-ink: #fafafa;
+  --chat-meta: #a7a8a8;
+  --chat-meta-out: #a1b8af;
+  --chat-tick: #a1b8af;
+  --chat-tick-read: #53bdeb;
+  --chat-bar: #101010;
+  --chat-field: #282828;
+  --chat-field-line: transparent;
+  --chat-mic: #21c063;
+  --chat-mic-ink: #0a0a0a;
+  --chat-share: #757778;
+  --chat-share-ink: #e3e3e4;
+  --chat-card-panel-out: #103d2c;
+  --chat-menu-dim: rgb(0 0 0 / 0.5);
+  --chat-sender-0: #e3a882;
+  --chat-sender-1: #e0b56a;
+  --chat-sender-2: #7fd39a;
+  --chat-sender-3: #e3a3d3;
+  --chat-sender-4: #f09a83;
+  --chat-sender-5: #f39ab8;
+  --chat-sender-6: #bccb6e;
+  --chat-sender-7: #b9a8f0;
+  --chat-sender-bg-0: #5e3c26;
+  --chat-sender-bg-1: #5e4623;
+  --chat-sender-bg-2: #24563a;
+  --chat-sender-bg-3: #5a3452;
+  --chat-sender-bg-4: #6a3427;
+  --chat-sender-bg-5: #64293f;
+  --chat-sender-bg-6: #48521f;
+  --chat-sender-bg-7: #423767;
+  --chat-sender-ink-0: #f5cfb4;
+  --chat-sender-ink-1: #f5d9a3;
+  --chat-sender-ink-2: #a9e9bd;
+  --chat-sender-ink-3: #f1c7e6;
+  --chat-sender-ink-4: #f8c3b4;
+  --chat-sender-ink-5: #f6bfd2;
+  --chat-sender-ink-6: #dce7a8;
+  --chat-sender-ink-7: #d9d0fb;
 }
-/*
- * Dark mode, as WhatsApp has it, when the app is dark (html[data-theme], set from Settings or the phone). The iPhone's values are measured from the owner's
- * recording of WhatsApp on his iPhone (2026-12-02); the Android ones are WhatsApp's own dark colours. Colours that
- * mean something (the red of Delete, the green of Send) stay as they are.
- */
-html[data-theme='dark'] {
-  .wa {
-    color-scheme: dark;
-    --wa-bg: #0b141a;
-    --wa-in: #202c33;
-    --wa-out: #005c4b;
-    --wa-meta: #8696a0;
-    --wa-note: #182229;
-    --wa-link: #53bdeb;
-    --wa-green: #21c063;
-    --wa-green-dark: #00a884;
-    --wa-head: #1f2c34;
-    --wa-head-ink: #e9edef;
-    --wa-ink: #e9edef;
-    --wa-ink-soft: #aebac1;
-    --wa-surface: #233138;
-    --wa-list: #111b21;
-    --wa-sheet: #0b141a;
-    --wa-selected: #103529;
-    --wa-sender-0: #3cc870;
-    --wa-sender-1: #eec47c;
-    --wa-sender-2: #10d1ec;
-    --wa-sender-3: #e89aea;
-    --wa-sender-4: #91bcfe;
-    --wa-sender-5: #ff9b8e;
-    --wa-sender-6: #b5c657;
-    --wa-sender-7: #adb3fe;
-    --wa-sender-bg-0: #15603f;
-    --wa-sender-bg-1: #6e4e27;
-    --wa-sender-bg-2: #045e6b;
-    --wa-sender-bg-3: #6a436b;
-    --wa-sender-bg-4: #37547f;
-    --wa-sender-bg-5: #79413a;
-    --wa-sender-bg-6: #505920;
-    --wa-sender-bg-7: #4b4e7e;
-    --wa-sender-ink-0: #88eda3;
-    --wa-sender-ink-1: #ffebbe;
-    --wa-sender-ink-2: #9eefff;
-    --wa-sender-ink-3: #fecdff;
-    --wa-sender-ink-4: #cee1ff;
-    --wa-sender-ink-5: #ffd4ce;
-    --wa-sender-ink-6: #dbe99b;
-    --wa-sender-ink-7: #d9ddfe;
-    --wa-bar: #1f2c34;
-    --wa-panel: #1f2c34;
-    --wa-search: #202c33;
-    --wa-field: #2a3942;
-    --wa-line: #222d34;
-    --wa-press: rgb(255 255 255 / 0.06);
-    --wa-press-strong: rgb(255 255 255 / 0.12);
-    --wa-glass: rgb(31 44 52 / 0.78);
-    --wa-doodles: url('/brand/chat-wallpaper-dark.svg');
-    --wa-chip: #202c33;
-    --wa-meta-out: #8fb2a8;
-    --wa-chip-on: #103529;
-    --wa-chip-on-ink: #d9fdd3;
-    --wa-avatar: #6a7175;
-    --wa-avatar-ink: #cfd4d6;
-    --wa-switch-off: #39393d;
-  }
-  .wa[data-look='ios'] {
-    /* Measured from the owner's screenshot of WhatsApp on his iPhone with Night Shift off (2026-12-02). */
-    --wa-bg: #0a0a0a;
-    --wa-in: #242626;
-    --wa-out: #144d37;
-    --wa-meta: #a7a8a8;
-    --wa-note: #161717;
-    --wa-head: #131313;
-    --wa-head-ink: #fafafa;
-    --wa-ink: #fafafa;
-    --wa-ink-soft: #a7a8a8;
-    --wa-surface: #1c1c1e;
-    --wa-list: #000000;
-    --wa-sheet: #000000;
-    --wa-bar: #141414;
-    --wa-panel: #1c1c1e;
-    --wa-search: #1c1c1e;
-    --wa-field: #2d2d2d;
-    --wa-line: #2c2c2e;
-    --wa-glass: rgb(50 51 51 / 0.86);
-    --wa-chip: #1c1c1e;
-    --wa-chip-on: #103529;
-    --wa-meta-out: #a1b8af;
-    --wa-tick: #a1b8af;
-    /* Measured from the owner's dark-mode screenshots of WhatsApp at 3x (2026-12-03). */
-    --wa-card-panel-out: #103d2c;
-    --wa-meta-in: var(--wa-meta);
-    --wa-field-line: var(--wa-line);
-    --wa-share: #757778;
-    --wa-share-ink: #e3e3e4;
-    --wa-float: #242626;
-    --wa-mic-ink: #0a0a0a;
-    --wa-menu: rgb(37 42 40 / 0.92);
-    --wa-menu-bar: rgb(44 46 46 / 0.92);
-    --wa-menu-line: #3f4040;
-    --wa-menu-red: #fb7583;
-    --wa-menu-plus: #595c56;
-    --wa-menu-plus-ink: #959393;
-    --wa-menu-dim: rgb(0 0 0 / 0.5);
-    --wa-more-bg: #1c1c1e;
-    --wa-more-card: #2c2c2e;
-    --wa-more-red: #ff6961;
-    --wa-card-ink-out: var(--wa-ink);
-    --wa-card-meta-out: var(--wa-meta-out);
-  }
+/* WhatsApp on Android differs a little from its iPhone colours, sampled from the owner's Android phone (2026-12-04). */
+.chat.chat-android {
+  --chat-out: #d8fdd2;
+  --chat-bar: #f5f2eb;
+  --chat-field-line: transparent;
+  --chat-mic: #1dab61;
+  /* The mic and Send glyphs: white on the green in light, near black in dark (the owner's screenshots). */
+  --chat-mic-ink: #ffffff;
+  --chat-tick-read: #077bec;
 }
-/*
- * One dark for the whole app (owner, 2026-12-03: the pages' darks differed, and he preferred the workspace's).
- * Chat's backgrounds, bars and panels take the app's own dark (paper #111214, surface #18191c, mist #1d1e21,
- * line #2c2d31), on both looks; its bubbles, ticks and greens keep WhatsApp's colours.
- */
-html[data-theme='dark'] .wa[data-look] {
-  --wa-bg: var(--color-paper);
-  --wa-list: var(--color-paper);
-  --wa-sheet: var(--color-paper);
-  --wa-head: var(--color-paper);
-  --wa-bar: var(--color-paper);
-  --wa-surface: var(--color-surface);
-  --wa-panel: var(--color-surface);
-  --wa-more-bg: var(--color-surface);
-  --wa-more-card: var(--color-mist);
-  --wa-search: var(--color-mist);
-  --wa-chip: var(--color-mist);
-  --wa-field: var(--color-mist);
-  --wa-line: var(--color-line);
-  --wa-float: var(--color-mist);
-  --wa-glass: rgb(29 30 33 / 0.86);
+html[data-theme='dark'] .chat.chat-android {
+  --chat-mic: #21c063;
+  --chat-mic-ink: #0b1014;
+  --chat-in: #1f272a;
+  --chat-out: #134d37;
+  --chat-bar: #0b1014;
+  --chat-field: #1f272a;
+  --chat-tick-read: #57bde5;
 }
-.wa-wallpaper {
-  /* Small line drawings of what Impulse does, scattered as on a messenger's wallpaper (brand/chat-wallpaper.svg). */
-  background-color: var(--wa-bg);
-  background-image: var(--wa-doodles);
-  background-size: 420px 420px;
+/* The conversation behind the messages in WhatsApp's own colour on each phone, without its doodles (the owner's
+   screenshots, 2026-12-04): its wallpaper's ground, light and dark, and on Android and computers its top bar. */
+/* iPhone light from the owner's Display P3 screenshot converted to sRGB (a CSS colour is sRGB): #f5f1ea, and its
+   message bar #f4f0ea. */
+.chat.chat-ios { --chat-wall: #f5f1ea; --chat-bar: #f4f0ea; }
+html[data-theme='dark'] .chat.chat-ios { --chat-wall: #0a0a0a; }
+.chat.chat-android { --chat-wall: #f5f2eb; --chat-head: #ffffff; }
+html[data-theme='dark'] .chat.chat-android { --chat-wall: #0b1014; --chat-head: #0b1014; }
+/* Android's WhatsApp where it differs from the iPhone's, from the owner's Android screenshots (2026-12-04): its green
+   for links (WhatsApp Web's too), the grey of the time on theirs (its icons' grey), and a darker time and ticks on
+   mine. Its header's second line ("online") is in the title's ink, not grey. */
+html:not([data-theme='dark']) .chat.chat-android { --chat-link: #1b8755; --chat-link-out: #1b8755; --chat-meta: #5d6266; --chat-meta-out: #526054; --chat-tick: #526054; }
+html[data-theme='dark'] .chat { --chat-head-ink: #fafafa; }
+/* WhatsApp Web on a computer: its conversation ground and its header (read from WhatsApp Web, 2026-12-04). */
+.chat.chat-web { --chat-wall: #f5f1eb; --chat-head: #ffffff; --chat-out: #d9fdd3; }
+html[data-theme='dark'] .chat.chat-web { --chat-wall: #161717; --chat-head: #161717; --chat-field: var(--chat-in); }
+/* WhatsApp Web's own light values where they differ from the iPhone's (read from its page, 2026-12-04): the time and
+   ticks on mine (60% black over its green), the green of links and mentions, and its notes' chip. */
+html:not([data-theme='dark']) .chat.chat-web { --chat-meta-out: #576554; --chat-tick: #576554; --chat-link: #1b8755; --chat-link-out: #1b8755; }
+.chat.chat-web { --chat-note-web: rgb(255 255 255 / 0.9); --chat-note-web-ink: rgb(0 0 0 / 0.6); }
+/* WhatsApp Web's hover on the message bar's buttons (+, emoji, mic), read from its page (2026-12-05): a circle 40
+   across behind the icon, 10% white in dark and its warm grey at 10% in light. Only where a mouse hovers. */
+.chat.chat-web { --chat-bar-hover: rgb(194 189 184 / 0.1); }
+/* WhatsApp Web's cursor, light (its dark one is the mic's green, which the field takes by default). */
+html:not([data-theme='dark']) .chat.chat-web { --chat-caret: #1daa61; }
+/* Message info on a phone (components/chat/sheets.tsx), WhatsApp's: a light page with a white card. */
+.chat { --chat-info-page-ios: #f2f2f7; --chat-info-card-ios: #fff; }
+html[data-theme='dark'] .chat { --chat-info-page-ios: #0c0c0c; --chat-info-card-ios: #171717; }
+.chat { --chat-info-page: #f6f4f2; --chat-info-card: #fcfcfc; --chat-info-line: #e8e8e8; --chat-info-time: #5b5c5f; }
+html[data-theme='dark'] .chat { --chat-info-page: #0b1014; --chat-info-card: #1d1f1f; --chat-info-line: #2e2f2f; --chat-info-time: #a2a6a8; }
+/* WhatsApp's voice note on an iPhone (components/chat/voice.tsx), measured from the owner's recordings in light; dark
+   takes WhatsApp's dark surfaces and its dark red. */
+.chat.chat-ios { --rec-red: #f10037; --rec-wave-ios: #514d4c; --rec-wave-off-ios: #a6a6a6; --rec-pill-ios: #fff; --rec-pill-line-ios: #e1e1e1; --rec-capsule-ios: #fff; --rec-lock-ios: #555d52; }
+html[data-theme='dark'] .chat.chat-ios { --rec-red: #fb8da0; --rec-wave-ios: #aeb0b0; --rec-wave-off-ios: #5c5e5e; --rec-pill-ios: #1d1f1f; --rec-pill-line-ios: #2e2f2f; --rec-capsule-ios: #1d1f1f; --rec-lock-ios: #c4c8c8; }
+/* Android's held mic (components/chat/voice.tsx): the red mic blinking, and the green lock a moment after sliding up. */
+@keyframes chat-blink { from { opacity: 1; } to { opacity: 0.15; } }
+@keyframes chat-lock-flash { 0% { opacity: 0; transform: scale(0.8); } 25% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+/* WhatsApp's voice note panel on Android (components/chat/voice.tsx), measured from the owner's recording in light; dark
+   takes WhatsApp's dark surfaces and its dark red. */
+.chat.chat-android { --rec-hold-ink: #575757; --rec-lock-ink: #3c3c3c; --rec-panel: #fff; --rec-pill: #f5f5f2; --rec-resume: #d8fcd2; --rec-resume-ink: #065c2b; --rec-bin: #fce7e9; --rec-red: #ea0038; --rec-wave: #58575a; --rec-wave-played: #9a9a9a; --rec-wave-off: #d1d1d1; }
+html[data-theme='dark'] .chat.chat-android { --rec-hold-ink: #aeb0b0; --rec-lock-ink: #d1d7db; --rec-panel: #1d1f1f; --rec-pill: #2e2f2f; --rec-resume: #103529; --rec-resume-ink: #d9fdd3; --rec-bin: #3b2226; --rec-red: #fb8da0; --rec-wave: #aeb0b0; --rec-wave-played: #8d8f8f; --rec-wave-off: #4a4c4c; }
+/* The phones' quick reactions (components/chat/menu.tsx), from the owner's screenshots of WhatsApp: the iPhone's
+   "+" ink (its glass left out), and Android's pill and "+". */
+.chat.chat-ios { --chat-menu-plus-ink: #6a6c6c; }
+html[data-theme='dark'] .chat.chat-ios { --chat-menu-plus-ink: #959393; }
+.chat.chat-android { --chat-rx-bar: #fff; --chat-rx-plus: #e5e5e5; --chat-rx-plus-ink: #7b8083; }
+html[data-theme='dark'] .chat.chat-android { --chat-rx-bar: #1f272a; --chat-rx-plus: #6c757a; --chat-rx-plus-ink: #13181c; }
+/* WhatsApp Web's quick reactions (components/chat/menu.tsx), read from the owner's recording in dark. */
+.chat.chat-web { --chat-react-bar: #fff; --chat-react-ring: rgb(0 0 0 / 0.06); --chat-react-hover: rgb(0 0 0 / 0.06); }
+html[data-theme='dark'] .chat.chat-web { --chat-react-bar: #1c1e1e; --chat-react-ring: rgb(255 255 255 / 0.09); --chat-react-hover: rgb(255 255 255 / 0.1); }
+/* WhatsApp Web's voice note bar (components/chat/voice.tsx): its red, and the sound at 60% of the ink (14% where a paused
+   note has not yet played), from the owner's recording in dark and WhatsApp's own red in light. */
+.chat.chat-web { --chat-rec: #ea0038; --chat-rec-wave: color-mix(in srgb, var(--chat-ink) 60%, transparent); --chat-rec-wave-off: color-mix(in srgb, var(--chat-ink) 14%, transparent); }
+html[data-theme='dark'] .chat.chat-web { --chat-rec: #fb8da0; }
+/* WhatsApp Web's scrollbars, read from the owner's tab (2026-12-05): thin, the track see-through, the thumb black at
+   20% (white at 16% in dark). In Chat on a computer: the conversation, its panels and dialogs, and the list beside it. */
+.chat.chat-web, .chat.chat-web *, .chat-web-scroll { scrollbar-width: thin; scrollbar-color: rgb(0 0 0 / 0.2) transparent; }
+html[data-theme='dark'] :is(.chat.chat-web, .chat.chat-web *, .chat-web-scroll) { scrollbar-color: rgb(255 255 255 / 0.16) transparent; }
+/* An iPhone's jump to the newest from far up, as WhatsApp's (routes/chat.tsx): the wall empties, then the newest messages
+   slide up from a screen below into place. */
+.chat-landing > * { visibility: hidden; }
+.chat-landed > * { animation: chat-land 85ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
+@keyframes chat-land { from { transform: translateY(var(--land, 100%)); } to { transform: none; } }
+/* The jump-down button: WhatsApp's on Android (light) is nearly white and a little see-through; WhatsApp Web's is white,
+   #242626 in dark, its arrow at 60% of black or white. */
+.chat { --chat-jump: var(--chat-float); }
+html:not([data-theme='dark']) .chat.chat-android { --chat-jump: rgb(247 248 246 / 0.93); }
+.chat.chat-web { --chat-jump: #fff; --chat-jump-ink: rgb(0 0 0 / 0.6); }
+html[data-theme='dark'] .chat.chat-web { --chat-jump: #242626; --chat-jump-ink: rgb(255 255 255 / 0.6); }
+html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1); }
+.chat.chat-web .chat-bar-btn { position: relative; }
+.chat.chat-web .chat-bar-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 9999px; pointer-events: none; }
+@media (hover: hover) { .chat.chat-web .chat-bar-btn:hover::after { background: var(--chat-bar-hover); } }
+/* Anything in Chat that darkens when pressed (rows in its dialogs and panels, the list's menu buttons, the mini player)
+   also lights up under a mouse, in the same shade (the owner, 2026-12-05: its dialogs had no hover on a computer). */
+@media (hover: hover) {
+  :where(button, a, [role='button'])[class*='active:bg-[var(--chat-press)]']:not(:disabled):hover { background-color: var(--chat-press); }
 }
-@keyframes wa-flash {
+/* A dialog on a computer (components/chat/sheet.tsx): its rows sit 8 in from its edges with corners of 12, the
+   dialog's 20 less that, so each row's highlight follows the dialog's own curve; no lines between them. */
+@media (min-width: 640px) {
+  .chat-sheet { padding: 8px; }
+  .chat-sheet :where(button, a).w-full { border-radius: 12px; }
+  .chat-sheet :where(button, a).w-full.border-t { border-top-color: transparent; }
+}
+html[data-theme='dark'] .chat.chat-web { --chat-note-web: #1d1f1f; --chat-note-web-ink: rgb(255 255 255 / 0.6); }
+.chat-wallpaper {
+  /* A plain colour, no wallpaper (the owner, 2026-12-04). */
+  background-color: var(--chat-wall);
+}
+/* The tab bar's height under a page: WhatsApp's and the iPhone's own 49 there, the same as the chat's message bar, so
+   the two line up when one slides over the other (the owner, 2026-12-04); 60 elsewhere. Plus the home indicator. */
+:root { --tab-h: 3.75rem; --tab-lift: 0px; }
+/* On an iPhone the items also take the top 10 of the home indicator's strip, so they sit 10 below the border rather
+   than 6 (the owner, 2026-12-04), while the bar's edge stays level with the chat's message bar. */
+html.on-iphone { --tab-h: 49px; --tab-lift: 10px; }
+@keyframes chat-flash {
   0% { filter: brightness(0.82); }
   100% { filter: none; }
 }
-/* WhatsApp's floating buttons on an iPhone: frosted, round, with a soft edge. */
-.wa-glass {
-  background: var(--wa-glass);
+/* Controls that float over the conversation: frosted paper with a hairline (Campfire nav.css, sidebar.css). */
+.chat-glass {
+  background: var(--chat-glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.08);
-}
-/* WhatsApp's header pills on an iPhone: a hairline round the glass and no shadow under it (screenshot, 3x). */
-.wa[data-look='ios'] .wa-glass {
-  box-shadow: 0 0 0 0.33px rgb(0 0 0 / 0.14);
+  box-shadow: 0 0 0 1px var(--chat-line);
 }
 
 /* A message arriving while the chat is open rises into place, as WhatsApp's do: yours from the composer's side. */
-@keyframes wa-in-mine {
+@keyframes chat-in-mine {
   from { opacity: 0; transform: translate3d(12px, 18px, 0) scale(0.96); }
   to { opacity: 1; transform: none; }
 }
-@keyframes wa-in-theirs {
+@keyframes chat-in-theirs {
   from { opacity: 0; transform: translate3d(-8px, 12px, 0) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
-.wa-in-mine { animation: wa-in-mine 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
-.wa-in-theirs { animation: wa-in-theirs 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
+.chat-in-mine { animation: chat-in-mine 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
+.chat-in-theirs { animation: chat-in-theirs 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
 /* A reaction in the press-and-hold pill pops in, one after the other. */
-@keyframes wa-pop {
+@keyframes chat-pop {
   from { opacity: 0; transform: scale(0.3) translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 /* The reply bar over the composer opens upward. */
-@keyframes wa-rise {
+@keyframes chat-rise {
   from { opacity: 0; transform: translateY(100%); }
   to { opacity: 1; transform: none; }
 }
 /* No grey flash or callout on a press: the press-and-hold menu is ours. */
-.wa-row { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
-@keyframes wa-fade {
+.chat-row { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+@keyframes chat-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes wa-grow {
+@keyframes chat-grow {
   from { opacity: 0; transform: scale(0.6); }
   to { opacity: 1; transform: none; }
 }
@@ -504,49 +573,104 @@ html[data-theme='dark'] .wa[data-look] {
  */
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-@keyframes wa-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
-@keyframes wa-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
-@keyframes wa-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
-@keyframes wa-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
-html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: wa-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: wa-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: wa-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
-html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: wa-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes chat-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
+@keyframes chat-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
+@keyframes chat-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
+@keyframes chat-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
+html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: chat-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: chat-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: chat-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
+html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: chat-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* A sheet rises from the bottom of the screen. */
-@keyframes wa-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes chat-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
 
 /* A day's label floating over the conversation is seen while scrolling and fades once it stops (lib/frame.ts).
    Not quite 0 and 1: Safari jumps instead of fading between the exact ends. */
-.wa [data-day] { transition: opacity 300ms ease; }
-.wa [data-day][data-floating] { opacity: 0.00001; }
-.wa [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
+.chat [data-day] { transition: opacity 300ms ease; }
+.chat [data-day][data-floating] { opacity: 0.00001; }
+.chat [data-scrolling] [data-day][data-floating] { opacity: 0.99999; }
+/* A floating day shows its chip only: the hairline belongs to its place between two days. */
+.chat [data-day][data-floating] .chat-day-line { visibility: hidden; }
 
-@keyframes wa-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+/* The typing bubble's dots brighten one after another, as WhatsApp's. */
+@keyframes chat-typing-dot { 0%, 60%, 100% { opacity: 0.4; } 30% { opacity: 0.85; } }
+.chat-typing-dot { animation: chat-typing-dot 1.2s infinite ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .chat-typing-dot { animation: none; opacity: 0.7; } }
+@keyframes chat-typing-in { from { opacity: 0.5; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 
 /* A recording slid away: the mic jumps, turns over and drops into a bin that rises and then sinks (WhatsApp). */
-@keyframes wa-mic-drop {
+@keyframes chat-mic-drop {
   0% { transform: translate3d(0, 0, 0) rotate(0); opacity: 1; }
   40% { transform: translate3d(0, -48px, 0) rotate(-180deg); opacity: 1; }
   78% { transform: translate3d(0, 2px, 0) rotate(-360deg) scale(0.75); opacity: 1; }
   100% { transform: translate3d(0, 10px, 0) rotate(-360deg) scale(0.5); opacity: 0; }
 }
-@keyframes wa-bin {
+@keyframes chat-bin {
   0% { transform: translate3d(0, 34px, 0); opacity: 0; }
   35% { transform: translate3d(0, 0, 0); opacity: 1; }
   80% { transform: translate3d(0, 0, 0) rotate(-6deg); opacity: 1; }
   100% { transform: translate3d(0, 34px, 0); opacity: 0; }
 }
 
-/* A group with no picture yet: WhatsApp's two people on its teal on Android (measured, owner's screenshots 2026-12-03); grey on an iPhone. */
-.wa {
-  --wa-group-face: var(--wa-avatar);
-  --wa-group-face-ink: var(--wa-avatar-ink);
+
+/*
+ * Campfire's small, meaningful motion (37signals, MIT; app/assets/stylesheets/animation.css and spinner.css):
+ * a reaction pops in, a removed one shrinks away, the jump-to-newest button pulses when something new arrives,
+ * a failed send wiggles once, a found message's border fades, and "typing" is three dots drawn by a stepped mask.
+ */
+@keyframes chat-boost {
+  0% { transform: scale(0.3); opacity: 0; }
+  50% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
 }
-.wa:not([data-look='ios']) {
-  --wa-group-face: #cbf2ef;
-  --wa-group-face-ink: #035a51;
+@keyframes chat-scale-fade-out {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0); opacity: 0; }
 }
-html[data-theme='dark'] .wa:not([data-look='ios']) {
-  --wa-group-face: #092c2e;
-  --wa-group-face-ink: #a9e4de;
+@keyframes chat-pulsing-outline {
+  0% { outline-width: 0; }
+  33% { outline-width: 4px; }
+}
+@keyframes chat-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  20%, 60% { transform: rotate(1.5deg); }
+  40%, 80% { transform: rotate(-1.5deg); }
+}
+@keyframes chat-border-fade-out {
+  from { border-color: var(--chat-ink); }
+  to { border-color: transparent; }
+}
+@keyframes chat-submitting {
+  0% { -webkit-mask-position: 0% 0%, 50% 0%, 100% 0%; mask-position: 0% 0%, 50% 0%, 100% 0%; }
+  12.5% { -webkit-mask-position: 0% 50%, 50% 0%, 100% 0%; mask-position: 0% 50%, 50% 0%, 100% 0%; }
+  25% { -webkit-mask-position: 0% 100%, 50% 50%, 100% 0%; mask-position: 0% 100%, 50% 50%, 100% 0%; }
+  37.5% { -webkit-mask-position: 0% 100%, 50% 100%, 100% 50%; mask-position: 0% 100%, 50% 100%, 100% 50%; }
+  50% { -webkit-mask-position: 0% 100%, 50% 100%, 100% 100%; mask-position: 0% 100%, 50% 100%, 100% 100%; }
+  62.5% { -webkit-mask-position: 0% 50%, 50% 100%, 100% 100%; mask-position: 0% 50%, 50% 100%, 100% 100%; }
+  75% { -webkit-mask-position: 0% 0%, 50% 50%, 100% 100%; mask-position: 0% 0%, 50% 50%, 100% 100%; }
+  87.5% { -webkit-mask-position: 0% 0%, 50% 0%, 100% 50%; mask-position: 0% 0%, 50% 0%, 100% 50%; }
+  100% { -webkit-mask-position: 0% 0%, 50% 0%, 100% 0%; mask-position: 0% 0%, 50% 0%, 100% 0%; }
+}
+/* Three dots, as in Campfire's typing line and busy buttons. Size it with width; colour follows the text. */
+.chat-dots {
+  display: inline-block;
+  aspect-ratio: 8 / 5;
+  width: 1.25em;
+  background: currentColor;
+  --chat-dot: no-repeat radial-gradient(#000 68%, #0000 71%);
+  -webkit-mask: var(--chat-dot), var(--chat-dot), var(--chat-dot);
+  mask: var(--chat-dot), var(--chat-dot), var(--chat-dot);
+  -webkit-mask-size: 28% 45%;
+  mask-size: 28% 45%;
+  animation: chat-submitting 1.3s infinite linear;
+}
+.chat-boost-in { animation: chat-boost 0.2s both; }
+.chat-boost-out { animation: chat-scale-fade-out 0.2s both; }
+.chat-pulse { outline: 0 solid var(--chat-ring); animation: chat-pulsing-outline 2s infinite; }
+.chat-wiggle { animation: chat-wiggle 0.4s both; }
+.chat-found { border: 2px solid transparent; animation: chat-border-fade-out 0.5s 1s both; }
+/* Hover is a ring, only where a mouse can hover (Campfire base.css). */
+@media (any-hover: hover) {
+  .chat-hover-ring { transition: box-shadow 150ms ease; }
+  .chat-hover-ring:where(:not(:active):hover) { box-shadow: 0 0 0 0.15em var(--chat-ring); }
 }

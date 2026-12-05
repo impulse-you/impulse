@@ -242,16 +242,17 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
     if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY)) && (await allow('stranger:all', ceilings.strangerRepliesPerDay(), windows.DAY))) {
       // A stranger: point them to sign-up (R1.5). No other reply.
-      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up here: ${config.publicUrl}/start` })
+      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up at ${config.publicUrl}/start` })
     }
     return { action: 'stranger' }
   }
   if (linked) {
     const ch = deps.channel(e.channel)
     if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
-    await events.add(user.id, 'connection', { channel: e.channel })
     // The person has written to Impulse: Settings stops offering "Say hi to Impulse", which asks for this message.
+    // Noted before the wake, so the wake also releases news held until they wrote (turn.ts).
     await users.touch(user.id, 'user')
+    await events.add(user.id, 'connection', { channel: e.channel })
     return { userId: user.id, action: 'linked' }
   }
 

@@ -59,7 +59,7 @@ test('a WhatsApp username user (no phone) is found by BSUID (R3.1)', opts, async
 test('a stranger gets only the sign-up link (R1.5)', opts, async () => {
   const r = await handleInbound(text('+15550009999', 'hello?'), deps)
   assert.equal(r.action, 'stranger')
-  assert.match(wa.transcript('+15550009999').join('\n'), /sign up here: https:\/\/.+\/start/)
+  assert.match(wa.transcript('+15550009999').join('\n'), /sign up at https:\/\/.+\/start/)
 })
 
 test('waitlisted users get the fixed three-message reply, then a short one (R1.9)', opts, async () => {
@@ -359,7 +359,7 @@ test('a connect code is found after a greeting, and a plain greeting from the ac
   const a = await handleInbound({ id: 'w1', channel: 'whatsapp', from: '+12025550181', threadId: '+12025550181', at: new Date(), kind: 'text', text: 'Hey Impulse!' }, deps)
   assert.equal(a.userId, u.id)
   const token = (await createLink(u.id, 'connect_channel', { channel: 'whatsapp' }, { ttlMs: 60_000 })).token
-  const b = await handleInbound({ id: 'w2', channel: 'whatsapp', from: '+12025550182', threadId: '+12025550182', at: new Date(), kind: 'text', text: `Hey Impulse! Connect me: ${token}` }, deps)
+  const b = await handleInbound({ id: 'w2', channel: 'whatsapp', from: '+12025550182', threadId: '+12025550182', at: new Date(), kind: 'text', text: `Hey Impulse! Connect me ${token}` }, deps)
   assert.equal(b.action, 'linked')
   assert.equal(b.userId, u.id)
 })

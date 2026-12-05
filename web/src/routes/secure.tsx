@@ -84,7 +84,7 @@ export function Secure() {
               }
             }}
           >
-            <Field label="Card security code (CVV)" hint="Used for this purchase only, then forgotten. Your bank may also text you a code: send it to Impulse in chat.">
+            <Field label="Card security code (CVV)" hint="Used for this purchase only, then forgotten. Your bank may also text you a code. Send it to Impulse in chat.">
               <Input type="password" inputMode="numeric" maxLength={4} autoComplete="cc-csc" value={cvv} onChange={(e) => setCvv(e.target.value.replace(/\D/g, ''))} required />
             </Field>
             <ErrorText>{error}</ErrorText>

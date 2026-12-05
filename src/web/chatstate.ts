@@ -46,11 +46,17 @@ export async function unreadIn(userId: string, thread: string, s?: ChatState): P
   return st.markedUnread ? Math.max(1, n) : n
 }
 
-/** Everything unread across a person's chats that are not muted or archived: the number on the app's icon. */
+/**
+ * Everything unread across a person's chats that are not muted or archived: the number on the app's icon and on the
+ * Chats tab. Only the chats their list shows (Impulse's and the app groups they are still in), so a group left behind
+ * never adds to it, and the two always agree.
+ */
 export async function unreadTotal(userId: string): Promise<number> {
   const states = await statesOf(userId)
+  const groups = await orm().select({ id: t.groupMembers.groupId }).from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(and(eq(t.groupMembers.userId, userId), eq(t.groups.channel, 'app')))
+  const shown = new Set([IMPULSE, ...groups.map((g) => g.id)])
   let total = 0
-  for (const [thread, s] of states) if (!s.muted && !s.archived) total += await unreadIn(userId, thread, s)
+  for (const [thread, s] of states) if (shown.has(thread) && !s.muted && !s.archived) total += await unreadIn(userId, thread, s)
   return total
 }
 

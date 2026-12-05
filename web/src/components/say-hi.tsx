@@ -3,6 +3,7 @@
 // computer it shows a QR code to scan. (It used to be its own step that jumped straight into the chat app, so
 // people never saw Settings and the connectors below.)
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { MessageCircle, Phone, Send } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,9 @@ export function SayHi() {
   const [busy, setBusy] = useState<string>()
   const [qr, setQr] = useState<{ label: string; link: string; image: string }>()
   const [error, setError] = useState<string>()
+  // Settings' own list of connectors (the same query): once Google is connected, the pointer to it is not needed.
+  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Array<{ id: string; connected: boolean }> }>('/connectors') })
+  const google = connectors.data?.connectors.find((c) => c.id === 'google')?.connected
   async function open(choice: (typeof CHOICES)[number]) {
     setBusy(choice.id)
     setError(undefined)
@@ -41,7 +45,7 @@ export function SayHi() {
     <section aria-labelledby="say-hi" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <div>
         <h2 id="say-hi" className="font-serif text-xl">Say hi to Impulse</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">Send your first message on the app you'll use most. "Hey Impulse!" is already typed: just send it. You can use the others too.</p>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">Send your first message on the app you'll use most. "Hey Impulse!" is already typed, so just send it. You can use the others too.</p>
       </div>
       {qr ? (
         <div className="flex flex-col items-center gap-3">
@@ -60,7 +64,7 @@ export function SayHi() {
         </div>
       )}
       <ErrorText>{error}</ErrorText>
-      <p className="text-sm text-ink-soft">Then connect Google under <a href="#connectors" className="inline-flex min-h-6 items-center underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>
+      {google ? null : <p className="text-sm text-ink-soft">Then connect Google under <a href="#connectors" className="inline-flex min-h-6 items-center underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>}
     </section>
   )
 }

@@ -1,4 +1,6 @@
+import { habits } from '@/lib/habits'
 import { useEffect, useState, type ReactNode } from 'react'
+import { setTitleCount } from '@/lib/page'
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, KeyRound, LogOut, MessageCircle, Settings, Ticket, Users } from 'lucide-react'
@@ -12,11 +14,13 @@ import { attempt } from '@/components/ui/toast'
 import { InstallDialogs } from '@/components/install'
 import { InvitesDialog } from '@/routes/invites'
 import { cn } from '@/lib/utils'
-import { look } from '@/lib/look'
-import { clearCaches } from '@/lib/chat-cache'
+import { clearCaches, readListCache } from '@/lib/chat-cache'
 import { MiniPlayer } from '@/components/chat/mini-player'
 import { canChat } from '@/lib/install'
 import { PasskeyOffer } from '@/components/passkey-offer'
+
+// The tab bar's height follows the phone (styles.css): set before the first paint so nothing moves.
+if (typeof document !== 'undefined' && habits() === 'ios') document.documentElement.classList.add('on-iphone')
 
 /** The wordmark. Its size is given, so the page does not shift when it loads. */
 export function Logo({ className }: { className?: string }) {
@@ -84,15 +88,36 @@ const nav = (phone: boolean) => (canChat() ? [{ to: phone ? '/chats' : '/chat', 
  * Phones: the sections as a tab bar along the bottom, within thumb reach. Its height is fixed (60px, plus the
  * phone's home-indicator inset), because the page leaves exactly that much room for it: see the main area.
  */
-function TabBar({ chat }: { chat?: boolean }) {
-  // Under the Chats list it takes Chat's colours, so it turns dark with the phone as WhatsApp's tab bar does.
-  const tab = cn('flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px]', chat ? 'text-[var(--wa-ink-soft)]' : 'text-ink-soft')
+/**
+ * How many messages wait unread, counted as the app's icon counts them (not muted, not archived), from the chats
+ * list Chat already keeps fresh. Shown on the Chats tab on a phone and before the tab's title on a computer.
+ */
+function useUnread(chatty: boolean): number {
+  // On Chat's own pages, the same saved copy the Chats list starts from: this query is made first (the shell is drawn
+  // before the list), and a query takes its first data only from whoever makes it, so without it the list would wait
+  // on the server. Elsewhere only the total is asked for, not the whole list (review of PR #243).
+  const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>('/chats'), enabled: canChat() && chatty, refetchInterval: 15_000, initialData: () => readListCache<{ chats: Array<{ unread: number; muted: boolean; archived: boolean }> }>(), initialDataUpdatedAt: 0 })
+  const total = useQuery({ queryKey: ['chat-unread'], queryFn: () => api<{ unread: number }>('/chat/unread'), enabled: canChat() && !chatty, refetchInterval: 15_000 })
+  const listed = (list.data?.chats ?? []).reduce((t, c) => t + (c.muted || c.archived ? 0 : c.unread), 0)
+  const n = chatty ? listed : (total.data?.unread ?? listed)
+  useEffect(() => setTitleCount(n), [n])
+  return n
+}
+
+function TabBar({ unread }: { unread: number }) {
+  // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
+  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav {...(chat ? { 'data-look': look() } : {})} className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden', chat ? 'wa border-[var(--wa-line)] bg-[var(--wa-list)]/95' : 'border-line bg-paper/95')} aria-label="Sections">
+    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+env(safe-area-inset-bottom))] border-t pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--tab-lift)))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
-        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: chat ? '!text-[var(--wa-ink)] font-semibold' : '!text-ink font-semibold' }}>
+        <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
           {n.label}
+          {n.label === 'Chats' && unread ? (
+            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-[11px] font-semibold text-paper" aria-label={`${unread} unread`}>
+              {unread > 99 ? '99+' : unread}
+            </span>
+          ) : null}
         </Link>
       ))}
       <Dialog>
@@ -176,6 +201,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const talking = /^\/chat(\/|$)/.test(path)
   const listing = path === '/chats'
   const chatty = talking || listing
+  const unread = useUnread(chatty)
   if (out || needsProfile) return null
   return (
     <div className={cn('min-h-dvh', chatty ? 'h-dvh overflow-hidden sm:flex sm:flex-col' : '')}>
@@ -203,7 +229,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </Dialog>
           </nav>
           <MenuRoot>
-            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-sm font-medium text-paper" aria-label="Account menu">
+            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-sm font-medium text-paper transition-colors hover:bg-ink/90" aria-label="Account menu">
               <span aria-hidden>{(u?.name ?? '·').slice(0, 1).toUpperCase()}</span>
             </MenuTrigger>
             <MenuContent within={header}>
@@ -244,7 +270,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       ) : null}
       {/* Under the last thing on a page there is the same 40px as between two sections (space-y-10 on each page),
           on every screen. Phones add the bottom bar: 60px plus the home-indicator inset. */}
-      <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-3.75rem-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+3.75rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
+      <main id="main" tabIndex={-1} className={chatty ? cn('min-h-0 outline-none sm:flex-1', listing ? 'h-[calc(100dvh-var(--tab-h)-env(safe-area-inset-bottom))]' : 'h-dvh sm:h-auto') : 'mx-auto max-w-4xl px-5 pb-[calc(2.5rem+var(--tab-h)+env(safe-area-inset-bottom))] pt-6 outline-none sm:pb-10 sm:pt-8'}>
         {u ? (
           <>
             {/* A voice note still playing after its chat was left (Chat's own screens show it themselves). */}
@@ -263,7 +289,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <PageSkeleton />
         )}
       </main>
-      {talking ? null : <TabBar chat={listing} />}
+      {talking ? null : <TabBar unread={unread} />}
     </div>
   )
 }

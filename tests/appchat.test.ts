@@ -30,7 +30,7 @@ import { fit } from '../web/src/lib/image.ts'
 import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
 import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
 import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
-import { PLACES_PER_DAY } from '../src/web/chat.ts'
+import { ceilings } from '../src/safety/limits.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -361,6 +361,7 @@ test('unread counts only what alerts in the app, a muted chat stays quiet, and r
   assert.equal(c.unread, 1, 'the WhatsApp message alerted there and does not count')
   assert.equal(c.last.text, 'Sent on WhatsApp')
   assert.equal(pushed.at(-1)!.body.badge, 1, 'the icon carries the number unread')
+  assert.equal((await api('/api/chat/unread', cookie)).data.unread, 1, 'the Chats tab outside Chat asks for the total alone')
   // Muted: no notification, but still counted on its row.
   await api('/api/chat/state', cookie, { mute: true })
   const before = pushed.length
@@ -368,6 +369,7 @@ test('unread counts only what alerts in the app, a muted chat stays quiet, and r
   assert.equal(pushed.length, before, 'a muted chat does not notify')
   assert.equal((await list()).unread, 2)
   assert.equal((await list()).muted, true)
+  assert.equal((await api('/api/chat/unread', cookie)).data.unread, 0, 'a muted chat is left out of the total')
   await api('/api/chat/read', cookie, {})
   assert.equal((await list()).unread, 0)
   await api('/api/chat/state', cookie, { unread: true })
@@ -474,7 +476,7 @@ test('a link card never reaches a private address, for a message or for a link b
   await assert.rejects(checkAddress('http://public.example:22/'))
   await checkAddress('https://public.example/page')
   const tags = readTags('<html><head><title>Fallback</title><meta property="og:title" content="Dinner &amp; drinks"><meta property="og:image" content="/pic.jpg"><meta property="og:site_name" content="Bistro"></head></html>', 'https://bistro.example/menu')
-  assert.deepEqual(tags, { title: 'Dinner & drinks', site: 'Bistro', image: 'https://bistro.example/pic.jpg' })
+  assert.deepEqual(tags, { icon: 'https://bistro.example/favicon.ico', title: 'Dinner & drinks', site: 'Bistro', image: 'https://bistro.example/pic.jpg' })
   const a = await person()
   const b = await person('+12025550866')
   const id = await row({ userId: a.u.id, channel: 'app', direction: 'out', body: 'see https://inside.example/x', minutesAgo: 1 })
@@ -515,6 +517,8 @@ test('a call from the app needs the person signed in, one at a time, and gets a 
   assert.equal(call.call!.medium, 'app')
   assert.equal(callLabel(call.call!).title, 'Voice call')
   assert.equal(callLabel(call.call!).detail, '2 min')
+  // A call the person made that no one answered: that kind of call, "No answer", as WhatsApp writes it.
+  assert.deepEqual(callLabel({ ...call.call!, answered: false, theyCalled: true }), { title: 'Voice call', detail: 'No answer', missed: false })
 })
 
 // ---- The page's own pieces -------------------------------------------------------------------------------
@@ -534,7 +538,8 @@ test("the call's sound matches the server's conversion both ways", () => {
 
 test('the screen draws the conversation as a messenger does', () => {
   const item = (o: Partial<ChatItem>): ChatItem => ({ id: uuid(), at: new Date().toISOString(), from: 'me', channel: 'app', kind: 'text', text: 'x', ...o })
-  const t0 = Date.now()
+  // A fixed midday, so the half hour below never crosses midnight into a new day (a new day starts a new run).
+  const t0 = new Date(2026, 5, 1, 12, 0).getTime()
   const iso = (m: number) => new Date(t0 + m * 60_000).toISOString()
   const days = placeAll([
     item({ at: iso(0), channel: 'whatsapp' }),
@@ -542,11 +547,13 @@ test('the screen draws the conversation as a messenger does', () => {
     item({ at: iso(2), channel: 'app' }),
     item({ at: iso(3), from: 'impulse', channel: 'app' }),
     item({ at: iso(4), from: 'impulse', channel: 'app' }),
+    // WhatsApp's rule: the same sender later on is still the same run, however long after.
+    item({ at: iso(30), from: 'impulse', channel: 'app' }),
   ])
   const rows = days.flatMap((d) => d.rows)
-  assert.deepEqual(rows.map((r) => r.label), ['WhatsApp', undefined, undefined, undefined, undefined], 'labelled only where the app changes, never for the app')
-  assert.deepEqual(rows.map((r) => r.first), [true, false, false, true, false], 'a tail on the first of each run')
-  assert.deepEqual(rows.map((r) => r.last), [false, false, true, false, true], 'on an iPhone the tail is on the last of each run')
+  assert.deepEqual(rows.map((r) => r.label), ['WhatsApp', undefined, undefined, undefined, undefined, undefined], 'labelled only where the app changes, never for the app')
+  assert.deepEqual(rows.map((r) => r.first), [true, false, false, true, false, false], 'the name and picture on the first of each run')
+  assert.deepEqual(rows.map((r) => r.last), [false, false, true, false, false, true], 'on an iPhone the picture is on the last of each run')
   // A swipe to reply: the bubble follows the finger to the arming point, a third as fast after, and never far.
   assert.equal(follow(-20), 0)
   assert.equal(follow(30), 30)
@@ -626,7 +633,7 @@ test('places around a point and a search near it come from the geocoder once, ar
     // Past the day's allowance for one person: nothing more is asked for them.
     down = false
     process.env.IMPULSE_LIMITS = '1'
-    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, PLACES_PER_DAY])
+    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, ceilings.placesPerPersonPerDay()])
     const before = asked.length
     assert.deepEqual((await api(`/api/chat/places?lat=${lat + 0.02}&lon=${lon}`, cookie)).data.places, [])
     assert.equal(asked.length, before)

@@ -191,7 +191,7 @@ export async function findContact(me: User, who: string): Promise<Contact | unde
  * who both trust each other and have not paused agent messaging.
  */
 export async function messageAgent(from: User, to: User, body: string, o: { inReplyTo?: string; fileKey?: string } = {}): Promise<string> {
-  if (!(await canTalk(from, to))) throw new Error(`You can't message ${firstName(to)}'s Impulse: you're not connected, or one of you paused agent messages.`)
+  if (!(await canTalk(from, to))) throw new Error(`You can't message ${firstName(to)}'s Impulse. You're not connected, or one of you paused agent messages.`)
   const [m] = await orm().insert(t.agentMessages).values({ fromUserId: from.id, toUserId: to.id, body, inReplyTo: o.inReplyTo ?? null, fileKey: o.fileKey ?? null }).returning({ id: t.agentMessages.id })
   const grantToSender = (await row(to.id, from.id))?.grantText ?? null
   await events.add(to.id, 'agent_message', { messageId: m!.id, fromUserId: from.id, fromName: from.name ?? from.phone, body, grant: grantToSender, hasFile: !!o.fileKey, inReplyTo: o.inReplyTo ?? null })
@@ -200,12 +200,12 @@ export async function messageAgent(from: User, to: User, body: string, o: { inRe
 
 /** Tells the owner, in their chat, that their agent used a standing permission (R10.15). */
 export async function noticeGrantUse(owner: User, contactName: string, what: string) {
-  await sendToUser(owner, { kind: 'text', text: `FYI: I shared ${what} with ${contactName}'s Impulse, under the access you gave them.` }, { origin: 'task' })
+  await sendToUser(owner, { kind: 'text', text: `FYI, I shared ${what} with ${contactName}'s Impulse, under the access you gave them.` }, { origin: 'task' })
 }
 
 /** Tells the owner a contact's agent asked for something outside its access, and that it was refused (R10.16). */
 export async function reportProbe(owner: User, contactName: string, what: string) {
-  await sendToUser(owner, { kind: 'text', text: `Heads up: ${contactName}'s Impulse asked for ${what}. That's outside what you've shared with them, so I said no. Tell me if you want to share it.` }, { origin: 'task' })
+  await sendToUser(owner, { kind: 'text', text: `Heads up, ${contactName}'s Impulse asked for ${what}. That's outside what you've shared with them, so I said no. Tell me if you want to share it.` }, { origin: 'task' })
 }
 
 // ---- Connect links (the shareable link on the Connections page) -----------

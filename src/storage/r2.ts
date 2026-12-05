@@ -42,8 +42,17 @@ export async function getObject(key: string): Promise<{ data: Uint8Array; meta: 
   return { data: new Uint8Array(await r.arrayBuffer()), meta, contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
 }
 
-/** An object's metadata only (an S3 HEAD): nothing of its body is downloaded. */
-export async function headObject(key: string): Promise<{ meta: Record<string, string> } | undefined> {
+/**
+ * A file's bytes as they come, not all in memory: the whole of it, or the part a Range names (the answer is then 206
+ * with its content-range, or 416 when the range is past the end). A video is tens of megabytes and many people may
+ * be loading one at once.
+ */
+export function openObject(key: string, o: { range?: string; signal?: AbortSignal } = {}): Promise<Response> {
+  return r2().fetch(url(key), { headers: o.range ? { range: o.range } : {}, ...(o.signal ? { signal: o.signal } : {}) })
+}
+
+/** A file's size, type and metadata without its bytes (an S3 HEAD): nothing of its body is downloaded. */
+export async function headObject(key: string): Promise<{ size: number; contentType: string; meta: Record<string, string> } | undefined> {
   const r = await r2().fetch(url(key), { method: 'HEAD' })
   if (r.status === 404) return undefined
   if (!r.ok) throw new Error(`R2 head ${key} failed: ${r.status}`)
@@ -51,7 +60,22 @@ export async function headObject(key: string): Promise<{ meta: Record<string, st
   r.headers.forEach((v, k) => {
     if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
   })
-  return { meta }
+  return { size: Number(r.headers.get('content-length') ?? 0), contentType: r.headers.get('content-type') ?? 'application/octet-stream', meta }
+}
+
+/**
+ * Stores a file as it arrives, never holding more than a piece of it. Storage needs its exact size up front; a body
+ * that turns out shorter or longer than `size` fails and nothing is kept.
+ */
+export async function putStream(key: string, body: ReadableStream<Uint8Array>, size: number, contentType = 'application/octet-stream') {
+  const r = await r2().fetch(url(key), {
+    method: 'PUT',
+    body,
+    // Not hashed for the signature: that would need the whole file first.
+    headers: { 'content-type': contentType, 'content-length': String(size), 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD' },
+    duplex: 'half',
+  } as RequestInit)
+  if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
 }
 
 export async function deleteObject(key: string) {

@@ -8,7 +8,8 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { navTypes, noteNav, watchEdgeSwipes } from './lib/back'
+import { navTypes, noteNav, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { habits } from './lib/habits'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
 import { Button } from './components/ui/button'
@@ -42,6 +43,7 @@ import { pageChanged } from './lib/analytics'
 const SignInPage = lazyRouteComponent(() => import('./routes/signin'), 'SignIn')
 const SignIn = (p: { mode: 'signin' | 'start' }) => <SignInPage {...p} />
 const Profile = lazyRouteComponent(() => import('./routes/profile'), 'Profile')
+const ConnectGoogle = lazyRouteComponent(() => import('./routes/connect-google'), 'ConnectGoogle')
 const Invite = lazyRouteComponent(() => import('./routes/invite'), 'Invite')
 const Settings = lazyRouteComponent(() => import('./routes/settings'), 'Settings')
 const Vault = lazyRouteComponent(() => import('./routes/vault'), 'Vault')
@@ -61,6 +63,8 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
 const start = createRoute({ getParentRoute: () => root, path: '/start', component: () => <SignIn mode="start" /> })
 const profile = createRoute({ getParentRoute: () => root, path: '/profile', component: Profile })
+// The step after the profile, in the same frame as sign-in and the profile (not the workspace's bars).
+const connectGoogle = createRoute({ getParentRoute: () => root, path: '/connect-google', component: ConnectGoogle })
 const getStarted = createRoute({ getParentRoute: () => root, path: '/get-started', beforeLoad: () => { throw redirect({ to: '/settings' }) } })
 const secure = createRoute({ getParentRoute: () => root, path: '/s/$token', component: Secure })
 const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$token', component: ConnectLink })
@@ -86,12 +90,19 @@ const workspace = createRoute({
  * list is drawn first and the chat opened over it a frame later.
  */
 let launchTo: string | undefined
+/*
+ * Android opens straight on the chat, with no list drawn first (owner, 2026-12-05: the list showing for a moment
+ * at every start). Its Back has no picture to take, and is answered by our own watcher (lib/back.ts
+ * watchAndroidBack), which goes to the list when none is under the chat. Where that watcher cannot be made (a
+ * Chrome before CloseWatcher), the list is still put beneath, or Back would close the app.
+ */
+const backToListByItself = () => habits() === 'android' && 'CloseWatcher' in window
 const index = createRoute({
   getParentRoute: () => root,
   path: '/',
   beforeLoad: () => {
     const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-    if (app && matchMedia('(max-width: 639px)').matches) {
+    if (app && matchMedia('(max-width: 639px)').matches && !backToListByItself()) {
       launchTo = '/chat'
       throw redirect({ to: '/chats', replace: true })
     }
@@ -118,7 +129,7 @@ const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', com
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (
@@ -140,7 +151,7 @@ function Broken({ reset }: { reset: () => void }) {
  */
 try {
   const p = location.pathname
-  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !sessionStorage.getItem('impulse:list-beneath')) {
+  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
     sessionStorage.setItem('impulse:list-beneath', '1')
     launchTo = p + location.search + location.hash
     history.replaceState(null, '', '/chats')
@@ -149,8 +160,22 @@ try {
   /* Back closes the app from here, as before */
 }
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
+// Scroll places are kept per history step, as the router does by default, except that a step a closable panel adds
+// for the same page (lib/back.ts, marked `overlay`) shares the place of the step it was opened from. Kept apart,
+// closing the panel restored the place from before it opened, so the conversation jumped up by the panel's height
+// and hid the last message (the owner's recording, 2026-12-04); kept per page instead, a page opened from a link
+// landed where it was last scrolled rather than at the top.
+const stepOf = new Map<string, string>()
+const scrollKey = (location: { pathname: string; href: string; state: unknown }) => {
+  const state = (location.state ?? {}) as { __TSR_key?: string; overlay?: boolean }
+  if (state.overlay) return stepOf.get(location.pathname) ?? location.pathname
+  const own = state.__TSR_key || location.href
+  stepOf.set(location.pathname, own)
+  return own
+}
+export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: scrollKey, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 watchEdgeSwipes()
+watchAndroidBack(router as never, habits() === 'android')
 
 // After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
 // once, rather than fail.
@@ -169,10 +194,14 @@ router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
     const to = launchTo
     launchTo = undefined
     // Once its chats are drawn (at once from the phone's copy; the first time, when the server answers, at most
-    // a second), and two frames on so they are on the screen and in the iPhone's picture, the chat goes over it.
+    // a second), the chat goes over it. The iPhone's picture of the list, shown under a swipe back, is taken as
+    // the chat opens, of what has reached the screen by then: at a cold start two frames were sometimes too few
+    // and the picture came out blank (owner, 2026-12-03). So: its fonts in, two frames, and a tenth of a second.
     const since = performance.now()
     const go = () => void router.navigate({ href: to, viewTransition: false })
-    const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? requestAnimationFrame(() => requestAnimationFrame(go)) : requestAnimationFrame(wait))
+    const settled = () => requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(go, 100)))
+    const drawn = () => void Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => window.setTimeout(r, 300))]).then(settled)
+    const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? drawn() : requestAnimationFrame(wait))
     wait()
   }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.

@@ -28,12 +28,60 @@ export async function appReachable(userId: string, now = new Date()): Promise<bo
   return hasPush(userId)
 }
 
+/** What labelOf reads of a message: fields of a ChatItem (web/chat.ts), which a message being sent can fill too. */
+export interface Labelled { kind: string; text?: string; files?: ReadonlyArray<{ mime?: unknown; name?: unknown }>; location?: { label?: string }; email?: { subject: string } }
+
+/**
+ * A message where it has one line (a row on the chat list, a quoted reply, a notification): its own words, or else
+ * what it is, as WhatsApp names them. A photo, a video, a document by its name, a voice message, a place by its
+ * name, an email by its subject. One rule, so the list, the quote and the notification never call one thing two names.
+ */
+export function labelOf(i: Labelled): string {
+  if (i.kind === 'voice') return 'Voice message'
+  if (i.kind === 'location') return i.location?.label ?? 'Location'
+  if (i.kind === 'email') return i.email?.subject ?? 'Email'
+  const f = i.files?.[0]
+  const mime = typeof f?.mime === 'string' ? f.mime : ''
+  return i.text || (!f ? '' : /^image\//.test(mime) ? 'Photo' : /^video\//.test(mime) ? 'Video' : (typeof f.name === 'string' && f.name) || 'Document')
+}
+
+/** The same for a notification, which has always said how many files a message of several (and no words) carries. */
+export const alertLabelOf = (i: Labelled): string => (!i.text && (i.files?.length ?? 0) > 1 ? `${i.files!.length} files` : labelOf(i))
+
 /** The words a notification shows for a message: its text, cut as a messenger cuts it. */
 export function notificationText(m: Outbound): string | undefined {
-  const t = m.kind === 'text' ? (m.text || (m.attachments?.length ? (m.attachments.length > 1 ? `${m.attachments.length} files` : /^image\//.test(m.attachments[0]!.mime) ? 'Photo' : 'File') : '')) : m.kind === 'voice_note' ? `Voice note: ${m.transcript}` : undefined
+  const voice = labelOf({ kind: 'voice' })
+  const t = m.kind === 'text' ? alertLabelOf({ kind: 'text', text: m.text, files: m.attachments }) : m.kind === 'voice_note' ? (m.transcript ? `${voice}: ${m.transcript}` : voice) : undefined
   if (!t) return undefined
   const one = t.replace(/\s+/g, ' ').trim()
   return one.length > 140 ? `${one.slice(0, 139).trimEnd()}…` : one
+}
+
+/** Someone a new message in the app may alert: the chat's name on the notification, where a tap opens, and the chat a mute is kept under. */
+export interface Hearer { userId: string; title: string; url: string; thread: string }
+
+/**
+ * Alerts each of them who is not looking at the chat and has not muted it. One loop for a member's message in an
+ * app group (alertGroup in web/chat.ts) and for Impulse's (send below), so the two cannot drift apart again: they
+ * used to tag a group's notifications differently, and a phone, which stacks them by tag, showed one group as two.
+ * `tag` is the group's id for a group. A failure for one person is logged once and the others are still alerted.
+ */
+export async function alertEach(people: Hearer[], body: string, tag: string): Promise<void> {
+  const { notify } = await import('../../web/push.ts')
+  const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
+  for (const p of people) {
+    try {
+      // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
+      if (await appOpen(p.userId)) continue
+      // A muted chat stays quiet; its messages still count on its row in the list.
+      if (await isMuted(p.userId, p.thread)) continue
+      // The number on the icon: everything unread, and one for this message.
+      const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
+      await notify(p.userId, { title: p.title, body, tag, url: p.url, badge })
+    } catch (err) {
+      console.warn('[push]', String(err).slice(0, 160))
+    }
+  }
 }
 
 export class AppChannel implements Channel {
@@ -48,20 +96,12 @@ export class AppChannel implements Channel {
     const messageId = randomUUID()
     const text = notificationText(message)
     if (text) {
-      const { notify } = await import('../../web/push.ts')
       const { groupAudience } = await import('../../groups/app.ts')
       const group = threadId.startsWith('g_')
       const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat', thread: 'impulse' }]
-      for (const p of people) {
-        // While the chat is on screen it just appears: iOS shows every push it receives, so none is sent.
-        if (await appOpen(p.userId)) continue
-        // A muted chat stays quiet; its messages still count on its row in the list.
-        const { isMuted, unreadTotal } = await import('../../web/chatstate.ts')
-        if (await isMuted(p.userId, p.thread)) continue
-        // The number on the icon: everything unread, this message included (it is stored just after this).
-        const badge = (await unreadTotal(p.userId).catch(() => 0)) + 1
-        await notify(p.userId, { title: p.title, body: group ? `Impulse: ${text}` : text, tag: threadId, url: p.url, badge }).catch((err) => console.warn('[push]', String(err).slice(0, 160)))
-      }
+      // A group's notifications are tagged with its id (each member's thread here), as a member's message in it is.
+      // The row this message becomes is stored just after this, so the badge's one more is this message.
+      await alertEach(people, group ? `Impulse: ${text}` : text, group ? (people[0]?.thread ?? threadId) : threadId)
     }
     return { messageId }
   }

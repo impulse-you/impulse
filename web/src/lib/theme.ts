@@ -8,8 +8,11 @@ const KEY = 'impulse:theme'
 const PAPER = { light: '#fbfbfa', dark: '#111214' }
 const listeners = new Set<() => void>()
 const media = () => window.matchMedia('(prefers-color-scheme: dark)')
+/** The choice made on this visit where the device would not keep it (private browsing): it applies until a reload. */
+let visit: ThemeChoice | undefined
 
 export function themeChoice(): ThemeChoice {
+  if (visit) return visit
   try {
     const v = localStorage.getItem(KEY)
     return v === 'light' || v === 'dark' ? v : 'system'
@@ -37,8 +40,10 @@ export function setThemeChoice(choice: ThemeChoice): void {
   try {
     if (choice === 'system') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, choice)
+    visit = undefined
   } catch {
-    /* applies for this visit */
+    // Kept in memory, so apply() reads it back: storage that refuses the write would give System instead.
+    visit = choice
   }
   apply()
 }

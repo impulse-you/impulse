@@ -188,9 +188,30 @@ export function useBottomAnchor(scroller: RefObject<HTMLElement | null>): void {
       requestAnimationFrame(keep)
     })
     ro.observe(s)
+    // The conversation itself growing with no new message: a picture or the font arriving after the first draw
+    // makes a message above taller and pushes the newest down out of sight (the owner, 2026-12-04). At the bottom
+    // it stays at the bottom. A new message is left to the conversation's own smooth scroll.
+    let messages = s.querySelectorAll('[id^="m-"]').length
+    const grew = new ResizeObserver(() => {
+      const now = s.querySelectorAll('[id^="m-"]').length
+      const same = now === messages
+      messages = now
+      // Not while the conversation is scrolling itself to an older message (`data-going`): its first scroll event
+      // comes a frame late, and the highlight on its way would pull it back down.
+      if (same && fromBottom.current < 8 && !s.hasAttribute('data-going')) s.scrollTop = s.scrollHeight - s.clientHeight
+    })
+    // Its parts come and go (the list once loaded, the typing bubble), so each new one is watched too.
+    const watch = () => {
+      for (const child of s.children) grew.observe(child)
+    }
+    watch()
+    const parts = new MutationObserver(watch)
+    parts.observe(s, { childList: true })
     return () => {
       s.removeEventListener('scroll', note)
       ro.disconnect()
+      grew.disconnect()
+      parts.disconnect()
     }
   }, [scroller])
 }

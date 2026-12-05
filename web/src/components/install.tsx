@@ -19,7 +19,7 @@ export function AddToHomeScreen() {
   if (!shouldOffer(s)) return null
   return (
     <Section title="App">
-      <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app, and get extra features. Chat with Impulse is one of them.">
+      <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app, and get extra features.">
         <Button size="sm" variant="outline" onClick={requestInstall}>Install</Button>
       </Row>
     </Section>
@@ -48,7 +48,7 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   }), [s.canPrompt, s.platform])
   return (
     <Dialog open={how} onOpenChange={setHow}>
-      <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first: tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
+      <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first. Tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
         <InstallGuide browser={browser()} />
       </DialogContent>
     </Dialog>

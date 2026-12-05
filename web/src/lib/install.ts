@@ -31,6 +31,16 @@ export function watchInstall() {
   window.matchMedia('(display-mode: standalone)').addEventListener('change', changed)
 }
 
+/**
+ * Where to land once signed in: the page asked for in ?next= (same site only), else the start of the app. In a
+ * browser a chat address is not kept: a browser starts on Settings and only the installed app starts on Chat
+ * (owner, 2026-12-03). A group's invite link is kept, since joining works in any browser.
+ */
+export function afterSignIn(next: string | undefined, app = runningAsApp()): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
+  if (!app && /^\/chats?(\/(?!join\/)|$|\?)/.test(next)) return '/'
+  return next
+}
 /** Already opened from the home screen. */
 export const runningAsApp = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
 

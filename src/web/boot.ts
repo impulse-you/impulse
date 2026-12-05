@@ -23,15 +23,20 @@ export async function meData(u: User) {
 
 /** The pages of the signed-in workspace. */
 export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings|vault|connections|admin)\/?$/
+/** The step after the profile: the offer to connect Google (web/src/routes/connect-google.tsx). */
+export const STEP = /^\/connect-google\/?$/
 /** Every address the app itself answers (the rest are not found). */
 /** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
 export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/
-const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, STEP, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
 /** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
 export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
+
+/** After sign-in: a chat address becomes the start of the app (web/src/lib/install.ts afterSignIn). */
+const landing = (next: string | null | undefined) => { const n = safeNext(next); return /^\/chats?(\/(?!join\/)|$|\?)/.test(n) ? '/' : n }
 
 /**
  * Where a page request should be sent instead, if anywhere. The app made these moves itself, after loading:
@@ -48,9 +53,11 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   if (path === '/') return user ? (complete(user) ? undefined : '/profile') : '/signin'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
-  if (path === '/signin' || path === '/start') return user ? (complete(user) ? safeNext(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
+  // A chat address goes to the start instead, which knows whether it is the installed app (then Chat) or a browser
+  // (then Settings); a group's invite link is kept.
+  if (path === '/signin' || path === '/start') return user ? (complete(user) ? landing(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
   if (PAGE_SHARE.test(path)) return user ? undefined : `/signin?next=${encodeURIComponent(path)}`
-  if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
+  if (WORKSPACE.test(path) || STEP.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
   return undefined
 }
 
@@ -59,12 +66,14 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
   // The start of the app is Settings in a browser, so it carries what Settings shows.
   const workspace = WORKSPACE.test(pathname) || pathname === '/'
   const settings = /^\/settings\/?$/.test(pathname) || pathname === '/'
+  // The step decides at once whether Google is connected already, so it never shows to someone it would skip.
+  const step = STEP.test(pathname)
   const [me, invites, passkeys, used, connectors] = await Promise.all([
     meData(u),
     workspace ? inviteFor(u.id) : undefined,
     settings ? passkeyState(u.id, token) : undefined,
     settings ? usage(u) : undefined,
-    settings ? connectorList(u.id) : undefined,
+    settings || step ? connectorList(u.id) : undefined,
   ])
   return { me, ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}) }
 }

@@ -2,14 +2,15 @@
 // push_subscriptions, tied to the session that made it; a message is pushed to each of the person's devices.
 // A push service that says the subscription is gone (404, 410) has that row removed, so a deleted app stops
 // counting as reachable after one message.
-import { and, count, eq } from 'drizzle-orm'
+import { and, count, desc, eq, notInArray } from 'drizzle-orm'
 import webpush from 'web-push'
-import { route, json, type Ctx } from '../server.ts'
+import { route, json, body, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { hashToken } from './tokens.ts'
 import { orm } from '../db/pool.ts'
 import { pushSubscriptions } from '../db/schema.ts'
 import { config } from '../config.ts'
+import { ceilings } from '../safety/limits.ts'
 
 /** The push services browsers use. An endpoint is an address the server will post to, so only these are taken. */
 const SERVICES = ['.push.apple.com', 'fcm.googleapis.com', '.push.services.mozilla.com', '.notify.windows.com', 'updates.push.services.mozilla.com']
@@ -75,7 +76,7 @@ route('GET', '/api/push/key', async (_req, res, ctx) => {
 
 route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
+  const b = body<{ endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(ctx)
   const endpoint = typeof b.endpoint === 'string' ? b.endpoint : ''
   const p256dh = typeof b.keys?.p256dh === 'string' ? b.keys.p256dh : ''
   const auth = typeof b.keys?.auth === 'string' ? b.keys.auth : ''
@@ -84,12 +85,16 @@ route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
   // One row per device: a device signed in as someone else since takes the row over.
   await orm().insert(pushSubscriptions).values({ userId: u.id, sessionId, endpoint, p256dh, auth })
     .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId: u.id, sessionId, p256dh, auth } })
+  // Only so many devices for one person, the newest kept: every message is sent to each of them, so a script that
+  // signed up thousands of made-up ones would turn one message into thousands of requests from here.
+  const keep = await orm().select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, u.id)).orderBy(desc(pushSubscriptions.createdAt), desc(pushSubscriptions.id)).limit(ceilings.pushDevicesPerPerson())
+  if (keep.length >= ceilings.pushDevicesPerPerson()) await orm().delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, u.id), notInArray(pushSubscriptions.id, keep.map((k) => k.id))))
   json(res, 200, { ok: true })
 })
 
 route('POST', '/api/push/unsubscribe', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = JSON.parse(ctx.raw || '{}') as { endpoint?: unknown }
+  const b = body<{ endpoint?: unknown }>(ctx)
   if (typeof b.endpoint === 'string') await orm().delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, u.id), eq(pushSubscriptions.endpoint, b.endpoint)))
   json(res, 200, { ok: true })
 })

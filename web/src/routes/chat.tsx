@@ -2,19 +2,23 @@
 // chat. The header (back to the chat list, Impulse's picture, "online" or "typing…", the call button and the
 // menu), the conversation on its wallpaper with a pill for each day, and the composer at the bottom, kept
 // above the phone's keyboard.
+import { useTitle } from '@/lib/page'
+import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { listBeneath, useBackClose } from '@/lib/back'
+import { handOff, listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ChevronDown, ChevronLeft, Phone, Search, UserPlus } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
-import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, type Status } from '@/components/chat/bubble'
+import { dayLabel, merge, newId, placeAll, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { Bubble, memberSlots, MyFace, SenderPicture, Tail, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, MediaPanel, MessageInfo } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
 import { MiniPlayer } from '@/components/chat/mini-player'
+import { ChatTitle, DeskSearch, JumpButton, MessageSelectionBar } from '@/components/chat/conversation-parts'
+import { useChatState } from '@/components/chat/row'
 import { setOrder } from '@/lib/voice-player'
 import { ForwardPicker } from '@/components/chat/forward'
 import { StarredPanel } from '@/components/chat/starred'
@@ -24,49 +28,25 @@ import { prepareImage, prepareVideo, type Prepared } from '@/lib/image'
 import { MessageMenu, type MenuTarget } from '@/components/chat/menu'
 import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from '@/lib/frame'
 import { useSwipeToReply } from '@/lib/swipe'
-import { tick, tickAtLift } from '@/lib/haptics'
+import { ReactionsSheet } from '@/components/chat/reactions'
+import { WhenSheet, type WhenTap } from '@/components/chat/when-sheet'
+import { tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
 import { useMe } from '@/components/shell'
 import { Viewer, type Shown } from '@/components/chat/viewer'
 import { CallSheet } from '@/components/call-sheet'
 import { PushAsk } from '@/components/chat/push-card'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { MaterialBack, MaterialCall, MaterialMore, ImpulseAvatar, GroupFace } from '@/components/chat/wa-icons'
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
+import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from '@/lib/keys'
+import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
-
-/** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
-export function upload(file: Blob, name: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<{ key: string; url: string }> {
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest()
-    x.open('POST', '/api/chat/upload')
-    x.withCredentials = true
-    x.setRequestHeader('content-type', file.type || 'application/octet-stream')
-    x.setRequestHeader('x-file-name', encodeURIComponent(name))
-    x.upload.onprogress = (e) => onProgress?.(e.loaded)
-    signal?.addEventListener('abort', () => x.abort())
-    x.onabort = () => reject(new DOMException('Stopped', 'AbortError'))
-    x.onload = () => {
-      const data = (() => {
-        try {
-          return JSON.parse(x.responseText) as { key?: string; url?: string; error?: string }
-        } catch {
-          return {}
-        }
-      })()
-      if (x.status >= 200 && x.status < 300 && data.key) resolve({ key: data.key, url: data.url ?? '' })
-      else reject(new Error(data.error ?? "That file didn't go through."))
-    }
-    x.onerror = () => reject(new Error("That file didn't go through. Check your connection."))
-    x.send(file)
-  })
-}
-
-const READ_KEY = (t: string) => `impulse:chat-read:${t}`
+import { upload } from '@/lib/upload'
 
 export function Conversation({ thread }: { thread: string }) {
   const chat = useChat(thread)
@@ -75,8 +55,8 @@ export function Conversation({ thread }: { thread: string }) {
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
   // The status bar takes the colour at the top of the chat: its wallpaper's.
-  useTopColour(frame, '--wa-bg')
-  const composer = useRef<{ focus(): void }>(null)
+  useTopColour(frame, habits() === 'ios' ? '--chat-wall' : habits() === 'android' ? '--chat-head' : '--chat-bg')
+  const composer = useRef<{ focus(): void; emoji(): void }>(null)
   const qc = useQueryClient()
   const router = useRouter()
   const readSent = useRef<string | undefined>(undefined)
@@ -86,21 +66,33 @@ export function Conversation({ thread }: { thread: string }) {
   // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
   const admin = !!useMe().data?.admin
   useEffect(() => (admin ? traceKeyboard() : undefined), [admin])
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   // The keyboard is open when the visible height falls well short of the screen: the composer then sits right
   // on it, without the room kept for the home indicator.
   const scroller = useRef<HTMLDivElement>(null)
   useBottomAnchor(scroller)
   useFloatingDates(scroller)
-  // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not.
+  // Messages that arrive while the chat is open slide in, as WhatsApp's do; what was there on opening does not, nor
+  // what the server adds to the saved copy in the first moments (it is catching up, not arriving). A sliding message
+  // counts toward the chat's height in Safari, so one sliding as the chat opened left the newest messages a little
+  // high until it settled, and then they dropped (the owner's recording, 2026-12-04).
   const born = useRef<Set<string> | undefined>(undefined)
   const tail = useRef<Set<string>>(new Set())
-  const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id)
+  const opened = useRef(performance.now())
+  // Opening another chat in the same screen (a computer's list beside the chat) starts the moment again.
+  const openedFor = useRef(thread)
+  if (openedFor.current !== thread) (openedFor.current = thread), (opened.current = performance.now())
+  const settled = () => performance.now() - opened.current > 1200
+  const fresh = (i: ChatItem) => !!born.current && !born.current.has(i.cid ?? i.id) && tail.current.has(i.cid ?? i.id) && settled()
+  // Whether the typing bubble eases in is decided once, as it appears: decided on every draw, a bubble already there
+  // when the chat opened started its rise on the next draw (opening "+", say), which moved the chat 16 up in Safari.
+  const typingRises = useRef<boolean | undefined>(undefined)
+  if (!chat.busy) typingRises.current = undefined
+  else typingRises.current ??= settled()
   // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
-  const REPLY_KEY = `impulse:chat-reply:${thread}`
   const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(`impulse:chat-reply:${thread}`) ?? 'null') ?? undefined
+      return JSON.parse(sessionStorage.getItem(replyKey(thread)) ?? 'null') ?? undefined
     } catch {
       return undefined
     }
@@ -108,13 +100,22 @@ export function Conversation({ thread }: { thread: string }) {
   const setReply = (r: ReplyTo | undefined) => {
     setReplyState(r)
     try {
-      if (r) sessionStorage.setItem(REPLY_KEY, JSON.stringify(r))
-      else sessionStorage.removeItem(REPLY_KEY)
+      if (r) sessionStorage.setItem(replyKey(thread), JSON.stringify(r))
+      else sessionStorage.removeItem(replyKey(thread))
     } catch {
       /* kept for this visit only */
     }
   }
   const [action, setAction] = useState<MenuTarget>()
+  // The message whose reactions are being looked at (components/chat/reactions.tsx).
+  const [reactionsOf, setReactionsOf] = useState<string>()
+  // A date or time tapped in a message (chat/when-sheet.tsx).
+  const [whenTap, setWhenTap] = useState<WhenTap>()
+  useEffect(() => {
+    const on = (e: Event) => setWhenTap((e as CustomEvent<WhenTap>).detail)
+    window.addEventListener('chat-when', on)
+    return () => window.removeEventListener('chat-when', on)
+  }, [])
   const [viewer, setViewer] = useState<{ all: Shown[]; start: number }>()
   const [picked, setPicked] = useState<{ files: File[]; document?: boolean }>()
   // Sends that are still going up, so their ring's cross can stop them.
@@ -123,8 +124,8 @@ export function Conversation({ thread }: { thread: string }) {
   // Opened from the list's "Contact info" or "Group info": straight to the info screen.
   useEffect(() => {
     try {
-      if (sessionStorage.getItem('impulse:open-info') !== thread) return
-      sessionStorage.removeItem('impulse:open-info')
+      if (sessionStorage.getItem(OPEN_INFO_KEY) !== thread) return
+      sessionStorage.removeItem(OPEN_INFO_KEY)
       setPanel({ kind: 'about' })
     } catch {
       /* stays on the chat */
@@ -133,40 +134,88 @@ export function Conversation({ thread }: { thread: string }) {
   const [calling, setCalling] = useState(false)
   const [dropping, setDropping] = useState(false)
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
-  const [forwarding, setForwarding] = useState<string>()
-  const [deleting, setDeleting] = useState<string>()
+  const [forwarding, setForwarding] = useState<string[]>()
+  const [deleting, setDeleting] = useState<string[]>()
+  // Several messages picked at once (WhatsApp's Select): their ids, in the order they were tapped (the bar below
+  // passes them on in the order they were written).
+  const [selecting, setSelecting] = useState<string[]>()
+  const toggle = (id: string) => setSelecting((s) => {
+    if (!s) return s
+    const next = s.includes(id) ? s.filter((x) => x !== id) : [...s, id]
+    return next.length ? next : undefined
+  })
   const star = (id: string, on: boolean) => {
     chat.patch(id, { starred: on })
     void api('/chat/star', { id, on })
       .then(() => qc.invalidateQueries({ queryKey: ['starred'] }))
       .catch(() => (chat.patch(id, { starred: !on }), toast('That did not save. Try again.', 'bad')))
   }
-  const deleteNow = (id: string) => {
+  const deleteNow = (ids: string[]) => {
     setDeleting(undefined)
     setViewer(undefined)
-    void api('/chat/delete', { ids: [id] })
-      .then(() => (chat.remove([id]), void qc.invalidateQueries({ queryKey: ['chats'] }), void qc.invalidateQueries({ queryKey: ['starred'] })))
-      .catch(() => toast('That did not delete. Try again.', 'bad'))
+    setSelecting(undefined)
+    // The server takes 100 a time, so a larger selection goes in batches. Each batch leaves the screen as soon as the
+    // server has deleted it, so a batch that fails leaves only its own messages showing, and says so.
+    const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, n) => ids.slice(n * 100, n * 100 + 100))
+    void Promise.allSettled(batches.map((b) => api('/chat/delete', { ids: b }).then(() => chat.remove(b)))).then((done) => {
+      void qc.invalidateQueries({ queryKey: ['chats'] })
+      void qc.invalidateQueries({ queryKey: ['starred'] })
+      const gone = done.reduce((n, r, i) => n + (r.status === 'fulfilled' ? batches[i]!.length : 0), 0)
+      if (gone === ids.length) return
+      toast(gone ? `${gone} of ${ids.length} deleted. Try again for the rest.` : 'That did not delete. Try again.', 'bad')
+    })
   }
   // The phone's Back closes whatever is open over the chat before it leaves the chat.
   useBackClose(!!action, () => setAction(undefined))
   useBackClose(!!viewer, () => setViewer(undefined))
   useBackClose(!!picked, () => setPicked(undefined))
   useBackClose(!!panel, () => setPanel(undefined))
+  useBackClose(!!selecting, () => setSelecting(undefined))
   const [find, setFind] = useState<string>()
   const [findAt, setFindAt] = useState(0)
+  // On a computer a panel docks on the right and the conversation narrows beside it (sheets.tsx DockPanels).
+  const docked = habits() === 'web' && (!!panel || find !== undefined)
+  // Back closes the search before leaving the chat (issue #242: it used to leave it).
+  useBackClose(find !== undefined, () => (setFind(undefined), setFindAt(0)))
+  // A computer's keyboard, as WhatsApp Web's (lib/shortcuts.ts): its shortcuts for this chat, Esc to drop the reply
+  // or close the search, and a letter typed anywhere starts a message.
+  const desk = habits() === 'web'
+  const setState = useChatState()
+  const rowOf = () => qc.getQueryData<{ chats: Array<{ id: string; muted: boolean; pinned: boolean; archived: boolean }> }>(['chats'])?.chats.find((c) => c.id === thread)
+  useShortcuts(desk, {
+    'shift+U': () => setState(thread, 'unread', 'Marked as unread'),
+    'shift+M': () => (rowOf()?.muted ? setState(thread, 'unmute', 'Notifications on') : setState(thread, 'mute', 'Muted')),
+    'shift+P': () => (rowOf()?.pinned ? setState(thread, 'unpin', 'Unpinned') : setState(thread, 'pin', 'Pinned')),
+    'shift+E': () => (thread === 'impulse' ? undefined : rowOf()?.archived ? setState(thread, 'unarchive', 'Unarchived') : setState(thread, 'archive', 'Archived')),
+    // Search takes the place of a panel docked on the right (only one docks at a time), as Search in Contact info does.
+    'shift+F': () => (setPanel(undefined), setFind('')),
+    E: () => composer.current?.emoji(),
+  })
   const [flash, setFlash] = useState<string>()
   const [newCount, setNewCount] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
+  // The jump-down button fading out while an iPhone's jump lands (below).
+  const [landing, setLanding] = useState(false)
+  // The height of what is under the conversation, which grows with a reply, a link card, picked files or more lines.
+  const [barHeight, setBarHeight] = useState(64)
+  const bottomBar = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const o = new ResizeObserver(() => setBarHeight(el.offsetHeight))
+    o.observe(el)
+    setBarHeight(el.offsetHeight)
+    return () => o.disconnect()
+  }, [])
   const [readMark] = useState(() => {
     try {
-      return localStorage.getItem(READ_KEY(thread)) ?? ''
+      return localStorage.getItem(readKey(thread)) ?? ''
     } catch {
       return ''
     }
   })
   const isGroup = thread !== 'impulse'
   const title = chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
+  // The tab says which chat this is (and the unread count before it on a computer).
+  useTitle(isGroup ? title : 'Chat')
   const names = useCallback(
     (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (chat.info?.members?.find((m) => m.id === from)?.name ?? 'Someone')),
     [chat.info],
@@ -181,7 +230,21 @@ export function Conversation({ thread }: { thread: string }) {
   const all = useMemo(() => merge(chat.items.map((i) => (i.preview === undefined && i.cid && typedCards.current.has(i.cid) ? { ...i, preview: typedCards.current.get(i.cid)! } : i)), shownPending), [chat.items, chat.pending]) // eslint-disable-line react-hooks/exhaustive-deps
   // Only the newest few can be arrivals; an older page loaded on scrolling up is not.
   tail.current = new Set(all.slice(-6).map((i) => i.cid ?? i.id))
-  const days = useMemo(() => placeAll(all), [all])
+  // At most the newest 300 messages are drawn while the person sits at the newest, so a long session stays light
+  // (Campfire keeps 300 in its page, 37signals, MIT; models/message_paginator.js). Scrolling up, or going to an
+  // older message, draws them all again, keeping the place on screen.
+  const CAP = 300
+  // Going to an older message draws them all until the person comes back down to the newest themselves: putting the
+  // place back after the redraw reads as "at the bottom", which would cap the list again before the jump arrives.
+  const firstUnread = useMemo(() => (readMark ? all.find((i) => i.from !== 'me' && i.at > readMark && i.kind !== 'note') : undefined), [readMark, all])
+  const uncapped = useRef(0)
+  // Never fewer than every message since the "new messages" line (and the one before it), so the line is drawn and
+  // the chat opens on it however many arrived while the person was away.
+  const unreadAt = firstUnread ? all.indexOf(firstUnread) : -1
+  const drawn = Math.max(CAP, unreadAt >= 0 ? all.length - unreadAt + 1 : 0)
+  const capped = atBottom && !uncapped.current && all.length > drawn + 20
+  const shown = useMemo(() => (capped ? all.slice(-drawn) : all), [all, capped, drawn])
+  const days = useMemo(() => placeAll(shown), [shown])
   // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
   // the chat is closed (lib/voice-player.ts).
   useEffect(() => {
@@ -206,7 +269,6 @@ export function Conversation({ thread }: { thread: string }) {
     if (p) return p.failed ? 'failed' : 'sending'
     return i.at < lastImpulse || chat.busy ? 'read' : 'sent'
   }
-  const firstUnread = useMemo(() => (readMark ? all.find((i) => i.from !== 'me' && i.at > readMark && i.kind !== 'note') : undefined), [readMark, all])
   const unreadCount = firstUnread ? all.filter((i) => i.from !== 'me' && i.at >= firstUnread.at).length : 0
   const matches = useMemo(() => (find && find.length > 1 ? all.filter((i) => i.text.toLowerCase().includes(find.toLowerCase())) : []), [find, all])
 
@@ -223,7 +285,11 @@ export function Conversation({ thread }: { thread: string }) {
       const target = firstUnread ? document.getElementById(`unread-${thread}`) : undefined
       if (target) target.scrollIntoView({ block: 'center' })
       else s.scrollTop = s.scrollHeight
-    } else if (atBottom || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current ? 'smooth' : 'auto' })
+    // At the newest, the newest stays in full view. A message caught up in the first moments after opening goes there
+    // at once rather than gliding, so the last message is whole from the start (the owner, 2026-12-04).
+    // Not while it travels to an older message (`data-going`): pulled down a moment after, it never got there (the
+    // owner's iPhone, opening a starred message).
+    } else if ((atBottom && !s.hasAttribute('data-going')) || all.at(-1)?.id.startsWith('p:')) s.scrollTo({ top: s.scrollHeight, behavior: count > prevCount.current && settled() ? 'smooth' : 'auto' })
     else if (count > prevCount.current) setNewCount((n) => n + (count - prevCount.current))
     prevCount.current = count
   }, [lastId, chat.loaded, chat.busy]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -233,7 +299,7 @@ export function Conversation({ thread }: { thread: string }) {
     const first = !born.current
     const seen = (born.current ??= new Set())
     // WhatsApp's two small sounds in an open chat: one as a message of yours leaves, one as another arrives.
-    if (!first) {
+    if (!first && settled()) {
       const news = all.slice(-6).filter((i) => !seen.has(i.cid ?? i.id) && i.kind !== 'note' && i.kind !== 'call')
       if (news.some((i) => i.from === 'me' && i.id.startsWith('p:'))) playSound('sent')
       else if (news.some((i) => i.from !== 'me')) playSound('received')
@@ -244,11 +310,15 @@ export function Conversation({ thread }: { thread: string }) {
   }, [all, chat.loaded])
   // Older pages load on reaching the top, without moving what is on screen.
   const keep = useRef<{ h: number; top: number } | undefined>(undefined)
-  const firstId = all[0]?.id
+  const firstId = shown[0]?.id
   useLayoutEffect(() => {
     const s = scroller.current
     if (s && keep.current) {
+      // An iPhone still flicking upward would carry on from where it was and jump past the older messages: its
+      // momentum is stopped for a frame first, as Campfire does (37signals, MIT; helpers/dom_helpers.js).
+      s.style.overflow = 'hidden'
       s.scrollTop = s.scrollHeight - keep.current.h + keep.current.top
+      requestAnimationFrame(() => (s.style.overflow = ''))
       keep.current = undefined
     }
   }, [firstId])
@@ -256,6 +326,9 @@ export function Conversation({ thread }: { thread: string }) {
     const s = scroller.current
     if (!s) return
     const bottom = s.scrollHeight - s.scrollTop - s.clientHeight < 80
+    // Leaving the newest with only the newest 300 drawn: the rest come back above without moving what is seen.
+    if (!bottom && capped) keep.current = { h: s.scrollHeight, top: s.scrollTop }
+    if (bottom && uncapped.current && Date.now() - uncapped.current > 1500) uncapped.current = 0
     setAtBottom(bottom)
     if (bottom) setNewCount(0)
     if (s.scrollTop < 300 && chat.more) {
@@ -267,7 +340,7 @@ export function Conversation({ thread }: { thread: string }) {
   useEffect(() => {
     if (!atBottom || !all.length || document.visibilityState !== 'visible') return
     try {
-      localStorage.setItem(READ_KEY(thread), all.at(-1)!.at)
+      localStorage.setItem(readKey(thread), all.at(-1)!.at)
     } catch {
       /* nothing to keep it in */
     }
@@ -293,11 +366,11 @@ export function Conversation({ thread }: { thread: string }) {
     if (!chat.loaded || sought.current) return
     sought.current = true
     try {
-      const f = JSON.parse(sessionStorage.getItem('impulse:find') ?? 'null') as { thread?: string; q?: string; id?: string } | null
+      const f = JSON.parse(sessionStorage.getItem(FIND_KEY) ?? 'null') as { thread?: string; q?: string; id?: string } | null
       if (!f || f.thread !== thread) return
-      sessionStorage.removeItem('impulse:find')
+      sessionStorage.removeItem(FIND_KEY)
       if (f.q) setFind(f.q)
-      if (f.id) window.setTimeout(() => jump(f.id!), 350)
+      if (f.id) window.setTimeout(() => goTo(f.id!), 350)
     } catch {
       /* nothing to go to */
     }
@@ -305,8 +378,25 @@ export function Conversation({ thread }: { thread: string }) {
 
   const jump = (id: string) => {
     const el = document.getElementById(`m-${id}`)
+    // An older message not drawn while the newest 300 were: draw them all, then go to it.
+    if (!el && capped && all.some((i) => i.id === id)) {
+      const s = scroller.current
+      if (s) keep.current = { h: s.scrollHeight, top: s.scrollTop }
+      uncapped.current = Date.now()
+      setAtBottom(false)
+      return void requestAnimationFrame(() => requestAnimationFrame(() => jump(id)))
+    }
     if (!el) return toast('That message is further back. Scroll up to load it.')
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // The bottom anchor stands aside while it travels (lib/frame.ts).
+    const s = scroller.current
+    s?.setAttribute('data-going', '')
+    window.setTimeout(() => s?.removeAttribute('data-going'), 1500)
+    // Away from the newest at once, not only on the scroll event a frame later.
+    setAtBottom(false)
+    // A message a few screens away glides there; one far back is gone to at once, as WhatsApp does, and its flash
+    // shows where it is. (A long glide straight after drawing the older messages also stalls in WebKit.)
+    const far = s ? Math.abs(el.getBoundingClientRect().top - s.getBoundingClientRect().top) > s.clientHeight * 3 : false
+    el.scrollIntoView({ block: 'center', behavior: far ? 'auto' : 'smooth' })
     setFlash(id)
     setTimeout(() => setFlash(undefined), 1300)
   }
@@ -314,19 +404,66 @@ export function Conversation({ thread }: { thread: string }) {
     const m = matches[matches.length - 1 - findAt]
     if (m) jump(m.id)
   }, [findAt, matches.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Going to a message as soon as the chat has it, with the chat as it is then: called once on opening, the jump saw the
+  // chat as it was at first, before the message was drawn, and stayed at the end (the owner's iPhone, from Starred).
+  const jumpRef = useRef(jump)
+  jumpRef.current = jump
+  const itemsNow = useRef(all)
+  itemsNow.current = all
+  const goTo = (id: string, n = 0) => {
+    if (document.getElementById(`m-${id}`) || itemsNow.current.some((i) => i.id === id)) return jumpRef.current(id)
+    if (n < 30) window.setTimeout(() => goTo(id, n + 1), 100)
+    // Older than what the chat has loaded: said, as a jump to one does, rather than nothing happening.
+    else toast('That message is further back. Scroll up to load it.')
+  }
+  // A message picked in Starred, or found from the list's search, in this very chat: no new chat opens to look for it,
+  // so this one goes to it (the owner, 2026-12-05: on a computer only another chat went to it). A search's words open
+  // the search here too, as they do in a chat opened from it.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ thread: string; id: string; q?: string }>).detail
+      if (d?.thread !== thread) return
+      try {
+        sessionStorage.removeItem(FIND_KEY)
+      } catch {
+        /* nothing kept */
+      }
+      if (d.q) (setPanel(undefined), setFind(d.q), setFindAt(0))
+      window.setTimeout(() => goTo(d.id), 150)
+    }
+    window.addEventListener(FIND_EVENT, on)
+    return () => window.removeEventListener(FIND_EVENT, on)
+  }, [thread]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
   // (so nothing unread is skipped), then to the newest message (Signal's rule).
+  // WhatsApp on Android and WhatsApp Web jump there at once, with no scroll through everything between (the owner,
+  // 2026-12-05). WhatsApp on an iPhone, from more than a screen up, empties the wall for a moment (its arrow fading),
+  // then slides the newest messages up from a screen below into place, easing out (the owner's recording, measured
+  // frame by frame: 170 ms empty, 85 ms of slide); nearer, it glides there.
   const toBottom = () => {
     const s = scroller.current
     if (!s) return
+    const ios = habits() === 'ios'
+    const behavior: ScrollBehavior = ios ? 'smooth' : 'instant'
     const line = firstUnread ? document.getElementById(`unread-${thread}`) : null
     if (line) {
       const box = s.getBoundingClientRect()
       const at = line.getBoundingClientRect().top - box.top
-      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior: 'smooth' })
+      if (at > box.height / 2) return void s.scrollTo({ top: s.scrollTop + at - 48, behavior })
     }
-    s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' })
+    const far = s.scrollHeight - s.clientHeight - s.scrollTop > s.clientHeight
+    if (ios && far && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setLanding(true)
+      s.classList.add('chat-landing')
+      s.scrollTo({ top: s.scrollHeight, behavior: 'instant' })
+      window.setTimeout(() => {
+        s.style.setProperty('--land', `${s.clientHeight}px`)
+        s.classList.replace('chat-landing', 'chat-landed')
+        setLanding(false)
+        window.setTimeout(() => s.classList.remove('chat-landed'), 120)
+      }, 170)
+    } else s.scrollTo({ top: s.scrollHeight, behavior })
     setNewCount(0)
   }
 
@@ -435,7 +572,8 @@ export function Conversation({ thread }: { thread: string }) {
       }
     })()
   }, [])
-  const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: i.text || (i.kind === 'voice' ? 'Voice note' : i.kind === 'location' ? 'Location' : i.files?.length ? (/^image/.test(i.files[0]!.mime) ? 'Photo' : /^video/.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '') })
+  // Worded and cut as the server words the stored copy's quote (src/web/chat.ts), so it does not change when that arrives.
+  const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: labelOf(i).slice(0, 160) })
   const actable = (i: ChatItem) => !i.id.startsWith('p:') && i.kind !== 'call' && i.kind !== 'note'
   // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
   const allRef = useRef(all)
@@ -447,7 +585,7 @@ export function Conversation({ thread }: { thread: string }) {
     () => () => {
       if (Date.now() - swipedAt.current < 1200) {
         try {
-          sessionStorage.removeItem(`impulse:chat-reply:${thread}`)
+          sessionStorage.removeItem(replyKey(thread))
         } catch {
           /* nothing kept */
         }
@@ -470,18 +608,37 @@ export function Conversation({ thread }: { thread: string }) {
         const i = allRef.current.find((x) => x.id === row.dataset.swipe)
         const el = row.querySelector<HTMLElement>('[data-bubble]')
         if (!i || !el) return
-        tickAtLift(at.x, at.y, 15)
-        setAction({ item: i, el })
+        tickAtLift(at.x, at.y, 20)
+        // On a computer a right-click opens the actions as a card at the pointer; on a phone the message lifts.
+        setAction(habits() === 'web' ? { item: i, el, mode: 'actions', anchor: new DOMRect(at.x, at.y, 0, 0) } : { item: i, el })
       }, 420),
     [],
   )
   const gestures = (i: ChatItem) => (actable(i) ? { 'data-swipe': i.id, ...press } : {})
+  useEffect(() => {
+    if (!desk) return
+    // A sheet or dialog open over the chat takes Esc for itself: closing it must not also drop the selection or the reply
+    // underneath. The docked search is one of them on a computer: its panel closes on Esc by itself.
+    const over = !!(panel || action || viewer || forwarding || deleting || whenTap || reactionsOf || picked || calling || locating || placeOf || find !== undefined)
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !over) {
+        if (selecting) (e.preventDefault(), setSelecting(undefined))
+        else if (reply) (e.preventDefault(), setReply(undefined))
+        return
+      }
+      if (!over && !selecting && startsTyping(e)) composer.current?.focus()
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [desk, reply, find, panel, action, viewer, selecting, forwarding, deleting, whenTap, reactionsOf, picked, calling, locating, placeOf])
 
   return (
+    <DockPanels.Provider value>
     <div
       ref={frame}
       data-look={ios ? 'ios' : 'android'}
-      className="wa relative flex h-dvh flex-col overflow-hidden bg-[var(--wa-bg)] sm:h-full"
+      // WhatsApp's message size on an iPhone, 17 (16 on Android, 15 with a mouse).
+      className={cn('chat relative flex h-dvh flex-col overflow-hidden bg-[var(--chat-bg)] sm:h-full', ios ? 'chat-ios' : '', habits() === 'android' ? 'chat-android' : '', desk ? 'chat-web' : '', docked ? 'sm:pr-[24rem]' : '')}
       // On a laptop, files dropped anywhere on the chat open the send screen, as dragging onto WhatsApp does.
       onDragEnter={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setDropping(true))}
       onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
@@ -495,81 +652,64 @@ export function Conversation({ thread }: { thread: string }) {
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--wa-green)] bg-[var(--wa-surface)]/85 text-[17px] font-medium text-[var(--wa-green-dark)]">Drop files here to send them</div>
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-ink)]">Drop files here to send them</div>
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
         // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--wa-bg)] via-[var(--wa-bg)]/85 to-transparent px-[15.67px] pb-3 pt-[max(0px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--wa-head-ink)]">
-          <button type="button" onClick={goBack} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-wall)] via-[var(--chat-wall)]/85 to-transparent px-[15.67px] pb-3 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
+          <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
           </button>
-          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="wa-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
-            <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
-              {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
-                {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
-              </span>
-            </span>
-          </button>
+          <ChatTitle pill title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
           <span className="flex-1" />
           {isGroup ? null : (
-            <button type="button" onClick={() => setCalling(true)} className="wa-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
+            <button type="button" onClick={() => setCalling(true)} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
               <Phone className="size-[21px]" />
             </button>
           )}
         </header>
       ) : (
-      <header className="z-20 flex items-center gap-1 bg-[var(--wa-head)] px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--wa-head-ink)] shadow-[0_1px_0_rgb(0_0_0/0.06)]">
-        {find !== undefined ? (
+      // On a computer WhatsApp Web's: 64 tall, on the conversation's own background with no line under it (the
+      // owner's WhatsApp Web, measured 2026-12-04).
+      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] shadow-[0_1px_4px_rgb(10_10_10/0.12)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
+        {find !== undefined && !desk ? (
           <>
-            <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Close search">
-              <MaterialBack className="size-6" />
+            <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
+              <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
             <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
-            <span className="px-1 text-xs text-[var(--wa-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
+            <span className="px-1 text-xs text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
             <button type="button" disabled={findAt >= matches.length - 1} onClick={() => setFindAt((n) => n + 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Earlier match">
               <ChevronDown className="size-5 rotate-180" />
             </button>
             <button type="button" disabled={findAt <= 0} onClick={() => setFindAt((n) => n - 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Later match">
-              <ChevronDown className="size-5" />
+              {/* A double chevron on Android, a single one on an iPhone, as WhatsApp. */}
+              {habits() === 'android' ? <ChevronsDown className="size-5" /> : <ChevronDown className="size-5" />}
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--wa-press)] sm:hidden" aria-label="Back to chats">
-              <MaterialBack className="size-6" />
+            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
+              <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" onClick={() => setPanel({ kind: 'media' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
-              <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
-                {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[16.5px] font-medium leading-tight">{title}</span>
-                <span className={cn('block truncate text-[13px] leading-tight', chat.busy ? 'text-[var(--wa-green-dark)]' : 'text-[var(--wa-meta)]')}>
-                  {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
-                </span>
-              </span>
-            </button>
+            <ChatTitle pill={false} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
             {isGroup ? null : (
-              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="Voice call">
-                <MaterialCall className="size-6" />
+              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
+                <Phone className="size-[21px]" strokeWidth={1.75} />
               </button>
             )}
-            <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)] sm:flex" aria-label="Search">
+            <button type="button" onClick={() => (setPanel(undefined), setFind(''))} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
               <Search className="size-[22px]" />
             </button>
             <MenuRoot>
-              <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--wa-press)]" aria-label="More options">
-                <MaterialMore className="size-[22px]" />
+              <MenuTrigger className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="More options">
+                <MoreVertical className="size-[21px]" strokeWidth={1.75} />
               </MenuTrigger>
               <MenuContent>
                 <MenuItem onSelect={() => setPanel({ kind: 'media' })}>Media, links and docs</MenuItem>
-                <MenuItem onSelect={() => setFind('')}>Search</MenuItem>
+                <MenuItem onSelect={() => (setPanel(undefined), setFind(''))}>Search</MenuItem>
                 {isGroup && chat.info?.invite ? <MenuItem onSelect={() => void navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied'))}>Copy invite link</MenuItem> : null}
                 <MenuItem onSelect={() => void navigate({ to: '/settings' })}>Settings</MenuItem>
                 <MenuItem onSelect={() => void navigate({ to: '/vault' })}>Vault</MenuItem>
@@ -601,34 +741,56 @@ export function Conversation({ thread }: { thread: string }) {
             ;(document.activeElement as HTMLElement | null)?.blur?.()
           }
         }}
-        className={cn('wa-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
-        {chat.more ? <div className="py-3 text-center text-xs text-[var(--wa-meta)]">Loading earlier messages…</div> : null}
+        className={cn('chat-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
+        {chat.more ? <div className="py-3 text-center text-xs text-[var(--chat-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">
             <span className="sr-only">Loading</span>
-            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-[var(--wa-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
+            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-[var(--chat-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
           </div>
         ) : null}
         {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
         {!isGroup && chat.loaded ? (
-          <div className="mx-auto my-3 max-w-sm rounded-lg bg-[var(--wa-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
+          <div className="mx-auto my-3 max-w-sm rounded-[11px] bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)]">
             Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
           </div>
         ) : null}
         {days.map((d) => (
           <section key={d.day} aria-label={dayLabel(d.at)}>
-            <div data-day className={cn('pointer-events-none sticky z-10 flex justify-center', ios ? 'mb-[1.67px] mt-2' : 'my-2', ios && find === undefined ? 'top-1' : 'top-2')}>
-              {/* WhatsApp's on an iPhone (screenshot at 3x): 18.67 pt tall, corners 8, 13 pt semibold near-black, a hairline shadow, 9.67 pt above the next bubble. */}
-              <span className={ios ? 'flex h-[18.67px] items-center rounded-[8px] bg-[var(--wa-note)] px-[9.67px] text-[13px] font-semibold text-[var(--wa-ink)] shadow-[0_0.67px_0_rgb(0_0_0/0.05)]' : 'rounded-lg bg-[var(--wa-note)] px-3 py-1 text-[12.5px] font-medium text-[var(--wa-ink-soft)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]'}>{dayLabel(d.at)}</span>
+            {/* The day on a hairline (Campfire's day separator), floating at the top while the conversation scrolls. Kept
+                Impulse's own: the owner did not want WhatsApp's chip here (2026-12-04). */}
+            <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center gap-3 px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
+              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
+              <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
             </div>
             {d.rows.map(({ item, first, last, label }) => (
-              <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'wa-in-mine' : 'wa-in-theirs') : '')}>
+              <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
-                  <div id={`unread-${thread}`} className="my-2 bg-[var(--wa-surface)]/50 py-1 text-center">
-                    <span className="rounded-full bg-[var(--wa-surface)] px-3 py-1 text-xs font-medium uppercase text-[var(--wa-ink-soft)]">{unreadCount} unread message{unreadCount > 1 ? 's' : ''}</span>
+                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-bad">
+                    <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
+                    <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
+                    <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                   </div>
                 ) : null}
-                <div {...gestures(item)} className="wa-row touch-pan-y select-none sm:select-text">
+                <div
+                  {...(selecting ? {} : gestures(item))}
+                  // While selecting, a tap anywhere on a message picks it or puts it back (WhatsApp's Select).
+                  onClickCapture={selecting && actable(item) ? (e) => (e.preventDefault(), e.stopPropagation(), toggle(item.id)) : undefined}
+                  role={selecting && actable(item) ? 'checkbox' : undefined}
+                  aria-checked={selecting && actable(item) ? selecting.includes(item.id) : undefined}
+                  aria-label={selecting && actable(item) ? `${names(item.from)}: ${item.text || item.kind}` : undefined}
+                  // Reached with Tab and ticked with Space or Enter too, as a checkbox is (review of PR #243, R14.21).
+                  tabIndex={selecting && actable(item) ? 0 : undefined}
+                  onKeyDown={selecting && actable(item) ? (e) => (e.key === ' ' || e.key === 'Enter') && e.target === e.currentTarget && (e.preventDefault(), toggle(item.id)) : undefined}
+                  className={cn('chat-row touch-pan-y select-none sm:select-text', selecting ? 'flex cursor-pointer items-center' : '')}
+                >
+                  {selecting && actable(item) ? (
+                    <span className={cn('ml-3 flex size-[22px] shrink-0 items-center justify-center rounded-full border-2', selecting.includes(item.id) ? 'border-[var(--chat-ink)] bg-[var(--chat-ink)] text-[var(--chat-bg)]' : 'border-[var(--color-field)]')} aria-hidden>
+                      {selecting.includes(item.id) ? <Check className="size-3.5" strokeWidth={3} /> : null}
+                    </span>
+                  ) : null}
+                  <div className="min-w-0 flex-1">
                   <Bubble
                     item={item}
                     first={first}
@@ -640,16 +802,21 @@ export function Conversation({ thread }: { thread: string }) {
                     thread={thread}
                     names={names}
                     slot={slot}
+                    onReactions={(i) => setReactionsOf(i.id)}
                     highlighted={flash === item.id}
                     onOpenMedia={openMedia}
                     onJump={jump}
+                    onReact={(i, e) => void chat.react(i.id, e)}
+                    onMenu={selecting ? undefined : (el, anchor, mode) => setAction({ item, el, anchor, mode })}
                     onRetry={() => (item.cid ? chat.retry(item.cid) : undefined)}
                     progress={item.id.startsWith('p:') ? chat.pending.find((x) => x.cid === item.cid)?.progress : undefined}
                     onCancel={item.cid && going.current.has(item.cid) ? () => (going.current.get(item.cid!)?.abort(), going.current.delete(item.cid!), chat.drop(item.cid!)) : undefined}
                     onOpenCall={(i) => setPanel({ kind: 'call', item: i })}
                     onOpenLocation={setPlaceOf}
-                    onShare={canShare ? shareItem : undefined}
+                    onShare={canShare && !selecting ? shareItem : undefined}
+                    onInfo={desk && !selecting ? (i) => setPanel({ kind: 'info', item: i }) : undefined}
                   />
+                  </div>
                 </div>
               </div>
             ))}
@@ -662,36 +829,39 @@ export function Conversation({ thread }: { thread: string }) {
             <button
               type="button"
               onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
-              className="flex items-center gap-2 rounded-full bg-[var(--wa-float)] px-4 py-2 text-[15px] font-medium text-[var(--wa-green-dark)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)] active:opacity-70"
+              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-[15px] font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
             >
               <UserPlus className="size-[18px]" aria-hidden /> Invite people
             </button>
           </div>
         ) : null}
         {chat.busy ? (
-          // Eases in, rising a little, as Signal's does; a message arriving takes its place at once.
-          <div className="mt-2 flex px-3" role="status" aria-label="Impulse is typing" style={{ animation: 'wa-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
-            <div className="relative rounded-lg rounded-tl-none bg-[var(--wa-in)] px-3 py-3 shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-              <span className="flex gap-1">
-                {[0, 1, 2].map((n) => <span key={n} className="size-2 animate-bounce rounded-full bg-[#8696a0]" style={{ animationDelay: `${n * 0.15}s` }} />)}
-              </span>
+          // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
+          // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
+          // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? cn('pl-[48px] sm:pl-[52px]', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-[60px]'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
+            <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
+              <Tail mine={false} foot={ios} corner={15.5} />
+              {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
           </div>
         ) : null}
-        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-lg bg-[#fff3cd] px-3 py-1.5 text-center text-xs text-[#6b5900]">{chat.error}</div> : null}
+        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-bad">{chat.error}</div> : null}
       </div>
 
-      {!atBottom ? (
-        <button type="button" onClick={toBottom} className={cn('absolute z-20 flex items-center justify-center rounded-full bg-[var(--wa-float)]', ios ? 'bottom-[106px] right-[9px] size-8 text-[var(--wa-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.15)]' : 'bottom-24 right-4 size-11 text-[var(--wa-meta)] shadow-md sm:right-6')} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
-          <ChevronDown className={ios ? 'size-[21px]' : 'size-6'} strokeWidth={ios ? 2.25 : 2} />
-          {newCount ? <span className="absolute -top-1.5 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--wa-green)] px-1 text-[11px] font-semibold text-white">{newCount}</span> : null}
-        </button>
-      ) : null}
+      {!atBottom || landing ? <JumpButton onJump={toBottom} newCount={newCount} landing={landing} docked={docked} bottom={barHeight} /> : null}
 
-      <Composer
+      {/* Everything under the conversation (the field with its reply, link and picked files, or the selection bar),
+          measured so the jump-down button always floats just above it. */}
+      <div ref={bottomBar} className="relative z-10 shrink-0">
+      {selecting ? (
+        <MessageSelectionBar selected={selecting} items={all} onClear={() => setSelecting(undefined)} onStar={(ids, on) => (ids.forEach((id) => star(id, on)), setSelecting(undefined))} onForward={setForwarding} onDelete={setDeleting} />
+      ) : (
+        <Composer
         reply={reply}
+        replyColour={reply ? (reply.from === 'me' ? 'var(--chat-tick-read)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
         names={names}
-        draftKey={`impulse:draft:${thread}`}
+        draftKey={draftKey(thread)}
         onCancelReply={() => setReply(undefined)}
         onSend={sendText}
         onFiles={(files, document) => setPicked({ files, document })}
@@ -701,7 +871,29 @@ export function Conversation({ thread }: { thread: string }) {
         keyboard={keyboard}
         handle={composer}
       />
+      )}
+      </div>
 
+      {whenTap ? <WhenSheet tap={whenTap} onAsk={isGroup ? undefined : (t) => sendText(t)} onClose={() => setWhenTap(undefined)} /> : null}
+      {(() => {
+        const it = reactionsOf ? all.find((x) => x.id === reactionsOf) : undefined
+        if (!it || !it.reactions?.length) return null
+        return (
+          <ReactionsSheet
+            item={it}
+            names={names}
+            face={(from) => (from === 'me' ? <MyFace /> : <SenderPicture from={from} name={names(from)} n={slot(from)} />)}
+            onClose={() => setReactionsOf(undefined)}
+            onRemove={() => (void chat.react(it.id, ''), setReactionsOf(undefined))}
+            onAdd={() => {
+              setReactionsOf(undefined)
+              // The picker of emoji, as the message's own: its menu on a phone, its reactions card on a computer.
+              const el = document.querySelector<HTMLElement>(`#m-${CSS.escape(it.id)} [data-bubble]`)
+              if (el) setAction(habits() === 'web' ? { item: it, el, mode: 'react', anchor: el.getBoundingClientRect() } : { item: it, el })
+            }}
+          />
+        )
+      })()}
       {action ? (
         <MessageMenu
           target={action}
@@ -709,10 +901,12 @@ export function Conversation({ thread }: { thread: string }) {
           onClose={() => setAction(undefined)}
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
           onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
-          onInfo={() => (setPanel({ kind: 'info', item: action.item }), setAction(undefined))}
-          onForward={() => (setForwarding(action.item.id), setAction(undefined))}
+          // Each opens once the menu has gone, so an iPhone's swipe back from it shows the chat, not the menu (back.ts).
+          onInfo={() => handOff(() => setAction(undefined), () => setPanel({ kind: 'info', item: action.item }))}
+          onForward={() => handOff(() => setAction(undefined), () => setForwarding([action.item.id]))}
+          onSelect={() => handOff(() => setAction(undefined), () => setSelecting([action.item.id]))}
           onStar={(on) => (star(action.item.id, on), setAction(undefined))}
-          onDelete={() => (setDeleting(action.item.id), setAction(undefined))}
+          onDelete={() => handOff(() => setAction(undefined), () => setDeleting([action.item.id]))}
         />
       ) : null}
       {picked ? <SendMedia files={picked.files} document={picked.document} to={title} onClose={() => setPicked(undefined)} onSend={(c, f, doc) => void sendFiles(c, f, doc)} /> : null}
@@ -722,25 +916,33 @@ export function Conversation({ thread }: { thread: string }) {
           start={viewer.start}
           names={names}
           onClose={() => setViewer(undefined)}
-          onForward={(s) => s.id && setForwarding(s.id)}
+          onForward={(s) => s.id && setForwarding([s.id])}
           onStar={(s, on) => s.id && (star(s.id, on), setViewer((v) => v && { ...v, all: v.all.map((x) => (x.id === s.id ? { ...x, starred: on } : x)) }))}
-          onDelete={(s) => s.id && setDeleting(s.id)}
+          onDelete={(s) => s.id && setDeleting([s.id])}
         />
       ) : null}
-      {forwarding ? <ForwardPicker id={forwarding} onClose={() => setForwarding(undefined)} onSent={() => void chat.refresh()} /> : null}
+      {forwarding ? <ForwardPicker ids={forwarding} items={forwarding.flatMap((id) => all.filter((i) => i.id === id))} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
       {deleting ? (
-        <Sheet title="Delete message?" onClose={() => setDeleting(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]">
+        <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]">
             Delete for me
           </button>
-          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>
       ) : null}
       {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
-      {panel?.kind === 'info' && panel.item ? <MessageInfo item={panel.item} read={statusOf(panel.item) === 'read'} onClose={() => setPanel(undefined)} /> : null}
+      {panel?.kind === 'info' && panel.item ? (
+        <MessageInfo
+          item={panel.item}
+          read={statusOf(panel.item) === 'read'}
+          readAt={all.find((i) => i.from !== 'me' && i.kind !== 'call' && i.kind !== 'note' && i.at > panel.item!.at)?.at}
+          bubble={<Bubble item={panel.item} first last status={statusOf(panel.item)} group={isGroup} thread={thread} names={names} slot={slot} onOpenMedia={openMedia} onJump={() => {}} />}
+          onClose={() => setPanel(undefined)}
+        />
+      ) : null}
       {panel?.kind === 'about' ? (
         <AboutPanel
           thread={thread}
@@ -758,17 +960,21 @@ export function Conversation({ thread }: { thread: string }) {
           onMedia={() => setPanel({ kind: 'media' })}
         />
       ) : null}
+      {find !== undefined && desk && !panel ? (
+        <DeskSearch find={find} matches={matches} at={findAt} title={title} isGroup={isGroup} names={names} onFind={(q) => (setFind(q), setFindAt(0))} onPick={(n, id) => (findAt === n ? jump(id) : setFindAt(n))} onClose={() => (setFind(undefined), setFindAt(0))} />
+      ) : null}
       {panel?.kind === 'starred' ? <StarredPanel onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
       {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
       {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}
       {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
-      {find !== undefined && !matches.length && find.length > 1 ? (
+      {find !== undefined && !desk && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
           <span className="rounded-full bg-ink px-3 py-1 text-xs text-paper">No matches</span>
         </div>
       ) : null}
     </div>
+    </DockPanels.Provider>
   )
 }
 
@@ -776,8 +982,8 @@ export function Conversation({ thread }: { thread: string }) {
 function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) => void }) {
   if (isGroup)
     return (
-      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--wa-note)] p-4 text-center text-sm text-[var(--wa-ink-soft)]">
-        Say hello. Impulse reads the group and joins in when it can help: plans, bookings, splitting costs.
+      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--chat-note)] p-4 text-center text-sm text-[var(--chat-ink-soft)]">
+        Say hello. Impulse reads the group and joins in when it can help with plans, bookings and splitting costs.
       </div>
     )
   const ideas = ['Book a table for two tomorrow at 8', 'Remind me to call Mum on Sunday', 'Find me the cheapest flight to Goa next month']
@@ -785,10 +991,10 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
     <div className="mx-auto mt-8 flex max-w-sm flex-col items-center px-4 text-center">
       <ImpulseAvatar className="size-16" />
       <h1 className="mt-3 font-serif text-2xl">Hi, I'm Impulse</h1>
-      <p className="mt-1 text-sm text-[var(--wa-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
+      <p className="mt-1 text-sm text-[var(--chat-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
       <div className="mt-4 flex w-full flex-col gap-2">
         {ideas.map((t) => (
-          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--wa-surface)] px-4 py-2.5 text-sm shadow-sm hover:bg-[var(--wa-surface)]/80">
+          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-sm shadow-sm hover:bg-[var(--chat-surface)]/80">
             {t}
           </button>
         ))}

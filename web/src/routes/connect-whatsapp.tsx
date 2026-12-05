@@ -63,9 +63,10 @@ export function ConnectWhatsApp() {
         >
           {busy ? <Spinner /> : null} Connect WhatsApp
         </Button>
-        <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2.5 text-sm text-ink-soft">
-          <input type="checkbox" className="size-4 accent-ink" checked={otherNumber} onChange={(e) => setOtherNumber(e.target.checked)} />
-          My WhatsApp is on a different number than my Impulse account
+        {/* Short enough for one line, centred, on a phone and a computer alike (the owner, 2026-12-05). */}
+        <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2.5 text-center text-sm text-ink-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={otherNumber} onChange={(e) => setOtherNumber(e.target.checked)} />
+          My WhatsApp is on another number
         </label>
       </div>
     </AuthShell>

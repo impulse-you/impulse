@@ -34,7 +34,7 @@ function memoryObjects() {
     objects,
     reads,
     get: async (key: string) => (reads.push(`get ${key}`), objects.get(key)),
-    head: async (key: string) => (reads.push(`head ${key}`), objects.has(key) ? { meta: objects.get(key)!.meta } : undefined),
+    head: async (key: string) => (reads.push(`head ${key}`), objects.has(key) ? { size: objects.get(key)!.data.length, contentType: objects.get(key)!.contentType, meta: objects.get(key)!.meta } : undefined),
     put: async (key: string, body: Uint8Array | string, contentType = 'application/octet-stream', meta: Record<string, string> = {}) => void objects.set(key, { data: typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body), meta, contentType }),
   }
 }

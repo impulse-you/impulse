@@ -4,7 +4,8 @@
 // device by message, so each note is worked out once. Where a phone cannot decode the format, the bubble keeps
 // its made-up shape. Nothing is sent anywhere.
 
-const KEY = (id: string) => `impulse:shape:${id}`
+import { shapeKey as KEY } from './keys.ts'
+
 const MAX_SECONDS = 15 * 60
 const MAX_BYTES = 12 * 1024 * 1024
 const BARS = 40

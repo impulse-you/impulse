@@ -167,8 +167,6 @@ export function longPress(fire: (el: HTMLElement, at: { x: number; y: number }) 
   // tap would fall on that. So the click that follows the lift is swallowed, wherever it lands.
   const held = (el: HTMLElement) => {
     const swallow = (ev: Event) => {
-      // The see-through switch put under the finger for the lift's tick (lib/haptics.ts) must get its tap.
-      if ((ev.target as Element | null)?.closest?.('[data-haptic-lift]')) return
       ev.preventDefault()
       ev.stopPropagation()
     }
@@ -178,6 +176,8 @@ export function longPress(fire: (el: HTMLElement, at: { x: number; y: number }) 
       window.setTimeout(() => window.removeEventListener('click', swallow, true), 400)
     }
     for (const n of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) window.addEventListener(n, lifted, true)
+    // One gesture per touch: the hold has happened, so a slide after it is not also a swipe to reply (lib/swipe.ts).
+    el.dispatchEvent(new CustomEvent('holdstart', { bubbles: true }))
     fire(el, at)
   }
   return {

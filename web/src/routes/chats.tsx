@@ -2,6 +2,9 @@
 // Archived row when anything is archived, then the chats: Impulse first, pinned ones next, the rest by their
 // newest message. On a phone it is its own screen; on a computer it is the left pane beside the open
 // conversation, as WhatsApp Web lays them out.
+import { useTitle } from '@/lib/page'
+import { SymbolAdd } from '@/components/chat/wa-icons'
+import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -17,7 +20,7 @@ import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { Conversation } from '@/routes/chat'
-import { ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
+import { ChatListRow, useChatState, type ChatRow, type RowAction } from '@/components/chat/row'
 import { MoreSheet, SelectionBar } from '@/components/chat/row-menus'
 import { useBackClose } from '@/lib/back'
 import { Sheet } from '@/components/chat/sheet'
@@ -25,21 +28,18 @@ import { MiniPlayer } from '@/components/chat/mini-player'
 import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
-import { look } from '@/lib/look'
+import { habits } from '@/lib/habits'
+import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
+import { chatRoute } from '@/lib/chat-route'
 
 export type { ChatRow }
 
 interface Found { id: string; at: string; from: string; text: string; thread: string; chat: string }
-/** Where a search result is kept for the chat it opens, so that chat can show it. */
-export const FIND_KEY = 'impulse:find'
-
-/** What a row's action sends to the server. */
-const PATCH: Record<Exclude<RowAction, 'leave' | 'more'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
 
 export function ChatList({ active, page }: { active?: string; page?: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const ios = look() === 'ios'
+  const ios = habits() === 'ios'
   const list = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: ChatRow[] }>('/chats'), refetchInterval: 4000, initialData: () => readListCache<{ chats: ChatRow[] }>(), initialDataUpdatedAt: 0 })
   useEffect(() => {
     if (list.data) writeListCache(list.data)
@@ -61,6 +61,26 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   useBackClose(picked.length > 0, () => setPicked([]))
   const [leaving, setLeaving] = useState<ChatRow>()
   const [starred, setStarred] = useState(false)
+  // Back closes what is open over the list before anything else: the archive, starred messages, the new group dialog
+  // (issue #242; they used to leave the list). Starred and New group are dialogs, closed by Esc themselves.
+  useBackClose(archived, () => setArchived(false))
+  // On a computer Esc closes the archive too, as WhatsApp Web's (review of PR #243): last, once nothing else took it. A
+  // dialog, a menu or a docked panel open when it was pressed is what it closes, and the chat beside the list marks the
+  // Esc it uses (a selection, a reply) as taken.
+  useEffect(() => {
+    if (!archived || habits() !== 'web') return
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const busy = !!document.querySelector('[role="dialog"], [role="menu"], [role="complementary"]')
+      window.setTimeout(() => !busy && !e.defaultPrevented && setArchived(false), 0)
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [archived])
+  useBackClose(starred, () => setStarred(false))
+  useBackClose(creating, () => (setCreating(false), setName('')))
+  // WhatsApp Web's shortcut for a new group (lib/shortcuts.ts).
+  useShortcuts(habits() === 'web', { 'shift+N': () => setCreating(true), N: () => setCreating(true) })
   const [q, setQ] = useState('')
   const [searching, setSearching] = useState(false)
   const all = list.data?.chats ?? [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0, pinned: false, muted: false, archived: false, typing: false }]
@@ -96,15 +116,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     tops.current = now
   }, [shown.map((c) => c.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const setState = useChatState()
   const act = (c: ChatRow, a: RowAction) => {
     setHeld(undefined)
     if (a === 'leave' || a === 'more') return
-    // Shown at once; the server's answer follows.
-    qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== c.id ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
-    void attempt(async () => {
-      await api('/chat/state', { ...(c.id === 'impulse' ? {} : { thread: c.id }), ...PATCH[a] })
-      await qc.invalidateQueries({ queryKey: ['chats'] })
-    })
+    setState(c.id, a)
   }
   const openFound = (f: Found) => {
     try {
@@ -112,21 +128,23 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     } catch {
       /* opens the chat without the search */
     }
-    void navigate(f.thread === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: f.thread } })
+    // The chat already open beside the list on a computer goes to it itself (routes/chat.tsx), as from Starred.
+    window.dispatchEvent(new CustomEvent(FIND_EVENT, { detail: { thread: f.thread, id: f.id, q: q.trim() } }))
+    void navigate(chatRoute(f.thread))
   }
   // Contact or group info: the chat, opened on its info screen.
   const openInfo = (c: ChatRow) => {
     try {
-      sessionStorage.setItem('impulse:open-info', c.id)
+      sessionStorage.setItem(OPEN_INFO_KEY, c.id)
     } catch {
       /* opens the chat without its info */
     }
-    void navigate(c.id === 'impulse' ? { to: '/chat' } : { to: '/chat/$id', params: { id: c.id } })
+    void navigate(chatRoute(c.id))
   }
   const round = 'flex size-9 items-center justify-center rounded-full'
   const menu = (
     <MenuRoot>
-      <MenuTrigger className={cn(round, ios ? 'bg-[var(--wa-press)] text-[var(--wa-ink)]' : 'text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)]')} aria-label="More options">
+      <MenuTrigger className={cn(round, ios ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : 'text-[var(--chat-ink-soft)] hover:bg-[var(--chat-press)] data-[popup-open]:bg-[var(--chat-press)] sm:size-10')} aria-label="More options">
         {ios ? <Ellipsis className="size-5" /> : <EllipsisVertical className="size-[22px]" />}
       </MenuTrigger>
       <MenuContent>
@@ -138,11 +156,15 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   )
   // Only the list scrolls, never the page: on an iPhone that keeps iOS's frosted band off its top.
   usePinnedPage(page)
+  // As a page of its own (on a phone) the tab says Chats; beside a chat on a computer the chat names it.
+  useTitle(page ? 'Chats' : undefined)
   // The status bar takes the list's colour, not the chat's it may have shown last.
   const top = useRef<HTMLDivElement>(null)
-  useTopColour(top, '--wa-list', page)
+  useTopColour(top, '--chat-list', page)
   return (
-    <div ref={top} data-look={ios ? 'ios' : 'android'} className="wa flex h-full flex-col bg-[var(--wa-list)]">
+    // On a phone nothing in the list selects as text: a press held on a row went on, once its menu opened, to the
+    // iPhone's own selection of the whole page (the owner's recording, 2026-12-05), as WhatsApp's list never does.
+    <div ref={top} data-look={ios ? 'ios' : 'android'} className={cn('chat flex h-full flex-col bg-[var(--chat-list)]', habits() === 'web' ? '' : 'select-none [-webkit-touch-callout:none]')}>
       <div className="px-4 pt-[max(0.5rem,var(--status-clear))]">
         {!ios && picked.length ? (
           <SelectionBar
@@ -160,44 +182,51 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
               <ArrowLeft className="size-6" />
             </button>
-            <h1 className="text-[20px] font-semibold text-[var(--wa-ink)]">Archived</h1>
+            <h1 className="text-[20px] font-semibold text-[var(--chat-ink)]">Archived</h1>
           </div>
         ) : ios ? (
           <>
             <div className="flex h-11 items-center justify-between">
               {menu}
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--wa-green)] text-white')} aria-label="New group">
-                <Plus className="size-5" strokeWidth={2.5} />
+              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'bg-[var(--chat-ink)] text-[var(--chat-bg)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)]')} aria-label="New group">
+                <Plus className="size-5" strokeWidth={2.25} />
               </button>
             </div>
-            <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-tight text-[var(--wa-ink)]">Chats</h1>
+            <h1 className="mt-1 font-serif text-[32px] leading-tight text-[var(--chat-ink)]">Chats</h1>
           </>
         ) : (
           <div className="flex h-12 items-center justify-between">
-            <h1 className="text-[22px] font-semibold text-[var(--wa-green-dark)] sm:text-[var(--wa-ink)]">Chats</h1>
-            <div className="flex items-center">
-              <button type="button" onClick={() => setCreating(true)} className={cn(round, 'hidden text-[var(--wa-ink-soft)] hover:bg-[var(--wa-press)] sm:flex')} aria-label="New group">
-                <MessageSquarePlus className="size-[22px]" />
-              </button>
+            <h1 className="font-serif text-[26px] text-[var(--chat-ink)]">Chats</h1>
+            <div className="flex items-center gap-1 sm:gap-2">
               {menu}
+              {/* On a computer the new chat is a round button at the top, where WhatsApp Web has it and its size (40,
+                  the "+" 24), with the menu beside it as large and 8 apart, its hover as large as the "+" (the owner,
+                  2026-12-05). Android's floats below. */}
+              <button type="button" onClick={() => setCreating(true)} className="hidden size-10 items-center justify-center rounded-full bg-[var(--chat-ink)] text-[var(--chat-bg)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)] sm:flex" aria-label="New group">
+                <SymbolAdd className="size-6" />
+              </button>
             </div>
           </div>
         )}
         {archived ? null : (
           <>
-            <label className={cn('mt-2 flex h-9 items-center gap-2 px-3 text-[var(--wa-meta)]', ios ? 'rounded-[10px] bg-[var(--wa-search)]' : 'rounded-full bg-[var(--wa-sheet)]')}>
+            {/* On a computer, as WhatsApp Web's: nothing about the box changes when it is clicked, and the filters stay
+                until something is typed (the owner, 2026-12-05: a ring pushed it out of line and the list jumped up). */}
+            <label className={cn('mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)]', habits() === 'web' ? '' : 'focus-within:shadow-[0_0_0_3px_var(--chat-ring)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--wa-ink)] outline-none placeholder:text-[var(--wa-meta)]" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[#8696a0] text-white">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[var(--color-ink-faint)] text-[var(--chat-bg)]">
                   <X className="size-3" strokeWidth={3} />
                 </button>
               ) : null}
             </label>
-            {term || searching ? null : (
+            {term || (searching && habits() !== 'web') ? (
+              <div className="h-1.5" aria-hidden />
+            ) : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups'] as const).map((f) => (
-                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize', filter === f ? 'bg-[var(--wa-chip-on)] text-[var(--wa-chip-on-ink)]' : 'bg-[var(--wa-chip)] text-[var(--wa-ink-soft)]')}>
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
                     {f}
                   </button>
                 ))}
@@ -208,17 +237,18 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       </div>
       {/* A voice note still playing after its chat was left, as WhatsApp shows it over the list. */}
       <MiniPlayer className="mt-1" />
-      <div className="mt-1 flex-1 overflow-y-auto overscroll-contain">
+      <div className={cn('mt-1 flex-1 overflow-y-auto overscroll-contain', habits() === 'web' ? 'chat-web-scroll' : '')}>
         {!term && !archived && archivedCount ? (
-          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--wa-sheet)]">
-            <span className="flex w-[52px] justify-center text-[var(--wa-ink-soft)]">
+          <button type="button" onClick={() => setArchived(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-[var(--chat-press)] sm:mx-2 sm:w-[calc(100%-1rem)] sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
+            <span className="flex w-[52px] justify-center text-[var(--chat-ink-soft)]">
               <Archive className="size-5" aria-hidden />
             </span>
-            <span className="flex-1 text-[16px] font-medium text-[var(--wa-ink)]">Archived</span>
-            <span className="text-[13px] text-[var(--wa-meta)]">{archivedCount}</span>
+            <span className="flex-1 text-[16px] font-medium text-[var(--chat-ink)]">Archived</span>
+            <span className="text-[13px] text-[var(--chat-meta)]">{archivedCount}</span>
           </button>
         ) : null}
-        <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined}>
+        {/* On a computer the rows are 2px apart (Campfire's sidebar), so a hovered row never runs into the open one. */}
+        <ul ref={rows} aria-label="Chats" data-ready={list.data ? '' : undefined} className="sm:flex sm:flex-col sm:gap-0.5">
           {shown.map((c) => (
             <ChatListRow
               key={c.id}
@@ -226,37 +256,40 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
               active={active === c.id}
               onAction={(a) => act(c, a)}
               onHold={() => (ios ? setHeld(c) : setPicked((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id])))}
+              onLeave={() => setLeaving(c)}
               selected={!ios && picked.includes(c.id)}
               selecting={!ios && picked.length > 0}
             />
           ))}
         </ul>
-        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--wa-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
-            <h2 className="bg-[var(--wa-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--wa-meta)]">Messages</h2>
+            <h2 className="bg-[var(--chat-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--chat-meta)]">Messages</h2>
             {found.data?.items.length ? (
               found.data.items.map((f) => (
-                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--wa-line)] px-4 py-2.5 text-left active:bg-[var(--wa-sheet)]">
+                <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left active:bg-[var(--chat-sheet)]">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-[16px] font-medium text-[var(--wa-ink)]">{f.chat}</span>
-                    <span className="shrink-0 text-[12px] text-[var(--wa-meta)]">{dayLabel(f.at)}</span>
+                    <span className="truncate text-[16px] font-medium text-[var(--chat-ink)]">{f.chat}</span>
+                    <span className="shrink-0 text-[12px] text-[var(--chat-meta)]">{dayLabel(f.at)}</span>
                   </span>
-                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[var(--wa-meta)]">
+                  <span className="line-clamp-2 text-[14.5px] leading-snug text-[var(--chat-meta)]">
                     {f.from === 'me' ? 'You: ' : ''}
                     <Marked text={f.text} find={term} />
                   </span>
                 </button>
               ))
             ) : (
-              <p className="px-4 py-6 text-center text-[15px] text-[var(--wa-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
+              <p className="px-4 py-6 text-center text-[15px] text-[var(--chat-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
             )}
           </div>
         ) : null}
       </div>
-      {/* Android's round button for a new chat, where WhatsApp has it. */}
+      {/* Android's round button for a new chat, where WhatsApp has it. The list wears Impulse's own look, so the new
+          chat buttons are in its ink rather than WhatsApp's green (the owner, 2026-12-04); only the conversation takes
+          WhatsApp's colours. */}
       {!ios && !archived ? (
-        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-2xl bg-[var(--wa-green)] text-white shadow-lg sm:hidden" aria-label="New group">
+        <button type="button" onClick={() => setCreating(true)} className="absolute bottom-[calc(var(--tab-h)+1rem+env(safe-area-inset-bottom))] right-4 flex size-14 items-center justify-center rounded-[18px] bg-[var(--chat-ink)] text-[var(--chat-bg)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_90%,transparent)] shadow-[var(--chat-shadow)] sm:hidden" aria-label="New group">
           <MessageSquarePlus className="size-6" />
         </button>
       ) : null}
@@ -264,7 +297,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       {leaving ? (
         // The same question the info screen asks.
         <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--wa-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
           <button
             type="button"
             onClick={() => {
@@ -274,11 +307,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-[#ea0038] active:bg-[var(--wa-press)]"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]"
           >
             Exit group
           </button>
-          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--wa-line)] px-5 py-3.5 text-[16px] active:bg-[var(--wa-press)]">
+          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>
@@ -320,7 +353,7 @@ function Marked({ text, find }: { text: string; find: string }) {
     <>
       {from ? '…' : ''}
       {text.slice(from, at)}
-      <strong className="font-semibold text-[var(--wa-ink)]">{text.slice(at, at + find.length)}</strong>
+      <strong className="font-semibold text-[var(--chat-ink)]">{text.slice(at, at + find.length)}</strong>
       {text.slice(at + find.length, at + find.length + 100)}
     </>
   )
@@ -330,7 +363,7 @@ function Marked({ text, find }: { text: string; find: string }) {
 export function ChatFrame({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0">
-      <aside className="hidden w-[22rem] shrink-0 border-r border-[var(--wa-line)] sm:block lg:w-[26rem]">
+      <aside className="hidden w-[22rem] shrink-0 border-r border-line sm:block lg:w-[26rem]">
         <ChatList active={active} />
       </aside>
       <div className="relative min-w-0 flex-1">{children}</div>

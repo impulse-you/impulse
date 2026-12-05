@@ -53,7 +53,7 @@ export function InstallGuide({ browser }: { browser: Browser }) {
         muted
         playsInline
         preload="metadata"
-        aria-label="Screen recording: adding Impulse to the Home Screen on an iPhone"
+        aria-label="Screen recording of adding Impulse to the Home Screen on an iPhone"
         onClick={toggle}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}

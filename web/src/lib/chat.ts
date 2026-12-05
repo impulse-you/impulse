@@ -25,8 +25,6 @@ export interface ChatItem {
   cid?: string
   at: string
   from: 'me' | 'impulse' | string
-  /** The name shown over a message in a group chat. */
-  who?: string
   channel: string
   kind: 'text' | 'voice' | 'location' | 'email' | 'call' | 'note'
   text: string
@@ -40,7 +38,7 @@ export interface ChatItem {
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }
   call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
-  preview?: { url: string; title: string; site: string; image?: string; description?: string } | null
+  preview?: { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, from our storage. */ icon?: string } | null
   link?: string
 }
 
@@ -54,17 +52,20 @@ export function newId(): string {
 /** Where a message was said, as a label. None for the app itself. */
 export const CHANNEL_NAME: Record<string, string> = { whatsapp: 'WhatsApp', messages: 'Messages', telegram: 'Telegram', email: 'Email' }
 
-const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+/** A local calendar day as a whole number, so days apart are counted by the calendar, never by 24-hour spans. */
+const calendarDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
 
-/** The pill over each day: Today, Yesterday, a weekday within the week, else the date. */
+/**
+ * The pill over each day: Today, Yesterday, a weekday within the week, else the date. Counted in calendar days, as
+ * WhatsApp counts them: a weekday name only for two to six days ago, so the same weekday last week (seven days ago,
+ * whatever the hour) is a date and never reads as today's name.
+ */
 export function dayLabel(at: string | Date, now = new Date(), locale?: string): string {
   const d = new Date(at)
-  if (sameDay(d, now)) return 'Today'
-  const y = new Date(now)
-  y.setDate(now.getDate() - 1)
-  if (sameDay(d, y)) return 'Yesterday'
-  const days = (now.getTime() - d.getTime()) / 86_400_000
-  if (days < 7 && days > 0) return d.toLocaleDateString(locale, { weekday: 'long' })
+  const days = calendarDay(now) - calendarDay(d)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days > 1 && days < 7) return d.toLocaleDateString(locale, { weekday: 'long' })
   return d.toLocaleDateString(locale, { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
@@ -91,7 +92,9 @@ export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(
 /** The words on a call row. */
 export function callLabel(c: NonNullable<ChatItem['call']>): { title: string; detail: string; missed: boolean } {
   const where = c.medium === 'whatsapp' ? 'WhatsApp call' : c.medium === 'app' ? 'Voice call' : 'Phone call'
-  if (!c.answered) return { title: c.theyCalled ? `Cancelled ${where.toLowerCase()}` : `Missed ${where.toLowerCase()}`, detail: c.theyCalled ? 'Not answered' : 'No answer', missed: !c.theyCalled }
+  // A call the person made that no one answered is that kind of call, with "No answer", as WhatsApp writes it.
+  if (!c.answered && c.theyCalled) return { title: where, detail: 'No answer', missed: false }
+  if (!c.answered) return { title: `Missed ${where.toLowerCase()}`, detail: 'No answer', missed: !c.theyCalled }
   return { title: where, detail: duration(c.seconds), missed: false }
 }
 
@@ -112,7 +115,6 @@ export function fileType(f: Pick<ChatFile, 'mime' | 'name'>): string {
 
 export const isImage = (f: Pick<ChatFile, 'mime'>) => /^image\//.test(f.mime)
 export const isVideo = (f: Pick<ChatFile, 'mime'>) => /^video\//.test(f.mime)
-export const isAudio = (f: Pick<ChatFile, 'mime'>) => /^audio\//.test(f.mime)
 
 export type Piece = { text: string } | { link: string }
 /** Text cut into plain words and links, so links can be tapped. */
@@ -155,12 +157,19 @@ export function styled(text: string): Styled[] {
   return out
 }
 
+/**
+ * One emoji as a person counts it, where Intl.Segmenter is missing (Firefox before 125): a flag's two letters, and a
+ * skin tone, variation selector, keycap, tag or anything after a zero-width joiner, go with the emoji before them.
+ */
+const EMOJI = /\p{Regional_Indicator}{2}|.(?:[\p{Emoji_Modifier}\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]|\u200D.)*/gsu
+
 /** Only emoji, three or fewer: drawn large without a bubble, as WhatsApp does. */
 export function bigEmoji(text: string): boolean {
   const t = text.trim()
   if (!t || t.length > 24) return false
   if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(t)) return false
-  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t.replace(/\s/g, ''))].length : t.replace(/\s/g, '').length
+  const bare = t.replace(/\s/g, '')
+  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(bare)].length : (bare.match(EMOJI)?.length ?? 0)
   return seg <= 3 && !/^[0-9#*]+$/.test(t)
 }
 
@@ -185,7 +194,10 @@ export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; ro
       prev = undefined
     }
     const inline = item.kind === 'call' || item.kind === 'note'
-    const first = !prev || inline || prev.kind === 'call' || prev.kind === 'note' || prev.from !== item.from || new Date(item.at).getTime() - new Date(prev.at).getTime() > 10 * 60_000
+    // A run is one sender's messages one after another, however far apart in time, as WhatsApp groups them (the owner,
+    // 2026-12-04; Campfire's five-minute break is gone). A call is in its caller's run like any message (the owner:
+    // the spacing is the same for every kind); only a note of the chat's own (someone joined) stands apart.
+    const first = !prev || item.kind === 'note' || prev.kind === 'note' || prev.from !== item.from
     let label: string | undefined
     if (!inline) {
       if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]

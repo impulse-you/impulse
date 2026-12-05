@@ -5,16 +5,22 @@
 // Pin, to the left for More and Archive, and a press and hold opens the More sheet; on Android nothing slides,
 // and a press and hold selects the row (more by tapping), with the actions in a bar over the list.
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { BellOff, Bell, Camera, Check, FileText, LogOut, MapPin, Mic, Pin, Video, VolumeX } from 'lucide-react'
-import { look } from '@/lib/look'
+import { Archive, BellOff, Bell, Camera, Check, ChevronDown, FileText, LogOut, MailCheck, MailOpen, MapPin, Mic, Pin, PinOff, Video, VolumeX } from 'lucide-react'
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
+import { habits } from '@/lib/habits'
 import { dayKey, dayLabel, timeLabel } from '@/lib/chat'
 import { gesture, longPress, rubber } from '@/lib/gesture'
 import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { TickMark } from '@/components/chat/bubble'
 import { prefetch } from '@/lib/chat-cache'
+import { api } from '@/lib/api'
+import { attempt } from '@/components/ui/toast'
+import { draftKey } from '@/lib/keys'
+import { chatRoute } from '@/lib/chat-route'
 
 export interface ChatRow {
   id: string
@@ -39,9 +45,29 @@ export function actionsFor(c: ChatRow): { right: RowAction[]; left: RowAction[] 
   }
 }
 
-/** WhatsApp's swipe colours on an iPhone (measured at 3x): green #408559 and grey #757778. */
-const GREEN = 'bg-[#408559]'
-const GREY = 'bg-[#757778]'
+/** An action that changes a chat's state, and what it sends to the server. */
+export type StateAction = Exclude<RowAction, 'leave' | 'more'>
+const PATCH: Record<StateAction, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
+
+/**
+ * Marks a chat read or unread, pins, mutes or archives it, from the list (a swipe, a menu, the selection bar) or from
+ * the open chat (WhatsApp Web's shortcuts). The list shows it at once and the server's answer follows; the list is
+ * asked for again either way, so a change the server refused does not stay on screen. `said` is told once it worked.
+ */
+export function useChatState(): (thread: string, a: StateAction, said?: string) => void {
+  const qc = useQueryClient()
+  return useCallback(
+    (thread: string, a: StateAction, said?: string) => {
+      qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== thread ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
+      void attempt(() => api('/chat/state', { ...(thread === 'impulse' ? {} : { thread }), ...PATCH[a] }), said).finally(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+    },
+    [qc],
+  )
+}
+
+/** The swipe actions in Impulse's colours: the first of each side in ink, the other a softer grey. */
+const GREEN = 'bg-[var(--chat-ink)] text-[var(--chat-bg)]'
+const GREY = 'bg-[var(--color-ink-faint)] text-[var(--chat-bg)]'
 type Glyph = (p: { className?: string }) => ReactNode
 const svg = (d: ReactNode) => ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden className={className}>
@@ -66,7 +92,7 @@ export const ACTION: Record<RowAction, { label: string; icon: Glyph; bg: string 
   unarchive: { label: 'Unarchive', icon: ArchiveGlyph, bg: GREEN },
   mute: { label: 'Mute', icon: MuteGlyph, bg: GREY },
   unmute: { label: 'Unmute', icon: ({ className }) => <Bell className={className} />, bg: GREY },
-  leave: { label: 'Exit group', icon: ({ className }) => <LogOut className={className} />, bg: 'bg-[#d62e3f]' },
+  leave: { label: 'Exit group', icon: ({ className }) => <LogOut className={className} />, bg: 'bg-[var(--color-danger)] text-white' },
 }
 
 const when = (at: string) => (dayKey(at) === dayKey(new Date()) ? timeLabel(at) : dayLabel(at) === 'Yesterday' ? 'Yesterday' : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'numeric', year: '2-digit' }))
@@ -76,8 +102,11 @@ const W = 74
 
 let closeOpen: (() => void) | undefined
 
-export function ChatListRow({ c, active, onAction, onHold, selected, selecting }: { c: ChatRow; active?: boolean; onAction: (a: RowAction) => void; onHold: () => void; selected?: boolean; selecting?: boolean }) {
-  const ios = look() === 'ios'
+export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, selecting }: { c: ChatRow; active?: boolean; onAction: (a: RowAction) => void; onHold: () => void; onLeave?: () => void; selected?: boolean; selecting?: boolean }) {
+  const ios = habits() === 'ios'
+  // On a computer, as WhatsApp Web: hovering a row shows an arrow, and it (or a right-click) opens the row's menu.
+  const web = habits() === 'web'
+  const [menu, setMenu] = useState(false)
   const face = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<0 | 1 | -1>(0)
   const tx = useRef(0)
@@ -130,11 +159,13 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
     else onAction(a)
   }
   const side = (list: RowAction[], right: boolean) => (
-    <div className={cn('absolute inset-y-0 flex', right ? 'right-0' : 'left-0')} aria-hidden={!open}>
+    // Hidden under the row until it is swiped open, they take no touches: a tap on the row's picture or name reached
+    // Unread or Pin underneath (the owner's recording, 2026-12-05).
+    <div className={cn('absolute inset-y-0 flex', right ? 'right-0' : 'left-0', open ? '' : 'pointer-events-none')} aria-hidden={!open}>
       {list.map((a) => {
         const A = ACTION[a]
         return (
-          <button key={a} ref={hapticTap} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-[7px] text-[15px] text-white', A.bg)} style={{ width: W }}>
+          <button key={a} ref={hapticTap} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-[7px] text-[15px]', A.bg)} style={{ width: W }}>
             <A.icon className="size-[25px]" />
             {A.label}
           </button>
@@ -144,11 +175,20 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
   )
   const Icon = c.last ? KIND_ICON[c.last.kind] : undefined
   let line: ReactNode
-  if (c.typing) line = <span className="text-[var(--wa-green)]">typing…</span>
+  // What was left unsent shows first, as WhatsApp marks a draft (never while that chat is open).
+  const draft = !active ? (() => { try { return localStorage.getItem(draftKey(c.id))?.trim() } catch { return undefined } })() : undefined
+  if (c.typing) line = <span className="italic text-[var(--chat-ink-soft)]">typing…</span>
+  else if (draft)
+    line = (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="shrink-0 font-semibold text-[var(--chat-ink)]">Draft</span>
+        <span className="truncate">{draft}</span>
+      </span>
+    )
   else if (c.last)
     line = (
       <span className="flex min-w-0 items-center gap-1">
-        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} size="list" className={c.typing ? '' : 'text-[var(--wa-meta)]'} /></span> : null}
+        {c.last.from === 'me' && c.last.kind !== 'note' ? <span role="img" aria-label={c.typing ? 'Read' : 'Delivered'} className="inline-flex"><TickMark read={c.typing} size="list" className={c.typing ? '' : 'text-[var(--chat-meta)]'} /></span> : null}
         {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
         <span className="truncate">{c.last.text}</span>
       </span>
@@ -156,27 +196,27 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
   else line = <span>{c.isGroup ? 'Group chat' : 'Your assistant'}</span>
 
   return (
-    <li data-id={c.id} className="relative overflow-hidden bg-[var(--wa-list)]">
-      {side(acts.right, false)}
-      {side(acts.left, true)}
-      <div ref={face} className="wa-row relative touch-pan-y bg-[var(--wa-list)]" {...longPress((_el, at) => (tickAtLift(at.x, at.y, 12), onHold()))}>
+    <li data-id={c.id} className="group relative overflow-hidden bg-[var(--chat-list)]">
+      {/* Swipe actions exist only where WhatsApp has them: on an iPhone. */}
+      {ios ? side(acts.right, false) : null}
+      {ios ? side(acts.left, true) : null}
+      <div ref={face} className="chat-row relative touch-pan-y bg-[var(--chat-list)]" {...longPress((_el, at) => (web ? setMenu(true) : (tickAtLift(at.x, at.y, 12), onHold())))}>
         <Link
           onPointerDown={() => prefetch(c.id)}
-          to={c.id === 'impulse' ? '/chat' : '/chat/$id'}
-          params={c.id === 'impulse' ? undefined : { id: c.id }}
+          {...chatRoute(c.id)}
           onClick={(e) => {
             // A row that is slid open closes on a tap, and opens nothing; while rows are selected a tap selects.
             if (tx.current) (e.preventDefault(), close())
             else if (selecting) (e.preventDefault(), onHold())
           }}
           aria-selected={selecting ? !!selected : undefined}
-          className={cn('flex items-center gap-3 pl-4 pr-0', selected ? 'bg-[var(--wa-selected)]' : active ? 'bg-[var(--wa-sheet)]' : 'active:bg-[var(--wa-sheet)]')}
+          className={cn('flex items-center gap-3 pl-4 pr-0 sm:mx-2 sm:rounded-[12px] sm:pl-2', selected || active ? 'bg-[var(--chat-selected)]' : 'active:bg-[var(--chat-press)] sm:hover:bg-[var(--chat-press)]')}
           draggable={false}
         >
           <span className="relative size-[52px] shrink-0">
-          {/* Selected on Android: WhatsApp's green tick on the picture. */}
+          {/* Selected on Android: a tick on the picture, as WhatsApp's, in Impulse's ink. */}
           {selected ? (
-            <span className="absolute -bottom-0.5 -right-0.5 z-[1] flex size-[22px] items-center justify-center rounded-full border-2 border-[var(--wa-list)] bg-[#1bac61] text-white" aria-hidden>
+            <span className="absolute -bottom-0.5 -right-0.5 z-[1] flex size-[22px] items-center justify-center rounded-full border-2 border-[var(--chat-list)] bg-[var(--chat-ink)] text-[var(--chat-bg)]" aria-hidden>
               <Check className="size-3" strokeWidth={3.5} />
             </span>
           ) : null}
@@ -188,22 +228,39 @@ export function ChatListRow({ c, active, onAction, onHold, selected, selecting }
             )}
           </span>
           </span>
-          <span className="min-w-0 flex-1 border-b border-[var(--wa-line)] py-3 pr-4">
+          <span className="min-w-0 flex-1 py-3 pr-4 sm:pr-2">
             <span className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[17px] font-medium text-[var(--wa-ink)]">{c.name}</span>
-              {c.last ? <span className={cn('shrink-0 text-[13px]', c.unread ? 'font-medium text-[var(--wa-green)]' : 'text-[var(--wa-meta)]')}>{when(c.last.at)}</span> : null}
+              <span className={cn('truncate text-[16.5px] text-[var(--chat-ink)]', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
+              {c.last ? <span className={cn('shrink-0 text-[12.5px] tabular-nums', c.unread ? 'font-semibold text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>{when(c.last.at)}</span> : null}
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--wa-meta)]">{line}</span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[#8696a0]">
+              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--chat-meta)]">{line}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-[var(--chat-meta)]">
                 {c.muted ? <VolumeX className="size-4" aria-label="Muted" /> : null}
                 {c.pinned ? <Pin className="size-4 rotate-45" aria-label="Pinned" /> : null}
-                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold text-white', c.muted ? 'bg-[#8696a0]' : 'bg-[var(--wa-green)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
+                {web ? <span className={cn('shrink-0 transition-[width] duration-150', menu ? 'w-5' : 'w-0 group-hover:w-5')} aria-hidden /> : null}
+                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold text-[var(--chat-bg)]', c.muted ? 'bg-[var(--color-ink-faint)]' : 'bg-[var(--chat-ink)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
               </span>
             </span>
           </span>
         </Link>
       </div>
+      {web ? (
+        // WhatsApp Web's (the owner's recording, 2026-12-05): on hover a plain grey chevron at the end of the message
+        // line, which makes room for it; its menu drops from it, rightwards, each item with its icon.
+        <MenuRoot open={menu} onOpenChange={setMenu}>
+          <MenuTrigger className={cn('absolute bottom-[13px] right-4 flex size-5 items-center justify-center text-[var(--chat-meta)] transition-opacity duration-150 focus-visible:opacity-100', menu ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')} aria-label={`${c.name}, chat options`}>
+            <ChevronDown className="size-5" strokeWidth={1.75} aria-hidden />
+          </MenuTrigger>
+          <MenuContent align="start" className="chat chat-web min-w-[13rem] rounded-[14px] border-0 bg-[var(--chat-surface)] py-2 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)] [&_[role=menuitem]]:min-h-[36px] [&_[role=menuitem]]:gap-3.5 [&_[role=menuitem]]:rounded-[8px] [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-[14.5px] [&_[role=menuitem]]:data-[highlighted]:bg-[var(--chat-press)] [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--chat-ink-soft)]">
+            {c.isGroup ? <MenuItem onSelect={() => onAction(c.archived ? 'unarchive' : 'archive')}><Archive aria-hidden />{c.archived ? 'Unarchive chat' : 'Archive chat'}</MenuItem> : null}
+            <MenuItem onSelect={() => onAction(c.muted ? 'unmute' : 'mute')}>{c.muted ? <Bell aria-hidden /> : <BellOff aria-hidden />}{c.muted ? 'Unmute notifications' : 'Mute notifications'}</MenuItem>
+            <MenuItem onSelect={() => onAction(c.pinned ? 'unpin' : 'pin')}>{c.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}{c.pinned ? 'Unpin chat' : 'Pin chat'}</MenuItem>
+            <MenuItem onSelect={() => onAction(c.unread ? 'read' : 'unread')}>{c.unread ? <MailOpen aria-hidden /> : <MailCheck aria-hidden />}{c.unread ? 'Mark as read' : 'Mark as unread'}</MenuItem>
+            {c.isGroup && onLeave ? <MenuItem className="text-bad [&_svg]:!text-bad" onSelect={onLeave}><LogOut aria-hidden />Exit group</MenuItem> : null}
+          </MenuContent>
+        </MenuRoot>
+      ) : null}
     </li>
   )
 }

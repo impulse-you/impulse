@@ -166,7 +166,8 @@ export function Settings() {
         {numbers.call ? (
           <Row icon={<Phone />} title="Phone call" detail={fmt(numbers.call)}>
             <CopyButton value={numbers.call} what="phone number" />
-            <Button size="sm" variant="outline" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
+            {/* As wide as the Open buttons above, so its copy button lines up with theirs. */}
+            <Button size="sm" variant="outline" className="sm:min-w-[70px]" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
           </Row>
         ) : null}
         <Row icon={<BrandIcon id="telegram" />} title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
@@ -214,7 +215,7 @@ export function Settings() {
             <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
           )}
         </Row>
-        <Row icon={<Zap />} title="Action Button" detail="Press, speak, sent: talk to Impulse from your iPhone's Action Button.">
+        <Row icon={<Zap />} title="Action Button" detail="Talk to Impulse from your iPhone's Action Button. Press, speak, sent.">
           <Button size="sm" variant="outline" asChild>
             <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
           </Button>
@@ -318,7 +319,7 @@ export function Settings() {
       </div>
 
       <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. Optionally, let it pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
-        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off: always ask'} detail="You'll still get a message each time it pays." stack={editing === 'limit'}>
+        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off, always ask'} detail="You'll still get a message each time it pays." stack={editing === 'limit'}>
           {editing === 'limit' ? (
             <Edit
               label={`Limit per purchase, in ${cur === '₹' ? 'rupees' : 'dollars'}. 0 turns it off.`}
@@ -431,7 +432,7 @@ function AppearanceSection() {
   ]
   return (
     <Section title="Appearance">
-      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone: ${theme} now.` : `Always ${choice}, on this device.`} stack>
+      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
         <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
           {options.map((o) => (
             <button

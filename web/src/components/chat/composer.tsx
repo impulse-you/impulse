@@ -1,6 +1,8 @@
-// The bar at the bottom of the chat, as WhatsApp has it: "+", the message field with emoji, the camera, and the
-// round button that is a mic while the field is empty and Send once something is written. A reply shows above
-// it as a quoted strip.
+// The bar at the bottom of the chat (issue #242). Drawn in Impulse's look everywhere (Campfire's composer.css: one
+// pill field with a hairline and a soft ring on focus, and a round green button that is the mic while the field is
+// empty and Send once something is written), and arranged as WhatsApp arranges it on each platform: on an iPhone
+// "+" left of the field, emoji inside it, then camera and mic; on Android emoji inside on the left, attach and
+// camera inside on the right, the mic outside; on a computer "+" and emoji on the left. A reply shows above it.
 //
 // "+" works as it does in WhatsApp on a phone: nothing covers the conversation. A panel (Photos, Camera,
 // Location, Document) rises under the bar where the keyboard would be, the conversation moves up with the bar
@@ -8,23 +10,26 @@
 // a swipe down on the panel or the phone's Back puts it away. On a computer it is a small menu over the button.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { hapticTap } from '@/lib/haptics'
-import { useBackClose } from '@/lib/back'
+import { handOff, useBackClose } from '@/lib/back'
 import { api } from '@/lib/api'
-import { CameraGlyph, MaterialAttach, MaterialCamera } from '@/components/chat/wa-icons'
+import { habits } from '@/lib/habits'
 import { keyboardRoom, keyboardSwap } from '@/lib/frame'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
-import { Sheet } from '@/components/chat/sheet'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Plus, SendHorizontal, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
+import { AndroidSend, IosSend, MaterialSend, SymbolAdd, SymbolAttach, SymbolCamera } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 
 const coarseNow = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const EMOJI = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤗 🤭 🤔 🤨 😐 😑 😶 🙄 😏 😬 😌 😔 😪 😴 😷 🤒 🥵 🥶 😵 🤯 🥳 😎 🤓 😕 😟 🙁 😮 😲 😳 🥺 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 👏 🙌 🙏 🤝 💪 👀 🧠 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 ✨ 🔥 🎉 🎂 🎁 ✅ ❌ ⚠️ ❓ ❗ ⭐ 🌟 ☀️ 🌧️ ⛅ 🌙 ☕ 🍕 🍔 🍣 🍜 🥗 🍰 🍷 🍺 ✈️ 🚗 🚕 🚆 🏠 🏥 🏦 🛒 💳 💰 📅 ⏰ 📞 📧 📎 📄 📍 🎵 ⚽ 🏏'.split(' ')
 
+/** What Document may pick on an iPhone: documents, not pictures, so Safari opens the file browser straight away. */
+const DOCUMENTS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.pages', '.numbers', '.key', '.odt', '.ods', '.odp', '.rtf', '.txt', '.md', '.csv', '.tsv', '.json', '.xml', '.html', '.eml', '.ics', '.vcf', '.epub', '.zip', '.rar', '.7z', '.gz', '.tar', '.mp3', '.m4a', '.wav', '.aac', '.ogg', '.opus', '.flac', 'application/pdf', 'text/plain'].join(',')
+
 export interface ReplyTo { id: string; text: string; from: string }
 
-const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+const isIos = () => habits() === 'ios'
 let stepField: HTMLInputElement | undefined
 /** A field nobody sees, there only to be stepped onto and off again (16 px, so the phone does not zoom). */
 function capitalStep(): HTMLInputElement {
@@ -40,6 +45,8 @@ function capitalStep(): HTMLInputElement {
 
 export function Composer(p: {
   reply?: ReplyTo
+  /** The colour of the person being replied to, as their quotes show it. */
+  replyColour?: string
   names: (from: string) => string
   onCancelReply: () => void
   /** `card` is the link card shown above the field: kept, or taken off with ✕ (`off`). */
@@ -54,7 +61,7 @@ export function Composer(p: {
   /** The keyboard is open. */
   keyboard?: boolean
   /** Lets the screen put the cursor in the field. */
-  handle?: Ref<{ focus(): void }>
+  handle?: Ref<{ focus(): void; emoji(): void }>
 }) {
   const [text, setText] = useState(() => {
     try {
@@ -64,9 +71,22 @@ export function Composer(p: {
     }
   })
   const [emoji, setEmoji] = useState(false)
+  const emojiPanel = useRef<HTMLDivElement>(null)
+  const emojiToggle = useRef<HTMLButtonElement>(null)
+  // On a computer the emoji pop-up closes on a click elsewhere or Esc, as WhatsApp Web's.
+  useEffect(() => {
+    if (!emoji || coarseNow()) return
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!emojiPanel.current?.contains(t) && !emojiToggle.current?.contains(t)) setEmoji(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setEmoji(false))
+    document.addEventListener('mousedown', down)
+    window.addEventListener('keydown', key, true)
+    return () => (document.removeEventListener('mousedown', down), window.removeEventListener('keydown', key, true))
+  }, [emoji])
   const [attach, setAttach] = useState(false)
   // WhatsApp's "Choose document": from files, or a photo or video sent as it is.
-  const [choosingDoc, setChoosingDoc] = useState(false)
   const [recording, setRecording] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   // The link card while typing, as WhatsApp shows it above the field: asked for once the link is complete.
@@ -110,8 +130,8 @@ export function Composer(p: {
   }, [link]) // eslint-disable-line react-hooks/exhaustive-deps
   const docs = useRef<HTMLInputElement>(null)
   const media = useRef<HTMLInputElement>(null)
-  const camera = useRef<HTMLInputElement>(null)
-  const docMedia = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
+  const heldFrom = useRef<number | undefined>(undefined)
 
   // A draft survives leaving the chat, as in WhatsApp.
   useEffect(() => {
@@ -131,7 +151,7 @@ export function Composer(p: {
   }, [text])
   // Whoever opens a reply (a swipe, the menu) puts the cursor in the field inside their own touch, which is
   // what lets a phone open its keyboard.
-  useImperativeHandle(p.handle, () => ({ focus: () => field.current?.focus({ preventScroll: true }) }), [])
+  useImperativeHandle(p.handle, () => ({ focus: () => field.current?.focus({ preventScroll: true }), emoji: () => setEmoji(true) }), [])
   useEffect(() => {
     if (p.reply && !coarseNow()) field.current?.focus()
   }, [p.reply])
@@ -174,6 +194,9 @@ export function Composer(p: {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useBackClose(attach, () => setAttach(false))
+  // The emoji panel in the keyboard's place on a phone: Back closes it and stays in the chat, as it does the keyboard
+  // (the owner, 2026-12-05: Android's Back left the chat with the emoji open).
+  useBackClose(emoji && coarse, () => setEmoji(false))
   useEffect(() => {
     if (!attach) return
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setAttach(false)
@@ -196,10 +219,11 @@ export function Composer(p: {
     }
   }
   const OPTIONS = [
-    { label: 'Photos', icon: ImageIcon, bg: 'bg-[#007bfc]', ink: 'text-[#007aff]', on: () => pick(media.current) },
-    { label: 'Camera', icon: Camera, bg: 'bg-[#4b5563]', ink: 'text-[#1c1c1e]', on: () => pick(camera.current) },
-    { label: 'Location', icon: MapPin, bg: 'bg-[#1daa61]', ink: 'text-[#1daa61]', on: () => (setAttach(false), p.onLocation()) },
-    { label: 'Document', icon: FileText, bg: 'bg-[#7f66ff]', ink: 'text-[#0a84ff]', on: () => (setAttach(false), coarse ? setChoosingDoc(true) : docs.current?.click()) },
+    { label: 'Photos', icon: ImageIcon, on: () => pick(media.current) },
+    { label: 'Camera', icon: Camera, on: () => pick(cameraInput.current) },
+    // Once the panel has gone, so a swipe back from the map shows the chat, not the panel (back.ts).
+    { label: 'Location', icon: MapPin, on: () => handOff(() => setAttach(false), p.onLocation) },
+    { label: 'Document', icon: FileText, on: () => (setAttach(false), docs.current?.click()) },
   ]
   const pick = (input: HTMLInputElement | null) => {
     setAttach(false)
@@ -217,7 +241,15 @@ export function Composer(p: {
     value={text}
     rows={1}
     onChange={(e) => setText(e.target.value)}
-    onFocus={() => coarse && (setEmoji(false), setAttach(false))}
+    onFocus={() => {
+      if (!coarse) return
+      // A tap on the field while the emoji are open: the same swap as the keyboard button, in one step with the
+      // panel the keyboard's height. It glided up while the panel had already gone, so the field dropped and rose
+      // back (the owner, 2026-12-04).
+      if (emoji) keyboardSwap(true)
+      setEmoji(false)
+      setAttach(false)
+    }}
     onKeyDown={(e) => {
       // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
       if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
@@ -232,165 +264,193 @@ export function Composer(p: {
         p.onFiles(files)
       }
     }}
+    // The cursor is WhatsApp's green on every platform, its mic's (on a computer WhatsApp Web's own), as measured from the
+    // owner's screenshots and his WhatsApp Web (2026-12-05). On an iPhone it is 24 tall, 3 clear of the field's edge
+    // above and below and 9 in from its left: a 23 line centred in the 30 field, the field's outline inside those 30.
+    // Android's cannot be sized: Chrome draws it 1 wide and as tall as the text.
     // WhatsApp on an iPhone shows the field empty, with no placeholder.
-    placeholder=""
+    placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-[var(--wa-meta)]', p.ios ? 'px-3 py-[3.67px] text-[17px] leading-[22px]' : 'py-3 text-[16px] leading-6 sm:text-[15px]')}
+    data-own-size
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-[15px]', habits() === 'ios' ? 'py-[3.5px] pl-[9px] pr-0.5 text-[16px] leading-[23px]' : habits() === 'android' ? 'py-[12px] pl-[6px] pr-1 text-[18px] leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-[15px] pl-1 pr-3 text-[15px]' : 'px-3 py-[7px] text-[16px]')}
   />
   )
   return (
     // With the keyboard open the composer sits right on it; otherwise above the home indicator.
-    <div ref={root} className={cn('relative z-10 pt-1.5', p.ios ? 'px-[9px]' : 'px-2', p.ios ? 'border-t border-[var(--wa-line)] bg-[var(--wa-bar)]/95 backdrop-blur' : 'bg-[var(--wa-bg)]')}>
-      <input ref={docs} type="file" multiple hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
+    // On Android the field and the mic float over the chat with no bar of their own, as WhatsApp's (the owner's
+    // screenshots, 2026-12-04), 8 from the left and 10 from the right.
+    <div ref={root} className={cn('relative z-10 px-2 pt-1.5 sm:px-4', habits() === 'android' ? 'bg-[var(--chat-wall)] pr-2.5' : habits() === 'web' ? 'bg-[var(--chat-wall)] sm:px-3' : habits() === 'ios' ? 'bg-[var(--chat-bar)] pr-[9px]' : 'bg-[var(--chat-bar)]')}>
+      {/* Document opens the phone's file browser at once (the owner, 2026-12-04). On an iPhone Safari first offers
+          Photo Library and Take Photo whenever pictures may be chosen, so there it asks only for documents. Chrome on
+          Android adds Camera and Camcorder unless the types asked for leave out pictures and videos, and the generic
+          type does that while still letting every file be picked (Chromium's SelectFileDialog.java). */}
+      <input ref={docs} type="file" multiple accept={p.ios ? DOCUMENTS : habits() === 'android' ? 'application/octet-stream' : undefined} hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
       <input ref={media} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
-      <input ref={docMedia} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => chosen(e, true)} aria-hidden tabIndex={-1} />
-      {choosingDoc ? (
-        <Sheet title="Choose document" onClose={() => setChoosingDoc(false)}>
-          <p className="-mt-1 px-6 pb-3 text-center text-[13px] text-[#8e8e93]">Send original files up to 64 MB in size.</p>
-          <div className="mx-4 mb-2 divide-y divide-[var(--wa-line)] overflow-hidden rounded-xl bg-[var(--wa-sheet)]">
-            <button type="button" onClick={() => (setChoosingDoc(false), docs.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]">
-              <FileText className="size-5 text-[var(--wa-ink)]" strokeWidth={1.75} aria-hidden /> Choose from files
-            </button>
-            <button type="button" onClick={() => (setChoosingDoc(false), docMedia.current?.click())} className="flex w-full items-center gap-3.5 px-4 py-3 text-left text-[16px] active:bg-[var(--wa-press)]">
-              <ImageIcon className="size-5 text-[var(--wa-ink)]" strokeWidth={1.75} aria-hidden /> Choose photo or video
-            </button>
-          </div>
-        </Sheet>
-      ) : null}
       {/* The camera itself, as WhatsApp's button opens it. Android shows a chooser when a capture input takes photos and
           videos both, so there it asks for a photo; an iPhone's camera offers both. */}
-      <input ref={camera} type="file" accept={p.ios ? 'image/*,video/*' : 'image/*'} capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
+      <input ref={cameraInput} type="file" accept={p.ios ? 'image/*,video/*' : 'image/*'} capture="environment" hidden onChange={(e) => chosen(e)} aria-hidden tabIndex={-1} />
       {typing && !dismissed ? (
         // WhatsApp's strip over the field for a link being typed: at once, with a link icon and the address as it
         // is typed; once the page's card is found, its picture, title, description and address. ✕ sends without it.
         // One height from the first letter to the found card, as WhatsApp's, so nothing over the field moves when
         // the card arrives (on an iPhone a move under a focused field leaves its cursor drawn in the old place).
-        <div className="-mx-2 -mt-1.5 mb-1.5 flex h-[58px] items-center gap-2.5 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--wa-press)]">
-            {shown?.image ? <img src={shown.image} alt="" className="size-full object-cover" /> : <Link2 className="size-5 text-[var(--wa-meta)]" aria-hidden />}
+        // WhatsApp's (the owner's screenshots, 2026-12-04): 70 tall over a hairline, the picture a 70 square flush at
+        // the left on a darker grey, the title 14, the description and address 12.5 in grey, 9 from the picture, and
+        // the reply strip's round cross 8 from the right.
+        <div className="-mx-2 -mt-1.5 mb-2 flex h-[71px] items-center gap-[9px] overflow-hidden border-b border-[var(--chat-line)] bg-[var(--chat-bar)] pr-2" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className="flex size-[70px] shrink-0 items-center justify-center overflow-hidden bg-black/[0.05] dark:bg-white/[0.06]">
+            {shown?.image ? <img src={shown.image} alt="" className="size-full object-cover" /> : <Link2 className="size-5 text-[var(--chat-meta)]" aria-hidden />}
           </span>
           {shown ? (
             <span className="min-w-0 flex-1">
-              <span className="line-clamp-1 block text-[13.5px] font-semibold leading-tight text-[var(--wa-ink)]">{shown.title}</span>
-              {shown.description ? <span className="block truncate text-[12.5px] leading-snug text-[var(--wa-meta)]">{shown.description}</span> : null}
-              <span className="block truncate text-[12px] leading-snug text-[var(--wa-meta)]">{hostOf(shown.url)}</span>
+              <span className="line-clamp-1 block text-[14px] font-semibold leading-[18px] text-[var(--chat-ink)]">{shown.title}</span>
+              {shown.description ? <span className="block truncate text-[12.5px] leading-[18px] text-[var(--chat-meta)]">{shown.description}</span> : null}
+              <span className="block truncate text-[12.5px] leading-[18px] text-[var(--chat-meta)]">{hostOf(shown.url)}</span>
             </span>
           ) : (
-            <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--wa-meta)]">{typing}</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--chat-meta)]">{typing}</span>
           )}
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Remove link preview">
-            <X className="size-3" strokeWidth={3} />
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="relative flex size-[23px] shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-3" aria-label="Remove link preview">
+            <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         </div>
       ) : null}
       {p.reply ? (
         // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
-        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1.5 flex items-center gap-2 overflow-hidden border-b border-[var(--wa-line)] bg-[var(--wa-bar)] py-1.5 pl-2 pr-2.5" style={{ animation: 'wa-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          <span className={cn('w-[3px] shrink-0 self-stretch rounded-full', p.reply.from === 'me' ? 'bg-[#1c7ed6]' : 'bg-[#d48a3c]')} />
-          <span className="min-w-0 flex-1">
-            <span className={cn('block truncate text-[13.5px] font-semibold leading-tight', p.reply.from === 'me' ? 'text-[#1c7ed6]' : 'text-[#b9722a]')}>{p.names(p.reply.from)}</span>
-            <span className="block truncate text-[13.5px] leading-snug text-[var(--wa-meta)]">{p.reply.text}</span>
+        // WhatsApp's (the owner's screenshots, 2026-12-04): the bar's own background, full width, a bar at the very
+        // edge in the person's colour, their name in it, one line of the message, and a ringed cross.
+        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1 flex items-stretch gap-2 overflow-hidden bg-[var(--chat-bar)] pr-3" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+          <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />
+          <span className="min-w-0 flex-1 self-center py-1.5">
+            <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.names(p.reply.from)}</span>
+            <span className="block truncate text-[15px] leading-[20px] text-[var(--chat-ink)]">{p.reply.text}</span>
           </span>
-          <button type="button" onClick={p.onCancelReply} className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--wa-ink-soft)] text-[var(--wa-ink-soft)]" aria-label="Cancel reply">
-            <X className="size-3" strokeWidth={3} />
+          <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 text-[var(--chat-ink)]" aria-label="Cancel reply">
+            {/* WhatsApp's cross, measured on the owner's iPhone: a ring 23 across and 1.45 thick, a cross 9.6 across
+                with strokes of 1.7. Drawn, not a border, so its thickness is exact. */}
+            <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         </div>
       ) : null}
-      {p.ios ? (
-        // WhatsApp on an iPhone, measured from the owner's screenshot at 3x (2026-12-03): "+" centred 23.33 pt
-        // from the left, the field from 47 to 298 pt, 30 pt tall with a hairline, and the 32 pt mic ending 9 pt from
-        // the right. The emoji, the camera and the mic have equal room between them (18.5 pt), as the owner asked.
-        <div className="flex items-end">
-          {recording ? null : (
-            <>
-              <button type="button" onClick={toggleAttach} className="flex h-[30px] w-[28.67px] shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={attach ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                {attach && coarse ? <Keyboard className="size-6" strokeWidth={1.75} /> : <Plus className={cn('size-[30.5px] transition-transform duration-200', attach ? 'rotate-45' : '')} strokeWidth={1.35} />}
-              </button>
-              <div className="ml-[9.33px] flex min-h-[30px] min-w-0 flex-1 items-end rounded-[15px] border-[0.33px] border-[var(--wa-field-line)] bg-[var(--wa-field)]">
-                {messageField}
-                <button type="button" onClick={emojiOrKeyboard} className="flex h-[29.33px] w-9 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-                  {/* Emoji, as the button opens: WhatsApp's sticker icon there is for stickers and GIFs, which Chat does not have. */}
-                  {emoji ? <Keyboard className="size-[22px]" /> : <Smile className="size-[22px]" strokeWidth={1.75} />}
-                </button>
-              </div>
-              {text.trim() ? null : (
-                <button type="button" onClick={() => pick(camera.current)} className="ml-[3.17px] flex h-[30px] w-10 shrink-0 items-center justify-center text-[var(--wa-ink)]" aria-label="Camera">
-                  <CameraGlyph />
-                </button>
-              )}
-            </>
-          )}
-          <div className={cn('relative flex', recording ? 'flex-1' : text.trim() ? 'ml-[9.33px]' : 'ml-[10.83px]')}>
+      {(() => {
+        // One drawing, placed three ways (lib/habits.ts).
+        const where = habits()
+        // WhatsApp's field (the owner's screenshots, 2026-12-04): a hairline edge and nothing more while typing; on an
+        // iPhone 30 tall.
+        const pill = cn('flex min-w-0 flex-1 items-end rounded-[20px] bg-[var(--chat-field)] ring-[var(--chat-field-line)] [@media(pointer:fine)]:focus-within:shadow-[0_0_0_3px_var(--chat-ring)]', where === 'ios' ? 'min-h-[30px] ring-[0.5px] ring-inset' : 'min-h-9 ring-1')
+        // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
+        const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
+        const emojiButton = (
+          <button ref={emojiToggle} type="button" onClick={emojiOrKeyboard} className={cn(icon, 'chat-bar-btn', where === 'ios' ? 'mr-[3px] h-[30px]' : '', !coarse && emoji ? 'bg-[var(--chat-press)] text-[var(--chat-ink)]' : '')} aria-label={emoji && coarse ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
+            {/* On a phone it becomes the keyboard key that puts the keyboard back; a computer has no such keyboard. */}
+            {emoji && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : <Smile className={where === 'android' ? 'size-[21.4px]' : where === 'web' ? 'size-[22px]' : 'size-[21px]'} strokeWidth={where === 'android' ? 2.2 : where === 'web' ? 2 : 1.75} />}
+          </button>
+        )
+        // Holding attach opens the photos straight away, as WhatsApp's does on a phone. Decided as the finger lifts
+        // (a hold of 420 ms or more), since a phone opens the photo picker only from the person's own touch, and on the
+        // lift itself: Chrome on Android sends no click after a long press (review of PR #243). A held lift sends no
+        // click either, so a tap alone opens the panel.
+        const holdForPhotos = coarse
+          ? {
+              onTouchStart: () => (heldFrom.current = performance.now()),
+              onTouchCancel: () => (heldFrom.current = undefined),
+              onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+              onTouchEnd: (e: React.TouchEvent) => {
+                const held = heldFrom.current !== undefined && performance.now() - heldFrom.current >= 420
+                heldFrom.current = undefined
+                if (!held) return
+                e.preventDefault()
+                setAttach(false)
+                pick(media.current)
+              },
+              onClick: toggleAttach,
+            }
+          : { onClick: toggleAttach }
+        const plus = (
+          <button type="button" {...holdForPhotos} className={cn(icon, 'chat-bar-btn', where === 'ios' ? 'w-[31px]' : '', 'text-[var(--chat-ink)] [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+            {attach && coarse ? <Keyboard className="size-[21px]" strokeWidth={1.75} /> : where === 'web' ? <SymbolAdd className={cn('size-6 transition-transform duration-200', attach ? 'rotate-45' : '')} /> : <Plus className={cn('transition-transform duration-200', where === 'ios' ? 'size-[31.5px]' : 'size-6', attach ? 'rotate-45' : '')} strokeWidth={where === 'ios' ? 1.4 : 1.6} />}
+          </button>
+        )
+        const camera = text.trim() ? null : (
+          <button type="button" onClick={() => pick(cameraInput.current)} className={cn(icon, where === 'android' ? 'w-12' : '')} aria-label="Camera">
+            {where === 'android' ? <SymbolCamera className="size-6" /> : <Camera className={where === 'ios' ? 'size-[27px]' : 'size-6'} strokeWidth={1.6} />}
+          </button>
+        )
+        const big = where === 'android'
+        const action = (
+          // On a computer the mic and Send sit centred in the field's last line, 52 tall.
+          <div className={cn('relative flex', recording ? 'flex-1' : '', where === 'web' ? 'h-[52px] items-center' : '')}>
             {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--wa-mic)] text-[var(--wa-mic-ink)]" aria-label="Send">
-                <SendHorizontal className="size-[18px]" />
+              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className={cn('flex shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] hover:brightness-[1.08]', big ? 'size-12 shadow-[0_1px_3px_rgb(0_0_0/0.3)]' : where === 'ios' ? 'size-8' : 'size-9')} aria-label="Send">
+                {where === 'ios' ? <IosSend /> : big ? <AndroidSend /> : <MaterialSend className="size-5 translate-x-px" />}
               </button>
             ) : (
-              <Recorder onDone={p.onVoice} onState={setRecording} small />
+              <Recorder onDone={p.onVoice} onState={setRecording} small={!big} />
             )}
           </div>
-        </div>
-      ) : (
-      <div className="flex items-end gap-1.5">
-          {recording ? null : (
-            <div className="flex min-h-12 flex-1 items-end rounded-[1.6rem] bg-[var(--wa-field)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]">
-              <button type="button" onClick={emojiOrKeyboard} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={emoji ? 'Keyboard' : 'Emoji'} aria-expanded={emoji}>
-                {emoji ? <Keyboard className="size-6" /> : <Smile className="size-6" />}
-              </button>
-              <textarea
-                ref={field}
-                value={text}
-                rows={1}
-                onChange={(e) => setText(e.target.value)}
-                onFocus={() => coarse && (setEmoji(false), setAttach(false))}
-                onKeyDown={(e) => {
-                  // Enter sends on a computer, as WhatsApp Web; on a phone it is a new line, and Send sends.
-                  if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    send()
-                  }
-                }}
-                onPaste={(e) => {
-                  const files = [...e.clipboardData.files]
-                  if (files.length) {
-                    e.preventDefault()
-                    p.onFiles(files)
-                  }
-                }}
-                placeholder="Message"
-                aria-label="Message"
-                className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-3 text-[16px] leading-6 outline-none placeholder:text-[var(--wa-meta)] sm:text-[15px]"
-              />
-              <button type="button" onClick={toggleAttach} className="flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
-                {attach && coarse ? <Keyboard className="size-6" /> : <MaterialAttach className="size-6" />}
-              </button>
-              {text.trim() ? null : (
-                <button type="button" onClick={() => pick(camera.current)} className="-ml-2 flex size-12 shrink-0 items-center justify-center text-[var(--wa-meta)]" aria-label="Camera">
-                  <MaterialCamera className="size-6" />
-                </button>
+        )
+        if (where === 'ios')
+          return (
+            // 8 between the field and the round button, as WhatsApp's: at 4 Send almost touched the field (the owner).
+            <div className="flex items-end gap-2">
+              {recording ? null : (
+                <>
+                  {plus}
+                  <div className={pill}>
+                    {messageField}
+                    {emojiButton}
+                  </div>
+                  {camera}
+                </>
               )}
+              {action}
             </div>
-          )}
-          <div className={cn('relative flex', recording ? 'flex-1' : '')}>
-            {text.trim() && !recording ? (
-              <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] text-white" aria-label="Send">
-                <SendHorizontal className="size-5" />
-              </button>
-            ) : (
-              <Recorder onDone={p.onVoice} onState={setRecording} />
+          )
+        if (where === 'android')
+          return (
+            // WhatsApp's on Android (the owner's screenshots, 2026-12-04): a field 48 tall, the emoji 24 in, the words
+            // 49 in at 18, the clip and the camera 49 apart and the camera 24 from the right, all in a soft grey; then
+            // the round mic, 48, 8 away.
+            <div className="flex items-end gap-2">
+              {recording ? null : (
+                <div className={cn(pill, 'min-h-12 rounded-[24px] pl-1.5 [&>button]:h-12 [&>button]:text-[var(--chat-icon)]')}>
+                  {emojiButton}
+                  {messageField}
+                  <button type="button" {...holdForPhotos} className={cn(icon, 'w-12 [-webkit-touch-callout:none]')} aria-label={attach && coarse ? 'Keyboard' : 'Attach'} aria-expanded={attach}>
+                    {attach && coarse ? <Keyboard className="size-[22px]" strokeWidth={1.75} /> : <SymbolAttach className="size-6" />}
+                  </button>
+                  {camera}
+                </div>
+              )}
+              {action}
+            </div>
+          )
+        // A computer, as WhatsApp Web: one bar with "+" and emoji on the left and the mic or Send inside it on the right.
+        return (
+          // WhatsApp Web's (the owner's, measured 2026-12-04): a field 52 tall with round ends, floating 12 from the
+          // edges, "+" and the emoji at 26 and 66, the words from 92, the plain mic at the right.
+          // No line around it and no ring when focused, only WhatsApp Web's soft shadow.
+          <div data-bar className={cn(pill, 'min-h-[52px] items-end gap-1 rounded-[26px] px-2 shadow-[0_1px_6px_rgb(0_0_0/0.12)] ring-0 [@media(pointer:fine)]:focus-within:shadow-[0_1px_6px_rgb(0_0_0/0.12)] [&>button]:h-[52px] [&>button]:text-[var(--chat-icon)]')}>
+            {recording ? null : (
+              <>
+                {plus}
+                {emojiButton}
+                {messageField}
+              </>
             )}
+            {action}
           </div>
-        </div>
-      )}
+        )
+      })()}
       {emoji ? (
-        <div className={cn('mt-2 grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-xl bg-[var(--wa-surface)] p-2 sm:grid-cols-12', coarse && keyboardRoom() ? '' : 'max-h-56')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
+        <div ref={emojiPanel} className={cn('grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-[14px] bg-[var(--chat-surface)] p-2 ring-1 ring-[var(--chat-line)]', coarse ? (keyboardRoom() ? 'mt-2' : 'mt-2 max-h-56 sm:grid-cols-12') : 'absolute bottom-full left-4 z-20 mb-2 max-h-80 w-[22.5rem] shadow-[var(--chat-shadow)]')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (
             <button
               key={e}
               type="button"
               role="option"
               aria-selected={false}
-              className="flex aspect-square items-center justify-center rounded-lg text-2xl hover:bg-[var(--wa-press)]"
+              className={cn('flex items-center justify-center rounded-lg hover:bg-[var(--chat-press)]', coarse ? 'aspect-square text-2xl' : 'size-10 text-[22px]')}
               onClick={() => {
                 const f = field.current
                 const at = f?.selectionStart ?? text.length
@@ -407,20 +467,14 @@ export function Composer(p: {
           {/* The panel takes the keyboard's place: it grows under the bar, and the conversation moves up with it. */}
           <div className={cn('-mx-2 grid transition-[grid-template-rows] duration-[280ms] ease-[cubic-bezier(0.33,1,0.68,1)]', attach ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')} aria-hidden={!attach} inert={!attach}>
             <div className="min-h-0 overflow-hidden">
-              <div ref={panel} role="menu" aria-label="Attach" className={cn('mt-1.5 touch-none rounded-t-[26px] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2', p.ios ? 'bg-[var(--wa-panel)]' : 'bg-[var(--wa-surface)] shadow-[0_-1px_0_rgb(0_0_0/0.06)]')}>
-                <div className="mx-auto mb-3 h-[5px] w-9 rounded-full bg-black/20" aria-hidden />
+              <div ref={panel} role="menu" aria-label="Attach" className="mt-1.5 touch-none rounded-t-[22px] bg-[var(--chat-bg)] px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 ring-1 ring-[var(--chat-line)]">
+                <div className="mx-auto mb-3 h-[5px] w-9 rounded-full bg-[var(--chat-line)]" aria-hidden />
                 <div className="grid grid-cols-4 gap-y-4">
                   {OPTIONS.map((a) => (
-                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[12px] text-[var(--wa-ink)] active:opacity-60">
-                      {p.ios ? (
-                        <span className={cn('flex size-[54px] items-center justify-center rounded-[16px] bg-[var(--wa-surface)] shadow-[0_0.5px_1px_rgb(0_0_0/0.08)]', a.ink)}>
-                          <a.icon className="size-[27px]" strokeWidth={1.9} aria-hidden />
-                        </span>
-                      ) : (
-                        <span className={cn('flex size-14 items-center justify-center rounded-full text-white', a.bg)}>
-                          <a.icon className="size-6" aria-hidden />
-                        </span>
-                      )}
+                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-[12px] text-[var(--chat-ink)] active:opacity-60">
+                      <span className="flex size-14 items-center justify-center rounded-[16px] bg-[var(--chat-surface)] text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)]">
+                        <a.icon className="size-6" strokeWidth={1.75} aria-hidden />
+                      </span>
                       {a.label}
                     </button>
                   ))}
@@ -429,15 +483,15 @@ export function Composer(p: {
             </div>
           </div>
           {/* Room for the home indicator while nothing is under the bar; none on the keyboard or over the panel. */}
-          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+8px)]' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
+          <div className={cn('transition-[height] duration-[280ms]', attach ? 'h-0' : p.keyboard || (emoji && coarse) ? 'h-1.5' : p.ios ? 'h-[calc(env(safe-area-inset-bottom)+7px)]' : habits() === 'android' ? 'h-[max(5px,env(safe-area-inset-bottom))]' : habits() === 'web' ? 'h-3' : 'h-[max(0.5rem,env(safe-area-inset-bottom))]')} />
         </>
       ) : (
         <>
           {attach ? (
-            <div role="menu" aria-label="Attach" className="absolute bottom-full left-2 mb-2 w-56 overflow-hidden rounded-2xl bg-[var(--wa-surface)] py-1.5 shadow-xl ring-1 ring-black/5" style={{ animation: 'wa-grow 160ms ease-out both', transformOrigin: 'bottom left' }}>
+            <div role="menu" aria-label="Attach" className="absolute bottom-full left-4 mb-2 w-56 overflow-hidden rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]" style={{ animation: 'chat-grow 160ms ease-out both', transformOrigin: 'bottom left' }}>
               {OPTIONS.filter((a) => a.label !== 'Camera').map((a) => (
-                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] hover:bg-[var(--wa-press)]">
-                  <a.icon className={cn('size-5', a.ink)} aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}
+                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[14.5px] hover:bg-[var(--chat-press)]">
+                  <a.icon className="size-[18px] text-[var(--chat-ink-soft)]" aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}
                 </button>
               ))}
             </div>

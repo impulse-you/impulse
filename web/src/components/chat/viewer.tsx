@@ -5,6 +5,7 @@
 //
 // How it moves is the technique of the best web chat apps (read in Telegram's two; written afresh here):
 // the rules are in lib/gesture.ts and lib/viewer.ts.
+import { habits } from '@/lib/habits'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Download, Forward, Share2, Star, Trash2 } from 'lucide-react'
 import { dayLabel, isVideo, timeLabel, type ChatFile } from '@/lib/chat'
@@ -219,7 +220,7 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
       </div>
     )
   }
-  const bar = 'flex size-11 items-center justify-center rounded-full active:bg-white/15'
+  const bar = 'flex size-11 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/15'
   return (
     <div role="dialog" aria-modal="true" aria-label="Photo viewer" className="fixed inset-0 z-[60] text-white">
       <div ref={back} className="absolute inset-0 bg-black" />
@@ -245,9 +246,16 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
       <div className={cn('absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-8 transition-opacity duration-200', chrome ? 'opacity-100' : 'pointer-events-none opacity-0')}>
         {s.caption ? <p className="mb-2 line-clamp-4 whitespace-pre-wrap px-1 text-center text-[15px] leading-snug">{s.caption}</p> : null}
         <div className="flex items-center justify-around">
-          <button type="button" onClick={() => void share()} className={bar} aria-label={typeof navigator.share === 'function' ? 'Share' : 'Save'}>
-            {typeof navigator.share === 'function' ? <Share2 className="size-[22px]" /> : <Download className="size-[22px]" />}
-          </button>
+          {/* On a computer, WhatsApp Web's download button (its file, saved where downloads go); on a phone, its share sheet. */}
+          {habits() === 'web' || typeof navigator.share !== 'function' ? (
+            <a href={s.file.url} download={s.file.name ?? ''} target="_blank" rel="noopener noreferrer" className={bar} aria-label="Download">
+              <Download className="size-[22px]" />
+            </a>
+          ) : (
+            <button type="button" onClick={() => void share()} className={bar} aria-label="Share">
+              <Share2 className="size-[22px]" />
+            </button>
+          )}
           {onForward && s.id ? (
             <button type="button" onClick={() => onForward(s)} className={bar} aria-label="Forward">
               <Forward className="size-[22px]" />
