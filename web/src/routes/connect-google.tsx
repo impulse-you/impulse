@@ -1,7 +1,8 @@
 // "Make Impulse yours" (R1.13): the step after the profile. It offers the one connection that makes Impulse
 // personal, says what Impulse does with each part of Google, and lets the person go on without it. Google's
 // answer comes back here (the connect link carries this page as its `back`): connected, a moment to say so and
-// on; refused or failed, a kind word and both choices again. Anyone with Google connected already goes straight on.
+// on to Say hi; refused or failed, a kind word and both choices again. Anyone with Google connected already goes
+// straight on. Impulse is used from the app the person messages, so the step never leads into the in-app chat.
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -15,8 +16,7 @@ import { AuthSkeleton, signedOut, useMe } from '@/components/shell'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useTitle } from '@/lib/page'
 import { contentShown } from '@/lib/rum'
-import { afterSignIn } from '@/lib/install'
-import { stepNext, stepPath } from '@/lib/first-run'
+import { afterStep, stepNext, stepPath } from '@/lib/first-run'
 
 /** What Impulse does with each part, said as what it does for them. The icons are the ones Settings shows. */
 const PARTS = [
@@ -74,8 +74,8 @@ export function ConnectGoogle() {
     window.addEventListener('pageshow', shown)
     return () => window.removeEventListener('pageshow', shown)
   }, [])
-  // On to where they were going, without this step left behind for Back to return to.
-  const onward = afterSignIn(next)
+  // On to Say hi in Settings (or a link they were following), without this step left behind for Back to return to.
+  const onward = afterStep(next)
   const goOn = () => window.location.replace(onward)
   useTitle('Connect Google')
   useEffect(() => {
@@ -107,7 +107,7 @@ export function ConnectGoogle() {
         <Mark done={done} />
         <h1 className="mt-5 text-balance text-center font-serif text-3xl leading-tight">{done ? 'Google is connected' : 'Make Impulse yours'}</h1>
         <p role="status" className="mt-2 text-balance text-center leading-relaxed text-ink-soft">
-          {done ? 'Impulse is getting to know your day.' : error ? whatHappened(error) : 'Connect Google so Impulse knows your day and can help before you ask.'}
+          {done ? 'Impulse is getting to know your day.' : error ? whatHappened(error) : 'Connect Google so Impulse can speak up, on WhatsApp or wherever you message it.'}
         </p>
         <Card className="mt-5">
           <ul aria-label="What Impulse does with Google" className="divide-y divide-line/70">

@@ -50,7 +50,7 @@ test('the step after the profile: answered, only for someone signed in with a pr
   assert.equal(go('/connect-google?next=%2Fvault'), '/signin?next=%2Fconnect-google%3Fnext%3D%252Fvault', 'signed out: sign in first')
   assert.equal(go('/connect-google?next=%2Fvault', fresh), '/profile?next=%2Fconnect-google%3Fnext%3D%252Fvault', 'no profile yet: the profile first')
   assert.equal(go('/connect-google', done), undefined)
-  const { afterProfile, stepNext } = await import('../web/src/lib/first-run.ts')
+  const { afterProfile, afterStep, stepNext } = await import('../web/src/lib/first-run.ts')
   assert.equal(afterProfile(undefined), '/connect-google', 'a new profile goes on to the step')
   assert.equal(afterProfile('/c/abc?send=1'), '/connect-google?next=%2Fc%2Fabc%3Fsend%3D1', 'and keeps where they were going')
   assert.equal(afterProfile('/connect-google?next=%2Fvault'), '/connect-google?next=%2Fvault', 'a step address is used as it is')
@@ -59,4 +59,12 @@ test('the step after the profile: answered, only for someone signed in with a pr
   assert.equal(stepNext('/vault'), '/vault')
   assert.equal(stepNext('/connect-google?next=%2Fvault'), undefined, 'never back to the step itself')
   assert.equal(stepNext('https://evil.example'), undefined)
+})
+
+test('after the step a new person goes on to Say hi in Settings, never into the in-app chat, unless they were following a link', async () => {
+  const { afterStep } = await import('../web/src/lib/first-run.ts')
+  for (const start of [undefined, '/', '/?x=1', '/settings', '/chat', '/chats', '/chat/g1', '/chats?x=1', '/connect-google', '//evil.example', 'https://evil.example'])
+    assert.equal(afterStep(start), '/settings', `Say hi in Settings from ${start}`)
+  for (const link of ['/chat/join/abc', '/invite/xyz', '/c/abc?send=1', '/s/tok', '/p/p1/share', '/connect/whatsapp', '/vault'])
+    assert.equal(afterStep(link), link, `the link they were following: ${link}`)
 })

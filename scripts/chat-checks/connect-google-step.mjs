@@ -1,8 +1,10 @@
 // The first-run Connect Google step (R1.13) on iPhone (WebKit), Android (Chromium) and a computer. A person whose
 // profile was just completed lands on it; it lists Gmail, Calendar, Contacts and Drive and fits the screen with no
-// scrolling; "Not now" goes on, keeping where they were going; "Continue with Google" goes through
-// /api/connect/google, with the step as its `back`, to Google's own screen; Google's answer shows on the step; and
-// someone with Google connected already goes straight on without seeing it.
+// scrolling; "Continue with Google" goes through /api/connect/google, with the step as its `back`, to Google's own
+// screen; Google's answer shows on the step. "Not now" and a connection both go on to Say hi to Impulse at the top of
+// Settings (the app they message comes first, the in-app chat second), unless they were following a link (a group's
+// join link is kept, the in-app chat is not). Someone with Google connected already goes straight on without seeing
+// it, and Say hi no longer points them to connect Google.
 //
 // It needs two people from scripts/connect-google-seed.ts, run against the same preview database as the server:
 //
@@ -42,6 +44,12 @@ async function open(engine, device, init, token) {
   return { browser, ctx, p: await ctx.newPage() }
 }
 const at = (p) => new URL(p.url()).pathname + new URL(p.url()).search
+/** Settings with the Say hi card at its top, and whether that card still points to connecting Google. */
+async function sayHi(p) {
+  await p.getByRole('heading', { name: 'Say hi to Impulse' }).waitFor({ timeout: 8000 }).catch(() => {})
+  const card = p.locator('section[aria-labelledby="say-hi"]')
+  return { shown: new URL(p.url()).pathname === '/settings' && (await card.count()) === 1, pointsToGoogle: (await card.getByText('Then connect Google').count()) === 1 }
+}
 
 // A new account: the profile, then the step.
 {
@@ -76,28 +84,45 @@ for (const [name, engine, device, init] of DEVICES) {
   const google = r.headers().location ? new URL(r.headers().location) : undefined
   console.log(`${name}: and from there to Google's own screen (${r.status()} to ${google?.host}):`, r.status() === 302 && google?.host === 'accounts.google.com')
 
-  // Not now: on to the start of the app, which in a browser is Settings.
+  // Not now: on to Say hi, at the top of Settings, with its pointer to Google (not connected).
   await p.getByRole('button', { name: 'Not now' }).click()
   await p.waitForURL((u) => u.pathname !== '/connect-google', { timeout: 10_000 }).catch(() => {})
-  await p.waitForLoadState('networkidle')
-  console.log(`${name}: Not now goes on (${at(p)}):`, new URL(p.url()).pathname === '/settings')
+  const notNow = await sayHi(p)
+  console.log(`${name}: Not now goes on to Say hi in Settings (${at(p)}), which still points to Google:`, notNow.shown && notNow.pointsToGoogle)
 
-  // Google said no: a kind word, both choices again, and where they were going is still kept.
-  await p.goto(base + '/connect-google?next=%2Fvault&error=access_denied', { waitUntil: 'networkidle' })
+  // Following a chat address, they still go to Say hi, not into the in-app chat.
+  await p.goto(base + '/connect-google?next=%2Fchat', { waitUntil: 'networkidle' })
+  await p.getByRole('button', { name: 'Not now' }).click()
+  await p.waitForURL((u) => u.pathname !== '/connect-google', { timeout: 10_000 }).catch(() => {})
+  console.log(`${name}: with next=/chat, Not now still goes to Say hi (${at(p)}):`, (await sayHi(p)).shown)
+
+  // Google said no: a kind word, both choices again, and a link they were following (a group's join link) is kept.
+  await p.goto(base + '/connect-google?next=%2Fchat%2Fjoin%2Fabc&error=access_denied', { waitUntil: 'networkidle' })
   const said = await p.getByRole('status').filter({ hasText: 'Google' }).first().textContent().catch(() => '')
   const both = (await p.getByRole('link', { name: 'Continue with Google' }).count()) === 1 && (await p.getByRole('button', { name: 'Not now' }).count()) === 1
   console.log(`${name}: a refusal stays on the step with a kind word ("${said}") and both choices:`, /wasn't connected/.test(said) && both)
   const back = new URL(await p.getByRole('link', { name: 'Continue with Google' }).getAttribute('href'), base).searchParams.get('back')
-  console.log(`${name}: trying again still comes back with where they were going (${back}):`, back === '/connect-google?next=%2Fvault')
+  console.log(`${name}: trying again still comes back with where they were going (${back}):`, back === '/connect-google?next=%2Fchat%2Fjoin%2Fabc')
   await p.getByRole('button', { name: 'Not now' }).click()
   await p.waitForURL((u) => u.pathname !== '/connect-google', { timeout: 10_000 }).catch(() => {})
-  console.log(`${name}: and Not now then goes where they were going (${at(p)}):`, new URL(p.url()).pathname === '/vault')
+  console.log(`${name}: and Not now then goes to the join link they were following (${at(p)}):`, new URL(p.url()).pathname === '/chat/join/abc')
 
-  // Back from Google connected: a moment to say so, then on by itself.
+  // Back from Google connected: a moment to say so, then on by itself to Say hi.
   await p.goto(base + '/connect-google?connected=google', { waitUntil: 'networkidle' })
   const moment = (await p.getByRole('heading', { name: 'Google is connected' }).count()) === 1
   await p.waitForURL((u) => u.pathname === '/settings', { timeout: 6000 }).catch(() => {})
-  console.log(`${name}: once connected it says so, then goes on (${at(p)}):`, moment && new URL(p.url()).pathname === '/settings')
+  console.log(`${name}: once connected it says so, then goes on to Say hi in Settings (${at(p)}):`, moment && (await sayHi(p)).shown)
+  await browser.close()
+}
+
+// Opened from the home screen, where the start of the app is the in-app chat: Not now still goes to Say hi.
+{
+  const installed = () => { Object.defineProperty(navigator, 'platform', { get: () => 'iPhone' }); Object.defineProperty(navigator, 'standalone', { get: () => true }) }
+  const { browser, p } = await open(webkit, devices['iPhone 15'], installed, STEP_NEW)
+  await p.goto(base + '/connect-google', { waitUntil: 'networkidle' })
+  await p.getByRole('button', { name: 'Not now' }).click()
+  await p.waitForURL((u) => u.pathname !== '/connect-google', { timeout: 10_000 }).catch(() => {})
+  console.log(`iPhone, installed app: Not now goes to Say hi in Settings, not the in-app chat (${at(p)}):`, (await sayHi(p)).shown)
   await browser.close()
 }
 
@@ -119,6 +144,8 @@ for (const [name, engine, device, init] of [DEVICES[0], DEVICES[2]]) {
   await p.goto(base + '/connect-google', { waitUntil: 'networkidle' })
   await p.waitForURL((u) => u.pathname !== '/connect-google', { timeout: 10_000 }).catch(() => {})
   const saw = await p.evaluate(() => sessionStorage.getItem('saw-step'))
-  console.log(`${name}: someone with Google connected skips the step (${at(p)}, never shown):`, new URL(p.url()).pathname === '/settings' && !saw)
+  const card = await sayHi(p)
+  console.log(`${name}: someone with Google connected skips the step to Say hi (${at(p)}, never shown):`, card.shown && !saw)
+  console.log(`${name}: and Say hi no longer points them to connect Google:`, card.shown && !card.pointsToGoogle)
   await browser.close()
 }
