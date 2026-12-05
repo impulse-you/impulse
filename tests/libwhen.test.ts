@@ -42,7 +42,7 @@ test('noon and midnight are times; midnight is the one coming', () => {
   assert.deepEqual(read('Lunch at 12 PM, then the call at 1:30.'), ['12 PM 12/4 12:00', '1:30 12/4 13:30'], '12 PM sets the afternoon')
 })
 
-test('after noon, a bare 1:30 is in the afternoon, as after 12 PM', { todo: 'when.ts:77 sets the half of the day only from a written AM or PM, so "noon, then 1:30" reads 1:30 in the morning, before the lunch' }, () => {
+test('after noon, a bare 1:30 is in the afternoon, as after 12 PM', () => {
   assert.deepEqual(read('Lunch at noon, then the call at 1:30.'), ['noon 12/4 12:00', '1:30 12/4 13:30'])
 })
 

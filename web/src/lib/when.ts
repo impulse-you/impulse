@@ -84,15 +84,16 @@ function readWhens(text: string, sent: Date): When[] {
       start = new Date(day)
       start.setHours(s.get('hour') ?? 0, s.get('minute') ?? 0, 0, 0)
     }
-    // A time written with AM or PM sets the half of the day for the times after it; a 24-hour time ("14:00") does not,
-    // and one with a leading zero ("07:30") is never moved.
-    const written = /\b[ap]\.?\s?m\b\.?/i.test(phrase)
+    // A time written with AM or PM, or as noon, sets the half of the day for the times after it; a 24-hour time
+    // ("14:00") does not, and one with a leading zero ("07:30") is never moved.
+    const written = /\b(?:[ap]\.?\s?m|noon)\b/i.test(phrase)
     const plain = !s.isCertain('meridiem') && !/(?:^|\D)0\d[:.]\d\d/.test(phrase) && (s.get('hour') ?? 0) < 12
     // By the clock, not by 12 hours of time: on the day the clocks change those differ by one (review of PR #243). Only
     // a time with no day of its own: "Tomorrow at 9:30" after "8 PM tonight" is the morning, and starts a new half-day.
     if (timed && plain && !dated && evening && start.getHours() < 12) (start = new Date(start)).setHours(start.getHours() + 12)
     if (dated) (day = start), (evening = undefined)
-    if (timed && written) evening = s.get('meridiem') === 1
+    // By the hour, as chrono gives noon no PM: 12 PM and noon are 12, 12 AM is 0.
+    if (timed && written) evening = (s.get('hour') ?? 0) >= 12
     // A range's end moves with its start, to the same day and the same half of it ("9:30-11:00" after "6 PM").
     const moved = start.getTime() - s.date().getTime()
     const end = rEnd ? new Date(rEnd.date().getTime() + moved) : undefined
