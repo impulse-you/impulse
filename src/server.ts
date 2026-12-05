@@ -326,6 +326,8 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
   if (!page) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   if (!page.isPublic && ctx.user?.id !== page.userId) {
+    // Someone else who is signed in is told so: the sign-in page would send them straight back here, for ever.
+    if (ctx.user) return send(res, 404, notFoundHtml('This page is private.', 'Only the person it was made for can open it.'), 'text/html; charset=utf-8')
     res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
     return void res.end()
   }

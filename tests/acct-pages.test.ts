@@ -123,7 +123,7 @@ test('someone else signed in is not shown a private page', opts, async () => {
   assert.doesNotMatch(JSON.stringify(r.data), /PNR/)
 })
 
-test('a signed-in person who does not own a private page is not sent round in a loop', { ...opts, todo: 'GET /p/:id sends a signed-in non-owner to /signin?next=/p/:id (src/server.ts:317-319), and pageRedirect sends anyone signed in from /signin straight to next (src/web/boot.ts:56), so the browser loops until it gives up with "too many redirects"' }, async () => {
+test('a signed-in person who does not own a private page is not sent round in a loop', opts, async () => {
   const a = await person()
   const b = await person()
   const closed = await pages.create(a.u.id, 'Bookings', '<p>PNR 4XK2.</p>')
@@ -136,6 +136,10 @@ test('a signed-in person who does not own a private page is not sent round in a 
     path = r.location!
   }
   assert.ok(seen.length < 5, `redirected round: ${seen.slice(0, 3).join(' → ')} …`)
+  const told = await api(`/p/${closed.id}`, { cookie: b.cookie })
+  assert.equal(told.status, 404)
+  assert.match(told.data.text, /This page is private\./)
+  assert.doesNotMatch(told.data.text, /PNR/)
 })
 
 test('the owner decides who can open a page, and the change is at once what everyone gets', opts, async () => {
