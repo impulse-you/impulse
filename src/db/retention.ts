@@ -9,6 +9,7 @@
 // It runs every hour rather than once a night: Impulse's people are spread over every time zone, so there is no
 // quiet hour to wait for, and small regular passes are gentler on the database than one large one.
 import { db } from './pool.ts'
+import { TRIES } from './repo.ts'
 
 /** Days each kind of row is kept. */
 export const RETENTION = { jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30 }
@@ -21,6 +22,11 @@ const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
 const RULES = {
   // Served by jobs_done_at_run_at_idx. A job not done is never removed, however old.
   jobs: `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE done_at < now() - interval '${RETENTION.jobsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // A job that used up its tries is never taken again and never marked done (the person was told, see worker.ts
+  // gaveUp), so it would sit among the open jobs every claim walks. Removed a week after it was made, like a done
+  // one. Served by jobs_open_run_at, which holds only jobs not done.
+  deadJobs: `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE done_at IS NULL AND locked_at IS NULL AND attempts >= CASE WHEN kind = 'task_run' THEN 1 ELSE ${TRIES} END
+      AND created_at < now() - interval '${RETENTION.jobsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by seen_events_seen_at.
   seenEvents: `DELETE FROM seen_events WHERE id IN (SELECT id FROM seen_events WHERE seen_at < now() - interval '${RETENTION.seenEvents} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by events_initiative_check_created_at. Only the record of a check-in that was considered; nothing reads
@@ -44,7 +50,7 @@ export type PassResult = Record<keyof typeof RULES, number> & { skipped: boolean
 export async function retentionPass(o: { batch?: number; maxBatches?: number } = {}): Promise<PassResult> {
   const batch = o.batch ?? BATCH()
   const maxBatches = o.maxBatches ?? BATCHES()
-  const out: PassResult = { jobs: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0, skipped: false }
+  const out: PassResult = { jobs: 0, deadJobs: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0, skipped: false }
   const c = await db().connect()
   try {
     if (!(await c.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [RETENTION_LOCK])).rows[0]?.ok) return { ...out, skipped: true }
@@ -88,10 +94,10 @@ export async function backlogHours(): Promise<number> {
 }
 
 /** The retention pass as the worker runs it: a line in the log for what it removed, and the owner told if it fails. */
-export async function retentionTick(): Promise<void> {
+export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
-    const r = await retentionPass()
-    if (!r.skipped && r.jobs + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} jobs, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
+    const r = await pass()
+    if (!r.skipped && r.jobs + r.deadJobs + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

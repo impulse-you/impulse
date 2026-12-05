@@ -6,7 +6,7 @@ import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, db, q } from '../src/db/pool.ts'
 import { spend, users } from '../src/db/repo.ts'
-import { backlogHours, retentionPass, RETENTION_LOCK } from '../src/db/retention.ts'
+import { backlogHours, retentionPass, retentionTick, RETENTION_LOCK } from '../src/db/retention.ts'
 import { usedToday } from '../src/agent/usage.ts'
 import { metrics, person } from '../src/web/admin.ts'
 import { eraseAccount } from '../src/web/account.ts'
@@ -28,6 +28,11 @@ async function seed(userId: string) {
   const job = (id: string, done: Date | null) => q(`INSERT INTO jobs (id, kind, user_id, payload, done_at, created_at) VALUES ($1, 'agent_turn', $2, '{}', $3, $4)`, [id, userId, done, done ?? new Date()])
   await job('job-done-8d', ago(8))
   await job('job-done-6d', ago(6))
+  // Out of tries: never taken again and never marked done.
+  const dead = (id: string, kind: string, attempts: number, made: Date) => q(`INSERT INTO jobs (id, kind, user_id, payload, attempts, created_at, run_at) VALUES ($1, $2, $3, '{}', $4, $5, $5)`, [id, kind, userId, attempts, made])
+  await dead('job-dead-8d', 'agent_turn', 5, ago(8))
+  await dead('job-dead-2d', 'agent_turn', 5, ago(2))
+  await dead('task-dead-8d', 'task_run', 1, ago(8))
   await q(`INSERT INTO jobs (id, kind, user_id, payload, created_at, run_at) VALUES ('job-open-old', 'agent_turn', $1, '{}', $2, $2)`, [userId, ago(30)])
   const seen = (id: string, at: Date) => q(`INSERT INTO seen_events (id, seen_at) VALUES ($1, $2)`, [id, at])
   await seen('seen-31d', ago(31))
@@ -44,10 +49,10 @@ test('each rule removes only what is past its age, and only of its own kind', op
   await seed(u.id)
   const done = await retentionPass()
   assert.equal(done.skipped, false)
-  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM jobs ORDER BY id`)).map((r) => r.id), ['job-done-6d', 'job-open-old'], 'done jobs go after 7 days; a job not done is never removed')
+  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM jobs ORDER BY id`)).map((r) => r.id), ['job-dead-2d', 'job-done-6d', 'job-open-old'], 'done jobs go after 7 days, and those out of tries a week after they were made; a job that may still run is never removed')
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM seen_events ORDER BY id`)).map((r) => r.id), ['seen-29d'], 'webhook ids are kept 30 days')
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM events ORDER BY id`)).map((r) => r.id), ['check-89d', 'initiative-200d', 'message-200d'], 'check-ins considered go after 90 days; what the person said and what was sent are theirs')
-  assert.equal(done.jobs + done.seenEvents + done.initiativeChecks, 3)
+  assert.equal(done.jobs + done.deadJobs + done.seenEvents + done.initiativeChecks, 5)
 })
 
 test('the work is taken in bounded batches, and the next pass carries on where the last stopped', opts, async () => {
@@ -69,7 +74,7 @@ test('a pass never runs alongside another: while one holds the clean-up, a secon
     await other.query('SELECT pg_advisory_lock($1)', [RETENTION_LOCK])
     const skipped = await retentionPass()
     assert.equal(skipped.skipped, true)
-    assert.equal(await count(`SELECT count(*) n FROM jobs`), 3, 'nothing was removed')
+    assert.equal(await count(`SELECT count(*) n FROM jobs`), 6, 'nothing was removed')
   } finally {
     await other.query('SELECT pg_advisory_unlock($1)', [RETENTION_LOCK])
     other.release()
@@ -146,4 +151,36 @@ test('the last check-in considered is still known once old records are gone', op
   assert.equal((await events.lastInitiative(u.id))?.getTime(), latest.getTime())
   await q(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES ('spoke', $1, 'initiative', '{}', now())`, [u.id])
   assert.ok((await events.lastInitiative(u.id))!.getTime() > latest.getTime(), 'a check-in that spoke counts as well')
+})
+
+test('the hourly tick runs the pass only when it is switched on, and a failure reaches the people who run Impulse', opts, async () => {
+  const { ticks } = await import('../src/worker.ts').then(async () => import('../src/ticks.ts'))
+  const tick = ticks.find((t) => t.name === 'retention')!
+  assert.ok(tick && tick.everyMs === 60 * 60_000, 'registered with the worker, once an hour')
+  const u = await someone()
+  await seed(u.id)
+  const saved = process.env.IMPULSE_RETENTION
+  try {
+    process.env.IMPULSE_RETENTION = '0'
+    await tick.run()
+    assert.equal(await count(`SELECT count(*) n FROM seen_events`), 2, 'switched off: nothing removed')
+    delete process.env.IMPULSE_RETENTION
+    await tick.run()
+    assert.equal(await count(`SELECT count(*) n FROM seen_events`), 1, 'switched on: the pass ran')
+  } finally {
+    if (saved === undefined) delete process.env.IMPULSE_RETENTION
+    else process.env.IMPULSE_RETENTION = saved
+  }
+  await retentionTick(async () => { throw new Error('the database went away') })
+  assert.equal(await count(`SELECT count(*) n FROM limits WHERE key = 'alert:retention:error'`), 1, 'the owner is alerted, once a day')
+})
+
+test('the capacity watch reads how far behind the clean-up is', opts, async () => {
+  const { gauges } = await import('../src/capacity.ts')
+  const g = gauges.find((x) => x.name === 'Clean-up of old rows')!
+  await q(`INSERT INTO seen_events (id, seen_at) VALUES ('late', $1)`, [ago(32)])
+  const r = (await g.read())!
+  assert.equal(r.limit, 48)
+  assert.ok(r.used >= 47 && r.used <= 49, `two days past its 30: ${r.used}`)
+  assert.equal(r.unit, 'hours behind')
 })
