@@ -116,13 +116,13 @@ test('the invite host shows the card for a trusted-people link and sends the per
   const token = link.split('/').pop()!
   const r = await ask('invite.impulse.you', `/j/${token}`)
   assert.equal(r.status, 200)
-  assert.equal(tag(r.body, 'og:title'), 'Join Asha’s trusted people on Impulse')
+  assert.equal(tag(r.body, 'og:title'), 'Join as Asha’s trusted contact on Impulse')
   assert.equal(tag(r.body, 'og:url'), link)
-  assert.match(tag(r.body, 'og:image')!, /\/brand\/trusted-card\.png$/)
+  assert.match(tag(r.body, 'og:image')!, /\/brand\/trusted-card\.png\?v=2$/)
   assert.match(r.body, new RegExp(`<meta http-equiv="refresh" content="0;url=https://app\\.impulse\\.you/c/${token}">`))
   assert.doesNotMatch(r.body, /<script/)
   // A link nobody made still lands on the app, which says what is wrong with it.
-  assert.equal(tag((await ask('invite.impulse.you', '/j/nope')).body, 'og:title'), 'Join my trusted people on Impulse')
+  assert.equal(tag((await ask('invite.impulse.you', '/j/nope')).body, 'og:title'), 'Join as my trusted contact on Impulse')
   for (const p of ['/settings', '/api/config', '/c/' + token, '/invite/abc']) assert.equal((await ask('invite.impulse.you', p)).status, 404, p)
   // The same link still works where it used to live, and its card there names the invite host's link, so a
   // chat app that follows a redirect to it shows the address the person was sent.

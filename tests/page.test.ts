@@ -242,15 +242,15 @@ test('a link made to be pasted into a chat gets a card that says what it is', op
   const tag = (html: string, name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1]
   const read = async (link: string) => (await get(new URL(link).pathname)).text()
   const trusted = await read(await connectLink(u.id))
-  assert.equal(tag(trusted, 'og:title'), 'Join Asha’s trusted people on Impulse')
+  assert.equal(tag(trusted, 'og:title'), 'Join as Asha’s trusted contact on Impulse')
   assert.match(tag(trusted, 'og:description')!, /send a request/)
-  assert.match(tag(trusted, 'og:image')!, /\/brand\/trusted-card\.png$/)
+  assert.match(tag(trusted, 'og:image')!, /\/brand\/trusted-card\.png\?v=2$/)
   const invite = await read((await inviteFor(u.id)).link)
   assert.equal(tag(invite, 'og:title'), 'Asha invited you to Impulse')
   assert.match(tag(invite, 'og:image')!, /\/brand\/invite-card\.png$/)
   assert.equal(invite.match(/name="description"/g)!.length, 1, 'one description: the card’s')
   // A link nobody made still gets a card, without a name; the page says what is wrong with it.
-  assert.equal(tag(await (await get('/c/nope')).text(), 'og:title'), 'Join my trusted people on Impulse')
+  assert.equal(tag(await (await get('/c/nope')).text(), 'og:title'), 'Join as my trusted contact on Impulse')
   assert.equal(tag(await (await get('/invite/nope')).text(), 'og:title'), 'You’re invited to Impulse')
   // The workspace's own pages get none.
   assert.equal(tag(await (await get('/signin')).text(), 'og:title'), undefined)
