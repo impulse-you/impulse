@@ -250,10 +250,21 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
       return 'Unknown tool.'
     },
     async finish(transcript) {
-      const [c] = await orm().update(calls).set({ status: 'ended', endedAt: new Date(), summary: transcript.join('\n').slice(0, 8000) }).where(eq(calls.id, callId)).returning({ userId: calls.userId })
+      const [c] = await orm().update(calls).set({ status: 'ended', endedAt: new Date(), summary: keepEnds(transcript.join('\n')) }).where(eq(calls.id, callId)).returning({ userId: calls.userId })
       if (c) changed.message(c)
     },
   }
+}
+
+/**
+ * A call's transcript cut to what is kept: its start, which says what the call was about (and a Concierge
+ * call's outcome), and its end, where what was agreed usually is. The middle goes first.
+ */
+export function keepEnds(text: string, max = 8000): string {
+  if (text.length <= max) return text
+  const mark = '\n…\n'
+  const head = Math.floor(max / 4)
+  return text.slice(0, head) + mark + text.slice(text.length - (max - head - mark.length))
 }
 
 /** Answers a question during a call with the agent's own context and read-only tools. */
@@ -293,7 +304,7 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
     },
     async finish(transcript) {
       const summary = outcome?.summary ?? 'The call ended before an outcome was reached.'
-      await orm().update(calls).set({ status: outcome?.success ? 'done' : 'failed', endedAt: new Date(), summary: `${summary}\n\n${transcript.join('\n')}`.slice(0, 8000) }).where(eq(calls.id, callId))
+      await orm().update(calls).set({ status: outcome?.success ? 'done' : 'failed', endedAt: new Date(), summary: keepEnds(`${summary}\n\n${transcript.join('\n')}`) }).where(eq(calls.id, callId))
       changed.thread(u.id)
       await events.add(u.id, outcome?.success ? 'task_done' : 'task_failed', { taskId: callId, title: `Call: ${purpose}`, result: summary, error: summary, replyTo })
     },
@@ -499,6 +510,10 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
 export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
   plan.hangup = () => void hangup(openaiCallId).catch(() => {})
   const ws = new WebSocket(`wss://api.openai.com/v1/realtime?call_id=${openaiCallId}`, { headers: auth() } as unknown as string[])
+  // This connection is how the call's tools run and its time ceiling is kept. If it drops while the audio still
+  // flows, the call is ended rather than left running with nothing watching it (after a normal end, the hang-up
+  // finds the call already over).
+  ws.addEventListener('close', () => plan.hangup?.())
   // Speak first when the plan says so. On WhatsApp this is also what starts the sound: WhatsApp waits for
   // the business side to send audio before it sends any, so a call where Impulse waited stayed silent.
   ws.addEventListener('open', () => {

@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_STRANGER_CALLS_PER_DAY', 'IMPULSE_UNCLAIMED_SOCKETS', 'IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_VOICE', 'IMPULSE_VOICE_GENDER', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_STRANGER_CALLS_PER_DAY', 'IMPULSE_UNCLAIMED_SOCKETS', 'IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_VOICE', 'IMPULSE_VOICE_GENDER', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER', 'IMPULSE_GEMINI_SETUP_MS']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -35,6 +35,8 @@ let base = ''
 let dialed: Array<Record<string, string>> = []
 /** WebRTC calls the code opened with the voice model (WhatsApp calls). */
 let webrtc: Array<{ sdp: string; session: { instructions: string; tools: Array<{ name: string }> } }> = []
+/** Voice-model calls the code hung up. */
+let hungUp: string[] = []
 const RealWebSocket = globalThis.WebSocket
 /** WhatsApp numbers that currently allow Impulse to call them, and the permission checks made. */
 let mayCall = new Set<string>()
@@ -140,6 +142,7 @@ beforeEach(async () => {
   for (const k of ENV) delete process.env[k]
   dialed = []
   webrtc = []
+  hungUp = []
   mayCall = new Set()
   permissionChecks = []
   always = new Set()
@@ -163,6 +166,10 @@ beforeEach(async () => {
       const b = JSON.parse(String(init.body))
       asked.push({ to: b.to, type: b.interactive?.type, text: b.interactive?.body?.text })
       return new Response(JSON.stringify({ messages: [{ id: `wamid.P${asked.length}` }] }), { status: 200 })
+    }
+    if (/^https:\/\/api\.openai\.com\/v1\/realtime\/calls\/[^/]+\/hangup$/.test(url)) {
+      hungUp.push(url.split('/').at(-2)!)
+      return new Response('', { status: 200 })
     }
     if (url === 'https://api.openai.com/v1/realtime/calls') {
       webrtc.push({ sdp: String((init.body as FormData).get('sdp')), session: JSON.parse(String((init.body as FormData).get('session'))) })
@@ -700,6 +707,48 @@ test('if Gemini Live cannot start, the call goes on with the OpenAI voice instea
   await over
 })
 
+test('if Gemini Live connects but never finishes setting up, the call goes on with the OpenAI voice instead of a silent line', opts, async () => {
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_SETUP_MS = '60'
+  await person('+12025550164')
+  const id = callId((await ring('+12025550164', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  let gemini: FakeModel | undefined
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
+  phone.say({ event: 'start', start: { streamSid: 'MZ7', customParameters: { call: id } } })
+  await until(() => gemini?.listening, 'Gemini Live to be called')
+  gemini!.ready()
+  // Gemini takes the setup and then says nothing.
+  await until(() => FakeModel.open.some((m) => m.url.includes('api.openai.com')), 'the OpenAI voice to take over')
+  assert.equal(gemini!.closed, true, 'the silent Gemini session is closed')
+  const openai = FakeModel.open.find((m) => m.url.includes('api.openai.com'))!
+  openai.ready()
+  assert.deepEqual(openai.sent.map((x) => x.type), ['session.update', 'response.create'], 'and Impulse answers at once on the other voice')
+  // A setup that comes after the switch is ignored.
+  await gemini!.emit({ setupComplete: {} })
+  assert.equal(gemini!.sent.length, 1)
+  phone.say({ event: 'stop' })
+  await over
+})
+
+test('a Gemini Live sign-in that hangs is given up on too, and its socket closed if it comes late', opts, async () => {
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_SETUP_MS = '60'
+  await person('+12025550165')
+  const id = callId((await ring('+12025550165', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  let release!: () => void
+  const late = new FakeModel('gemini-late')
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, () => new Promise((r) => (release = () => r(late as unknown as WebSocket))))
+  phone.say({ event: 'start', start: { streamSid: 'MZ6', customParameters: { call: id } } })
+  await until(() => FakeModel.open.some((m) => m.url.includes('api.openai.com')), 'the OpenAI voice to take over')
+  release()
+  await tick()
+  assert.equal(late.closed, true)
+  phone.say({ event: 'stop' })
+  await over
+})
+
 test('on a call Impulse placed it waits for a hello, and speaks anyway if the line stays silent', opts, async () => {
   const u = await person('+12025550130')
   process.env.IMPULSE_CALL_HELLO_WAIT_MS = '60'
@@ -755,6 +804,42 @@ test('a WhatsApp call is answered with the voice model\'s own answer, and Impuls
   assert.deepEqual(model.sent, [{ type: 'response.create' }], 'it greets without waiting for the caller')
   const [c] = await q<{ medium: string; status: string; purpose: string }>(`SELECT medium, status, purpose FROM calls WHERE user_id = $1`, [u.id])
   assert.deepEqual([c!.medium, c!.status, c!.purpose], ['whatsapp', 'connected', 'wa:wacid.1 oa:rtc_42'])
+})
+
+test('if the connection that runs a WhatsApp call\'s tools drops, the call is hung up rather than left running unwatched', opts, async () => {
+  const u = await person('+12025550166')
+  await onWhatsAppCall(u, 'wacid.2', 'v=0 OFFER', async () => {})
+  const model = FakeModel.open.at(-1) as FakeModel
+  model.ready()
+  model.close()
+  await until(() => hungUp.length, 'the call to be hung up')
+  assert.deepEqual(hungUp, ['rtc_42'])
+})
+
+test('a long call keeps how it started and how it ended, and a Concierge result keeps its outcome first', opts, async () => {
+  const u = await person('+12025550167')
+  const { phone, model, over } = await stream(callId((await ring('+12025550167')).xml))
+  await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'FIRST thing I said' })
+  for (let i = 0; i < 400; i++) await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: `line ${i} of a long talk about plans` })
+  await model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'LAST thing: book it for Friday' })
+  phone.say({ event: 'stop' })
+  await over
+  const [c] = await q<{ summary: string }>(`SELECT summary FROM calls WHERE user_id = $1`, [u.id])
+  assert.ok(c!.summary.length <= 8000, `kept to 8000 characters, was ${c!.summary.length}`)
+  assert.match(c!.summary, /^Them: FIRST thing I said\n/)
+  assert.match(c!.summary, /\nThem: LAST thing: book it for Friday$/, 'the end, where what was agreed usually is, is kept')
+  assert.match(c!.summary, /\n…\n/, 'and the cut is marked')
+  // Concierge: the outcome stays at the top, and the end of the call too.
+  await (await tool(u, 'call_business')).run({ phone: '+14155550167', purpose: 'Book', details: 'x' })
+  const biz = await stream(callId(dialed.at(-1)!.Twiml!))
+  for (let i = 0; i < 400; i++) await biz.model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: `line ${i} of a long hold message` })
+  await biz.model!.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'BOOKED for Friday' })
+  biz.phone.close()
+  await biz.over
+  const [b] = await q<{ summary: string }>(`SELECT summary FROM calls WHERE peer = '+14155550167'`)
+  assert.ok(b!.summary.length <= 8000)
+  assert.match(b!.summary, /^The call ended before an outcome was reached\.\n\n/)
+  assert.match(b!.summary, /BOOKED for Friday$/)
 })
 
 /** WhatsApp calling is set up, and this person has a WhatsApp number on their account. */
