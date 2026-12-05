@@ -13,7 +13,7 @@ import { leaving } from '../replica.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
-import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs } from '../db/repo.ts'
+import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
@@ -932,6 +932,6 @@ export async function reportOrphan(job: Job) {
   // their answer still resumes it.
   if (task?.status === 'running') {
     await tasks.update(task.id, { status: 'failed', result: 'interrupted' })
-    await events.add(task.userId, 'task_failed', { taskId: task.id, title: task.title, error: 'It was interrupted partway. Before starting it again, check whether anything was already ordered or booked (orders page or confirmation email).', replyTo: task.startedBy })
+    await events.add(task.userId, 'task_failed', { taskId: task.id, title: task.title, error: STRANDED, replyTo: task.startedBy })
   }
 }

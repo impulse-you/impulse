@@ -520,6 +520,9 @@ export const jobs = {
 export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
 export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful' | 'instructions'>>
 
+/** What a person is told of a task that stopped with nothing running it (see tasks.failStranded and task.ts reportOrphan). */
+export const STRANDED = 'It was interrupted partway. Before starting it again, check whether anything was already ordered or booked (orders page or confirmation email).'
+
 export const tasks = {
   async create(userId: string, title: string, startedBy: string | null, channel: string | null, instructions: string | null = null, careful = true): Promise<Task> {
     const [r] = await orm().insert(t.tasks).values({ userId, title, startedBy, channel, instructions, careful }).returning()
@@ -547,6 +550,24 @@ export const tasks = {
     }
     return c ? go(c) : tx(go)
   },
+  /**
+   * Fails running tasks that nothing is running: no open run of theirs in the queue, and no change for `graceMs`
+   * (a task is made a moment before its first run is queued). A run that ended without finishing or handing on
+   * left them "running" for good, the person waiting on work no one was doing. A bounded batch, oldest first, taken
+   * and marked in one statement, and the person told in the same transaction (task_failed, with its wake). Served by
+   * tasks_running, and jobs_open_user for each one's runs.
+   */
+  failStranded: (graceMs: number, limit = BATCH) =>
+    tx(async (c) => {
+      const { rows } = await c.query<{ id: string; userId: string; title: string; startedBy: string | null }>(`UPDATE tasks t SET status = 'failed', result = 'interrupted', updated_at = now()
+        WHERE t.id IN (SELECT s.id FROM tasks s WHERE s.status = 'running' AND s.updated_at < now() - $1 * interval '1 millisecond'
+            AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.user_id = s.user_id AND j.kind = 'task_run' AND j.done_at IS NULL AND j.payload->>'taskId' = s.id)
+          ORDER BY s.updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+          AND t.status = 'running'
+        RETURNING t.id, t.user_id AS "userId", t.title, t.started_by AS "startedBy"`, [graceMs, limit])
+      await events.addMany(rows.map((t) => ({ userId: t.userId, kind: 'task_failed', payload: { taskId: t.id, title: t.title, error: STRANDED, replyTo: t.startedBy } })), c)
+      return rows
+    }),
   /** Cancels an open task of this person. */
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),

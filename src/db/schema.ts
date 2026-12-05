@@ -133,6 +133,8 @@ export const tasks = pgTable("tasks", {
 }, (table) => [
 	index("tasks_user_id_status_idx").on(table.userId, table.status),
 	index("tasks_waiting_since").on(table.updatedAt).where(sql`status = 'waiting_on_user'`),
+	// The sweep for running tasks nothing runs (worker.ts sweepStranded): few run at once, so it stays small.
+	index("tasks_running").on(table.updatedAt).where(sql`status = 'running'`).concurrently(),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],

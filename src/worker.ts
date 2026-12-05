@@ -275,6 +275,16 @@ export async function watchQueue(): Promise<number> {
   return ms
 }
 
+/** How long a running task may go without a change and without a run before it is taken as stranded. */
+export const STRANDED_AFTER_MS = 10 * 60_000
+
+/** Fails running tasks nothing is running, and tells their people (see tasks.failStranded). Returns how many. */
+export async function sweepStranded(): Promise<number> {
+  const stuck = await tasks.failStranded(STRANDED_AFTER_MS)
+  if (stuck.length) console.warn(`[worker] ${stuck.length} running task(s) had nothing running them; failed and their people told`)
+  return stuck.length
+}
+
 export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
     // Closed first, and only by one caller, so the person is told once.
@@ -589,6 +599,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     pass('let-go', 15_000, () => letGo()),
     pass('orphans', 15_000, () => reportOrphans()),
     pass('queue-age', 60_000, () => watchQueue()),
+    pass('stranded-tasks', 60_000, () => sweepStranded()),
     ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', INITIATIVE_EVERY_MS, () => queueInitiative()), pass('evening', EVENING_EVERY_MS, () => queueEvenings())] : []),
     pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
     pass('zones', 6 * 3600_000, () => reportUnknownZones()),

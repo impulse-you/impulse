@@ -9,7 +9,7 @@ import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
 import { runTask, setBrowserFactory, taskLimits } from '../src/agent/task.ts'
 import { setModelClient } from '../src/agent/claude.ts'
-import { reportOrphans } from '../src/worker.ts'
+import { reportOrphans, STRANDED_AFTER_MS, sweepStranded } from '../src/worker.ts'
 import { uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
 
@@ -152,4 +152,28 @@ test('a model answer that comes back after the run\'s limit is not acted on', op
   const now = (await tasks.byId(t.id))!
   assert.equal(now.status, 'failed')
   assert.equal(now.notes, null, 'its step was never taken')
+})
+
+test('a running task with nothing running it is failed and its person told, once; one with its run queued is left alone', opts, async () => {
+  const u = await person()
+  const stale = `now() - interval '${STRANDED_AFTER_MS / 60_000 + 1} minutes'`
+  // A run that ended without finishing or handing on: running, and no run of it in the queue.
+  const lost = await tasks.create(u.id, 'Book a table', 'wamid.ask', 'whatsapp', 'Book a table for two.', true)
+  // One whose next run waits its turn, and one just made, whose first run is about to be queued.
+  const queued = await tasks.create(u.id, 'Find hotels', null, 'whatsapp', 'Find hotels.', false)
+  await jobs.add('task_run', u.id, { taskId: queued.id })
+  const fresh = await tasks.create(u.id, 'Order groceries', null, 'whatsapp', 'Order groceries.', true)
+  // And one waiting on the person, which has no run on purpose.
+  const asked = await waiting(u)
+  await q(`UPDATE tasks SET updated_at = ${stale} WHERE id = ANY($1)`, [[lost.id, queued.id, asked.id]])
+  const [first, second] = await Promise.all([sweepStranded(), sweepStranded()])
+  assert.equal(first! + second!, 1, 'one task, taken by one of two passes at once')
+  assert.equal((await tasks.byId(lost.id))!.status, 'failed')
+  assert.equal((await tasks.byId(queued.id))!.status, 'running')
+  assert.equal((await tasks.byId(fresh.id))!.status, 'running')
+  assert.equal((await tasks.byId(asked.id))!.status, 'waiting_on_user')
+  const told = (await events.pending(u.id)).filter((e) => e.kind === 'task_failed')
+  assert.deepEqual(told.map((e) => (e.payload as { taskId: string }).taskId), [lost.id])
+  assert.equal((await q(`SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL`, [u.id])).length, 1, 'with a wake to tell them')
+  assert.equal(await sweepStranded(), 0, 'and once only')
 })

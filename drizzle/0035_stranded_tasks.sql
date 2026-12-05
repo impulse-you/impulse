@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "tasks_running" ON "tasks" USING btree ("updated_at") WHERE status = 'running';
