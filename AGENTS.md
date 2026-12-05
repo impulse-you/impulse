@@ -25,6 +25,8 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 - Keep modules free of side effects at import, so tests and scripts can load them.
 - Schema changes go only through versioned migrations: edit `src/db/schema.ts`, `npm run db:generate`, review
   the SQL, `npm run db:migrate`. Never `drizzle-kit push`, and never hand-edit a migration or its snapshot.
+  An index on a large table is marked `.concurrently()` and generated in a migration of its own:
+  `src/db/migrations.ts` builds it without blocking writes.
 - **Security by default:**
   - Every value from outside (a file name, a link, a webhook body) is checked or escaped where it is used.
     `src/storage/keys.ts` and `src/computer/shell.ts` show how.
