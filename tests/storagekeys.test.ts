@@ -45,7 +45,7 @@ function fakeComputer() {
     commands: { run: async (cmd: string) => (ran.push(cmd), { stdout: '', stderr: '', exitCode: 0 }) },
     files: { write: async () => {}, read: async () => { throw new Error('nothing there') } },
   }
-  setMachines({ ensure: async () => sbx } as never)
+  setMachines({ ensure: async () => sbx, run: async (_: unknown, cmd: string) => sbx.commands.run(cmd) } as never)
   return ran
 }
 

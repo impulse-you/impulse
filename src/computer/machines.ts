@@ -6,6 +6,7 @@ import { PgSandboxRegistry, users } from '../db/repo.ts'
 import { R2ProfileStore } from '../storage/r2.ts'
 import { homeCountry, proxyFor } from './egress.ts'
 import { alertOwner } from '../safety/alerts.ts'
+import { onTick } from '../ticks.ts'
 
 let machines: E2BMachines | undefined
 
@@ -25,3 +26,17 @@ export function e2b(): E2BMachines {
 export function setMachines(m: E2BMachines | undefined) {
   machines = m
 }
+
+/** Whether there are machines to reach: E2B is configured, or something stands in for it (tests). */
+export const hasMachines = () => !!machines || !!config.e2bKey
+
+// Orphaned sandboxes (E2BMachines.sweep) are killed by the leading copy every quarter of an hour, only where
+// IMPULSE_SANDBOX_SWEEP is 1: production. Any other copy with the key (a preview, a developer's machine, a database
+// copied from production with old pins) would judge production's sandboxes by a database that is not theirs.
+onTick('sandboxes', 15 * 60_000, async () => {
+  if (!config.e2bKey || process.env.IMPULSE_SANDBOX_SWEEP !== '1') return
+  const { killed, spares, unknown } = await e2b().sweep(new PgSandboxRegistry())
+  for (const k of killed) console.log(`[sandboxes] killed ${k.sandboxId} of ${k.userId}: ${k.why}`)
+  for (const s of spares) console.log(`[sandboxes] ${s.userId} has a spare computer ${s.sandboxId}, kept for its files: not their pinned one`)
+  if (unknown) console.log(`[sandboxes] left ${unknown} sandboxes of people this database does not know`)
+})

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CHROME_POLICY, E2BMachines, MemoryProfileStore, createKey, type FoundSandbox, type SandboxApi, type SandboxLike } from './e2b.ts'
+import { GuestUnresponsiveError } from 'e2b'
+import { CHROME_POLICY, E2BMachines, MemoryProfileStore, MemorySandboxRegistry, createKey, type FoundSandbox, type SandboxApi, type SandboxLike, type SandboxRegistry } from './e2b.ts'
 import { trafficHeaders } from './cdp.ts'
 import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.ts'
 
@@ -8,7 +9,7 @@ import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.
 process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; registry?: SandboxRegistry; profiles?: MemoryProfileStore; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -49,6 +50,9 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
           if (opts.exportFails) return { stdout: '', stderr: 'disk full', exitCode: 2 }
           files.set(`${id}:/tmp/impulse-profile.tgz`, new TextEncoder().encode(`profile-of-${id}`))
         }
+        // The archive holds the cookie file the export saved, and the import lays it down in the profile again.
+        if (cmd.startsWith('/usr/local/bin/impulse-profile import')) files.set(`${id}:${COOKIE_FILE}`, new TextEncoder().encode(JSON.stringify([{ name: 'sid', value: 'restored' }])))
+        if (cmd.startsWith('rm -f ')) for (const p of cmd.slice(6).split(' ')) files.delete(`${id}:${p}`)
         return { stdout: '', stderr: '', exitCode: 0 }
       },
     },
@@ -80,6 +84,10 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
       if ((opts.connectThrows?.has(id) || opts.unresponsive?.has(id)) && o.onResume !== 'reboot') {
         throw new Error('409: sandbox_snapshot_guest_agent_unresponsive')
       }
+      // As the SDK (2.64.0) throws it: the code is on the class, and the message is the server's own words.
+      if (opts.sdkRefuses?.has(id) && o.onResume !== 'reboot') {
+        throw new GuestUnresponsiveError('Sandbox snapshot cannot be resumed with its memory. Resume the sandbox with `onResume: \'reboot\'`.')
+      }
       log.push(`connect ${id}${o.onResume ? ` ${o.onResume}` : ''}`)
       return make(id, undefined)
     },
@@ -96,6 +104,14 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     async setProxy(id, proxy) {
       proxies.set(id, proxy.username ?? '')
       log.push(`proxy ${id} ${proxy.username}`)
+    },
+    async list(metadata) {
+      return [...sandboxes].filter(([, s]) => Object.entries(metadata).every(([k, v]) => s.metadata[k] === v)).map(([sandboxId, s]) => ({ sandboxId, metadata: s.metadata, state: 'running' as const, startedAt: new Date(clock) }))
+    },
+    async kill(id) {
+      log.push(`kill ${id}`)
+      killed.add(id)
+      return sandboxes.delete(id)
     },
     async fork(id, o) {
       return Array.from({ length: o.count as number }, (_, i) => {
@@ -116,7 +132,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     const id = host.replace(/^\d+-/, '').replace(/\.e2b\.app$/, '')
     return { wsEndpoint: `wss://${host}/devtools/browser/x${restarts.get(id) || ''}`, headers: trafficHeaders(token) }
   }
-  const profiles = new MemoryProfileStore()
+  const profiles = opts.profiles ?? new MemoryProfileStore()
   const mk = () => new E2BMachines({
     apiKey: 'k',
     api,
@@ -128,12 +144,15 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     cookies: { read: async () => [{ name: 'sid', value: 'x' }], write: async (cdp, c) => void log.push(`cookies ${c.length} -> ${cdp.wsEndpoint.split('/').pop()}`) },
     ...(opts.proxy ? { egress: async (userId: string, fresh?: string, country?: string, anyNetwork?: boolean) => proxyFor(userId, country ?? 'IN', 'socks5h://user:pw@gate.example:7000', fresh, anyNetwork) } : {}),
     ...(opts.offline ? { offline: opts.offline } : {}),
+    ...(opts.registry ? { registry: opts.registry } : {}),
     ...(opts.idleMs ? { idleMs: opts.idleMs } : {}),
     ...(opts.keepAliveMs ? { keepAliveMs: opts.keepAliveMs } : {}),
   })
   const machines = mk()
-  return { api, log, sandboxes, cdpCalls, profiles, machines, mk, proxies, warnings, advance: (ms: number) => (clock += ms) }
+  return { api, log, sandboxes, cdpCalls, profiles, machines, mk, proxies, warnings, files, advance: (ms: number) => (clock += ms) }
 }
+
+const COOKIE_FILE = '/home/user/.config/impulse/chrome/impulse-cookies.json'
 
 test('the first use creates a private, auto-pausing sandbox; later uses reconnect to it', async () => {
   const f = fakeE2B()
@@ -243,6 +262,51 @@ test('releasing the primary exports its profile, at most once per interval', asy
   assert.equal(exports(), 2)
 })
 
+test('the live cookies saved with a profile do not stay on the sandbox after the export, nor after a restore', async () => {
+  const left = (f: ReturnType<typeof fakeE2B>, id: string) => [...f.files.keys()].filter((k) => k.startsWith(`${id}:`)).map((k) => k.slice(id.length + 1))
+  const f = fakeE2B()
+  await (await f.machines.browser('u1')).release()
+  assert.ok(f.log.includes(`write sbx1 ${COOKIE_FILE}`), 'the live cookies went into the profile')
+  assert.equal(new TextDecoder().decode((await f.profiles.get('u1'))!.data), 'profile-of-sbx1')
+  assert.deepEqual(left(f, 'sbx1'), [], 'neither the cookie file nor the archive is left behind')
+
+  // An export that fails still takes the cookie file away.
+  const failed = fakeE2B({ exportFails: true })
+  await (await failed.machines.browser('u1')).release()
+  assert.ok(failed.log.includes(`write sbx1 ${COOKIE_FILE}`))
+  assert.deepEqual(left(failed, 'sbx1'), [])
+
+  // A fresh browser gets the profile back: its cookies go into Chrome, and the file goes.
+  await (await f.machines.ensure('u1', 'browser')).kill()
+  const lease = await f.machines.browser('u1')
+  assert.equal(lease.sandboxId, 'sbx2')
+  assert.ok(f.log.some((l) => /^cookies 1 -> /.test(l)), 'the saved cookies were put back into Chrome')
+  assert.ok(!left(f, 'sbx2').includes(COOKIE_FILE), 'and the file is gone')
+  await lease.release()
+})
+
+test('a release reads only when the last profile was saved, never the profile itself', async () => {
+  // Opening a saved profile downloads all of it and unseals it with KMS: a release only needs its time.
+  let opened = 0
+  class Counting extends MemoryProfileStore {
+    override async get(userId: string) {
+      opened++
+      return super.get(userId)
+    }
+  }
+  const f = fakeE2B({ profiles: new Counting() })
+  const released = async () => {
+    const lease = await f.machines.browser('u1')
+    const before = opened
+    await lease.release()
+    return opened - before
+  }
+  assert.equal(await released(), 0, 'the first release, which exports, opened nothing')
+  assert.ok(await f.profiles.get('u1'), 'it was exported')
+  assert.equal(await released(), 0, 'nor did the next, which finds the copy recent enough')
+  assert.equal(f.log.filter((l) => l === 'run sbx1 /usr/local/bin/impulse-profile').length, 1, 'not exported again within the interval')
+})
+
 test('when the primary is gone, a new one is made with a new key and the last profile restored', async () => {
   const f = fakeE2B()
   const first = await f.machines.browser('u1')
@@ -272,6 +336,15 @@ test('a snapshot that cannot resume with memory is cold-booted and Chrome restar
   assert.ok(!refused.log.some((l) => l.includes('impulse-browser-start')), 'no Chrome to start on a computer')
 })
 
+test('the SDK\'s own refusal of such a snapshot is known by its name, whatever its message says', async () => {
+  // Unflagged in the listing, refused on connect: without the cold boot the person could never use it again.
+  const f = fakeE2B({ sdkRefuses: new Set(['sbx1']) })
+  await f.machines.ensure('u1', 'browser')
+  await f.machines.ensure('u1', 'browser')
+  assert.ok(f.log.includes('connect sbx1 reboot'))
+  assert.ok(f.log.includes('run sbx1 bg /usr/local/bin/impulse-browser-start'))
+})
+
 test('forks are throwaway copies: killed on release, capped at five browsers per user', async () => {
   const f = fakeE2B()
   const leases = await f.machines.forkBrowsers('u1', 3)
@@ -284,6 +357,20 @@ test('forks are throwaway copies: killed on release, capped at five browsers per
   assert.ok(!f.log.some((l) => l.startsWith(`run ${leases[0]!.sandboxId} /usr/local/bin/impulse-profile`)), 'a fork never exports a profile')
   const more = await f.machines.forkBrowsers('u1', 1)
   for (const l of [...more, leases[1]!]) await l.release()
+})
+
+test('each fork is recorded with its person, so deleting their account finds it', async () => {
+  const rows: Array<[string, string, string | undefined]> = []
+  class Recording extends MemorySandboxRegistry {
+    override async setToken(id: string, token: string, userId?: string) {
+      rows.push([id, token, userId])
+      await super.setToken(id, token)
+    }
+  }
+  const f = fakeE2B({ registry: new Recording() })
+  const [fork] = await f.machines.forkBrowsers('u1', 1)
+  assert.deepEqual(rows.find(([id]) => id === fork!.sandboxId), [fork!.sandboxId, `ftok-${fork!.sandboxId.slice(4)}`, 'u1'])
+  await fork!.release()
 })
 
 test('user ids that could not be metadata are refused', async () => {
@@ -553,4 +640,32 @@ test('a dead address is replaced from the home networks first, then from the who
   } finally {
     process.env.IMPULSE_EGRESS_NETWORKS = ''
   }
+})
+
+test('a command on the computer first pushes the sandbox\'s deadline past its end, and a failed one is a result', async () => {
+  const { CommandExitError } = await import('e2b')
+  const log: string[] = []
+  const sbx = {
+    sandboxId: 'pc1',
+    setTimeout: async (ms: number) => void log.push(`timeout ${ms}`),
+    commands: {
+      run: async (cmd: string, o?: { timeoutMs?: number }) => {
+        log.push(`run ${cmd} ${o?.timeoutMs}`)
+        // As the SDK reports a command that exits non-zero: it throws, carrying what the command printed.
+        if (cmd === 'false') throw new CommandExitError({ exitCode: 3, stdout: 'partial', stderr: 'no such file', error: 'exit status 3' })
+        if (cmd === 'lost') throw new Error('sandbox not reachable')
+        return { stdout: 'ok', stderr: '', exitCode: 0 }
+      },
+    },
+  } as unknown as SandboxLike
+  const { machines } = fakeE2B({ idleMs: 10 * 60_000 })
+  // A long download: the sandbox stays up for the whole of it and a minute more, not just its idle ten minutes.
+  assert.deepEqual(await machines.run(sbx, 'yt-dlp x', { timeoutMs: 20 * 60_000 }), { stdout: 'ok', stderr: '', exitCode: 0 })
+  assert.deepEqual(log.splice(0), [`timeout ${21 * 60_000}`, `run yt-dlp x ${20 * 60_000}`], 'the deadline is pushed first')
+  // A short one right after does not cut that deadline back under the download.
+  await machines.run(sbx, 'ls')
+  assert.ok(Number(log[0]!.split(' ')[1]) >= 21 * 60_000 - 1000, log[0])
+  log.length = 0
+  assert.deepEqual(await machines.run(sbx, 'false'), { stdout: 'partial', stderr: 'no such file', exitCode: 3 })
+  await assert.rejects(machines.run(sbx, 'lost'), /not reachable/, 'a computer that cannot be reached is not a result')
 })

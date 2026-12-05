@@ -6,7 +6,9 @@ import type { AddressInfo } from 'node:net'
 import { handle } from '../src/server.ts'
 import '../src/routes.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, memory, messages, users } from '../src/db/repo.ts'
+import { PgSandboxRegistry, identities, memory, messages, users } from '../src/db/repo.ts'
+import { E2BMachines, type SandboxApi } from '../src/computer/e2b.ts'
+import { setMachines } from '../src/computer/machines.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
 import { vault } from '../src/vault/vault.ts'
 import { deleteAccount, deleteImportedData } from '../src/web/account.ts'
@@ -19,8 +21,33 @@ const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const r2 = { skip: hasDb && config.r2.accessKeyId ? false : 'needs the test database and R2' }
 let server: Server
 let base = ''
+
+/** A stand-in for E2B: lists sandboxes by their metadata, and kills them, except those set to refuse. */
+const e2bSandboxes = new Map<string, Record<string, string>>()
+const killed: string[] = []
+const refuse = new Set<string>()
+const fakeE2B: SandboxApi = {
+  create: async () => { throw new Error('not in these tests') },
+  connect: async () => { throw new Error('not in these tests') },
+  find: async () => [],
+  fork: async () => [],
+  setProxy: async () => {},
+  proxyOf: async () => undefined,
+  list: async (metadata) => [...e2bSandboxes].filter(([, m]) => Object.entries(metadata).every(([k, v]) => m[k] === v)).map(([sandboxId, m]) => ({ sandboxId, metadata: m, state: 'paused' as const, startedAt: new Date(0) })),
+  kill: async (id) => {
+    killed.push(id)
+    if (refuse.has(id)) throw new Error('503: service busy')
+    return e2bSandboxes.delete(id)
+  },
+}
+// Deleting an account reaches E2B: here it reaches only the stand-in, and the real key is not there to be used.
+const realKey = config.e2bKey
+delete process.env.E2B_API_KEY
+config.e2bKey = undefined
+
 before(async () => {
   setKek(new LocalKek())
+  setMachines(new E2BMachines({ apiKey: 'not-a-key', api: fakeE2B, warn: () => {} }))
   server = createServer((req, res) => void handle(req, res))
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -31,6 +58,8 @@ beforeEach(async () => {
 after(async () => {
   server.close()
   setKek(undefined)
+  setMachines(undefined)
+  config.e2bKey = realKey
   if (hasDb) await closeDb()
 })
 
@@ -55,6 +84,37 @@ test('deleting an account erases what Impulse holds and frees the number (R14.4)
   assert.equal(gone.status, 'deleted')
   assert.equal(gone.name, null)
   assert.ok(!(await users.byPhone('+15550010001')), 'the number can sign up again')
+})
+
+test('deleting an account kills every sandbox the person has at E2B, forks too, and keeps a record of any that would not die', opts, async () => {
+  e2bSandboxes.clear()
+  killed.length = 0
+  refuse.clear()
+  const u = await someone()
+  const other = await someone('+15550010002')
+  const registry = new PgSandboxRegistry()
+  const mine = { app: 'impulse', userId: u.id, kind: 'browser' }
+  await registry.setPrimary(u.id, 'browser', 'sbx-browser')
+  await registry.setPrimary(u.id, 'computer', 'sbx-computer')
+  await registry.setPrimary(other.id, 'browser', 'sbx-other')
+  // A fork's row is written with its token and its person; another fork never got a row. Forks carry their
+  // primary's metadata, so E2B lists both under the person.
+  await registry.setToken('fork-1', 'ftok-1', u.id)
+  for (const id of ['sbx-browser', 'fork-1', 'fork-2']) e2bSandboxes.set(id, mine)
+  e2bSandboxes.set('sbx-computer', { ...mine, kind: 'computer' })
+  e2bSandboxes.set('sbx-other', { app: 'impulse', userId: other.id, kind: 'browser' })
+  // E2B will not kill two of them right now.
+  refuse.add('sbx-computer')
+  refuse.add('fork-2')
+  await deleteAccount(u.id)
+  assert.deepEqual([...killed].sort(), ['fork-1', 'fork-2', 'sbx-browser', 'sbx-computer'], 'every one of theirs was asked to die, and nobody else\'s')
+  assert.deepEqual([...e2bSandboxes.keys()].sort(), ['fork-2', 'sbx-computer', 'sbx-other'])
+  // Those still alive keep a row under the person, so they can be found again; the rest are gone.
+  assert.deepEqual(await q(`SELECT id, user_id AS "userId" FROM sandboxes ORDER BY id`), [
+    { id: 'fork-2', userId: u.id },
+    { id: 'sbx-computer', userId: u.id },
+    { id: 'sbx-other', userId: other.id },
+  ])
 })
 
 test('deleting imported data keeps the account and what the person told us', opts, async () => {

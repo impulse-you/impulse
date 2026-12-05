@@ -20,7 +20,7 @@ import { countryOfNetwork } from './egress.ts'
 import { REPLICA } from '../replica.ts'
 import { createHash } from 'node:crypto'
 import { Sandbox } from 'e2b'
-import { type CdpEndpoint, resolveCdp } from './cdp.ts'
+import { CDP_WAIT_MS, type CdpEndpoint, resolveCdp } from './cdp.ts'
 import { chromium } from 'playwright-core'
 
 export const DEVTOOLS_PORT = 9222
@@ -160,6 +160,13 @@ export const devtoolsCookies: CookieJar = {
 }
 const UNRESPONSIVE = 'sandbox_snapshot_guest_agent_unresponsive'
 
+/**
+ * Whether E2B refused to resume a snapshot with its memory. The SDK (2.64.0) puts the server's code on the error's
+ * class, GuestUnresponsiveError, and passes on the server's own message, which need not hold the code. The message
+ * is checked as well, because the server's wording has not been seen.
+ */
+const unresumable = (err: unknown): boolean => err instanceof Error && (err.name === 'GuestUnresponsiveError' || err.message.includes(UNRESPONSIVE))
+
 export type MachineKind = 'computer' | 'browser'
 export interface EgressProxy {
   address: string
@@ -190,6 +197,14 @@ export interface FoundSandbox {
   envdUnresponsiveAtPause?: boolean
 }
 
+/** A sandbox as E2B lists it. */
+export interface ListedSandbox {
+  sandboxId: string
+  metadata: Record<string, string>
+  state: 'running' | 'paused'
+  startedAt: Date
+}
+
 /** The E2B calls this module makes, so tests can stand in for the service. */
 export interface SandboxApi {
   create(template: string, opts: Record<string, unknown>): Promise<SandboxLike>
@@ -200,6 +215,10 @@ export interface SandboxApi {
   setProxy(sandboxId: string, proxy: EgressProxy): Promise<void>
   /** The username of the proxy a sandbox goes online through now, if any. */
   proxyOf(sandboxId: string): Promise<string | undefined>
+  /** Every running or paused sandbox with this metadata, all pages of it; it throws rather than give part. */
+  list(metadata: Record<string, string>): Promise<ListedSandbox[]>
+  /** Kills a sandbox. False when E2B had no such sandbox (already gone); a failure throws. */
+  kill(sandboxId: string): Promise<boolean>
 }
 
 /**
@@ -213,7 +232,8 @@ export interface SandboxApi {
  */
 export interface SandboxRegistry {
   token(sandboxId: string): Promise<string | undefined>
-  setToken(sandboxId: string, token: string): Promise<void>
+  /** `userId` is the person a sandbox without a pinned row belongs to (a fork), so it is found when they go. */
+  setToken(sandboxId: string, token: string, userId?: string): Promise<void>
   primary(userId: string, kind: MachineKind): Promise<string | undefined>
   setPrimary(userId: string, kind: MachineKind, sandboxId: string): Promise<void>
   /**
@@ -232,7 +252,7 @@ export class MemorySandboxRegistry implements SandboxRegistry {
   async token(id: string) {
     return this.tokens.get(id)
   }
-  async setToken(id: string, token: string) {
+  async setToken(id: string, token: string, _userId?: string) {
     this.tokens.set(id, token)
   }
   async primary(userId: string, kind: MachineKind) {
@@ -257,10 +277,23 @@ export class MemorySandboxRegistry implements SandboxRegistry {
   }
 }
 
+/** What the sweep (E2BMachines.sweep) needs to know about the people whose sandboxes E2B lists. */
+export interface SweepFacts {
+  /**
+   * The people with these ids that this database knows; anyone else is left out. For each: whether their account
+   * is live (not deleted), the sandboxes pinned as their primaries, and whether their browser is leased right now.
+   */
+  people(userIds: string[]): Promise<Map<string, { live: boolean; pinned: Array<{ id: string; kind: string | null }>; leased: boolean }>>
+  /** Forgets a sandbox that was killed. */
+  forget(sandboxId: string): Promise<void>
+}
+
 /** Durable copies of each user's Chrome profile. Production backs this with S3. */
 export interface ProfileStore {
   get(userId: string): Promise<{ data: Uint8Array; savedAt: Date } | undefined>
   put(userId: string, data: Uint8Array, savedAt: Date): Promise<void>
+  /** When the profile was last saved, without reading it (it is large, and sealed). */
+  savedAt(userId: string): Promise<Date | undefined>
 }
 
 export class MemoryProfileStore implements ProfileStore {
@@ -270,6 +303,9 @@ export class MemoryProfileStore implements ProfileStore {
   }
   async put(userId: string, data: Uint8Array, savedAt: Date) {
     this.profiles.set(userId, { data, savedAt })
+  }
+  async savedAt(userId: string) {
+    return this.profiles.get(userId)?.savedAt
   }
 }
 
@@ -340,6 +376,17 @@ function e2bApi(apiKey: string): SandboxApi {
     // The update replaces the sandbox's whole egress configuration; ours is only the proxy.
     setProxy: (id, proxy) => Sandbox.updateNetwork(id, { egressProxy: proxy }, { apiKey }),
     proxyOf: async (id) => ((await Sandbox.getInfo(id, { apiKey })) as { network?: { egressProxy?: { username?: string } } }).network?.egressProxy?.username,
+    async list(metadata) {
+      const pages = Sandbox.list({ apiKey, query: { metadata, state: ['running', 'paused'] } })
+      const all: ListedSandbox[] = []
+      // Every page or nothing: whoever acts on a listing must see all of it. A failed page throws.
+      for (let n = 0; pages.hasNext; n++) {
+        if (n === 100) throw new Error('the sandbox listing had more than 100 pages')
+        for (const s of await pages.nextItems()) all.push({ sandboxId: s.sandboxId, metadata: s.metadata, state: s.state, startedAt: s.startedAt })
+      }
+      return all
+    },
+    kill: (id) => Sandbox.kill(id, { apiKey }),
   }
 }
 
@@ -382,6 +429,8 @@ export class E2BMachines {
   private readonly onOffline?: (userId: string) => void
   /** When each computer sandbox's address was last checked. */
   private readonly checkedAt = new Map<string, number>()
+  /** The deadline this process last gave each sandbox a command ran on (see `run`). */
+  private readonly deadlines = new Map<string, number>()
   /** One ensure in flight per user and kind within this process. */
   private readonly inflight = new Map<string, Promise<SandboxLike>>()
 
@@ -465,7 +514,7 @@ export class E2BMachines {
     try {
       return await this.api.connect(found.sandboxId, { timeoutMs: this.idleMs })
     } catch (err) {
-      if (err instanceof Error && err.message.includes(UNRESPONSIVE)) return reboot()
+      if (unresumable(err)) return reboot()
       throw err
     }
   }
@@ -547,7 +596,8 @@ export class E2BMachines {
         failures.push(r)
         continue
       }
-      if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken)
+      // With the person's id: a fork has no pinned row, and its row must go when their account does.
+      if (r.trafficAccessToken) await this.registry.setToken(r.sandboxId, r.trafficAccessToken, userId)
       this.forks.set(userId, (this.forks.get(userId) ?? 0) + 1)
       const done = () => this.forks.set(userId, Math.max(0, (this.forks.get(userId) ?? 1) - 1))
       try {
@@ -565,42 +615,149 @@ export class E2BMachines {
     return leases
   }
 
-  /** Runs a command in the user's computer. */
-  async exec(userId: string, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}) {
+  /**
+   * Kills every sandbox a person has: those E2B lists under their id, forks included (a fork carries its
+   * primary's metadata), and the `known` ones. Returns those still alive because their kill failed; one E2B no
+   * longer has counts as gone. A listing that fails does not stop the rest, and the sweep finds what it missed.
+   */
+  async destroyAll(userId: string, known: string[] = []): Promise<string[]> {
+    const ids = new Set(known)
+    try {
+      for (const s of await this.api.list({ app: 'impulse', userId })) ids.add(s.sandboxId)
+    } catch (err) {
+      this.warn(`could not list the sandboxes of ${userId}`, err)
+    }
+    const alive: string[] = []
+    for (const id of ids) {
+      await this.api.kill(id).catch((err) => {
+        alive.push(id)
+        this.warn(`could not kill sandbox ${id} of ${userId}`, err)
+      })
+    }
+    return alive
+  }
+
+  /**
+   * Kills sandboxes nobody will use again: a fork whose task died with its copy of the app (it pauses, and stays
+   * paused, signed in as the person, for ever), a deleted account's whose kill failed, a second browser a race
+   * made. A sandbox is killed only when all of these hold, and anything in doubt is left:
+   * - It is paused. A running one may be in a task's hands: a fork's lease is kept in its own process only, and
+   *   only a holder's keep-alive keeps a sandbox running past its idle timeout.
+   * - It started over `olderThanMs` ago.
+   * - Its person is in this database. Another copy of Impulse (a preview, a developer's) may use the same E2B
+   *   account with people of its own, and their sandboxes are not this one's to judge.
+   * - Their browser is not leased right now.
+   * - It is not the pinned primary of a live account, and that person has a primary of its kind pinned: if not,
+   *   there is no telling which of their sandboxes is the one to keep.
+   * - For a live account, it is a browser. A browser comes back from the saved profile, but a computer's files
+   *   have no other copy: a spare computer (a race, or a pinned one wrongly taken for gone) is only told of, for a
+   *   person to look at. A deleted account's sandboxes of every kind are killed.
+   * A listing or a lookup that fails throws, and nothing is killed. Returns what was killed and why, the spare
+   * computers kept, and how many sandboxes belonged to people this database does not know.
+   */
+  async sweep(facts: SweepFacts, olderThanMs = 60 * 60_000): Promise<{ killed: Array<{ sandboxId: string; userId: string; why: string }>; spares: Array<{ sandboxId: string; userId: string }>; unknown: number }> {
+    const listed = await this.api.list({ app: 'impulse' })
+    const people = await facts.people([...new Set(listed.map((s) => s.metadata.userId).filter((u): u is string => !!u))])
+    const doomed: Array<{ sandboxId: string; userId: string; why: string }> = []
+    const spares: Array<{ sandboxId: string; userId: string }> = []
+    let unknown = 0
+    for (const s of listed) {
+      const userId = s.metadata.userId ?? ''
+      const p = people.get(userId)
+      if (!p) unknown++
+      if (!p || p.leased || s.state !== 'paused' || this.now() - s.startedAt.getTime() < olderThanMs) continue
+      if (!p.live) doomed.push({ sandboxId: s.sandboxId, userId, why: 'the account is deleted' })
+      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) {
+        if (s.metadata.kind === 'browser') doomed.push({ sandboxId: s.sandboxId, userId, why: 'not their pinned browser' })
+        else spares.push({ sandboxId: s.sandboxId, userId })
+      }
+    }
+    const killed: typeof doomed = []
+    for (const d of doomed) {
+      try {
+        await this.api.kill(d.sandboxId)
+        await facts.forget(d.sandboxId)
+        killed.push(d)
+      } catch (err) {
+        // Its row stays, and the next sweep tries again.
+        this.warn(`could not kill sandbox ${d.sandboxId} of ${d.userId}`, err)
+      }
+    }
+    return { killed, spares, unknown }
+  }
+
+  /** Runs a command in the user's computer (see `run`). */
+  async exec(userId: string, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}): Promise<RunResult> {
     const sbx = await this.ensure(userId, 'computer')
     // The computer goes online through the same kind of address; check it now and then, not on every command.
     if (this.now() - (this.checkedAt.get(sbx.sandboxId) ?? 0) > 10 * 60_000) {
       this.checkedAt.set(sbx.sandboxId, this.now())
       await this.workingAddress(userId, sbx).catch((err) => this.warn('could not check the computer\'s address', err))
     }
-    return sbx.commands.run(cmd, {
-      ...(opts.root ? { user: 'root' } : {}),
-      ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
-    }) as Promise<RunResult>
+    return this.run(sbx, cmd, opts)
+  }
+
+  /**
+   * Runs a command on a sandbox the caller already has, after pushing the sandbox's deadline past the command's end.
+   * The timeout is a deadline, not an idle timer, so a download or an ffmpeg longer than what was left of it would
+   * be paused under the command. It goes to the larger of the idle time and the command's own timeout plus a minute,
+   * and never earlier than one this process set, so a short command cannot cut a long one's back.
+   *
+   * A command that exits non-zero is a result: the SDK throws it (CommandExitError, carrying what was printed), and
+   * it comes back here as one. Anything else (a command out of time, a sandbox out of reach) throws.
+   */
+  async run(sbx: SandboxLike, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}): Promise<RunResult> {
+    // The SDK's own default.
+    const timeoutMs = opts.timeoutMs ?? 60_000
+    const now = Date.now()
+    if (this.deadlines.size > 1000) this.deadlines.clear()
+    const until = Math.max(now + Math.max(this.idleMs, timeoutMs + 60_000), this.deadlines.get(sbx.sandboxId) ?? 0)
+    this.deadlines.set(sbx.sandboxId, until)
+    await sbx.setTimeout(until - now)
+    try {
+      return (await sbx.commands.run(cmd, { ...(opts.root ? { user: 'root' } : {}), timeoutMs })) as RunResult
+    } catch (err) {
+      const e = err as Error & Partial<RunResult>
+      if (e?.name === 'CommandExitError') return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', exitCode: e.exitCode ?? 1 }
+      throw err
+    }
   }
 
   /** Copies the primary's Chrome profile out, if the last copy is old enough. */
   async exportProfile(userId: string, sbx: SandboxLike, opts: { force?: boolean } = {}): Promise<boolean> {
     if (!opts.force) {
-      const last = await this.profiles.get(userId)
-      if (last && this.now() - last.savedAt.getTime() < this.profileEveryMs) return false
+      const last = await this.profiles.savedAt(userId)
+      if (last && this.now() - last.getTime() < this.profileEveryMs) return false
     }
     try {
-      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 10 })
-      const live = await this.cookies.read(cdp)
-      await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
-    } catch (err) {
-      // The on-disk copy is still exported; only cookies set in the last ~30 s are at risk.
-      this.warn('could not save live cookies with the profile', err)
+      try {
+        const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+        // A nicety on the way to pausing: not worth the full wait.
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { withinMs: 30_000 })
+        const live = await this.cookies.read(cdp)
+        await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
+      } catch (err) {
+        // The on-disk copy is still exported; only cookies set in the last ~30 s are at risk.
+        this.warn('could not save live cookies with the profile', err)
+      }
+      const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+      if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
+      const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
+      if (data.byteLength === 0) throw new Error('profile export produced an empty archive')
+      await this.profiles.put(userId, data, new Date(this.now()))
+      return true
+    } finally {
+      await this.forgetSignIns(sbx)
     }
-    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} export ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
-    if (r.exitCode !== 0) throw new Error(`profile export failed (${r.exitCode}): ${r.stderr.trim()}`)
-    const data = await sbx.files.read(ARCHIVE, { format: 'bytes' })
-    if (data.byteLength === 0) throw new Error('profile export produced an empty archive')
-    await this.profiles.put(userId, data, new Date(this.now()))
-    await sbx.commands.run(`rm -f ${ARCHIVE}`)
-    return true
+  }
+
+  /**
+   * Removes the profile archive and the cookie file from the sandbox, whether or not the export or restore that
+   * made them worked. The cookie file holds every live sign-in as plain JSON, readable by anything that can read
+   * the sandbox's files; Chrome keeps its own copy, so nothing is lost.
+   */
+  private async forgetSignIns(sbx: SandboxLike): Promise<void> {
+    await sbx.commands.run(`rm -f ${ARCHIVE} ${COOKIE_FILE}`).catch((err) => this.warn('could not remove the saved cookies from the sandbox', err))
   }
 
   /**
@@ -613,17 +770,21 @@ export class E2BMachines {
     const saved = await this.profiles.get(userId)
     if (!saved) return false
     await sbx.files.write(ARCHIVE, new Blob([new Uint8Array(saved.data)]))
-    const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
-    if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
     try {
-      const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
-      const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-      const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
-      await this.cookies.write(cdp, JSON.parse(raw))
-    } catch (err) {
-      this.warn('could not put saved cookies back into Chrome', err)
+      const r = (await sbx.commands.run(`${PROFILE_SCRIPT} import ${ARCHIVE}`, { timeoutMs: 120_000 })) as RunResult
+      if (r.exitCode !== 0) throw new Error(`profile restore failed (${r.exitCode}): ${r.stderr.trim()}`)
+      try {
+        const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
+        const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
+        await this.cookies.write(cdp, JSON.parse(raw))
+      } catch (err) {
+        this.warn('could not put saved cookies back into Chrome', err)
+      }
+      return true
+    } finally {
+      await this.forgetSignIns(sbx)
     }
-    return true
   }
 
   /**
@@ -698,11 +859,13 @@ export class E2BMachines {
     const cookies = await within(this.cookies.read(cdp), 20_000, 'reading the cookies').catch((err) => (this.warn('could not carry cookies across a browser restart', err), undefined))
     await sbx.commands.run(`${first}; ${RESTART_CHROME}`, { user: 'root', timeoutMs: 30_000 })
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-    // The old Chrome takes a moment to go: wait for a DevTools address that is not the old one.
+    // The old Chrome takes a moment to go: wait for a DevTools address that is not the old one. One deadline for
+    // the whole wait, as for a single lookup; the count only ends it where no time passes (tests).
+    const until = Date.now() + CDP_WAIT_MS
     let next = cdp
-    for (let i = 0; i < 60; i++) {
-      next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
-      if (next.wsEndpoint !== cdp.wsEndpoint) break
+    for (let i = 0; i < CDP_WAIT_MS / 500; i++) {
+      next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { withinMs: Math.max(1_000, until - Date.now()) })
+      if (next.wsEndpoint !== cdp.wsEndpoint || Date.now() >= until) break
       await this.sleep(500)
     }
     if (cookies?.length) await within(this.cookies.write(next, cookies), 20_000, 'restoring the cookies').catch((err) => this.warn('could not put cookies back after a browser restart', err))
@@ -736,7 +899,7 @@ export class E2BMachines {
 
   private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>, stillHere?: () => Promise<void>): Promise<BrowserLease> {
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-    const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+    const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
     // The sandbox's timeout is a deadline, not an idle timer: a task longer
     // than idleMs would be paused under the agent. Push it back while held.
     const keepAlive = setInterval(() => {
@@ -757,7 +920,7 @@ export class E2BMachines {
         return (this.moves.get(sbx.sandboxId) ?? 0) > before
       },
       refresh: async () => {
-        lease.cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+        lease.cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
       },
       release: async () => {
         if (released) return

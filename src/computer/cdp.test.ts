@@ -42,3 +42,19 @@ test('resolveCdp retries while Chrome is starting, and gives up at once on 403',
   await assert.rejects(resolveCdp(HOST, 'bad', { fetch: forbidden }), /403/)
   assert.equal(denied, 1)
 })
+
+test('resolveCdp gives up when its time is up, however long each try would take', { timeout: 10_000 }, async () => {
+  // DevTools never answers, and each try would wait the full ten seconds for it. Sixty such tries were ten
+  // minutes of a task saying nothing.
+  const hanging = ((_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_, no) => init!.signal!.addEventListener('abort', () => no(init!.signal!.reason)))) as typeof fetch
+  let t0 = Date.now()
+  await assert.rejects(resolveCdp(HOST, 'tok', { fetch: hanging, withinMs: 400 }), /not reachable/)
+  assert.ok(Date.now() - t0 < 1500, `gave up after ${Date.now() - t0} ms`)
+  // Chrome answers at once, but never with an address: tried again and again, until the time is up.
+  let calls = 0
+  const starting = (async () => (calls++, new Response('', { status: 502 }))) as typeof fetch
+  t0 = Date.now()
+  await assert.rejects(resolveCdp(HOST, 'tok', { fetch: starting, withinMs: 800 }), /502/)
+  assert.ok(Date.now() - t0 < 2000 && calls >= 2, `${calls} tries in ${Date.now() - t0} ms`)
+  assert.equal((await import('./cdp.ts') as { CDP_WAIT_MS?: number }).CDP_WAIT_MS, 90_000, 'a minute and a half at most, by default')
+})

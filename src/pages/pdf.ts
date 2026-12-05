@@ -39,13 +39,14 @@ export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; 
   const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: `data:image/jpeg;base64,${Buffer.from(picture.data).toString('base64')}` } : {}) }))
   const sbx = await e2b().ensure(user.id, 'computer')
   const dir = `/home/user/.impulse/pdf/${page.id}`
-  await sbx.commands.run(`rm -rf ${dir} && mkdir -p ${dir}`)
+  await e2b().run(sbx, `rm -rf ${dir} && mkdir -p ${dir}`)
   await sbx.files.write(`${dir}/page.html`, html)
   // Its own throwaway profile, so it never touches a browser the person's tasks are using.
   const print = `cd ${dir} && google-chrome-stable --headless=new --no-sandbox --disable-gpu --user-data-dir=${dir}/profile --no-pdf-header-footer --virtual-time-budget=8000 --print-to-pdf=${dir}/page.pdf file://${dir}/page.html`
-  const r = (await sbx.commands.run(print, { timeoutMs: 90_000 }).catch((err: Run & { message?: string }) => ({ stderr: err.stderr ?? err.message ?? '', exitCode: 1 }))) as Run
+  // Out of time or out of reach, the reason is shown as Chrome's own would be, and the folder is still cleared.
+  const r: Run = await e2b().run(sbx, print, { timeoutMs: 90_000 }).catch((err: Error) => ({ stderr: err.message, exitCode: 1 }))
   const data = await sbx.files.read(`${dir}/page.pdf`, { format: 'bytes' }).catch(() => undefined)
-  await Promise.resolve(sbx.commands.run(`rm -rf ${dir}`)).catch(() => {})
+  await e2b().run(sbx, `rm -rf ${dir}`).catch(() => {})
   if (!data || String.fromCharCode(...data.subarray(0, 4)) !== '%PDF') throw new Error(`The PDF could not be made (${String(r?.stderr ?? '').replace(/\s+/g, ' ').slice(-160) || 'no file came out'}).`)
   const name = pdfName(page.title)
   const key = `files/${user.id}/pages/${page.id}-v${page.version}.pdf`
