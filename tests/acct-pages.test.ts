@@ -96,7 +96,7 @@ test('a public page opens for anyone, a private one for its owner only, and only
   const closed = await pages.create(a.u.id, 'Bookings', '<p>PNR 4XK2.</p>')
   const anyone = await api(`/p/${open.id}`)
   assert.equal(anyone.status, 200)
-  assert.equal(anyone.headers.get('content-security-policy'), "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'", 'the agent’s HTML runs boxed, with no origin of its own')
+  assert.equal(anyone.headers.get('content-security-policy'), "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; connect-src https: https://app.impulse.you; frame-ancestors 'none'", 'the agent’s HTML runs boxed, with no origin of its own, and reaches only the app for what is entered on it')
   assert.equal(anyone.headers.get('cache-control'), 'no-store')
   assert.doesNotMatch(anyone.data.text, /class="share"/)
   assert.match((await api(`/p/${open.id}`, { cookie: a.cookie })).data.text, new RegExp(`<a class="share" href="/p/${open.id}/share">Share</a>`))
@@ -179,7 +179,7 @@ test('with the files host set up, a page’s link and its share answer are on th
 })
 
 test('a page made in someone’s time zone is dated there, and an unknown zone falls back to UTC', () => {
-  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z') }
+  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', dataLocked: false, publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z') }
   assert.match(render(row, '<p>x</p>', { timeZone: 'Asia/Kolkata' }), /on Wed 2 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { timeZone: 'Not/AZone' }), /on Tue 1 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { signIn: 'https://app.example/signin?next=%2Fp%2Fabc' }), /<a class="share" href="https:\/\/app\.example\/signin\?next=%2Fp%2Fabc">Sign in<\/a>/)

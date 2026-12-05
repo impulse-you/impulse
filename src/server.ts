@@ -20,7 +20,8 @@ import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gatewa
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
+import { openToAll, pages, reachOf, render, type PageRow } from './pages/pages.ts'
+import { DATA_PATH, enteredFor } from './pages/store.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
@@ -358,7 +359,9 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
     return void res.end()
   }
   const stored = await pages.html(page)
-  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner: ctx.user?.id === page.userId, ...(await bookReach(page)) })
+  const owner = ctx.user?.id === page.userId
+  const entered = stored === undefined ? undefined : await enteredFor(page, owner)
+  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner, ...(entered ? { entered } : {}), ...(await bookReach(page)) })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
 })
@@ -377,8 +380,11 @@ route('GET', '/p/:id/map', async (_req, res, ctx) => {
   send(res, 200, map, 'image/jpeg', { 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' })
 })
 
-/** What a generated page may do: run its own script, in a box with no origin of its own, loading only over https. */
-const PAGE_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'"
+/**
+ * What a generated page may do: run its own script, in a box with no origin of its own, loading only over https,
+ * and reach the app for what is entered on it (pages/store.ts), which is plain http when run on a computer.
+ */
+const pagePolicy = () => `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; connect-src https: ${new URL(config.publicUrl).origin}; frame-ancestors 'none'`
 /**
  * A hotel guide is drawn by Impulse, not written by the agent, and is stricter: no script at all, and pictures
  * and fonts only from the app's own host (its photos and map are our copies, behind signed links). Its Book
@@ -388,9 +394,7 @@ const guidePolicy = () => {
   const app = new URL(config.publicUrl).origin
   return `sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src ${app} data:; font-src ${app}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
-const policyFor = (page: PageRow) => (page.kind === 'guide' ? guidePolicy() : PAGE_POLICY)
-/** Whether anyone with the link may open a page: a public one, and for a guide only until its check-in day. */
-const openToAll = (page: PageRow, now = new Date()) => page.isPublic && !(page.kind === 'guide' && page.publicUntil && now >= page.publicUntil)
+const policyFor = (page: PageRow) => (page.kind === 'guide' ? guidePolicy() : pagePolicy())
 /** For a guide, where its owner talks to Impulse, so its Book links open that chat. */
 const bookReach = async (page: PageRow) => {
   if (page.kind !== 'guide') return {}
@@ -419,7 +423,8 @@ async function otherHost(host: 'files' | 'invite', method: string, url: URL, res
     if (!openToAll(page)) return void res.writeHead(302, { location: appLink(`/p/${page.id}`), 'cache-control': 'no-store' }).end()
     const stored = await pages.html(page)
     if (stored === undefined) return gone()
-    const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, signIn: appLink(`/signin?next=${encodeURIComponent(`/p/${page.id}`)}`), ...(await bookReach(page)) })
+    const entered = await enteredFor(page, false)
+    const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, signIn: appLink(`/signin?next=${encodeURIComponent(`/p/${page.id}`)}`), ...(entered ? { entered } : {}), ...(await bookReach(page)) })
     return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
   }
   return gone()
@@ -757,7 +762,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       throw new AuthError('Too many requests. Please slow down.', 429)
     }
     // A file put in Chat is read as bytes by its own route, after the person is known (see web/chat.ts).
-    const raw = method === 'GET' || method === 'HEAD' || RAW_BODY.has(url.pathname) ? '' : await readBody(req)
+    const raw = method === 'GET' || method === 'HEAD' || RAW_BODY.has(url.pathname) || DATA_PATH.test(url.pathname) ? '' : await readBody(req)
     const token = cookies(req)[COOKIE]
     const ctx: Ctx = { url, raw, params: {}, token, user: undefined }
     for (const r of routes) {

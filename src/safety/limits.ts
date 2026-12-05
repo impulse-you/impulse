@@ -184,6 +184,10 @@ export const ceilings = {
   linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
   /** Downloads of everything Impulse keeps, per person per day. Each reads every note, page and schedule they have. */
   exportsPerPersonPerDay: () => num('IMPULSE_EXPORTS_PER_PERSON_PER_DAY', 5),
+  /** Changes a minute to what is entered on one page (pages/store.ts). A few people ticking a list by hand make a handful; a script fills it in a second. */
+  pageWritesPerPagePerMinute: () => num('IMPULSE_PAGE_WRITES_PER_PAGE_PER_MINUTE', 120),
+  /** Changes a minute to what is entered on pages, from one network, whichever pages they are. */
+  pageWritesPerNetworkPerMinute: () => num('IMPULSE_PAGE_WRITES_PER_NETWORK_PER_MINUTE', 240),
 }
 
 /**

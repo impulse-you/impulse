@@ -20,6 +20,7 @@ import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, mapOf, readStart, ren
 import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
 import { drawMap, type TileSource } from './staticmap.ts'
+import { helperScript, type Entered } from './store.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -153,6 +154,8 @@ export interface RenderOptions {
   /** Replaces the address of a guide's map (a PDF is printed with the map inside it); null for no map. */
   map?: string | null
   now?: Date
+  /** What was entered on the page, the owner's token when it is theirs, and whether this viewer may change it. */
+  entered?: { entered: Entered; token?: string; canEdit: boolean }
 }
 
 /**
@@ -163,14 +166,19 @@ export function render(page: PageRow, stored: string, o: RenderOptions = {}): st
   if (page.kind === 'guide') return renderGuidePage(page, JSON.parse(stored) as Guide, o)
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
-  if (whole) return /<\/head>/i.test(raw) ? raw.replace(/<\/head>/i, `${cardTags(page, '')}</head>`) : raw
+  const helper = o.entered ? helperScript(page.id, o.entered.entered, o.entered) : ''
+  if (whole) {
+    if (/<\/head>/i.test(raw)) return raw.replace(/<\/head>/i, () => `${cardTags(page, '')}${helper}</head>`)
+    // Before anything of the page's own, but after its doctype, which must stay first.
+    return helper ? raw.replace(/^(\s*<!doctype[^>]*>)?/i, (d) => `${d}${helper}`) : raw
+  }
   let body = raw.replace(/<table\b/gi, '<div class="scroll"><table').replace(/<\/table>/gi, '</table></div>')
   if (!/<h1\b/i.test(body)) body = `<h1>${esc(page.title)}</h1>${body}`
   if (page.imageKey) {
     const made = page.imageKey.includes('-made-')
     body = withPicture(body, `<figure><img src="${o.picture ?? mediaUrl(page.imageKey)}" alt="">${made ? '<figcaption>Illustrative picture, made by Impulse.</figcaption>' : ''}</figure>`)
   }
-  return shell(page, body, raw, o, { script: STACK })
+  return shell(page, body, raw, o, { script: STACK, head: helper })
 }
 
 /**
@@ -206,13 +214,13 @@ const mapKey = (id: string, g: Guide): string | undefined => {
 }
 
 /** Impulse's look around a page's body: the header with who it is for and Share, and the footer. */
-function shell(page: PageRow, body: string, about: string, o: RenderOptions, extra: { css?: string; script?: string }): string {
+function shell(page: PageRow, body: string, about: string, o: RenderOptions, extra: { css?: string; script?: string; head?: string }): string {
   const made = day(page.createdAt, o.timeZone)
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, about)}
-<style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style></head><body>
+<style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style>${extra.head ?? ''}</head><body>
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer>${extra.script ? `<script>${extra.script}</script>` : ''}</body></html>`
@@ -361,7 +369,7 @@ export const pages = {
     await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null })
     return { id, url: pageLink({ id, title }) }
   },
-  async update(userId: string, id: string, f: { title?: string; html?: string } & PageOptions): Promise<{ url: string }> {
+  async update(userId: string, id: string, f: { title?: string; html?: string; dataLocked?: boolean } & PageOptions): Promise<{ url: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
     // A guide is data drawn by its own renderer: HTML written over it would lose its prices, times and Book links.
@@ -373,6 +381,7 @@ export const pages = {
       .set({
         ...(f.title ? { title: f.title } : {}),
         ...(f.isPublic !== undefined ? { isPublic: f.isPublic } : {}),
+        ...(f.dataLocked !== undefined ? { dataLocked: f.dataLocked } : {}),
         ...(f.summary !== undefined ? { summary: f.summary.trim() || null } : {}),
         ...(imageKey ? { imageKey } : {}),
         ...(f.html !== undefined || imageKey ? { version: sql`${table.version} + 1` } : {}),
@@ -461,6 +470,9 @@ export const pages = {
     return o ? new TextDecoder().decode(o.data) : undefined
   },
 }
+
+/** Whether anyone with the link may open a page: a public one, and for a guide only until its check-in day. */
+export const openToAll = (page: PageRow, now = new Date()) => page.isPublic && !(page.kind === 'guide' && page.publicUntil && now >= page.publicUntil)
 
 /**
  * A guide's Book button on Telegram starts the bot with "/start g<id>_<n>", since Telegram types nothing for

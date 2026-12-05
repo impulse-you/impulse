@@ -134,6 +134,7 @@ export const sends = new Counter('impulse_sends_total', 'Messages handed to a ch
 export const webhooks = new Counter('impulse_webhooks_total', 'Webhook requests answered, by source and HTTP status. A 5xx was not stored, and the provider sends it again.')
 export const listenLost = new Counter('impulse_listen_lost_total', 'Times this copy lost its listening connection. Until it is back, its workers ask for work every quarter second and Chat changes are not heard.')
 export const webhookUnreadable = new Counter('impulse_webhook_unreadable_total', 'Signed webhook bodies that could not be read and were dropped, by source.')
+export const pageWrites = new Counter('impulse_page_data_writes_total', 'Changes sent to what is entered on pages, by result: ok, or why it was refused (full, locked, limited, bad, gone).')
 
 /** Times `work` into `h` under `labels`, whether it ends well or not. */
 export async function timed<T>(h: Histogram, labels: Labels, work: Promise<T>): Promise<T> {
