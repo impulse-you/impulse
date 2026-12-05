@@ -21,5 +21,5 @@ console.log(`search open in a group, then Impulse from the list: on Impulse's ch
 await p.goBack(); await p.waitForTimeout(1200)
 const back = new URL(p.url()).pathname
 const onStep = await p.evaluate(() => !!(history.state && history.state.overlay))
-console.log(`then Back once: on the group's own step, past the search's (${back}${onStep ? ', still on the search step' : ''}):`, back === `/chat/${CHAT_GROUP}` && !onStep)
+console.log(`then Back once: on the group's own step, past the search's (${back}, search step closed first: ${!onStep}):`, back === `/chat/${CHAT_GROUP}` && !onStep)
 await b.close()
