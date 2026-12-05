@@ -31,6 +31,7 @@ import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
 import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
+import type { Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
 export interface TaskVault {
@@ -85,8 +86,46 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
 }
 
 // A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
-// it still books. A bare "Reserve" stays out, since Booking.com shows one on the way to the form.
+// it still books.
 export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b/i
+/**
+ * Words a last button may say on their own ("Reserve", "Book", "Buy") that also open the next step half-way
+ * through: Booking.com's "I'll reserve" only leads to the guest details. Said on the last step, they book or pay.
+ */
+const COMMIT_WORD = /\b(reserve|book|buy)\b/i
+
+/**
+ * Whether a control is on the last step of a checkout, where pressing it commits: the page asks for a card, the
+ * control's own form asks how to reach the guest or buyer (an email or a phone), or the page says that pressing
+ * it agrees to terms. A total with taxes and "you won't be charged yet" are no sign: Booking.com shows both
+ * beside its first Reserve. Runs in the page, so it uses nothing from outside itself.
+ */
+function lastStep(n: Element | null): boolean {
+  if (!n) return false
+  const card = document.querySelector('input[autocomplete^="cc-"],input[name*="card" i],input[id*="card" i],input[name*="cvv" i],input[name*="cvc" i],iframe[src*="stripe"],iframe[src*="adyen"],iframe[src*="braintree"],iframe[src*="razorpay"],iframe[title*="card" i]')
+  const form = (n as HTMLInputElement).form ?? n.closest('form')
+  const reach = form?.querySelector('input[type=email],input[type=tel],input[autocomplete=email],input[autocomplete=tel]')
+  const terms = /\bby (clicking|tapping|booking|reserving|confirming|placing|continuing|selecting)\b[^.]{0,150}\b(agree|accept|consent)/i.test(document.body?.innerText ?? '')
+  return !!(card || reach || terms)
+}
+
+/**
+ * Whether pressing a control pays, orders or books: its words say so outright, or it says "Reserve", "Book" or
+ * "Buy" on the last step of a checkout. What it says decides less than where it is: a €375 room was once
+ * charged through a bare "Reserve".
+ */
+export async function commits(page: Page, label: string, at: Locator | { x: number; y: number }): Promise<boolean> {
+  if (PAY_BUTTON.test(label)) return true
+  if (!COMMIT_WORD.test(label)) return false
+  const last = 'x' in at
+    ? page.evaluateHandle(({ x, y }) => document.elementFromPoint(x, y), at).then(async (h) => {
+        const el = h.asElement()
+        return el ? el.evaluate(lastStep) : false
+      })
+    : at.evaluate(lastStep, undefined, { timeout: 5000 })
+  // A page that cannot be read is taken to be the last step: asking costs a message, a wrong booking costs money.
+  return last.catch(() => true)
+}
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
 let browserFactory: ((userId: string, keepCountry?: boolean) => Promise<BrowserLease>) | undefined
@@ -161,23 +200,26 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   // Payment controls need an approval: clicks, Enter and form submits that
   // would pay are refused and routed to place_order.
   const refuse = () => {
-    throw new Error('This pays or places an order. Call request_purchase_approval first; once approved, use place_order with the approval id.')
+    throw new Error('This pays, orders or books. Call request_purchase_approval first; once approved, use place_order with the approval id.')
   }
   const guard: Record<string, (i: Record<string, unknown>) => Promise<void>> = {
     async browser_click(i) {
       const page = await session.page()
       const target = String(i.target)
-      if (PAY_BUTTON.test(target) || PAY_BUTTON.test(await controlLabel(locate(page, target), false))) refuse()
+      const el = locate(page, target)
+      if (await commits(page, `${target} ${await controlLabel(el, false)}`, el)) refuse()
     },
     async browser_type(i) {
       if (!i.submit) return
       const page = await session.page()
-      if (PAY_BUTTON.test(await controlLabel(locate(page, String(i.target)), true))) refuse()
+      const el = locate(page, String(i.target))
+      if (await commits(page, await controlLabel(el, true), el)) refuse()
     },
     async browser_press(i) {
       if (!/^(Enter|NumpadEnter|Space| )$/i.test(String(i.key))) return
       const page = await session.page()
-      if (PAY_BUTTON.test(await controlLabel(page.locator(':focus').first(), String(i.key).toLowerCase().includes('enter')))) refuse()
+      const el = page.locator(':focus').first()
+      if (await commits(page, await controlLabel(el, String(i.key).toLowerCase().includes('enter')), el)) refuse()
     },
   }
   const ACTS = new Set(['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault'])
@@ -244,17 +286,16 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
         const amount = (v: string) => Number(v.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
         const moved = was ? `, ${amount(String(i.total)) < amount(was) ? 'down' : 'up'} from ${was} on your guide` : ''
-        // A stay reads as a booking: its dates, room and cancellation, and the total against the guide's.
-        let text = terms || i.payment === 'pay_at_property'
-          ? `Ready to book\n${String(i.item).replace(/\.$/, '')}\nOn ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
-          : `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
+        // What they are agreeing to, one thing a line and no colons, as everything Impulse writes. A stay reads as
+        // a booking, with its dates, room and cancellation, and its total against the guide's.
+        let text = `${terms || i.payment === 'pay_at_property' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
           const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
           link = l.url
-          text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
+          text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it: send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)

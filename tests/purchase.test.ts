@@ -75,7 +75,7 @@ test('nothing is bought until the person says yes; a yes works once, for its own
   const asked = approvalId(await tools.request_purchase_approval!.run(order))
   assert.ok(asked, 'an approval was requested')
   assert.equal(state.stop, true, 'the task stops and waits')
-  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order:\n2 × Cream wafers 52 g\nFrom: QuickMart\nTotal: ₹55 incl\. delivery\n\n.*card saved in your account.*Reply 👍 to go ahead\.$/, 'they are shown the item, the seller and the total')
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\n.*card saved in your account.*Reply 👍 to go ahead\.$/, 'they are shown the item, the seller and the total')
   const [t] = await q<{ status: string; waiting_for: string }>(`SELECT status, waiting_for FROM tasks WHERE id = $1`, [task.id])
   assert.deepEqual([t!.status, t!.waiting_for], ['waiting_on_user', 'approval of 2 × Cream wafers 52 g from QuickMart, total ₹55 incl. delivery'])
 
@@ -106,7 +106,7 @@ test('paying with a card from the vault asks through a private link, and no card
   const { tools } = await setup()
   await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: 'card-123' })
   const said = wa.transcript(PHONE).at(-1)!
-  assert.match(said, /^Ready to order:\n2 × Cream wafers 52 g\nFrom: QuickMart\nTotal: ₹55 incl\. delivery\n\nTo pay with your saved card, confirm here with the card's CVV \(and your bank's code if it asks\): https?:\/\/\S+\/s\/[\w-]+$/)
+  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nTo pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks\.\nhttps?:\/\/\S+\/s\/[\w-]+$/)
   assert.doesNotMatch(said, /card-123|\b\d{12,19}\b/, 'neither the card nor its vault id is shown')
 })
 
@@ -198,16 +198,18 @@ test('a room asks like any purchase: the dates, room and cancellation, the total
   const asked = approvalId(await tools.request_purchase_approval!.run(stay))
   assert.ok(asked, 'a room always asks, even with a no-ask limit set')
   assert.equal(state.stop, true)
-  assert.equal(wa.transcript(PHONE).at(-1), 'Ready to book\nLakend, family room for 4\nOn MakeMyTrip\n12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec.\nTotal ₹31,200, up from ₹29,400 on your guide\n\nNothing is charged now, you pay at the hotel. Reply 👍 to book it.')
+  assert.equal(wa.transcript(PHONE).at(-1), 'Ready to book\nLakend, family room for 4\nFrom MakeMyTrip\n12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec.\nTotal ₹31,200, up from ₹29,400 on your guide\n\nNothing is charged now, you pay at the hotel. Reply 👍 to book it.')
   assert.equal((await tasks.byId(task.id))!.status, 'waiting_on_user')
   await assert.rejects(tools.place_order!.run({ approval_id: asked, target: '#book' }), /has not approved/)
   await questions.answer(asked, true)
   await tools.place_order!.run({ approval_id: asked, target: '#book' })
   assert.equal(await page.title(), 'BOOKED')
+  // No approval carries a colon, except inside its link.
+  for (const said of wa.transcript(PHONE)) assert.doesNotMatch(said.replace(/https?:\/\/\S+/g, ''), /[;—]|(?<!\d):|:(?!\d)/, said)
   // A total that came down says so, and one the same as the guide's says nothing of it.
   const b = await setup2({ autopayLimit: 0 })
   await b.tools.request_purchase_approval!.run({ ...stay, total: '₹28,000' })
   assert.match(wa.transcript('+12025550184').at(-1)!, /\nTotal ₹28,000, down from ₹29,400 on your guide\n/)
   await b.tools.request_purchase_approval!.run({ ...stay, total: '₹29,400', payment: 'saved_at_merchant', saved_card: 'Visa ending 4242' })
-  assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\./)
+  assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\. Your bank will text you a code for it, so send it to me when it comes\./)
 })

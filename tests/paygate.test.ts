@@ -64,6 +64,63 @@ test('a pixel click on a pay button is refused too (computer use)', opts, async 
   assert.equal(keyCombo('Return'), 'Enter')
 })
 
+/** A hotel's last step: guest details, a card, terms. Its button says only Reserve, Book or Buy. */
+const LAST = (label: string, o: { card?: boolean; reach?: boolean; terms?: boolean } = {}) => `<html><body>
+  <form id="checkout" onsubmit="event.preventDefault(); document.title='BOOKED'">
+    <input id="name" autocomplete="name">${o.reach ? '<input id="email" type="email">' : ''}${o.card ? '<input id="cc" autocomplete="cc-number">' : ''}
+    <p>Lakend, Family room. Total ₹29,400 with taxes</p>${o.terms ? '<p>By clicking the button below, you agree to the hotel’s terms and the cancellation policy.</p>' : ''}
+    <button id="go">${label}</button>
+  </form></body></html>`
+/** Booking.com's room list: the first Reserve, which only leads to the guest details. */
+const MIDWAY = `<html><body>
+  <form id="news"><input type="email" placeholder="Sign up for deals"><button>Subscribe</button></form>
+  <form id="rooms" onsubmit="event.preventDefault(); document.title='DETAILS'">
+    <p>Family room. ₹9,800 a night. Includes taxes and charges. Free cancellation.</p>
+    <select id="count"><option>0</option><option>1</option></select>
+    <button id="go">I'll reserve</button>
+    <p>You won't be charged yet</p>
+  </form></body></html>`
+
+test('a bare Reserve, Book or Buy on the last step needs the approval: a card asked for, a way to reach the guest, or terms agreed to', opts, async () => {
+  const t = await tools()
+  for (const [label, o] of [['Reserve', { card: true }], ['Book', { reach: true }], ['Buy', { terms: true }], ['Reserve', { reach: true, card: true, terms: true }]] as const) {
+    await page.setContent(LAST(label, o))
+    await assert.rejects(t.browser_click!.run({ target: '#go' }), /request_purchase_approval/, `${label} ${JSON.stringify(o)}`)
+    assert.equal(await page.title(), '', 'not pressed')
+  }
+  // Enter in the guest's details submits the same form: refused too.
+  await page.setContent(LAST('Reserve', { reach: true }))
+  await assert.rejects(t.browser_type!.run({ target: '#name', text: 'Sam Rao', submit: true }), /request_purchase_approval/)
+  await page.focus('#email')
+  await assert.rejects(t.browser_press!.run({ key: 'Enter' }), /request_purchase_approval/)
+  // Request to book and Complete reservation book wherever they are.
+  for (const label of ['Request to book', 'Complete reservation']) {
+    await page.setContent(MIDWAY.replace("I'll reserve", label))
+    await assert.rejects(t.browser_click!.run({ target: '#go' }), /request_purchase_approval/, label)
+  }
+  assert.notEqual(await page.title(), 'BOOKED')
+})
+
+test('the first Reserve on a room list only opens the next step, and goes through', opts, async () => {
+  const t = await tools()
+  await page.setContent(MIDWAY)
+  await t.browser_click!.run({ target: '#go' })
+  assert.equal(await page.title(), 'DETAILS')
+  await page.setContent(MIDWAY)
+  await t.browser_click!.run({ target: "text=I'll reserve" })
+  assert.equal(await page.title(), 'DETAILS')
+  // And by a click at a point on the screen, the same both ways.
+  const { computerFor } = await import('../src/agent/screen.ts')
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  await page.setContent(MIDWAY)
+  const mid = (await page.locator('#go').boundingBox())!
+  assert.equal(await computerFor(session)('left_click', { coordinate: [mid.x + 5, mid.y + 5] }), 'OK')
+  await page.setContent(LAST('Reserve', { card: true }))
+  const last = (await page.locator('#go').boundingBox())!
+  await assert.rejects(computerFor(session)('left_click', { coordinate: [last.x + 5, last.y + 5] }), /request_purchase_approval/)
+  assert.equal(await page.title(), '')
+})
+
 test('the last button of a stay is a pay button; a bare Reserve on the way to the form is not', () => {
   for (const label of ['Request to book', 'Confirm reservation', 'Confirm your reservation', 'Complete reservation', 'Complete your reservation', 'Complete booking', 'Reserve now', 'Book now']) assert.match(label, PAY_BUTTON, label)
   for (const label of ['Reserve', "I'll reserve", 'See availability', 'Select rooms', 'Reservation details']) assert.doesNotMatch(label, PAY_BUTTON, label)
