@@ -34,6 +34,9 @@ const fakeE2B: SandboxApi = {
   setProxy: async () => {},
   proxyOf: async () => undefined,
   list: async (metadata) => [...e2bSandboxes].filter(([, m]) => Object.entries(metadata).every(([k, v]) => m[k] === v)).map(([sandboxId, m]) => ({ sandboxId, metadata: m, state: 'paused' as const, startedAt: new Date(0) })),
+  async *pages(metadata) {
+    yield await fakeE2B.list(metadata)
+  },
   kill: async (id) => {
     killed.push(id)
     if (refuse.has(id)) throw new Error('503: service busy')

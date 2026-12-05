@@ -105,6 +105,9 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
       proxies.set(id, proxy.username ?? '')
       log.push(`proxy ${id} ${proxy.username}`)
     },
+    async *pages(metadata) {
+      yield await api.list(metadata)
+    },
     async list(metadata) {
       return [...sandboxes].filter(([, s]) => Object.entries(metadata).every(([k, v]) => s.metadata[k] === v)).map(([sandboxId, s]) => ({ sandboxId, metadata: s.metadata, state: 'running' as const, startedAt: new Date(clock) }))
     },

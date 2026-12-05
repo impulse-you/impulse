@@ -133,7 +133,7 @@ test('a sandbox\'s traffic token is sealed in the database, and one stored befor
 })
 
 /** A stand-in for E2B's listing and kills; anything else is not wanted here. */
-function e2bListing(listed: ListedSandbox[] | Error, refuse = new Set<string>()) {
+function e2bListing(listed: ListedSandbox[] | Error, refuse = new Set<string>(), pageSize = 100) {
   const killed: string[] = []
   const no = async () => { throw new Error('not in these tests') }
   const api: SandboxApi = {
@@ -141,6 +141,12 @@ function e2bListing(listed: ListedSandbox[] | Error, refuse = new Set<string>())
     list: async (metadata) => {
       if (listed instanceof Error) throw listed
       return listed.filter((x) => Object.entries(metadata).every(([k, v]) => x.metadata[k] === v))
+    },
+    // E2B hands a listing out a page at a time, as many as it likes in each.
+    async *pages(metadata) {
+      if (listed instanceof Error) throw listed
+      const all = listed.filter((x) => Object.entries(metadata).every(([k, v]) => x.metadata[k] === v))
+      for (let i = 0; i < all.length; i += pageSize) yield all.slice(i, i + pageSize)
     },
     kill: async (id) => {
       if (refuse.has(id)) throw new Error('503: service busy')
@@ -191,6 +197,30 @@ test('the sweep kills orphaned sandboxes, and never a live person\'s own, one in
   assert.equal(swept.unknown, 2, 'sandboxes of people this database does not know are counted, and left')
   // What was killed is forgotten; the rest keep their rows.
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM sandboxes ORDER BY id`)).map((r) => r.id), ['a-browser', 'a-computer', 'b-browser'])
+})
+
+test('the sweep goes through a listing of any size in pages, asking about at most 1,000 people at once', db, async () => {
+  // 2,500 people, each with a paused browser that is not their pinned one: every one of them is spare.
+  const ids = (await q<{ id: string }>(`INSERT INTO users (id, phone, status, agent_email, time_zone)
+    SELECT gen_random_uuid(), '+1555003' || lpad(i::text, 4, '0'), 'active', 'sweep' || i || '@mail.impulse.you', 'UTC' FROM generate_series(1, 2500) i RETURNING id`)).map((r) => r.id)
+  await q(`INSERT INTO sandboxes (id, user_id, kind, "primary") SELECT 'pin-' || u, u, 'browser', true FROM unnest($1::text[]) u`, [ids])
+  const listed: ListedSandbox[] = ids.map((u) => ({ sandboxId: `spare-${u}`, metadata: { app: 'impulse', userId: u, kind: 'browser' }, state: 'paused', startedAt: new Date(NOW - 2 * HOUR) }))
+  const registry = new PgSandboxRegistry()
+  const asked: number[] = []
+  const facts = { people: async (u: string[]) => (asked.push(u.length), registry.people(u)), forget: (id: string) => registry.forget(id) }
+  // E2B's pages can be larger than the 1,000 asked about at once.
+  const e = e2bListing(listed, new Set(), 1500)
+  const swept = await new E2BMachines({ apiKey: 'not-a-key', api: e.api, now: () => NOW, warn: () => {} }).sweep(facts)
+  assert.equal(swept.killed.length, 2500, 'every spare browser was judged and killed')
+  assert.ok(asked.length >= 3 && asked.every((n) => n <= 1000), `asked in parts of at most 1,000 (${asked.join(', ')})`)
+})
+
+test('what the database knows of people is looked up in parts, however many are asked about', db, async () => {
+  // One statement with an IN of 70,000 values passes Postgres's limit of 65,535 parameters and fails.
+  const ids = Array.from({ length: 70_000 }, (_, i) => `nobody-${i}`)
+  const u = (await users.create('+15550029999', { status: 'active', agentEmail: '029999@mail.impulse.you' })).id
+  const people = await new PgSandboxRegistry().people([...ids, u])
+  assert.deepEqual([...people.keys()], [u])
 })
 
 test('the sweep runs only where it is switched on', async () => {

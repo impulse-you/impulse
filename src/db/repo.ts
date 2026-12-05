@@ -603,7 +603,13 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
   async remember(sandboxId: string, userId: string) {
     await orm().insert(t.sandboxes).values({ id: sandboxId, userId }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId } })
   }
-  async people(userIds: string[]) {
+  async people(userIds: string[]): ReturnType<SweepFacts['people']> {
+    const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
+    // In parts: one IN of every id would pass Postgres's limit of 65,535 values in a statement.
+    for (let i = 0; i < userIds.length; i += 1000) for (const [k, v] of await this.peoplePart(userIds.slice(i, i + 1000))) out.set(k, v)
+    return out
+  }
+  private async peoplePart(userIds: string[]) {
     const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
     if (!userIds.length) return out
     for (const u of await orm().select({ id: t.users.id, status: t.users.status }).from(t.users).where(inArray(t.users.id, userIds))) {
