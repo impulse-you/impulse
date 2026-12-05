@@ -92,7 +92,7 @@ test('a message delivered twice is handled once, whoever sent it and whatever it
 test('a stranger is pointed to sign-up once a day however much they write, on each channel', opts, async () => {
   for (const body of ['hello?', 'is this Impulse?', 'helloooo']) assert.equal((await handleInbound(text('+15550007101', body), deps())).action, 'stranger')
   assert.equal(sentTo('whatsapp', '+15550007101').length, 1)
-  assert.match(sentTo('whatsapp', '+15550007101')[0]!, /^Hi! I'm Impulse, a personal assistant you text\. To get started, sign up here: https?:\/\/\S+\/start$/)
+  assert.match(sentTo('whatsapp', '+15550007101')[0]!, /^Hi! I'm Impulse, a personal assistant you text\. To get started, sign up at https?:\/\/\S+\/start$/)
   // Someone else is told too, and the same number on SMS is told there.
   await handleInbound(text('+15550007102', 'hi'), deps())
   await handleInbound(text('+15550007101', 'hi', { channel: 'sms' }), deps())
@@ -256,7 +256,8 @@ test('at most ten files of one message are kept; names give the extension when t
   const many = Array.from({ length: 12 }, (_, i) => ({ url: `wa-media:${i}`, mime: 'image/jpeg' }))
   assert.equal((await keepAttachments(u.id, many, deps(), 'whatsapp')).length, 10)
   const [heic, raw] = await keepAttachments(u.id, [{ url: 'wa-media:heic', mime: 'image/heic', name: 'IMG_0001.HEIC' }, { url: 'wa-media:raw', mime: 'application/x-thing' }], deps(), 'whatsapp')
-  assert.match(heic!.url, /\.HEIC$/)
+  // Kept under a lower-case extension of letters and digits only (storage/keys.ts extOf); the name stays as sent.
+  assert.match(heic!.url, /\.heic$/)
   assert.equal(heic!.name, 'IMG_0001.HEIC')
   assert.match(raw!.url, /\.bin$/)
   assert.equal(raw!.mime, 'application/x-thing', 'the type it came with when the provider gives none')

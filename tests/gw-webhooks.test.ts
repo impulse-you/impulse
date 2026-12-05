@@ -200,7 +200,7 @@ test('Twilio: a message signed over the public address is answered with TwiML an
   const r = await post('/api/webhooks/twilio/sms', new URLSearchParams(form).toString(), formHeaders(twilioSig(form)))
   assert.deepEqual([r.status, r.type, r.text], [200, 'text/xml', '<Response/>'])
   await until(async () => ch.sms!.transcript('+15550008001').length === 1, 'the sign-up pointer')
-  assert.match(ch.sms!.transcript('+15550008001')[0]!, /sign up here: https:\/\/app\.impulse\.you\/start/)
+  assert.match(ch.sms!.transcript('+15550008001')[0]!, /sign up at https:\/\/app\.impulse\.you\/start/)
   // The public address may be written with a trailing slash.
   config.publicUrl = 'https://app.impulse.you/'
   const again = { ...form, MessageSid: 'SMweb2', From: '+15550008002' }
