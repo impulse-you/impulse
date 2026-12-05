@@ -443,7 +443,7 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
       if (ended) return
       ended = true
       clearTimeout(cap)
-      void plan.finish(transcript).finally(resolve)
+      void plan.finish(transcript).catch((e) => console.error('[voice] call not finished', e)).finally(resolve)
     }
     ws.addEventListener('close', end)
     ws.addEventListener('error', () => {})
@@ -593,7 +593,7 @@ export function relay(
         }
         ready = true
       })
-      void attach(model, plan, toPhone).then(resolve)
+      void attach(model, plan, toPhone).catch((e) => console.error('[voice] attach', e)).then(resolve)
       model.addEventListener('close', end)
       model.addEventListener('error', end)
     }
@@ -627,12 +627,15 @@ export function relay(
         const g = startGemini(plan, toPhone, gemini)
         engine = g
         void g.started.then((ok) => {
-          if (ok) return void g.done.then(resolve)
+          if (ok) return void g.done.catch((e) => console.error('[voice] gemini', e)).then(resolve)
           // Gemini could not start: the call goes on with the other voice rather than stay silent.
           engine = undefined
           if (over) return resolve()
           console.warn('[voice] Gemini Live did not start; this call uses OpenAI')
           openai(plan)
+        }, (e) => {
+          console.error('[voice] gemini start', e)
+          end()
         })
       }).catch((e) => {
         console.error('[voice] stream', e)
@@ -658,6 +661,6 @@ export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, acc
   void control(callId, plan).then(async () => {
     const [c] = await orm().select({ summary: calls.summary }).from(calls).where(eq(calls.id, id))
     console.log(`[voice] WhatsApp call ${id} ended after ${Math.round((Date.now() - began) / 1000)} s, ${(c?.summary ?? '').split('\n').filter(Boolean).length} lines said`)
-  })
+  }).catch((e) => console.error('[voice] WhatsApp call', id, e))
 }
 

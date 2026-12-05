@@ -332,7 +332,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
   // Typing indicator while the agent thinks.
   const ch = deps.channel(e.channel) as (Channel & { typing?: (id: string) => Promise<void> }) | undefined
-  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
+  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId).catch((err) => console.warn('[inbound] typing', String(err).slice(0, 160)))
 
   if (intent.type === 'answer') {
     const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes)

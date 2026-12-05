@@ -682,11 +682,11 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
   const beat = setInterval(() => {
-    void heartbeat()
+    void heartbeat().catch((err) => console.warn('[task] heartbeat', String(err).slice(0, 160)))
     void postProgress(task, user, posted).catch((err) => console.warn('[task] progress', String(err).slice(0, 160)))
     void tasks.byId(task.id).then((t) => {
       if (t?.status === 'cancelled') s.cancelled = true
-    })
+    }, (err) => console.warn('[task] status', String(err).slice(0, 160)))
   }, 20_000)
   try {
     const r = await runAgent({

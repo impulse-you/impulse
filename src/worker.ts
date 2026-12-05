@@ -59,7 +59,7 @@ export async function runJob(job: Job): Promise<void> {
     if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
   }
   const beat = () => jobs.heartbeat(job.id).then(() => {})
-  const timer = setInterval(() => void beat(), 30_000)
+  const timer = setInterval(() => void beat().catch((e) => console.warn('[worker] heartbeat', String(e).slice(0, 160))), 30_000)
   // While a reply is being worked on, the chat shows Impulse typing: its screens hear when that starts and stops.
   const typing = () => (job.kind === 'agent_turn' ? changed.typing({ userId: job.userId }) : job.kind === 'group_turn' ? changed.typing({ groupId: String((job.payload as { groupId?: unknown } | null)?.groupId ?? '') }) : undefined)
   typing()
@@ -414,7 +414,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       // passes at once.
       if (!periodic && (await leading().catch(() => false))) {
         periodic = true
-        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).finally(() => (periodic = false))
+        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
       }
     }
     for (const t of ticks) {
@@ -502,6 +502,7 @@ export const runningJobs = () => busy
 
 
 if (import.meta.main) {
+  ;(await import('./crash.ts')).guardProcess()
   process.on('SIGTERM', stopWorker)
   process.on('SIGINT', stopWorker)
   await import('./routes.ts') // the vault, connectors and others wire themselves in

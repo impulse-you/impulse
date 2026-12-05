@@ -81,7 +81,7 @@ route('POST', '/api/call', async (_req, res, ctx) => {
 })
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */
-socket(STREAM_PATH, (ws) => void relay(ws))
+socket(STREAM_PATH, (ws) => void relay(ws).catch((e) => console.error('[voice] relay', e)))
 
 /** A WhatsApp call (from the gateway): only people with an account are answered. */
 export async function whatsappCall(callId: string, sdp: string | undefined, user: User | undefined) {

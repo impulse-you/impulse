@@ -111,7 +111,7 @@ export function numbers(): Promise<Numbers> {
     const next = lookup().catch(() => withCall(known))
     // A retry runs in the background: callers keep getting what is known until it finishes.
     if (first) asking = next
-    else void next.then(() => { asking = next })
+    else void next.then(() => { asking = next }, (e) => console.warn('[numbers]', String(e).slice(0, 160)))
   }
   return asking!
 }

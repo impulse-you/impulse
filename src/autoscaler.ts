@@ -230,7 +230,7 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
     // to last, not the time since the change.
     apart ??= { since: now.getTime() }
     const lasted = now.getTime() - apart.since
-    if (lasted >= k.convergeMs) void alert('scale:mismatch', `${state!.target} ${state!.target === 1 ? 'copy' : 'copies'} of the app ${state!.target === 1 ? 'was' : 'were'} asked for, and ${sight.copies} have been running for ${Math.round(lasted / 60_000)} minutes. Check the host.`)
+    if (lasted >= k.convergeMs) void alert('scale:mismatch', `${state!.target} ${state!.target === 1 ? 'copy' : 'copies'} of the app ${state!.target === 1 ? 'was' : 'were'} asked for, and ${sight.copies} have been running for ${Math.round(lasted / 60_000)} minutes. Check the host.`).catch((e) => console.error('[scale] alert', e))
   } else {
     apart = undefined
   }
@@ -238,7 +238,7 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
   if (!d.reason) {
     if ((d.lowSince?.getTime() ?? 0) !== (state!.lowSince?.getTime() ?? 0)) await orm().update(scaling).set({ lowSince: d.lowSince }).where(eq(scaling.id, ROW))
     if (d.target >= k.max && sight.waiting > 0 && sight.oldestMs > k.waitMs && settled) {
-      void alert('scale:max', `the app is at its maximum of ${k.max} copies and work is still waiting (${sight.waiting} job(s), the oldest for ${Math.round(sight.oldestMs / 1000)} s). Raise IMPULSE_SCALE_MAX or IMPULSE_WORKERS if this is real demand.`)
+      void alert('scale:max', `the app is at its maximum of ${k.max} copies and work is still waiting (${sight.waiting} job(s), the oldest for ${Math.round(sight.oldestMs / 1000)} s). Raise IMPULSE_SCALE_MAX or IMPULSE_WORKERS if this is real demand.`).catch((e) => console.error('[scale] alert', e))
     }
     return `${state!.target} copies; ${sight.running} running, ${sight.waiting} waiting; no change`
   }
@@ -251,7 +251,7 @@ export async function scaleOnce(host: Host = railway, now = new Date(), k = knob
   try {
     await host.set(d.target)
   } catch (err) {
-    void alert('scale:failed', `the number of copies could not be changed from ${state!.target} to ${d.target}: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`)
+    void alert('scale:failed', `the number of copies could not be changed from ${state!.target} to ${d.target}: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`).catch((e) => console.error('[scale] alert', e))
     return `wanted ${d.target} copies (${d.reason}); the host refused: ${String(err instanceof Error ? err.message : err).slice(0, 160)}`
   }
   await orm().update(scaling).set({ target: d.target, changedAt: now, reason: d.reason, lowSince: null }).where(eq(scaling.id, ROW))

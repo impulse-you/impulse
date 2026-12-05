@@ -111,7 +111,7 @@ async function checkCap() {
   const passed = SPEND_MILESTONES.filter((m) => day >= m).at(-1)
   if (passed) {
     const { alertOwner } = await import('../safety/alerts.ts')
-    void alertOwner(`spend:day:${passed}`, `model spending today has passed US$${passed.toLocaleString('en-US')} (now US$${day.toFixed(2)}). Nothing is paused; this is to keep you informed.`)
+    void alertOwner(`spend:day:${passed}`, `model spending today has passed US$${passed.toLocaleString('en-US')} (now US$${day.toFixed(2)}). Nothing is paused; this is to keep you informed.`).catch((e) => console.error('[spend] alert', e))
   }
   const caps: Array<[string, number, number]> = [['today', day, spendCapDayUsd()]]
   if (Number.isFinite(spendCapUsd())) caps.push(['this month', await spentSince(monthStart()), spendCapUsd()])
@@ -124,7 +124,7 @@ async function checkCap() {
     }
     if (spent >= cap * 0.8) {
       const { alertOwner } = await import('../safety/alerts.ts')
-      void alertOwner(`spend:${what}:80`, `model spending ${what} is at US$${spent.toFixed(2)} of the US$${cap} cap. At the cap, replies pause.`)
+      void alertOwner(`spend:${what}:80`, `model spending ${what} is at US$${spent.toFixed(2)} of the US$${cap} cap. At the cap, replies pause.`).catch((e) => console.error('[spend] alert', e))
     }
   }
 }

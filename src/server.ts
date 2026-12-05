@@ -795,6 +795,9 @@ export function socket(path: string, handler: (ws: Socket, req: IncomingMessage)
 }
 
 export async function start(port = config.port) {
+  // One failed promise with no catch must not take every page, webhook and call on this copy down with it.
+  const { guardProcess } = await import('./crash.ts')
+  guardProcess()
   // Other modules register their routes on import (vault, connectors, people, voice).
   await import('./routes.ts')
   const server = createServer((req, res) => void handle(req, res))
@@ -846,8 +849,8 @@ export async function start(port = config.port) {
     console.log(`[shutdown] done after ${Math.round((Date.now() - t0) / 1000)} s`)
     process.exit(0)
   }
-  process.on('SIGTERM', () => void leave('SIGTERM'))
-  process.on('SIGINT', () => void leave('SIGINT'))
+  process.on('SIGTERM', () => void leave('SIGTERM').catch((e) => console.error('[shutdown]', e)))
+  process.on('SIGINT', () => void leave('SIGINT').catch((e) => console.error('[shutdown]', e)))
   return server
 }
 
