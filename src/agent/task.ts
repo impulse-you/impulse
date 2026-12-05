@@ -24,6 +24,7 @@ import { config } from '../config.ts'
 import { sendToUser, route, threadOf } from './outbox.ts'
 import { createLink } from './links.ts'
 import { getObject, putObject } from '../storage/r2.ts'
+import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
@@ -340,7 +341,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const o = await getObject(key)
         if (!o) throw new Error('The attachment is gone.')
         const sbx = await e2b().ensure(user.id, 'computer')
-        const path = `/home/user/inbox/${key.split('/').pop()}`
+        // A safe name: the agent goes on to use this path in commands of its own.
+        const path = `/home/user/inbox/${safeName(key.split('/').pop()!)}`
         await sbx.commands.run('mkdir -p /home/user/inbox')
         await sbx.files.write(path, new Blob([Buffer.from(o.data)]))
         return `Saved to ${path}`

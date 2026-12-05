@@ -2,6 +2,7 @@
 // generated pages and encrypted files between agents.
 import { AwsClient } from 'aws4fetch'
 import { config, need } from '../config.ts'
+import { safeKey } from './keys.ts'
 import type { ProfileStore } from '../computer/e2b.ts'
 
 let client: AwsClient | undefined
@@ -17,6 +18,8 @@ function r2(): AwsClient {
 }
 
 function url(key: string): string {
+  // A key that steps out of its folder ("..") is read as a path and reaches another key: never here (storage/keys.ts).
+  if (!safeKey(key)) throw new Error('bad storage key')
   return `https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
