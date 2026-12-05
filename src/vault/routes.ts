@@ -3,11 +3,14 @@
 // the card's CVV). Also connects the vault to tasks.
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
-import { describeVault, dropCvv, holdCvv, vault, VaultError, type Section } from './vault.ts'
+import { ADDED_BY_PERSON, describeVault, dropCvv, holdCvv, vault, VaultError, type Section } from './vault.ts'
 import { findLink, useLink } from '../agent/links.ts'
 import { setTaskVault } from '../agent/task.ts'
 import { applyAnswer } from '../agent/answers.ts'
+import { addMainTools } from '../agent/turn.ts'
+import { setTravelSaver } from '../memory/learn.ts'
 import { events, jobs, questions, tasks, type User } from '../db/repo.ts'
+import { travelTool } from './traveller.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -39,7 +42,7 @@ route('POST', '/api/vault', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = parse(ctx)
   const section = String(b.section) as Section
-  if (!['login', 'card', 'personal'].includes(section)) throw new AuthError('Pick Logins, Cards or Personal info.')
+  if (!(ADDED_BY_PERSON as readonly string[]).includes(section)) throw new AuthError('Pick Logins, Cards, Personal info, Travel or Health insurance.')
   const item = await guarded(() => vault.add(u.id, section, String(b.label ?? ''), b.fields ?? {}, Array.isArray(b.sites) ? b.sites.map(String) : []))
   json(res, 200, { item })
 })
@@ -74,7 +77,7 @@ route('POST', '/api/links/:token', async (_req, res, ctx) => {
     if (qn) await applyAnswer(qn.id, true)
     return json(res, 200, { ok: true })
   }
-  const section = ({ login: 'login', card: 'card', personal: 'personal' } as const)[l.purpose as 'login' | 'card' | 'personal']
+  const section = (ADDED_BY_PERSON as readonly string[]).includes(l.purpose) ? (l.purpose as Section) : undefined
   if (!section) throw new AuthError('This link cannot save anything.')
   const sites = Array.isArray(b.sites) ? b.sites.map(String) : (l.meta as { site?: string }).site ? [String((l.meta as { site?: string }).site)] : []
   const item = await guarded(() => vault.add(u.id, section, String(b.label ?? ''), b.fields ?? {}, sites))
@@ -92,3 +95,7 @@ setTaskVault({
   forgetCvv: dropCvv,
   saveTotp: (userId, itemId, secret) => vault.setFields(userId, itemId, { totp_secret: secret }),
 })
+
+// What they say about how they travel is kept in their travel profile, where every booking reads it.
+setTravelSaver((userId, fields) => vault.saveProfile(userId, 'travel', 'Me', fields))
+addMainTools((user) => [travelTool(user)])

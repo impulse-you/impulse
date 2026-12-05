@@ -1,11 +1,11 @@
-// The vault (R5, R6.1): four sections. Logins, Cards and Personal info are
-// added by the person (workspace or secure link); Agent items are accounts
-// the agent made for them. Values are sealed per item and only ever leave
+// The vault (R5, R6.1): six sections. Logins, Cards, Personal info, Travel and
+// Health insurance are added by the person (workspace or secure link); Agent
+// items are accounts the agent made for them. Values are sealed per item and only ever leave
 // the vault to be typed into a page by the server, never into a prompt or a
 // log. A card's CVV is never stored: it is given at each purchase and held
 // in memory for that checkout only (PCI DSS).
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { cvvHolders, vaultItems } from '../db/schema.ts'
 import { REPLICA } from '../replica.ts'
@@ -13,7 +13,9 @@ import { seal, unseal } from './kms.ts'
 import { totp } from './totp.ts'
 import { siteMatches } from '../safety/monitor.ts'
 
-export type Section = 'login' | 'card' | 'personal' | 'agent'
+export type Section = 'login' | 'card' | 'personal' | 'travel' | 'insurance' | 'agent'
+/** The sections a person fills in themselves, on the Vault page or through a secure link. */
+export const ADDED_BY_PERSON = ['login', 'card', 'personal', 'travel', 'insurance'] as const
 
 export interface VaultEntry {
   id: string
@@ -29,8 +31,27 @@ const FIELDS: Record<Section, string[]> = {
   login: ['username', 'password', 'totp_secret'],
   card: ['name', 'number', 'exp_month', 'exp_year', 'zip'],
   personal: ['name', 'date_of_birth', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'phone', 'email', 'id_number', 'notes'],
+  // A traveller's profile, one item per traveller ("Me", "Mum"). Loyalty numbers are kept one field per programme
+  // ("loyalty:Flying Blue"), so a task can fill the one a site asks for by its name.
+  travel: ['seat', 'meal', 'airlines', 'hotel_areas', 'known_traveller_number', 'redress_number', 'passport_number', 'passport_country', 'passport_expiry'],
+  // Health insurance, one item per person covered, for booking a doctor in their network.
+  insurance: ['provider', 'plan', 'member_id', 'group_number', 'holder', 'insurer_phone'],
   agent: ['username', 'password', 'totp_secret', 'notes'],
 }
+
+/**
+ * Preferences, not secrets: a task must read them to choose (a window seat on a seat map, the vegetarian meal in a
+ * dropdown, an insurer's network on a clinic's site), and a value filled from the vault is hidden in every page the
+ * task reads, which would hide the word "window" all over a seat map. So these are kept in the item's hint, which
+ * a task and the Vault page both show. The numbers beside them are only ever filled.
+ */
+const SHOWN: Partial<Record<Section, string[]>> = {
+  travel: ['seat', 'meal', 'airlines', 'hotel_areas'],
+  insurance: ['provider', 'plan'],
+}
+
+/** A loyalty number's field: one per programme. */
+const LOYALTY = 'loyalty:'
 
 export class VaultError extends Error {}
 
@@ -57,8 +78,43 @@ function hintFor(section: Section, f: Record<string, string>, sites: string[]): 
   if (section === 'card') return `•••• ${f.number!.slice(-4)}`
   if (section === 'login' || section === 'agent') return [f.username, sites[0]].filter(Boolean).join(' · ') || null
   if (section === 'personal') return [f.city, f.country].filter(Boolean).join(', ') || null
+  const first = (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
+  if (section === 'travel') {
+    const programmes = Object.keys(f).filter((k) => k.startsWith(LOYALTY)).map((k) => k.slice(LOYALTY.length))
+    // "No preference" is an answer too: kept, so a booking does not ask again.
+    const any = (v: string | undefined, what: string) => v && (/^(any|no preference|none|don'?t mind|either)$/i.test(v.trim()) ? `any ${what}` : `${v.replace(new RegExp(`\\s*${what}s?$`, 'i'), '')} ${what}`)
+    const parts = [any(f.seat, 'seat'), any(f.meal, 'meal'), f.airlines && `flies ${f.airlines}`, f.hotel_areas && `stays ${f.hotel_areas}`, programmes.length && `member of ${programmes.join(', ')}`]
+    return parts.filter(Boolean).map((p) => first(String(p))).join(' · ').slice(0, 300) || null
+  }
+  if (section === 'insurance') return [f.provider, f.plan].filter(Boolean).join(' · ').slice(0, 300) || null
   return null
 }
+
+/**
+ * Loyalty numbers as the person wrote them, one a line, the number last ("Flying Blue 1234567"), into one field
+ * per programme. Fields already named "loyalty:<programme>" are kept as they are.
+ */
+function loyaltyFields(input: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(input)) {
+    if (!k.startsWith(LOYALTY) || v === undefined || v === null) continue
+    const name = programme(k.slice(LOYALTY.length))
+    const number = String(v).trim()
+    if (name && number) out[LOYALTY + name] = number
+  }
+  for (const line of String(input.loyalty ?? '').split(/\r?\n/)) {
+    const words = line.trim().split(/\s+/).filter(Boolean)
+    if (!words.length) continue
+    const number = words.pop()!
+    const name = programme(words.join(' '))
+    if (!name || !/\d/.test(number)) throw new VaultError('Write each loyalty number after its programme, one a line, like Flying Blue 1234567.')
+    out[LOYALTY + name] = number
+  }
+  return out
+}
+
+/** A programme's name, as a field name: plain words, without the punctuation people put before the number. */
+const programme = (s: string) => s.replace(/[\s:;,.\-–—#]+$/u, '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
 
 /** Checks and normalises what the person entered. CVVs are refused here on purpose. */
 export function clean(section: Section, input: Record<string, unknown>): Record<string, string> {
@@ -80,7 +136,9 @@ export function clean(section: Section, input: Record<string, unknown>): Record<
     out.exp_month = String(m).padStart(2, '0')
     out.exp_year = String(y)
   }
+  if (section === 'travel') Object.assign(out, loyaltyFields(input))
   if ((section === 'login' || section === 'agent') && !out.password && !out.username) throw new VaultError('Enter a username or password.')
+  if ((section === 'travel' || section === 'insurance') && !Object.keys(out).length) throw new VaultError('Fill in at least one detail.')
   if (out.totp_secret) totp(out.totp_secret) // throws on a bad setup key
   return out
 }
@@ -143,18 +201,38 @@ export const vault = {
     }
     if (field === 'exp') return `${f.exp_month}/${f.exp_year?.slice(-2)}`
     if (field === 'exp_year_2') return f.exp_year?.slice(-2) ?? ''
+    if (field.startsWith(LOYALTY)) return loyaltyNumber(f, field.slice(LOYALTY.length))
     const v = f[field]
     if (v === undefined) throw new VaultError(`This item has no ${field}.`)
     return v
   },
 
-  /** Adds or replaces fields of a login (e.g. an authenticator key the agent enrolled). */
-  async setFields(userId: string, id: string, extra: Record<string, string>) {
-    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section }).from(vaultItems).where(mine(userId, id))
+  /**
+   * Adds or replaces fields of an item (an authenticator key the agent enrolled, a seat preference they gave).
+   * With onlyEmpty, a field that already holds a value keeps it: what they typed in themselves wins over a guess.
+   */
+  async setFields(userId: string, id: string, extra: Record<string, string>, o: { onlyEmpty?: boolean } = {}) {
+    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section, sites: vaultItems.sites }).from(vaultItems).where(mine(userId, id))
     if (!row) throw new VaultError('No such vault item.')
-    const fields = { ...(await unseal<Record<string, string>>(row.sealed, aad(userId, id))), ...extra }
+    const had = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
+    const fields = o.onlyEmpty ? { ...extra, ...had } : { ...had, ...extra }
     if (fields.totp_secret) totp(fields.totp_secret)
-    await orm().update(vaultItems).set({ filled: Object.keys(fields), sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
+    await orm().update(vaultItems).set({ filled: Object.keys(fields), hint: hintFor(row.section as Section, fields, row.sites ?? []), sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
+  },
+
+  /**
+   * Saves details into a person's profile of one section (their travel profile, Mum's insurance): into the item of
+   * that label when there is one, otherwise a new one. Returns the item's id, or undefined when nothing was given.
+   */
+  async saveProfile(userId: string, section: 'travel' | 'insurance' | 'personal', label: string, input: Record<string, unknown>, o: { onlyEmpty?: boolean } = {}): Promise<string | undefined> {
+    const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== ''))
+    if (!Object.keys(given).length) return undefined
+    const fields = clean(section, given)
+    const name = label.trim() || 'Me'
+    const [row] = await orm().select({ id: vaultItems.id }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.section, section), sql`lower(${vaultItems.label}) = lower(${name})`)).orderBy(asc(vaultItems.createdAt)).limit(1)
+    if (!row) return (await vault.add(userId, section, name, fields)).id
+    await vault.setFields(userId, row.id, fields, o)
+    return row.id
   },
 
   /** A strong password for an account the agent creates; saved as an Agent item. */
@@ -163,6 +241,21 @@ export const vault = {
     const e = await vault.add(userId, 'agent', label, { username, password }, [site])
     return { id: e.id, password }
   },
+}
+
+/**
+ * The loyalty number for a programme, named as the task names it: exactly, or in part ("Flying Returns" for
+ * "Air India Flying Returns"), when only one programme matches.
+ */
+function loyaltyNumber(f: Record<string, string>, asked: string): string {
+  const want = programme(asked).toLowerCase()
+  const all = Object.keys(f).filter((k) => k.startsWith(LOYALTY))
+  const exact = all.find((k) => k.slice(LOYALTY.length).toLowerCase() === want)
+  if (exact) return f[exact]!
+  const near = want ? all.filter((k) => { const n = k.slice(LOYALTY.length).toLowerCase(); return n.includes(want) || want.includes(n) }) : []
+  if (near.length === 1) return f[near[0]!]!
+  const names = all.map((k) => k.slice(LOYALTY.length)).join(', ')
+  throw new VaultError(near.length ? `More than one programme matches ${asked}: ${names}. Name the one you mean.` : `No loyalty number for ${asked}.${names ? ` Saved programmes are ${names}.` : ''}`)
 }
 
 // ---- CVVs: memory only, one checkout, 30 minutes --------------------------
@@ -201,5 +294,6 @@ export function dropCvv(userId: string, cardId: string) {
 export async function describeVault(userId: string): Promise<string> {
   const items = await vault.list(userId)
   if (!items.length) return '(empty: request a secure link from the person when a login or card is needed)'
-  return items.map((i) => `- ${i.id}: [${i.section}] ${i.label}${i.hint ? ` (${i.hint})` : ''}${i.sites.length ? ` for ${i.sites.join(', ')}` : ''}; fields: ${i.fields.join(', ')}${i.section === 'card' ? ', cvv (only after purchase confirmation), exp' : ''}${i.section === 'login' || i.section === 'agent' ? ', totp' : ''}`).join('\n')
+  // A profile's preferences are in its hint and are read there, so only the fields that are filled are listed.
+  return items.map((i) => `- ${i.id}: [${i.section}] ${i.label}${i.hint ? ` (${i.hint})` : ''}${i.sites.length ? ` for ${i.sites.join(', ')}` : ''}; fields: ${i.fields.filter((f) => !SHOWN[i.section]?.includes(f)).join(', ') || '(none to fill)'}${i.section === 'card' ? ', cvv (only after purchase confirmation), exp' : ''}${i.section === 'login' || i.section === 'agent' ? ', totp' : ''}`).join('\n')
 }

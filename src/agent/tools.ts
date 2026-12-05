@@ -455,10 +455,10 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'request_secure_link',
-      description: 'Get a secure one-time link for the person to save something you must never see in chat: a login (site name and username/password, optional authenticator), a card, or personal info (address, ID). Send them the link with a short note.',
-      input_schema: { type: 'object', properties: { purpose: { type: 'string', enum: ['login', 'card', 'personal'] }, site: { type: 'string' }, task_id: { type: 'string' } }, required: ['purpose'], additionalProperties: false },
+      description: 'Get a secure one-time link for the person to save something you must never see in chat: a login (site name and username/password, optional authenticator), a card, personal info (address, ID), travel (passport, loyalty and known traveller numbers, seat and meal) or insurance (health insurer, member ID, group number). for names whose details they are (Mum) when not their own. Send them the link with a short note.',
+      input_schema: { type: 'object', properties: { purpose: { type: 'string', enum: ['login', 'card', 'personal', 'travel', 'insurance'] }, site: { type: 'string' }, for: { type: 'string', description: 'Whose details, when not their own (Mum, Priya).' }, task_id: { type: 'string' } }, required: ['purpose'], additionalProperties: false },
       async run(i) {
-        const l = await createLink(user.id, i.purpose as 'login' | 'card' | 'personal', { ...(i.site ? { site: i.site } : {}) }, { channel: state.channel ?? null, taskId: str(i.task_id) ?? null })
+        const l = await createLink(user.id, i.purpose as 'login' | 'card' | 'personal' | 'travel' | 'insurance', { ...(i.site ? { site: i.site } : {}), ...(str(i.for) ? { for: str(i.for)!.slice(0, 40) } : {}) }, { channel: state.channel ?? null, taskId: str(i.task_id) ?? null })
         return `Link (works once, 24 hours): ${l.url}`
       },
     },

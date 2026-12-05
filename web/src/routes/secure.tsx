@@ -16,8 +16,8 @@ import { Field, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 
 interface LinkInfo {
-  purpose: 'login' | 'card' | 'personal' | 'purchase_confirm' | 'connect_telegram'
-  meta: { site?: string; item?: string; seller?: string; total?: string }
+  purpose: 'login' | 'card' | 'personal' | 'travel' | 'insurance' | 'purchase_confirm' | 'connect_telegram'
+  meta: { site?: string; for?: string; item?: string; seller?: string; total?: string }
 }
 
 export function Secure() {
@@ -97,11 +97,12 @@ export function Secure() {
       </AuthShell>
     )
   }
-  if (info.purpose === 'login' || info.purpose === 'card' || info.purpose === 'personal') {
-    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : 'Add your details'
+  if (info.purpose === 'login' || info.purpose === 'card' || info.purpose === 'personal' || info.purpose === 'travel' || info.purpose === 'insurance') {
+    const whose = info.meta.for ? `${info.meta.for}'s` : 'your'
+    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : info.purpose === 'travel' ? `Add ${whose} travel details` : info.purpose === 'insurance' ? `Add ${whose} health insurance` : 'Add your details'
     return (
       <AuthShell title={title} subtitle="Only for this request. Impulse never sees what you type here.">
-        <VaultForm kind={info.purpose} {...(info.meta.site ? { site: info.meta.site } : {})} onSave={save} />
+        <VaultForm kind={info.purpose} {...(info.meta.site ? { site: info.meta.site } : {})} {...(info.meta.for ? { who: info.meta.for } : {})} onSave={save} />
       </AuthShell>
     )
   }
