@@ -667,7 +667,7 @@ test("the keyboard report is taken from an owner only, and written to the log cu
   }
 })
 
-test('a keyboard report longer than 20,000 characters is written cut short, not refused', { ...opts, todo: 'src/web/chat.ts:884 cuts the body at 20,000 characters before JSON.parse, so a longer report is no longer JSON and the route answers 500' }, async () => {
+test('a keyboard report longer than 20,000 characters is written cut short, not refused', opts, async () => {
   const owner = await person('Owner')
   const admins = process.env.IMPULSE_ADMIN_PHONES
   process.env.IMPULSE_ADMIN_PHONES = owner.u.phone

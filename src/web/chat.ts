@@ -754,7 +754,9 @@ route('POST', '/api/chat/leave', async (_req, res, ctx) => {
 route('POST', '/api/chat/diag', async (req, res, ctx) => {
   const u = me(ctx)
   if (!isAdmin(u.phone)) throw new AuthError('Not found.', 404)
-  const b = body<Record<string, unknown>>({ ...ctx, raw: ctx.raw.slice(0, 20_000) })
+  // Read whole and cut when written: a body cut before it is read is no longer JSON. Every body is already held to
+  // 5 MB by the server.
+  const b = body<Record<string, unknown>>(ctx)
   console.log(`[chat-diag] ${JSON.stringify({ ua: String(req.headers['user-agent'] ?? '').slice(0, 160), ...b }).slice(0, 8000)}`)
   json(res, 200, { ok: true })
 })
