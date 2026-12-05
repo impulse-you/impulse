@@ -414,12 +414,16 @@ test('the profile step takes a name, an email and a birth date, and only adults'
   assert.equal((await users.byId(u.id))!.gender, null)
 })
 
-test('an email another account already uses is not handed over by typing it into a profile', { ...opts, todo: 'saveProfile (src/web/auth.ts:186) calls identities.upsert, which on a clash moves the email identity to the new account (src/db/repo.ts:85): mail the first owner forwards to their own Impulse is then no longer recognised as theirs (src/server.ts:165)' }, async () => {
+test('an email another account already uses is not handed over by typing it into a profile', opts, async () => {
   const a = await person({ email: 'asha@example.com' })
   await identities.upsert(a.u.id, 'email', 'asha@example.com')
-  const b = await person()
-  await api('/api/me/profile', { cookie: b.cookie, body: { name: 'B', email: 'asha@example.com', birthDate: '1990-01-01', gender: '' } })
+  const b = await person({ name: null, email: null })
+  const r = await api('/api/me/profile', { cookie: b.cookie, body: { name: 'B', email: 'asha@example.com', birthDate: '1990-01-01', gender: '' } })
+  assert.deepEqual([r.status, r.data.error], [409, 'That email is already linked to another Impulse account.'])
   assert.equal((await identities.find('email', 'asha@example.com'))!.userId, a.u.id)
+  const saved = (await users.byId(b.u.id))!
+  assert.deepEqual([saved.name, saved.email, saved.birthDate], ['B', null, '1990-01-01'], 'the rest of the form is kept, the email is not')
+  assert.equal((await api('/api/me/profile', { cookie: a.cookie, body: { name: 'Asha', email: 'Asha@example.com', birthDate: '1990-01-01', gender: '' } })).status, 200, 'its owner can save it again')
 })
 
 // ---- Passkeys -------------------------------------------------------------------------------------------

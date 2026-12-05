@@ -182,6 +182,10 @@ export async function saveProfile(user: User, f: { name: string; email: string; 
   const adult = new Date(born)
   adult.setFullYear(adult.getFullYear() + 18)
   if (adult > new Date()) throw new AuthError('Impulse is for people 18 and over.', 403)
-  await users.update(user.id, { name, email: f.email.trim().toLowerCase(), birthDate: born.toISOString().slice(0, 10), gender: f.gender || null })
-  await identities.upsert(user.id, 'email', f.email.trim().toLowerCase())
+  // The email is how mail they forward is known to be theirs. Typing it proves nothing, so one that is already
+  // another account's stays with that account; the rest of the form is still saved.
+  const email = f.email.trim().toLowerCase()
+  const ours = await identities.claim(user.id, 'email', email)
+  await users.update(user.id, { name, ...(ours ? { email } : {}), birthDate: born.toISOString().slice(0, 10), gender: f.gender || null })
+  if (!ours) throw new AuthError('That email is already linked to another Impulse account.', 409)
 }
