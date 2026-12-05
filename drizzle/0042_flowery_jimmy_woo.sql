@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "autopay_currency" text;
