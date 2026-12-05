@@ -1,0 +1,151 @@
+// "Make Impulse yours" (R1.13): the step after the profile. It offers the one connection that makes Impulse
+// personal, says what Impulse does with each part of Google, and lets the person go on without it. Google's
+// answer comes back here (the connect link carries this page as its `back`): connected, a moment to say so and
+// on; refused or failed, a kind word and both choices again. Anyone with Google connected already goes straight on.
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Calendar, Check, Contact, HardDrive, Mail } from 'lucide-react'
+import { api } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Spinner } from '@/components/ui/misc'
+import { BrandIcon } from '@/components/brand'
+import { AuthSkeleton, signedOut, useMe } from '@/components/shell'
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
+import { useTitle } from '@/lib/page'
+import { contentShown } from '@/lib/rum'
+import { afterSignIn } from '@/lib/install'
+import { stepNext, stepPath } from '@/lib/first-run'
+
+/** What Impulse does with each part, said as what it does for them. The icons are the ones Settings shows. */
+const PARTS = [
+  { name: 'Gmail', icon: Mail, does: 'Points out the emails that need you' },
+  { name: 'Calendar', icon: Calendar, does: "Gets you ready for what's coming up" },
+  { name: 'Contacts', icon: Contact, does: "Knows who you're talking about" },
+  { name: 'Drive', icon: HardDrive, does: 'Finds, writes and shares your docs' },
+] as const
+
+/** Google's answer, said kindly. The address's own words are never shown. */
+function whatHappened(error: string): string {
+  if (error === 'access_denied') return "Google wasn't connected. You can try again, or do it later in Settings."
+  if (error === 'expired') return 'That took a little too long. Please try again.'
+  return "Google couldn't connect just now. Please try again."
+}
+
+/** Impulse beside Google: its own "im" and Google's mark in ink, as Connectors draws it. A check once connected. */
+function Mark({ done }: { done: boolean }) {
+  return (
+    <div className="flex items-center justify-center gap-2.5" aria-hidden>
+      <ImpulseAvatar className="size-12 rounded-full" />
+      <span className="flex gap-1">
+        {[0, 1, 2].map((i) => <span key={i} className={done ? 'size-1 rounded-full bg-good' : 'size-1 rounded-full bg-field'} />)}
+      </span>
+      <span className="relative grid size-12 place-items-center rounded-full bg-surface text-ink shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)] [&_svg]:size-[22px]">
+        <BrandIcon id="google" />
+        {done ? (
+          <span className="absolute -bottom-1 -right-1.5 grid size-5 place-items-center rounded-full bg-good text-paper ring-2 ring-paper">
+            <Check className="!size-3" strokeWidth={3} />
+          </span>
+        ) : null}
+      </span>
+    </div>
+  )
+}
+
+export function ConnectGoogle() {
+  const me = useMe()
+  const navigate = useNavigate()
+  const search = useSearch({ strict: false }) as { next?: unknown; connected?: unknown; error?: unknown }
+  const next = stepNext(search.next)
+  const done = search.connected === 'google'
+  const error = typeof search.error === 'string' && !done ? search.error : undefined
+  const u = me.data?.user
+  const out = signedOut(me.error)
+  const needsProfile = !!u && (!u.name || !u.email)
+  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Array<{ id: string; connected: boolean; available: boolean }> }>('/connectors'), enabled: !!u && !needsProfile })
+  const google = connectors.data?.connectors.find((c) => c.id === 'google')
+  // Connected already (or Google not offered here): nothing to ask. Just back from connecting, the moment shows first.
+  const skip = !done && !!google && (google.connected || !google.available)
+  const [leaving, setLeaving] = useState(false)
+  // Back from Google's page by the browser's Back button, the page is shown as it was left: not still waiting.
+  useEffect(() => {
+    const shown = (e: PageTransitionEvent) => e.persisted && setLeaving(false)
+    window.addEventListener('pageshow', shown)
+    return () => window.removeEventListener('pageshow', shown)
+  }, [])
+  // On to where they were going, without this step left behind for Back to return to.
+  const onward = afterSignIn(next)
+  const goOn = () => window.location.replace(onward)
+  useTitle('Connect Google')
+  useEffect(() => {
+    if (out) void navigate({ to: '/signin', search: { next: window.location.pathname + window.location.search } })
+    else if (needsProfile) void navigate({ to: '/profile', search: { next: stepPath(next) } })
+  }, [out, needsProfile, navigate, next])
+  useEffect(() => {
+    if (skip) window.location.replace(onward)
+  }, [skip, onward])
+  // A short moment to see it worked, then on.
+  useEffect(() => {
+    if (!done) return
+    const t = window.setTimeout(() => window.location.replace(onward), 1800)
+    return () => window.clearTimeout(t)
+  }, [done, onward])
+  // The server could not be reached: the step is still offered, since Google's own page may work.
+  const unreachable = me.isError && !out
+  const ready = unreachable || (!!u && !needsProfile && !skip && (done || !!connectors.data || connectors.isError))
+  useEffect(() => {
+    if (ready) contentShown()
+  }, [ready])
+  if (out || needsProfile) return null
+  if (!ready) return <AuthSkeleton />
+  // The frame of sign-in and the profile, with the room above the mark (12% of the screen there) given up first
+  // on a short screen, so the whole step fits a phone's browser without scrolling.
+  return (
+    <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top),min(12vh,calc(100dvh-39rem)))]">
+      <main id="main" className="w-full max-w-sm">
+        <Mark done={done} />
+        <h1 className="mt-5 text-balance text-center font-serif text-3xl leading-tight">{done ? 'Google is connected' : 'Make Impulse yours'}</h1>
+        <p role="status" className="mt-2 text-balance text-center leading-relaxed text-ink-soft">
+          {done ? 'Impulse is getting to know your day.' : error ? whatHappened(error) : 'Connect Google so Impulse knows your day and can help before you ask.'}
+        </p>
+        <Card className="mt-5">
+          <ul aria-label="What Impulse does with Google" className="divide-y divide-line/70">
+            {PARTS.map((p) => (
+              <li key={p.name} className="flex items-center gap-3 px-4 py-2">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-mist text-ink [&_svg]:size-[18px]" aria-hidden>
+                  <p.icon />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-medium leading-5">{p.name}</span>
+                  <span className="block text-sm leading-5 text-ink-soft">{p.does}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <div className="mt-5 space-y-2">
+          {done ? (
+            <Button size="lg" className="w-full" onClick={goOn}>
+              Continue
+            </Button>
+          ) : (
+            <>
+              <Button size="lg" className="w-full" aria-busy={leaving} asChild>
+                <a href={`/api/connect/google?back=${encodeURIComponent(stepPath(next))}`} onClick={() => setLeaving(true)}>
+                  {leaving ? <Spinner /> : null} Continue with Google
+                </a>
+              </Button>
+              <Button size="lg" variant="outline" className="w-full" onClick={goOn}>
+                Not now
+              </Button>
+            </>
+          )}
+        </div>
+        <p className="mt-3 text-balance text-center text-xs leading-relaxed text-ink-faint">
+          {done ? 'You can remove it any time in Settings.' : "You choose what to allow on Google's screen, and can remove it any time in Settings."}
+        </p>
+      </main>
+    </div>
+  )
+}

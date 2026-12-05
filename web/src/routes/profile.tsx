@@ -10,7 +10,7 @@ import { ErrorText, Spinner } from '@/components/ui/misc'
 import { AuthShell, signedOut, useMe } from '@/components/shell'
 import { reason } from '@/components/ui/toast'
 import { useTitle } from '@/lib/page'
-import { afterSignIn } from '@/lib/install'
+import { afterProfile } from '@/lib/first-run'
 
 export function Profile() {
   const me = useMe()
@@ -39,9 +39,9 @@ export function Profile() {
           try {
             await api('/me/profile', f)
             await qc.invalidateQueries({ queryKey: ['me'] })
-            // Back to where they started (a connect or invite link), else Settings, where they say hi to Impulse
-            // and see the connectors. Same-site paths only.
-            window.location.href = afterSignIn(search.next)
+            // On to the offer to connect Google, which then goes on to where they started (a connect or invite
+            // link), else Settings, where they say hi to Impulse. Same-site paths only.
+            window.location.href = afterProfile(search.next)
           } catch (err) {
             setError(reason(err))
           } finally {

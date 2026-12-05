@@ -43,6 +43,7 @@ import { pageChanged } from './lib/analytics'
 const SignInPage = lazyRouteComponent(() => import('./routes/signin'), 'SignIn')
 const SignIn = (p: { mode: 'signin' | 'start' }) => <SignInPage {...p} />
 const Profile = lazyRouteComponent(() => import('./routes/profile'), 'Profile')
+const ConnectGoogle = lazyRouteComponent(() => import('./routes/connect-google'), 'ConnectGoogle')
 const Invite = lazyRouteComponent(() => import('./routes/invite'), 'Invite')
 const Settings = lazyRouteComponent(() => import('./routes/settings'), 'Settings')
 const Vault = lazyRouteComponent(() => import('./routes/vault'), 'Vault')
@@ -62,6 +63,8 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signin = createRoute({ getParentRoute: () => root, path: '/signin', component: () => <SignIn mode="signin" /> })
 const start = createRoute({ getParentRoute: () => root, path: '/start', component: () => <SignIn mode="start" /> })
 const profile = createRoute({ getParentRoute: () => root, path: '/profile', component: Profile })
+// The step after the profile, in the same frame as sign-in and the profile (not the workspace's bars).
+const connectGoogle = createRoute({ getParentRoute: () => root, path: '/connect-google', component: ConnectGoogle })
 const getStarted = createRoute({ getParentRoute: () => root, path: '/get-started', beforeLoad: () => { throw redirect({ to: '/settings' }) } })
 const secure = createRoute({ getParentRoute: () => root, path: '/s/$token', component: Secure })
 const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$token', component: ConnectLink })
@@ -119,7 +122,7 @@ const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', com
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (
