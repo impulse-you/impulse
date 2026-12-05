@@ -737,7 +737,11 @@ test('a WhatsApp call the provider will not place falls back to the phone number
   }) as typeof fetch
   assert.match(String(await (await tool(u, 'call_person')).run({ reason: 'urgent' })), /Calling them/)
   assert.deepEqual(dialed.map((d) => d.To), ['+919800000473'])
-  assert.deepEqual(await q(`SELECT medium, status FROM calls ORDER BY started_at`), [{ medium: 'whatsapp', status: 'failed' }, { medium: 'pstn', status: 'dialing' }])
+  // Both rows, then their order apart: the two can start within the same millisecond, the most a start time
+  // holds, and ordered by it alone such a tie came back either way round.
+  const rows = await q<{ medium: string; status: string; started_at: Date }>(`SELECT medium, status, started_at FROM calls ORDER BY medium DESC`)
+  assert.deepEqual(rows.map(({ medium, status }) => ({ medium, status })), [{ medium: 'whatsapp', status: 'failed' }, { medium: 'pstn', status: 'dialing' }])
+  assert.ok(rows[0]!.started_at <= rows[1]!.started_at, 'the WhatsApp call was tried first')
 })
 
 /** A finished call of this many minutes, this long ago. */
