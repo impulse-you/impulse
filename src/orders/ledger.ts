@@ -1,0 +1,328 @@
+// The orders ledger: what the person bought and booked, one row per order. A task writes a row when it pressed pay
+// with their yes and the confirmation showed on the page; the observations pass writes and updates rows from the
+// order, delivery, return and refund emails it already reads. Three things are read back from it: "my usual"
+// (what they bought most, and when last), the return or free-cancel window of an order Impulse placed (offered
+// once as a reminder), and a refund a seller promised that has not arrived by its day (raised once, with an
+// offer to chase it).
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { orm, q } from '../db/pool.ts'
+import { orders } from '../db/schema.ts'
+import type { Question, Task, User } from '../db/repo.ts'
+import { queryWords } from '../memory/terms.ts'
+
+export type Order = typeof orders.$inferSelect
+
+export const STATUSES = ['placed', 'delivered', 'cancelled', 'returned', 'refund_promised', 'refunded'] as const
+type Status = (typeof STATUSES)[number]
+
+/** Rows read for "the usual" and for matching mail to what is already there: a person's newest this many. */
+const READ = 300
+
+/** The currencies a total is read in, by its symbol or code. The dollar of a named country comes before the bare one. */
+const CURRENCIES: Array<[RegExp, string]> = [
+  [/₹|\brs\.?(?=\s*\d)|\binr\b/i, 'INR'],
+  [/€|\beur\b/i, 'EUR'],
+  [/£|\bgbp\b/i, 'GBP'],
+  [/\ba\$|\baud\b/i, 'AUD'],
+  [/\bc\$|\bcad\b/i, 'CAD'],
+  [/\bs\$|\bsgd\b/i, 'SGD'],
+  [/\baed\b/i, 'AED'],
+  [/¥|\bjpy\b/i, 'JPY'],
+  [/\$|\busd\b/i, 'USD'],
+]
+
+/** A total as it was written ("₹1,240 incl. delivery", "$86.40") as a number and an ISO currency, each when it shows. */
+export function readTotal(total: string | null | undefined): { amount: number | null; currency: string | null } {
+  const s = String(total ?? '')
+  const n = s.replace(/,/g, '').match(/\d+(\.\d+)?/)
+  return { amount: n ? Number(n[0]) : null, currency: CURRENCIES.find(([re]) => re.test(s))?.[1] ?? null }
+}
+
+/** "2026-12-12", or null for anything that is not a real day. */
+export function isoDay(s: unknown): string | null {
+  const v = String(s ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null
+  const d = new Date(`${v}T00:00:00Z`)
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v
+}
+
+/** Today in their time zone, as "2026-12-05". */
+export function localDate(now: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  } catch {
+    return now.toISOString().slice(0, 10)
+  }
+}
+
+const days = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400_000)
+/** "12 Dec" for a day. */
+export const dayName = (d: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${d}T00:00:00Z`))
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+// ---------------------------------------------------------------------------------------------------------------
+// From a task: the order it placed with their yes.
+
+/** What the check of a finished order reads off the confirmation page, besides whether it shows. */
+export interface PageDetails { variant?: string; quantity?: number; reference?: string; return_by?: string; cancel_by?: string }
+
+/** The extra fields the confirmation check is asked for when an order waits to be recorded. "" or 0 when not shown. */
+export const PAGE_DETAILS_SCHEMA = {
+  variant: { type: 'string', description: 'The size, pack or room on the confirmation ("1 kg", "UK 9"), or "".' },
+  quantity: { type: 'integer', description: 'How many, or 0 when not shown.' },
+  reference: { type: 'string', description: 'The order or booking number on the page, or "".' },
+  return_by: { type: 'string', description: 'The last day it can be returned, as YYYY-MM-DD, only when the page states it, else "".' },
+  cancel_by: { type: 'string', description: 'The last day it can be cancelled free, as YYYY-MM-DD, only when the page states it, else "".' },
+} as const
+export const PAGE_DETAILS_ASK = ' Also read off the page what it shows of the order: its size or pack, how many, the order or booking number, and the last day to return it or cancel it free. Leave out what the page does not show; never guess.'
+
+/**
+ * The newest purchase yes this task pressed pay with (place_order marks it used) that is not in the ledger yet.
+ * Only the newest: a payment that failed and was approved again must not become two orders.
+ */
+export async function unrecorded(task: Task): Promise<Question | undefined> {
+  const [r] = await q<Question>(`SELECT id, user_id AS "userId", task_id AS "taskId", text, kind, meta, answer, created_at AS "createdAt"
+      FROM questions qn WHERE qn.user_id = $1 AND qn.created_at >= $2 AND qn.task_id = $3 AND qn.kind = 'purchase' AND qn.meta->>'used' = 'true'
+      ORDER BY qn.created_at DESC LIMIT 1`, [task.userId, task.createdAt, task.id])
+  if (!r) return undefined
+  const [had] = await orm().select({ id: orders.id }).from(orders).where(eq(orders.approvalId, r.id))
+  return had ? undefined : r
+}
+
+/** A window worth offering a reminder for: far enough ahead for one two days before it closes. */
+export interface Window { kind: 'return' | 'cancel'; by: string }
+const OFFER_AHEAD_DAYS = 3
+
+/**
+ * Records the order a task placed with the person's yes, once for that yes. What was approved (item, seller,
+ * total) is the record; the page adds what only it shows. Returns the return or cancel window to offer a
+ * reminder for, when there is one far enough ahead, and marks it offered.
+ */
+export async function recordPlaced(user: User, task: Task, approval: Question, page: PageDetails = {}, now = new Date()): Promise<Window | undefined> {
+  const m = (approval.meta ?? {}) as { item?: string; seller?: string; total?: string; terms?: string }
+  const { amount, currency } = readTotal(m.total)
+  const returnBy = isoDay(page.return_by)
+  const cancelBy = isoDay(page.cancel_by)
+  const today = localDate(now, user.timeZone)
+  const by = returnBy ?? cancelBy
+  const window: Window | undefined = by && days(today, by) >= OFFER_AHEAD_DAYS ? { kind: returnBy ? 'return' : 'cancel', by } : undefined
+  const rows = await orm().insert(orders).values({
+    userId: user.id,
+    item: text(m.item) ?? approval.text,
+    variant: text(page.variant),
+    quantity: Number.isInteger(page.quantity) && page.quantity! > 0 ? page.quantity! : null,
+    seller: text(m.seller),
+    total: text(m.total),
+    amount,
+    currency,
+    orderedAt: now,
+    reference: text(page.reference),
+    returnBy,
+    cancelBy,
+    status: 'placed',
+    source: 'task',
+    taskId: task.id,
+    approvalId: approval.id,
+    offeredAt: window ? now : null,
+  }).onConflictDoNothing().returning({ id: orders.id })
+  // Already there (the finish ran twice, or its seller's number came in by mail first): nothing to offer again.
+  return rows.length ? window : undefined
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// From mail: the observations pass reads orders, deliveries, returns and refunds out of the mail it already reads.
+
+/** One order the mail speaks of, as the observations model writes it. Every field is "" when the mail does not show it. */
+export interface Seen {
+  /** The id of the ledger row this is about, from the list it was shown, or "". */
+  order_id: string
+  item: string
+  variant: string
+  quantity: number
+  seller: string
+  total: string
+  /** The day it was ordered or booked. */
+  date: string
+  reference: string
+  return_by: string
+  cancel_by: string
+  status: string
+  refund: string
+  refund_by: string
+}
+
+const str = { type: 'string' } as const
+export const SEEN_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      order_id: str, item: str, variant: str, quantity: { type: 'integer' }, seller: str, total: str, date: str, reference: str,
+      return_by: str, cancel_by: str, status: { type: 'string', enum: [...STATUSES] }, refund: str, refund_by: str,
+    },
+    required: ['order_id', 'item', 'variant', 'quantity', 'seller', 'total', 'date', 'reference', 'return_by', 'cancel_by', 'status', 'refund', 'refund_by'],
+    additionalProperties: false,
+  },
+} as const
+
+/** What the observations model is told about orders, after the ledger it can match them to. */
+export const SEEN_ASK = 'orders: every order or booking the mail confirms, and every delivery, cancellation, return or refund of one, one entry for each order. item is what was bought or booked as the seller names it, variant its size or pack, date the day it was ordered (YYYY-MM-DD), total as written with its currency, reference the seller\'s order number. return_by and cancel_by only when the mail states the last day to return it or cancel it free. status: placed, delivered, cancelled, returned, refund_promised (a refund the seller says is on its way: refund is the amount and refund_by the last day it said it would arrive, worked out from "5 to 7 working days" when that is how it is put) or refunded (it says the money was credited back). When it is about an order in the ledger below, order_id is that order\'s id. Use "" or 0 for anything the mail does not show; never guess.'
+
+/** The person's newest orders, one line each with its id, for the model to match what it reads to. */
+export async function ledgerFor(userId: string, n = 40): Promise<string> {
+  const rows = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.orderedAt)).limit(n)
+  return rows.map((o) => `- ${o.id} | ${o.orderedAt.toISOString().slice(0, 10)} | ${o.item}${o.variant ? ` (${o.variant})` : ''} | ${o.seller ?? ''} | ${o.reference ?? ''} | ${o.status}`).join('\n')
+}
+
+/** Where an order stands, later news winning: a refund follows a return, which follows a delivery. */
+const RANK: Record<Status, number> = { placed: 0, delivered: 1, cancelled: 2, returned: 2, refund_promised: 3, refunded: 4 }
+const NO_LIMIT_DAYS = 14
+
+/** Writes what the mail said about orders: fills in what a row lacked, moves its status on, or adds the order. */
+export async function fromMail(userId: string, seen: Seen[], now = new Date()): Promise<number> {
+  if (!seen.length) return 0
+  const mine = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.orderedAt)).limit(READ)
+  const low = (s: string | null | undefined) => (s ?? '').trim().toLowerCase()
+  let wrote = 0
+  for (const s of seen) {
+    const status: Status = (STATUSES as readonly string[]).includes(s.status) ? (s.status as Status) : 'placed'
+    const date = isoDay(s.date)
+    const reference = text(s.reference)
+    const seller = text(s.seller)
+    // The row it is about: the one the model named, else the seller's order number, else the same thing from the
+    // same seller on the same day (the same email is read on every pass for a week).
+    const match = mine.find((o) => o.id === s.order_id)
+      ?? (reference ? mine.find((o) => o.reference === reference && low(o.seller) === low(seller)) : undefined)
+      ?? (date && text(s.item) ? mine.find((o) => low(o.item) === low(s.item) && low(o.seller) === low(seller) && o.orderedAt.toISOString().slice(0, 10) === date) : undefined)
+    const refundBy = status === 'refund_promised' ? (isoDay(s.refund_by) ?? new Date(now.getTime() + NO_LIMIT_DAYS * 86400_000).toISOString().slice(0, 10)) : isoDay(s.refund_by)
+    if (match) {
+      const fill: Partial<Order> = {}
+      if (!match.variant && text(s.variant)) fill.variant = text(s.variant)
+      if (!match.quantity && s.quantity > 0) fill.quantity = s.quantity
+      if (!match.reference && reference) fill.reference = reference
+      if (!match.total && text(s.total)) Object.assign(fill, { total: text(s.total) }, readTotal(s.total))
+      if (!match.returnBy && isoDay(s.return_by)) fill.returnBy = isoDay(s.return_by)
+      if (!match.cancelBy && isoDay(s.cancel_by)) fill.cancelBy = isoDay(s.cancel_by)
+      if (RANK[status] > RANK[match.status as Status] ) {
+        fill.status = status
+        if (status === 'refund_promised') Object.assign(fill, { refund: text(s.refund) ?? match.total, refundBy })
+      }
+      if (!Object.keys(fill).length) continue
+      // A seller's number another row already has (the task's row, matched by item and day) would break the unique
+      // index: the number is left off and the rest kept.
+      await orm().update(orders).set(fill).where(eq(orders.id, match.id)).catch(async (err) => {
+        if (!fill.reference) throw err
+        delete fill.reference
+        if (Object.keys(fill).length) await orm().update(orders).set(fill).where(eq(orders.id, match.id))
+      })
+      Object.assign(match, fill)
+      wrote++
+      continue
+    }
+    const item = text(s.item)
+    if (!item) continue
+    const rows = await orm().insert(orders).values({
+      userId,
+      item,
+      variant: text(s.variant),
+      quantity: s.quantity > 0 ? s.quantity : null,
+      seller,
+      total: text(s.total),
+      ...readTotal(s.total),
+      orderedAt: date ? new Date(`${date}T12:00:00Z`) : now,
+      reference,
+      returnBy: isoDay(s.return_by),
+      cancelBy: isoDay(s.cancel_by),
+      status,
+      refund: status === 'refund_promised' ? (text(s.refund) ?? text(s.total)) : null,
+      refundBy: status === 'refund_promised' ? refundBy : null,
+      source: 'mail',
+    }).onConflictDoNothing().returning()
+    if (rows[0]) {
+      mine.unshift(rows[0])
+      wrote++
+    }
+  }
+  return wrote
+}
+
+/**
+ * Promised refunds past their day and not yet raised, marked raised in the same statement so they are raised
+ * once, however many passes run. Served by orders_user_id_ordered_at (a person's own rows).
+ */
+export async function overdueRefunds(userId: string, today: string): Promise<Order[]> {
+  return q<Order>(`UPDATE orders SET chased_at = now() WHERE id IN (
+      SELECT id FROM orders WHERE user_id = $1 AND status = 'refund_promised' AND chased_at IS NULL AND refund_by < $2::date
+      ORDER BY refund_by LIMIT 5 FOR UPDATE SKIP LOCKED)
+    RETURNING id, item, seller, refund, total, reference, to_char(refund_by, 'YYYY-MM-DD') AS "refundBy"`, [userId, today])
+}
+
+/** Why Impulse speaks first about refunds that have not come: the reason an initiative wake carries. */
+export function refundReason(late: Array<Pick<Order, 'item' | 'seller' | 'refund' | 'total' | 'reference' | 'refundBy'>>): string {
+  const each = late.map((o) => `${o.refund ?? o.total ?? 'a refund'} from ${o.seller ?? 'the seller'} for ${o.item}${o.reference ? ` (order ${o.reference})` : ''}, due by ${dayName(o.refundBy!)}`)
+  return `Money owed back that has not arrived. Their mail shows a refund promised and nothing since saying it was credited: ${each.join('; ')}. Tell them in one short message and offer to chase ${late.length === 1 ? 'it' : 'them'} with the seller. Do not chase until they say yes.`
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reading it back: "my usual".
+
+/** One thing they bought, with how often and when last. */
+export interface Usual { item: string; variant: string | null; seller: string | null; total: string | null; times: number; last: Date; reference: string | null; returnBy: string | null; cancelBy: string | null }
+
+/**
+ * What they have bought, the most bought first and the latest among equals, each item from each seller once.
+ * With a query, only what it names (by item, size or seller); none named means nothing. Cancelled and returned
+ * orders are not their usual.
+ */
+export async function usuals(userId: string, query = '', limit = 8): Promise<Usual[]> {
+  const rows = await orm().select().from(orders).where(and(eq(orders.userId, userId), sql`${orders.status} NOT IN ('cancelled', 'returned', 'refund_promised', 'refunded')`)).orderBy(desc(orders.orderedAt)).limit(READ)
+  const words = queryWords(query).filter((w) => !['usual', 'order', 'orders', 'buy', 'bought', 'again', 'same', 'last', 'time', 'reorder'].includes(w))
+  const hit = (o: Order) => !words.length || words.some((w) => `${o.item} ${o.variant ?? ''} ${o.seller ?? ''}`.toLowerCase().includes(w))
+  const groups = new Map<string, Usual>()
+  for (const o of rows.filter(hit)) {
+    const key = [o.item, o.variant, o.seller].map((s) => (s ?? '').trim().toLowerCase()).join('|')
+    const g = groups.get(key)
+    if (g) g.times++
+    else groups.set(key, { item: o.item, variant: o.variant, seller: o.seller, total: o.total, times: 1, last: o.orderedAt, reference: o.reference, returnBy: o.returnBy, cancelBy: o.cancelBy })
+  }
+  return [...groups.values()].sort((a, b) => b.times - a.times || b.last.getTime() - a.last.getTime()).slice(0, limit)
+}
+
+/** Refunds promised and not yet credited, newest first. */
+export async function owedBack(userId: string): Promise<Order[]> {
+  return orm().select().from(orders).where(and(eq(orders.userId, userId), eq(orders.status, 'refund_promised'))).orderBy(desc(orders.orderedAt)).limit(10)
+}
+
+/** One line for a thing they bought: "1 kg Amul butter from Blinkit, ₹560, 4 times, last on 23 Nov (12 days ago)". */
+export function usualLine(u: Usual, user: Pick<User, 'timeZone'>, now = new Date()): string {
+  const today = localDate(now, user.timeZone)
+  const last = localDate(u.last, user.timeZone)
+  const ago = days(last, today)
+  const window = [u.returnBy && u.returnBy >= today ? `returnable until ${dayName(u.returnBy)}` : '', u.cancelBy && u.cancelBy >= today ? `free to cancel until ${dayName(u.cancelBy)}` : ''].filter(Boolean).join(', ')
+  return `- ${u.variant ? `${u.variant} ` : ''}${u.item}${u.seller ? ` from ${u.seller}` : ''}${u.total ? `, ${u.total}` : ''}, ${u.times === 1 ? 'once' : `${u.times} times`}, last on ${dayName(last)} (${ago <= 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`})${u.reference ? `, order ${u.reference}` : ''}${window ? `, ${window}` : ''}`
+}
+
+/** What the agent and tasks are shown of past orders: those the words name first, else the most bought, and money owed back. */
+export async function pastOrdersText(user: User, query: string, limit = 6, now = new Date()): Promise<string> {
+  const named = query ? await usuals(user.id, query, limit) : []
+  const list = named.length ? named : await usuals(user.id, '', limit)
+  const owed = await owedBack(user.id)
+  return [
+    ...list.map((u) => usualLine(u, user, now)),
+    ...owed.map((o) => `- Refund owed back: ${o.refund ?? o.total ?? 'an amount'} from ${o.seller ?? 'the seller'} for ${o.item}${o.reference ? ` (order ${o.reference})` : ''}, promised by ${o.refundBy ? dayName(o.refundBy) : 'a day not given'}`),
+  ].join('\n')
+}
+
+/** The past_orders tool, for the main agent and for tasks: it reads only this person's own ledger. */
+export function pastOrdersTool(user: User) {
+  return {
+    name: 'past_orders',
+    description: 'What the person has bought and booked before (from orders you placed and their order emails): each thing with its size, seller, price, how many times and when last, the most bought first. Use it for "my usual", "the same as last time" or "reorder", and before choosing a brand, size or store they did not name.',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'What to look for ("butter", "Blinkit", "shoes"), or "" for everything.' } }, required: ['query'], additionalProperties: false },
+    async run(i: Record<string, unknown>) {
+      const found = await usuals(user.id, String(i.query ?? ''), 15)
+      if (!found.length) return String(i.query ?? '').trim() ? `Nothing they bought matches "${i.query}". If they asked for their usual, ask which one they mean.` : 'No past orders on record yet.'
+      return found.map((u) => usualLine(u, user)).join('\n')
+    },
+  }
+}

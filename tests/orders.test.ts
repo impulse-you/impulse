@@ -1,0 +1,171 @@
+// The orders ledger (src/orders/ledger.ts): an order a task placed with the person's yes is recorded once it
+// shows, and only then; orders, returns and refunds are read from their mail; "my usual" is read back from it;
+// a return window is offered as a reminder once; a refund that never came is raised once; and the rows go with
+// the account. The task's tools run against a real page in Chromium and the real database; the model is scripted.
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { taskTools } from '../src/agent/task.ts'
+import { describeEvent } from '../src/agent/context.ts'
+import type { BrowserSession } from '../src/agent/browser.ts'
+import { events, identities, questions, tasks, users, type AgentEvent, type Task, type User } from '../src/db/repo.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { FakeChannel } from '../src/gateway/fake.ts'
+import { setChannels } from '../src/gateway/channels.ts'
+import { ScriptedModel, uninstall } from './helpers/model.ts'
+import { isoDay, localDate, readTotal } from '../src/orders/ledger.ts'
+import '../src/routes.ts'
+
+const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
+const dbOnly = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : false }
+const opts = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : exe ? false : 'no local Chromium' }
+const wa = new FakeChannel('whatsapp')
+const PHONE = '+12025550191'
+let browser: Browser | undefined
+let page: Page
+
+const CHECKOUT = `<html><head><title>Checkout</title></head><body>
+  <p>2 × Cream wafers 52 g. Total ₹55</p>
+  <button id="pay" onclick="document.body.innerHTML='<h1>Order A-1029 placed</h1><p>Return by the date shown</p>'">Place order</button>
+</body></html>`
+
+before(async () => {
+  setChannels({ get: (k) => (k === 'whatsapp' ? wa : undefined) })
+  if (!exe) return
+  browser = await chromium.launch({ executablePath: exe, headless: true })
+  page = await browser.newPage()
+})
+beforeEach(async () => {
+  if (!hasDb) return
+  await wipe()
+  wa.sent.length = 0
+  process.env.IMPULSE_LIMITS = '0'
+  if (page) {
+    await page.goto('about:blank')
+    await page.setContent(CHECKOUT)
+  }
+})
+afterEach(() => uninstall())
+after(async () => {
+  await browser?.close()
+  setChannels(undefined)
+  if (hasDb) await closeDb()
+})
+
+async function person(phone = PHONE) {
+  const u = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `o${phone.slice(-4)}@mail.impulse.you` })
+  await identities.upsert(u.id, 'whatsapp', phone)
+  await q(`UPDATE users SET last_user_msg_at = now(), name = 'Sam Rao' WHERE id = $1`, [u.id])
+  return (await users.byId(u.id))!
+}
+async function toolsFor(user: User, task: Task) {
+  const state = { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false }
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  return { tools: Object.fromEntries((await taskTools(user, task, session, state)).map((t) => [t.name, t])), state }
+}
+const approvalId = (out: unknown) => String(out).match(/Approval(?: id)? ([0-9a-f-]{36})/)?.[1] ?? ''
+const order = { item: '2 × Cream wafers 52 g', seller: 'QuickMart', total: '₹55 incl. delivery', payment: 'saved_at_merchant' }
+const ledger = (userId: string) => q<Record<string, unknown>>(`SELECT item, variant, quantity, seller, total, amount, currency, reference, to_char(return_by, 'YYYY-MM-DD') AS return_by, status, source, approval_id, offered_at FROM orders WHERE user_id = $1 ORDER BY ordered_at`, [userId])
+const inDays = (n: number) => localDate(new Date(Date.now() + n * 86400_000), 'Asia/Kolkata')
+const doneEvents = async (userId: string) => (await events.take(userId)).filter((e) => e.kind === 'task_done' || e.kind === 'task_failed')
+
+/** A task that asked for a yes, got it, and pressed pay. */
+async function paid(user: User) {
+  const task = await tasks.create(user.id, 'Order wafers', 'in-1', 'whatsapp', 'Order 2 packs of cream wafers from QuickMart.')
+  const { tools, state } = await toolsFor(user, task)
+  const yes = approvalId(await tools.request_purchase_approval!.run(order))
+  await questions.answer(yes, true)
+  await tools.place_order!.run({ approval_id: yes, target: '#pay' })
+  return { task, tools, state, yes }
+}
+
+test('a confirmed order is written to the ledger once, with what was approved and what the page shows', opts, async () => {
+  const user = await person()
+  const { task, tools, yes } = await paid(user)
+  const by = inDays(10)
+  const model = new ScriptedModel([], [{ supported: true, missing: '', variant: '52 g', quantity: 2, reference: 'A-1029', return_by: by, cancel_by: '' }, { supported: true, missing: '' }]).install()
+  assert.equal(await tools.finish!.run({ result: 'Ordered 2 cream wafers from QuickMart, order A-1029.', success: true }), 'Done.')
+  const check = model.decisions[0]!
+  assert.match(String(check.system), /the order or booking number, and the last day to return it or cancel it free/, 'the check is asked to read the order off the page')
+  assert.ok((check.output_config as { format: { schema: { required: string[] } } }).format.schema.required.includes('return_by'))
+  const rows = await ledger(user.id)
+  assert.equal(rows.length, 1)
+  assert.deepEqual({ ...rows[0], offered_at: !!rows[0]!.offered_at }, { item: '2 × Cream wafers 52 g', variant: '52 g', quantity: 2, seller: 'QuickMart', total: '₹55 incl. delivery', amount: 55, currency: 'INR', reference: 'A-1029', return_by: by, status: 'placed', source: 'task', approval_id: yes, offered_at: true })
+  // The result is told with one offer of a reminder before the window closes.
+  const [done] = await doneEvents(user.id)
+  assert.deepEqual((done!.payload as { window?: unknown }).window, { kind: 'return', by })
+  const told = describeEvent(done!, user.timeZone)
+  assert.match(told, /This order can be returned until \d+ \w+\. When you tell them the result, offer once to remind them two days before \("Want a reminder before the return window closes on \d+ \w+\?"\)\. If they say yes, schedule a reminder/)
+  // Finishing again (a retried job) records nothing more and offers nothing more.
+  const again = await toolsFor(user, (await tasks.byId(task.id))!)
+  assert.equal(await again.tools.finish!.run({ result: 'Ordered 2 cream wafers from QuickMart, order A-1029.', success: true }), 'Done.')
+  assert.equal((await ledger(user.id)).length, 1)
+  const [second] = await doneEvents(user.id)
+  assert.equal((second!.payload as { window?: unknown }).window, undefined)
+  model.done()
+  assert.doesNotMatch(String(model.decisions[1]!.system), /last day to return it/, 'nothing left to record, so the check is not asked for it')
+})
+
+test('an order that does not show, or a task that failed, writes nothing', opts, async () => {
+  const user = await person()
+  const { tools } = await paid(user)
+  const model = new ScriptedModel([], [{ supported: false, missing: 'no confirmation on the page', variant: '', quantity: 0, reference: '', return_by: '', cancel_by: '' }]).install()
+  assert.match(String(await tools.finish!.run({ result: 'Ordered the wafers.', success: true })), /^Not finished: the page does not show this yet/)
+  model.done()
+  assert.equal((await ledger(user.id)).length, 0, 'not while the page does not show it')
+  // The payment then failed: the task ends without the order.
+  assert.equal(await tools.finish!.run({ result: 'The bank declined the card, nothing was ordered.', success: false }), 'Done.')
+  assert.equal((await ledger(user.id)).length, 0, 'not for a task that failed')
+  const [failed] = await doneEvents(user.id)
+  assert.equal(failed!.kind, 'task_failed')
+})
+
+test('an order whose run stopped for the bank code is still recorded when the resumed run finishes', opts, async () => {
+  const user = await person()
+  const { task } = await paid(user)
+  // The resumed run is a new one: it never pressed pay itself.
+  const resumed = await toolsFor(user, (await tasks.byId(task.id))!)
+  assert.equal(resumed.state.ordered, false)
+  const model = new ScriptedModel([], [{ supported: true, missing: '', variant: '', quantity: 0, reference: '', return_by: 'soon', cancel_by: inDays(1) }]).install()
+  assert.equal(await resumed.tools.finish!.run({ result: 'Ordered the wafers, the bank code went through.', success: true }), 'Done.')
+  model.done()
+  const [row] = await ledger(user.id)
+  assert.deepEqual([row!.item, row!.reference, row!.return_by, row!.offered_at], ['2 × Cream wafers 52 g', null, null, null], 'what the page did not show is left empty, never guessed')
+  const [done] = await doneEvents(user.id)
+  assert.equal((done!.payload as { window?: unknown }).window, undefined, 'a window closing tomorrow is too near to offer a reminder for')
+})
+
+test('a finished task that bought nothing writes nothing and is not asked about an order', opts, async () => {
+  const user = await person()
+  const task = await tasks.create(user.id, 'Find wafers', 'in-2', 'whatsapp', 'Find cream wafers on QuickMart.')
+  const { tools } = await toolsFor(user, task)
+  assert.equal(await tools.finish!.run({ result: 'QuickMart has cream wafers at ₹25 a pack.', success: true }), 'Done.')
+  assert.equal((await ledger(user.id)).length, 0)
+})
+
+test('a booking with free cancellation is offered a reminder before it ends', dbOnly, () => {
+  const e = { kind: 'task_done', createdAt: new Date(), payload: { taskId: 't', title: 'Book the stay', result: 'Booked.', window: { kind: 'cancel', by: '2026-12-20' } } } as unknown as AgentEvent
+  assert.match(describeEvent(e, 'Asia/Kolkata'), /This order can be cancelled free until 20 Dec\. .*"Want a reminder before free cancellation ends on 20 Dec\?"/)
+  const plain = { ...e, payload: { taskId: 't', title: 'Book the stay', result: 'Booked.' } } as unknown as AgentEvent
+  assert.doesNotMatch(describeEvent(plain, 'Asia/Kolkata'), /reminder/)
+})
+
+test('totals and days are read as written, and never guessed', () => {
+  assert.deepEqual(readTotal('₹1,240 incl. delivery'), { amount: 1240, currency: 'INR' })
+  assert.deepEqual(readTotal('Rs. 99'), { amount: 99, currency: 'INR' })
+  assert.deepEqual(readTotal('$86.40'), { amount: 86.4, currency: 'USD' })
+  assert.deepEqual(readTotal('A$120'), { amount: 120, currency: 'AUD' })
+  assert.deepEqual(readTotal('€15'), { amount: 15, currency: 'EUR' })
+  assert.deepEqual(readTotal('£9.99'), { amount: 9.99, currency: 'GBP' })
+  assert.deepEqual(readTotal('AED 45'), { amount: 45, currency: 'AED' })
+  assert.deepEqual(readTotal('free'), { amount: null, currency: null })
+  assert.deepEqual(readTotal(null), { amount: null, currency: null })
+  assert.equal(isoDay('2026-12-12'), '2026-12-12')
+  assert.equal(isoDay('2026-02-30'), null)
+  assert.equal(isoDay('12 Dec'), null)
+  assert.equal(isoDay(undefined), null)
+  assert.equal(localDate(new Date('2026-12-05T20:00:00Z'), 'Asia/Kolkata'), '2026-12-06')
+  assert.equal(localDate(new Date('2026-12-05T20:00:00Z'), 'Not/AZone'), '2026-12-05')
+})

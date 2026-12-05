@@ -13,6 +13,7 @@ import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { known, noteLine } from '../memory/recall.ts'
+import { dayName, type Window } from '../orders/ledger.ts'
 
 export function localTime(d: Date, tz: string): string {
   try {
@@ -44,7 +45,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'reset':
       return `[${at}] The person sent /new: start fresh. Ignore the earlier conversation for this reply (memory stays). Greet them briefly and ask what's next.`
     case 'task_done':
-      return `[${at}] Task "${p.title}" (${p.taskId}) finished${p.replyTo ? `; it started from message ${p.replyTo}` : ''}. Result:\n${p.result}${p.screenshots?.length ? `\nScreenshots: ${p.screenshots.join(', ')}` : ''}`
+      return `[${at}] Task "${p.title}" (${p.taskId}) finished${p.replyTo ? `; it started from message ${p.replyTo}` : ''}. Result:\n${p.result}${p.screenshots?.length ? `\nScreenshots: ${p.screenshots.join(', ')}` : ''}${p.window ? windowOffer(p.window) : ''}`
     case 'task_waiting':
       return `[${at}] Task "${p.title}" (${p.taskId}) needs something from the person: ${p.question}`
     case 'task_failed':
@@ -95,6 +96,17 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     default:
       return `[${at}] ${e.kind}: ${JSON.stringify(p)}`
   }
+}
+
+/**
+ * The return or free-cancel window of an order a task just placed, offered once as a reminder when the result is
+ * told (Instinct's return-window reminders). Asked rather than guessed: only they know whether they may send it back.
+ */
+export function windowOffer(w: Window): string {
+  const day = dayName(w.by)
+  const what = w.kind === 'return' ? `can be returned until ${day}` : `can be cancelled free until ${day}`
+  const ask = w.kind === 'return' ? `"Want a reminder before the return window closes on ${day}?"` : `"Want a reminder before free cancellation ends on ${day}?"`
+  return `\nThis order ${what}. When you tell them the result, offer once to remind them two days before (${ask}). If they say yes, schedule a reminder for the morning two days before ${day}. Do not offer it again.`
 }
 
 /** How many schedules the context lists; list_schedules has the rest. */
