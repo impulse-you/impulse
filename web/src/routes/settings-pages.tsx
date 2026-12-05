@@ -1,21 +1,19 @@
-// Settings' own pages, each opened from its row on Settings (routes/settings.tsx), as Instinct's settings open
-// theirs: Settings itself keeps only what people need often (owner, 2026-12-05: "keep it clean, use sub-menus").
-// Each has an address of its own, so Back (a phone's, an iPhone's edge swipe, the browser's, or the arrow at the
-// top of the page) goes back to Settings where it was left.
+// Settings' own pages, each opened from its row on Settings (routes/settings.tsx). Settings keeps what people use
+// often (how to reach Impulse, their account, the connectors) and a few rows open the rest, in the same cards and
+// rows Settings has always used (owner, 2026-12-05: "it's just cluttered, unclutter it smartly"). Each page has an
+// address of its own, so Back (a phone's, an iPhone's edge swipe, the browser's, or the arrow at the top of the
+// page) goes back to Settings where it was left.
 //
 // A new page is a component here, a line in main.tsx's list of Settings' pages, and a row on Settings.
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, AtSign, ChevronLeft, KeyRound, Moon, Smartphone, Sun, User, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, Moon, Smartphone, Sun } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, Empty, Row, Section } from '@/components/ui/card'
-import { BrandIcon } from '@/components/brand'
-import { formatPhone } from '@/lib/phone'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
 import { ErrorText, Progress, Switch } from '@/components/ui/misc'
 import { attempt, reason } from '@/components/ui/toast'
 import { useMe } from '@/components/shell'
@@ -72,7 +70,7 @@ function SettingsPage({ title, description, children }: { title: string; descrip
 }
 
 /** Changes something on the account. The page shows the new value at once and puts the old one back if it fails. */
-function useChange() {
+export function useChange() {
   const qc = useQueryClient()
   return async (fields: Partial<Me['user']>, done?: string) => {
     const before = qc.getQueryData<Me>(['me'])
@@ -88,7 +86,7 @@ function useChange() {
  * A value being changed in place: a labelled field, Save and Cancel. Escape cancels. While it is saving, the
  * button says so and a second press does nothing.
  */
-function Edit({ label, initial, onSave, onCancel, before, ...field }: { label: string; initial: string; onSave: (value: string) => Promise<boolean>; onCancel: () => void; before?: ReactNode } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
+export function Edit({ label, initial, onSave, onCancel, before, ...field }: { label: string; initial: string; onSave: (value: string) => Promise<boolean>; onCancel: () => void; before?: ReactNode } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
   const [value, setValue] = useState(initial)
   const [busy, setBusy] = useState(false)
   return (
@@ -114,93 +112,6 @@ function Edit({ label, initial, onSave, onCancel, before, ...field }: { label: s
   )
 }
 
-/** Account: who they are to Impulse, the apps they reach it from, and how they sign in. */
-export function AccountPage() {
-  const me = useMe()
-  const qc = useQueryClient()
-  const change = useChange()
-  const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
-  const [editing, setEditing] = useState<'name' | 'icloud'>()
-  const [addingPasskey, setAddingPasskey] = useState(false)
-  if (!me.data) return null
-  const { user, channels } = me.data
-  const wa = channels.find((c) => c.channel === 'whatsapp')
-  const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
-  const stopEditing = () => setEditing(undefined)
-  const addPasskey = async () => {
-    setAddingPasskey(true)
-    await addPasskeyNow(qc)
-    setAddingPasskey(false)
-  }
-  return (
-    <SettingsPage title="Account">
-      <Card className="divide-y divide-line/70">
-        <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
-          {editing === 'name' ? (
-            <Edit label="Name" initial={user.name ?? ''} autoComplete="name" required maxLength={80} onCancel={stopEditing} onSave={async (name) => ((await change({ name: name.trim() }, 'Name saved')) ? (stopEditing(), true) : false)} />
-          ) : (
-            <Button size="sm" variant="outline" aria-label="Change name" onClick={() => setEditing('name')}>Change</Button>
-          )}
-        </Row>
-        <Row icon={<Smartphone />} title="Phone" detail={formatPhone(user.phone)} />
-        <Row icon={<BrandIcon id="whatsapp" />} title="WhatsApp" detail={wa ? formatPhone(wa.address) : 'Not connected. Chat with Impulse on WhatsApp too.'}>
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
-          </Button>
-        </Row>
-        <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'So iMessages you send from your email reach Impulse.')} stack={editing === 'icloud'}>
-          {editing === 'icloud' ? (
-            <Edit
-              label="iCloud email for iMessage"
-              initial={icloud ?? ''}
-              type="email"
-              autoComplete="email"
-              placeholder="you@icloud.com"
-              required
-              onCancel={stopEditing}
-              onSave={async (email) => {
-                const ok = await attempt(() => api('/me/icloud', { email }), 'Email saved')
-                if (ok) {
-                  await qc.invalidateQueries({ queryKey: ['me'] })
-                  stopEditing()
-                }
-                return ok
-              }}
-            />
-          ) : (
-            <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
-          )}
-        </Row>
-        <Row icon={<Zap />} title="Action Button" detail="Talk to Impulse from your iPhone's Action Button. Press, speak, sent.">
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
-          </Button>
-        </Row>
-        <Row
-          icon={<KeyRound />}
-          title="Secure sign-in"
-          detail={pk.data?.passkeys.length ? `Passkey set up (${pk.data.passkeys.length})` : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Sign in with a passkey. Available once this device has been signed in for 3 days.'}
-        >
-          {pk.data?.canAdd ? (
-            <Button size="sm" variant="outline" aria-busy={addingPasskey} aria-label={pk.data.passkeys.length ? 'Add another passkey' : 'Set up a passkey'} onClick={() => void addPasskey()}>
-              {addingPasskey ? 'Waiting…' : pk.data.passkeys.length ? 'Add another' : 'Set up'}
-            </Button>
-          ) : null}
-        </Row>
-      </Card>
-    </SettingsPage>
-  )
-}
-
-/** Notifications: Chat's, on this device. */
-export function NotificationsPage() {
-  return (
-    <SettingsPage title="Notifications">
-      <Card>{notificationsOffered() ? <NotificationsRow /> : <Empty>Not available here. On a phone, add Impulse to your Home Screen to get them.</Empty>}</Card>
-    </SettingsPage>
-  )
-}
-
 /** Reminders and routines: everything Impulse will do on its own. */
 export function RemindersPage() {
   return (
@@ -213,27 +124,35 @@ export function RemindersPage() {
 /** What Impulse knows: its notes about them and the rules it follows, and what it imported. */
 export function MemoryPage() {
   return (
-    <SettingsPage title="What Impulse knows" description="What Impulse remembers about you and the rules it follows. Delete anything you'd rather it forgot.">
+    <SettingsPage title="What Impulse knows" description="What Impulse remembers about you and the rules it follows. Delete anything you'd like Impulse to forget.">
       <Knows />
     </SettingsPage>
   )
 }
 
-// A page for the voice of Impulse's voice notes (feat/voice-per-person) goes here, as VoicePage, with its row on
-// Settings after "What Impulse knows".
-
-/** Payments: whether Impulse may pay without asking, and up to how much. */
-export function PaymentsPage() {
+/**
+ * General: the small settings, each a few words and a control, together on one page rather than a row each on
+ * Settings. Whether Impulse may pay without asking, how the app looks, its notifications, and today's usage. Not
+ * "Preferences", which is a group of notes in What Impulse knows.
+ */
+export function GeneralPage() {
   const me = useMe()
   const change = useChange()
+  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; slowSeconds?: number }>('/usage') })
+  const { choice, theme } = useTheme()
   const [editing, setEditing] = useState(false)
   if (!me.data) return null
   const { user } = me.data
   const cur = user.country === 'IN' ? '₹' : '$'
+  const themes: Array<{ value: ThemeChoice; label: string; icon: ReactNode }> = [
+    { value: 'system', label: 'System', icon: <Smartphone aria-hidden /> },
+    { value: 'light', label: 'Light', icon: <Sun aria-hidden /> },
+    { value: 'dark', label: 'Dark', icon: <Moon aria-hidden /> },
+  ]
   return (
-    <SettingsPage title="Payments">
-      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. Optionally, let it pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
-        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off, always ask'} detail="You'll still get a message each time it pays." stack={editing}>
+    <SettingsPage title="General">
+      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. If you like, it can pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
+        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Always asks first'} detail="You'll still get a message each time it pays." stack={editing}>
           {editing ? (
             <Edit
               label={`Limit per purchase, in ${cur === '₹' ? 'rupees' : 'dollars'}. 0 turns it off.`}
@@ -250,40 +169,13 @@ export function PaymentsPage() {
           )}
         </Row>
       </Section>
-    </SettingsPage>
-  )
-}
 
-/** Usage: how much of today's allowance is used, and what happens past it. */
-export function UsagePage() {
-  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; slowSeconds?: number }>('/usage') })
-  return (
-    <SettingsPage title="Usage" description="Resets at your midnight. Past it, replies slow down but never stop.">
-      <Card>
-        <div className="space-y-2 p-4">
-          <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
-          <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
-          {usage.data && usageNote(usage.data) ? <p className="text-sm text-ink-soft">{usageNote(usage.data)}</p> : null}
-        </div>
-      </Card>
-    </SettingsPage>
-  )
-}
+      {/* The voice of Impulse's voice notes goes here (feat/voice-per-person): its VoiceSection, as it is. */}
 
-/** Appearance: light or dark for the app on this device, the phone's setting (the default), or always one. */
-export function AppearancePage() {
-  const { choice, theme } = useTheme()
-  const options: Array<{ value: ThemeChoice; label: string; icon: ReactNode }> = [
-    { value: 'system', label: 'System', icon: <Smartphone aria-hidden /> },
-    { value: 'light', label: 'Light', icon: <Sun aria-hidden /> },
-    { value: 'dark', label: 'Dark', icon: <Moon aria-hidden /> },
-  ]
-  return (
-    <SettingsPage title="Appearance">
-      <Card>
+      <Section title="Appearance">
         <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
           <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
-            {options.map((o) => (
+            {themes.map((o) => (
               <button
                 key={o.value}
                 type="button"
@@ -298,7 +190,19 @@ export function AppearancePage() {
             ))}
           </div>
         </Row>
-      </Card>
+      </Section>
+
+      <Section title="Notifications">
+        {notificationsOffered() ? <NotificationsRow /> : <Empty>Notifications come with the Impulse app on your Home Screen.</Empty>}
+      </Section>
+
+      <Section title="Usage" description="Your allowance resets at midnight where you are. After that, replies slow down but never stop.">
+        <div className="space-y-2 p-4">
+          <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
+          <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
+          {usage.data && usageNote(usage.data) ? <p className="text-sm text-ink-soft">{usageNote(usage.data)}</p> : null}
+        </div>
+      </Section>
     </SettingsPage>
   )
 }
@@ -315,7 +219,7 @@ export function PrivacyPage() {
         <Row title="Help improve Impulse" detail="Allow your conversations to be used to improve Impulse. Turning this off applies from now on.">
           <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
         </Row>
-        <Row title="Google data deletion" detail="No deletion requested." />
+        <Row title="Google data deletion" detail="You haven't asked for your Google data to be deleted." />
       </Card>
     </SettingsPage>
   )

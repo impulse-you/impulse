@@ -136,11 +136,11 @@ test("Settings' own pages are pages of the workspace, each sent with Settings' d
   const { cookie } = await person()
   const where = async (path: string, c?: string) => { const r = await get(path, c); return [r.status, r.headers.get('location')] }
   // Signed out, sign-in comes first and brings them back to the page they asked for.
-  assert.deepEqual(await where('/settings/account'), [302, '/signin?next=%2Fsettings%2Faccount'])
+  assert.deepEqual(await where('/settings/privacy'), [302, '/signin?next=%2Fsettings%2Fprivacy'])
   assert.deepEqual(await where('/settings/account-management', cookie), [200, null])
   // A profile not yet finished is finished first, with the page kept to go on to.
   const half = await person({ name: null, email: null, phone: '+12025550712' })
-  assert.deepEqual(await where('/settings/payments', half.cookie), [302, '/profile?next=%2Fsettings%2Fpayments'])
+  assert.deepEqual(await where('/settings/general', half.cookie), [302, '/profile?next=%2Fsettings%2Fgeneral'])
   // Each carries what Settings carries, so going back to Settings, or on to another of its pages, asks for nothing.
   const html = await (await get('/settings/memory', cookie)).text()
   assert.deepEqual(Object.keys(bootOf(html)!).sort(), ['connectors', 'invites', 'me', 'memories', 'passkeys', 'schedules', 'usage'])

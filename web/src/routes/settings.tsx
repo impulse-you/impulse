@@ -1,12 +1,13 @@
-// Settings (R14.3 to R14.5). Settings itself holds what people come for most, how to reach Impulse and the
-// connectors, and under them a short list of rows, each opening a page of its own, as Instinct's settings do
-// (owner, 2026-12-05: "keep it clean, use sub-menus"). Those pages are in settings-pages.tsx and are exported from
-// here, so they arrive in the same file of code as Settings and a row opens its page at once.
+// Settings (R14.3 to R14.5). It keeps what people use often, in the cards it has always had: how to reach Impulse,
+// their account and the connectors. Everything else is a few rows below, each saying in a line what is inside and
+// opening a page of its own (owner, 2026-12-05: "it's just cluttered, unclutter it smartly"). Those pages are in
+// settings-pages.tsx and are exported from here, so they arrive in the same file of code as Settings and a row
+// opens its page at once.
 import { useEffect, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, BellRing, Brain, Calendar, CalendarClock, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, Gauge, HardDrive, Mail, MessageCircle, Moon, Phone, Presentation, ShieldCheck, SquareCheck, Sun, Table, User, UserCog, Wallet } from 'lucide-react'
-import { api } from '@/lib/api'
+import { ArrowUpRight, AtSign, Brain, Calendar, CalendarClock, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog, Zap } from 'lucide-react'
+import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, LinkRow, Row, Section, Tag } from '@/components/ui/card'
 import { CopyButton } from '@/components/ui/copy'
@@ -19,12 +20,13 @@ import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
-import { notificationsOffered } from '@/components/chat/push-card'
-import { pushState } from '@/lib/push'
+import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
+import { habits } from '@/lib/habits'
 import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
+import { Edit, useChange } from './settings-pages'
 
-export { AccountManagementPage, AccountPage, AppearancePage, MemoryPage, NotificationsPage, PaymentsPage, PrivacyPage, RemindersPage, UsagePage } from './settings-pages'
+export { AccountManagementPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
 
 interface Connector {
   id: string
@@ -76,6 +78,79 @@ function Opens({ label = 'Open' }: { label?: string }) {
   )
 }
 
+/**
+ * Account: who they are to Impulse, the apps they reach it from, and how they sign in. A line of detail each, as
+ * short as it can be while still reading as a sentence; Name and the iCloud email change in place.
+ */
+function AccountSection({ me }: { me: Me }) {
+  const qc = useQueryClient()
+  const change = useChange()
+  const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
+  const [editing, setEditing] = useState<'name' | 'icloud'>()
+  const [addingPasskey, setAddingPasskey] = useState(false)
+  const { user, channels } = me
+  const wa = channels.find((c) => c.channel === 'whatsapp')
+  const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
+  const keys = pk.data?.passkeys.length ?? 0
+  const stopEditing = () => setEditing(undefined)
+  const addPasskey = async () => {
+    setAddingPasskey(true)
+    await addPasskeyNow(qc)
+    setAddingPasskey(false)
+  }
+  return (
+    <Section title="Account">
+      <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
+        {editing === 'name' ? (
+          <Edit label="Name" initial={user.name ?? ''} autoComplete="name" required maxLength={80} onCancel={stopEditing} onSave={async (name) => ((await change({ name: name.trim() }, 'Name saved')) ? (stopEditing(), true) : false)} />
+        ) : (
+          <Button size="sm" variant="outline" aria-label="Change name" onClick={() => setEditing('name')}>Change</Button>
+        )}
+      </Row>
+      <Row icon={<Smartphone />} title="Phone" detail={fmt(user.phone)} />
+      <Row icon={<BrandIcon id="whatsapp" />} title="WhatsApp" detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
+        </Button>
+      </Row>
+      <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'Not added yet')} stack={editing === 'icloud'}>
+        {editing === 'icloud' ? (
+          <Edit
+            label="iCloud email for iMessage"
+            initial={icloud ?? ''}
+            type="email"
+            autoComplete="email"
+            placeholder="you@icloud.com"
+            required
+            onCancel={stopEditing}
+            onSave={async (email) => {
+              const ok = await attempt(() => api('/me/icloud', { email }), 'Email saved')
+              if (ok) {
+                await qc.invalidateQueries({ queryKey: ['me'] })
+                stopEditing()
+              }
+              return ok
+            }}
+          />
+        ) : (
+          <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
+        )}
+      </Row>
+      <Row
+        icon={<KeyRound />}
+        title="Secure sign-in"
+        detail={keys ? (keys === 1 ? 'A passkey is set up.' : `${keys} passkeys are set up.`) : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Can be set up after 3 days on this device.'}
+      >
+        {pk.data?.canAdd ? (
+          <Button size="sm" variant="outline" aria-busy={addingPasskey} aria-label={keys ? 'Add another passkey' : 'Set up a passkey'} onClick={() => void addPasskey()}>
+            {addingPasskey ? 'Waiting…' : keys ? 'Add another' : 'Set up'}
+          </Button>
+        ) : null}
+      </Row>
+    </Section>
+  )
+}
+
 /** How many of something, in words: "Nothing scheduled", "1 thing", "3 things". */
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -87,8 +162,7 @@ export function Settings() {
   // What the rows below say about the pages they open. The server sends all of it with the page (src/web/boot.ts).
   const scheduled = useQuery({ queryKey: ['schedules'], queryFn: () => api<{ schedules: unknown[] }>('/schedules') })
   const known = useQuery({ queryKey: ['memories'], queryFn: () => api<{ notes: unknown[]; observed: number }>('/memories') })
-  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number }>('/usage') })
-  const { choice, theme } = useTheme()
+  const { choice } = useTheme()
   const [disconnecting, setDisconnecting] = useState<Connector>()
   // Back from connecting an account with an error: one plain line says what happened. It is read once and the
   // address cleaned, so a reload does not say it again.
@@ -145,7 +219,17 @@ export function Settings() {
             <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram"><Opens /></a></Button>
           </Row>
         ) : null}
+        {/* An iPhone's button: no use on an Android phone, so not offered there. */}
+        {habits() === 'android' ? null : (
+          <Row icon={<Zap />} title="Action Button" detail="Press it and speak to Impulse.">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
+            </Button>
+          </Row>
+        )}
       </Section>
+
+      <AccountSection me={me.data} />
 
       <div id="connectors" className="scroll-mt-24">
       <Section title="Connectors" description="You can remove an account at any time.">
@@ -225,21 +309,16 @@ export function Settings() {
       </Section>
       </div>
 
-      {/* The rest, a page each. Plain rows straight in their cards, so the first and last take its corners. */}
+      {/* The rest, a page each, in the same cards and rows. Straight in their cards, so the first and last take its corners. */}
       <nav aria-label="More settings" className="space-y-4">
         <Card className="divide-y divide-line/70">
-          <LinkRow to="/settings/account" {...opens} icon={<User />} title="Account" detail={user.name} />
-          {notificationsOffered() ? <LinkRow to="/settings/notifications" {...opens} icon={<BellRing />} title="Notifications" detail={pushState() === 'granted' ? 'On' : 'Off'} /> : null}
-          <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled') : undefined} />
-          <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing yet') : undefined} />
-          {/* The voice of Impulse's voice notes goes here (feat/voice-per-person): /settings/voice, VoicePage. */}
-          <LinkRow to="/settings/payments" {...opens} icon={<Wallet />} title="Payments" detail={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase without asking` : 'Off, always ask'} />
-          <LinkRow to="/settings/usage" {...opens} icon={<Gauge />} title="Usage" detail={usage.data ? `${usage.data.percent}% used today` : undefined} />
-          <LinkRow to="/settings/appearance" {...opens} icon={theme === 'dark' ? <Moon /> : <Sun />} title="Appearance" detail={choice === 'system' ? 'System' : choice === 'dark' ? 'Dark' : 'Light'} />
+          <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled yet') : undefined} />
+          <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing remembered yet') : undefined} />
+          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={`${user.autopayLimit ? `Pays up to ${cur}${user.autopayLimit.toLocaleString()} without asking` : 'Asks before paying'}, ${choice === 'system' ? 'system' : choice} theme`} />
         </Card>
         <Card className="divide-y divide-line/70">
-          <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" />
-          <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" />
+          <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail={user.trainingOptIn ? 'Helping improve Impulse' : 'Not helping improve Impulse'} />
+          <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" detail="Delete your account" />
         </Card>
       </nav>
       {user.appInstalled ? <AddToHomeScreen /> : null}

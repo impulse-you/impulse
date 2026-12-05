@@ -143,13 +143,9 @@ const settings = createRoute({ getParentRoute: () => workspace, path: '/settings
 // a row opens its page at once. A new page is one line here and one row there.
 const settingsPage = <P extends `/settings/${string}`>(path: P, page: Exclude<keyof typeof import('./routes/settings'), 'Settings'>) => createRoute({ getParentRoute: () => workspace, path, component: lazyRouteComponent(() => import('./routes/settings'), page) })
 const settingsPages = [
-  settingsPage('/settings/account', 'AccountPage'),
-  settingsPage('/settings/notifications', 'NotificationsPage'),
   settingsPage('/settings/reminders', 'RemindersPage'),
   settingsPage('/settings/memory', 'MemoryPage'),
-  settingsPage('/settings/payments', 'PaymentsPage'),
-  settingsPage('/settings/usage', 'UsagePage'),
-  settingsPage('/settings/appearance', 'AppearancePage'),
+  settingsPage('/settings/general', 'GeneralPage'),
   settingsPage('/settings/privacy', 'PrivacyPage'),
   settingsPage('/settings/account-management', 'AccountManagementPage'),
 ] as const

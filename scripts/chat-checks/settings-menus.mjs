@@ -44,7 +44,7 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.goto(base + '/settings', { waitUntil: 'load' })
   await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 })
   const rows = await p.$$eval('main nav a[href^="/settings/"]', (as) => as.map((a) => ({ href: a.getAttribute('href'), title: a.querySelector('div.min-w-0 > div')?.textContent ?? '' })))
-  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 8)
+  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 5)
 
   if (!phone) {
     // A row is a link with the hand, lit on hover like the app's other clickable rows.
