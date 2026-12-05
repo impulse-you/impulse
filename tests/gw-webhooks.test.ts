@@ -173,8 +173,9 @@ test('Telegram: an update with the secret Telegram was given is handled; without
   const body = JSON.stringify({ update_id: 1, message: { message_id: 15, from: { id: 9187581228, first_name: 'Sam' }, chat: { id: 9187581228, type: 'private' }, date: 1764900000, text: 'remind me at 6' } })
   const ok = await post('/api/webhooks/telegram', body, { 'x-telegram-bot-api-secret-token': 'test-telegram-secret' })
   assert.deepEqual([ok.status, JSON.parse(ok.text)], [200, { ok: true }])
-  await until(async () => (await rows('9187581228:15')).length === 1, 'the update to be handled')
-  assert.equal((await events.pending(u.id)).length, 1)
+  // The agent is woken last, after the message is kept, so that is what to wait for.
+  await until(async () => (await events.pending(u.id)).length === 1, 'the update to be handled')
+  assert.equal((await rows('9187581228:15')).length, 1)
   for (const h of [{ 'x-telegram-bot-api-secret-token': 'test-telegram-secreT' }, {}] as Array<Record<string, string>>) {
     const r = await post('/api/webhooks/telegram', body.replace('remind', 'forged'), h, freshNet())
     assert.deepEqual([r.status, JSON.parse(r.text)], [401, { error: 'bad secret' }])
@@ -199,7 +200,7 @@ test('Twilio: a message signed over the public address is answered with TwiML an
   const r = await post('/api/webhooks/twilio/sms', new URLSearchParams(form).toString(), formHeaders(twilioSig(form)))
   assert.deepEqual([r.status, r.type, r.text], [200, 'text/xml', '<Response/>'])
   await until(async () => ch.sms!.transcript('+15550008001').length === 1, 'the sign-up pointer')
-  assert.match(ch.sms!.transcript('+15550008001')[0]!, /sign up at https:\/\/app\.impulse\.you\/start/)
+  assert.match(ch.sms!.transcript('+15550008001')[0]!, /sign up here: https:\/\/app\.impulse\.you\/start/)
   // The public address may be written with a trailing slash.
   config.publicUrl = 'https://app.impulse.you/'
   const again = { ...form, MessageSid: 'SMweb2', From: '+15550008002' }

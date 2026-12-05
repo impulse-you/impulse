@@ -92,7 +92,7 @@ test('a message delivered twice is handled once, whoever sent it and whatever it
 test('a stranger is pointed to sign-up once a day however much they write, on each channel', opts, async () => {
   for (const body of ['hello?', 'is this Impulse?', 'helloooo']) assert.equal((await handleInbound(text('+15550007101', body), deps())).action, 'stranger')
   assert.equal(sentTo('whatsapp', '+15550007101').length, 1)
-  assert.match(sentTo('whatsapp', '+15550007101')[0]!, /^Hi! I'm Impulse, a personal assistant you text\. To get started, sign up at https?:\/\/\S+\/start$/)
+  assert.match(sentTo('whatsapp', '+15550007101')[0]!, /^Hi! I'm Impulse, a personal assistant you text\. To get started, sign up here: https?:\/\/\S+\/start$/)
   // Someone else is told too, and the same number on SMS is told there.
   await handleInbound(text('+15550007102', 'hi'), deps())
   await handleInbound(text('+15550007101', 'hi', { channel: 'sms' }), deps())
