@@ -164,14 +164,6 @@ export const MAX_SECONDS = 600
 export interface Recording { blob: Blob; mime: string; seconds: number; /** Its shape, measured while it was recorded. */ waveform?: number[] }
 
 /**
- * The mic button and, while recording, the bar that replaces the composer. Hold to record and let go to
- * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
- * button stays the same element throughout a hold, so the finger lifting from it is heard.
- */
-/** An iPhone or iPad (iPadOS reports itself as a Mac with touch). */
-const apple = () => habits() === 'ios'
-
-/**
  * Why the microphone would not open. On Android, Impulse records through Chrome, so the phone's own permission is
  * Chrome's, not Impulse's (the installed app's App info has no Microphone at all), and with it off Chrome refuses at
  * once without asking, saying "Permission denied by system" (the owner's Android phone, 2026-12-05: Continue led
@@ -189,13 +181,18 @@ function micProblem(e: unknown): string {
   const why = refusalOf(e)
   if (why === 'system') return 'The microphone is off for Chrome on this phone. Allow it in Settings › Apps › Chrome › Permissions › Microphone, then record again.'
   if (why === 'denied' || why === 'dismissed') {
-    if (apple()) return 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.'
+    if (habits() === 'ios') return 'The microphone is off for Impulse. Turn it on in your phone’s settings to record a voice note.'
     return 'The microphone is not allowed for Impulse. Tap the mic to see how to allow it.'
   }
   const name = (e as { name?: string })?.name
   return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'No microphone was found on this device.' : 'The microphone could not be started. It may be in use by another app. Try again.'
 }
 
+/**
+ * The mic button and, while recording, the bar that replaces the composer. Hold to record and let go to
+ * send; slide left to cancel; slide up (or tap) to lock, then send or delete with the buttons. The mic
+ * button stays the same element throughout a hold, so the finger lifting from it is heard.
+ */
 export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Recording) => void; onState: (recording: boolean) => void; disabled?: boolean; small?: boolean }) {
   const [phase, setPhase] = useState<'idle' | 'pressing' | 'holding' | 'locked' | 'trash'>('idle')
   const phaseRef = useRef(phase)
@@ -299,7 +296,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
     // the phone's prompt only after its Continue. Asked during the hold, Android's prompt comes up under the finger,
     // is easily dismissed, and after a few dismissals Chrome blocks the microphone without asking again. An iPhone
     // asks during the hold and records.
-    if (!apple()) {
+    if (habits() !== 'ios') {
       const state = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then((s) => s.state).catch(() => undefined)
       if (state === 'prompt' || state === 'denied') {
         // The press opened the dialog: its release must not lock a recording either.
@@ -381,7 +378,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       origin.current = undefined
       window.clearTimeout(pressTimer.current)
       // Off for Chrome on the phone points at Chrome's app settings, as Continue's own refusal does (allow, above).
-      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') setAsk(refusalOf(e) === 'system' ? 'system' : 'denied')
+      if (habits() !== 'ios' && (e as { name?: string })?.name === 'NotAllowedError') setAsk(refusalOf(e) === 'system' ? 'system' : 'denied')
       else {
         setError(micProblem(e))
         window.setTimeout(() => setError(undefined), 4500)
@@ -801,7 +798,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         <button
           key="mic"
           // A tap ticks on an iPhone through the switch laid over the mic (below), not a label of its own.
-          ref={apple() ? undefined : hapticTap}
+          ref={habits() === 'ios' ? undefined : hapticTap}
           type="button"
           disabled={disabled}
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
@@ -837,7 +834,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           ) : small && habits() === 'web' ? <SymbolMicOutline className="size-6" /> : small ? <Mic className="size-5" /> : <span className="relative" style={phase === 'holding' && habits() === 'android' ? { translate: `0 ${Math.max(-LOCK_AT, Math.min(0, dy))}px` } : undefined}><SymbolMic className="size-[24.2px]" /></span>}
         </button>
       )}
-      {apple() && !disabled ? (
+      {habits() === 'ios' && !disabled ? (
         // On an iPhone the mic's touches land on the phone's own switch, see-through, laid over it: a tap flips it
         // (a tick), a hold does not, and a slide to cancel or to lock turns it on (a tick), as the owner's test
         // page found (lib/haptics.ts slideSwitchPlace). It stays while the mic changes underneath, and lets touches
@@ -859,7 +856,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           onClick={(e) => e.stopPropagation()}
         />
       ) : null}
-      {apple() && small && habits() === 'ios' && phase === 'holding' ? (
+      {habits() === 'ios' && small && phase === 'holding' ? (
         // WhatsApp's capsule round the held mic on an iPhone (the owner's recording, measured at 3x): 40 wide, white, from
         // 84 over the mic's centre to 20 under it, an open lock 8 from its top and an arrow up 39 over the mic.
         <span aria-hidden className="pointer-events-none absolute right-[-4px] w-10 rounded-full bg-[var(--rec-capsule-ios)] shadow-[0_0_0_0.5px_rgb(0_0_0/0.08),0_1px_4px_rgb(0_0_0/0.08)]" style={{ top: `calc(50% - 84.3px)`, height: 104.3 }}>
@@ -872,7 +869,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           </svg>
         </span>
       ) : null}
-      {apple() && !disabled && small && habits() === 'ios' && (phase === 'idle' || phase === 'pressing' || phase === 'holding') ? (
+      {habits() === 'ios' && !disabled && small && (phase === 'idle' || phase === 'pressing' || phase === 'holding') ? (
         // The switch above shows faintly even nearly see-through (a lighter band across the green, the owner's
         // screenshots). The mic is drawn again over it, letting every touch through to the switch beneath.
         <span aria-hidden className={cn('pointer-events-none absolute right-0 flex items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-opacity', phase === 'holding' ? 'opacity-40' : '')} style={{ width: micSize, height: micSize, top: `calc(50% - ${micSize / 2}px)` }}>

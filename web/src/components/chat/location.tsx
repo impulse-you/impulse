@@ -18,6 +18,7 @@ import { Sheet } from '@/components/chat/sheet'
 import { toast } from '@/components/ui/toast'
 import { hapticTap } from '@/lib/haptics'
 import { useBackClose } from '@/lib/back'
+import { habits } from '@/lib/habits'
 import { cn } from '@/lib/utils'
 import { mapApps, metres, type Place } from '@/lib/map'
 
@@ -42,15 +43,13 @@ async function makeMap(el: HTMLElement, at: [number, number], zoom: number): Pro
   return { L, map }
 }
 
-const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-
 /** "Open in…": which maps app, as WhatsApp asks. */
 export function OpenWith({ place, onClose }: { place: Place; onClose: () => void }) {
   const row = 'flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-[var(--chat-press)]'
   const words = [place.label, place.address].filter(Boolean).join(', ') || `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`
   return (
     <Sheet title="Open in" onClose={onClose}>
-      {mapApps(place, isIos()).map((a) => (
+      {mapApps(place, habits() === 'ios').map((a) => (
         <a key={a.name} href={a.url} target="_blank" rel="noopener noreferrer" onClick={onClose} className={row}>
           <Navigation className="size-5 text-[var(--chat-ink-soft)]" aria-hidden /> <span className="flex-1">{a.name}</span> <ExternalLink className="size-4 text-[var(--chat-meta)]" aria-hidden />
         </a>
