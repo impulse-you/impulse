@@ -31,6 +31,8 @@ import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
 import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
+import { selfLine } from '../voice/persona.ts'
+import { personaFor } from '../voice/voices.ts'
 import type { Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
@@ -595,7 +597,8 @@ export function siteKey(site: string): string {
   return site.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0] ?? ''
 }
 
-async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
+/** What a task worker is told: the task, the person, what is known about them. Exported for tests. */
+export async function taskInput(user: User, task: Task, resume?: string): Promise<string> {
   const rules = await memory.rules(user.id)
   // What is known about the person comes with every task, not only what the assistant thought to pass on.
   const about = `${task.title} ${task.instructions ?? ''}`
@@ -608,6 +611,8 @@ async function taskInput(user: User, task: Task, resume?: string): Promise<strin
     `Task: ${task.title}`,
     `Instructions: ${task.instructions ?? task.title}`,
     `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups: ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
+    // What it writes to them is in Impulse's words, so it speaks of itself as Impulse does to this person (their chosen voice).
+    selfLine(personaFor(user)) ? `\nWhen you write to them you write as Impulse. ${selfLine(personaFor(user))}` : '',
     rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',
     ...knownNow.groups.map((g) => `\n${g.title}:\n${g.notes.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}`),
     related.length ? `\nWhat else is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
@@ -656,7 +661,7 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
     userId: user.id,
     purpose: 'task_progress',
     model: config.models.fast,
-    system: `Turn a work note into one short, friendly progress line for the person the work is for, as their assistant texting them: under 15 words, plain, present tense ("Logged in to Swiggy, adding your items now."). No promises of how long it will take, no ids, no internal details.${user.language ? ` Write in ${user.language}.` : ''}`,
+    system: `Turn a work note into one short, friendly progress line for the person the work is for, as their assistant texting them: under 15 words, plain, present tense ("Logged in to Swiggy, adding your items now."). No promises of how long it will take, no ids, no internal details.${user.language ? ` Write in ${user.language}.` : ''}${selfLine(personaFor(user)) ? ` ${selfLine(personaFor(user))}` : ''}`,
     input: `Task: ${task.title}\nLatest note: ${note}`,
     schema: { type: 'object', properties: { line: { type: 'string' } }, required: ['line'], additionalProperties: false },
   })

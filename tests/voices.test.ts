@@ -9,11 +9,14 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, users, type User } from '../src/db/repo.ts'
+import { identities, messages, tasks, users, type User } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
-import { voiceChoice, voiceLine, voices } from '../src/voice/voices.ts'
+import { buildContext } from '../src/agent/context.ts'
+import { postProgress, taskInput } from '../src/agent/task.ts'
+import { persona } from '../src/voice/persona.ts'
+import { personaFor, voiceChoice, voiceLine, voices } from '../src/voice/voices.ts'
 import { engine } from '../src/voice/tts.ts'
 import { google, googleIO, languageFor } from '../src/voice/tts-google.ts'
 import { voiceIO, voiceSample } from '../src/voice/notes.ts'
@@ -222,18 +225,64 @@ test('the voice and how much they want to hear unasked are kept apart in the sam
   assert.equal((await users.byId(u.id))!.proactive, null, 'back to the default voice and pace: nothing is stored')
 })
 
-test('a voice of the other gender is spoken of in that gender: the words match the voice', opts, async () => {
-  const saved = process.env.IMPULSE_VOICE_GENDER
+test('a person\'s Impulse is of the gender of the voice they chose, else the one everyone has', () => {
+  assert.equal(personaFor({ proactive: { voice: { id: 'kore' } } }), 'female')
+  assert.equal(personaFor({ proactive: { voice: { id: 'puck', accent: 'Irish' } } }), 'male')
+  assert.equal(personaFor({ proactive: null }), persona())
+  assert.equal(personaFor({ proactive: { voice: { id: 'no-such-voice' } } }), persona(), 'a voice no longer offered is not a choice')
+})
+
+test('Impulse is a woman to someone who picked a woman\'s voice, and a man to someone who picked a man\'s: in chat, in tasks and in voice notes', opts, async () => {
+  const saved = { gender: process.env.IMPULSE_VOICE_GENDER, engine: process.env.IMPULSE_VOICE_ENGINE, gemini: process.env.IMPULSE_GEMINI_VOICE }
+  // The call voice is a man's (production's Charon), and it is even settled as a man's by hand: a person's own pick still wins.
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_VOICE = 'Charon'
   process.env.IMPULSE_VOICE_GENDER = 'male'
+  const MAN = /## Yourself\nOn calls and in voice notes your voice is a man's\. Wherever a language marks the speaker's own gender, speak of yourself as a man: in Hindi "main bhej dunga"/
+  const WOMAN = /## Yourself\nOn calls and in voice notes your voice is a woman's\. Wherever a language marks the speaker's own gender, speak of yourself as a woman: in Hindi "main bhej dungi"/
   try {
     const u = await person()
-    assert.match(voiceLine(u), /charon.*the default/i)
-    await toolsFor(u)('set_voice').run({ voice: 'aoede' })
-    const line = voiceLine((await users.byId(u.id))!)
-    assert.match(line, /aoede/)
-    assert.match(line, /speak of yourself as a woman/)
-    await toolsFor(u)('set_voice').run({ voice: 'algenib' })
-    assert.doesNotMatch(voiceLine((await users.byId(u.id))!), /speak of yourself as a/)
+    // Without a choice: Impulse as it is for everyone.
+    assert.equal(persona(), 'male')
+    assert.match(await buildContext(u, []), MAN)
+    // They pick Kore, a woman's voice. The tool's answer already says so, so the line confirming it is worded as a woman.
+    assert.match(String(await toolsFor(u)('set_voice').run({ voice: 'kore' })), /speak of yourself as a woman/)
+    const her = (await users.byId(u.id))!
+    const ctx = await buildContext(her, [])
+    assert.match(ctx, WOMAN)
+    assert.doesNotMatch(ctx, /speak of yourself as a man/)
+    // Her voice notes are read in Kore and worded as the rest is: nothing to switch for a note.
+    assert.match(voiceLine(her), /kore \(a woman's voice/)
+    assert.doesNotMatch(voiceLine(her), /speak of yourself as a/)
+    // A task that writes to her does so as a woman too: its own briefing, and the progress lines it sends.
+    const t = await tasks.create(u.id, 'Find a table', null, 'whatsapp', 'Find a table for two.', false)
+    assert.match(await taskInput(her, t), /speak of yourself as a woman: in Hindi "main bhej dungi"/)
+    await messages.add({ userId: u.id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: 'wamid.g1', replyTo: null, kind: 'text', body: 'find me a table', meta: {}, taskId: null })
+    await tasks.note(t.id, 'Opened the booking site')
+    let system = ''
+    const phrase = (async (o: { system: string }) => ((system = o.system), { line: 'Booking site open.' })) as never
+    const T0 = Date.now()
+    assert.equal(await postProgress(t, her, { startedAt: T0 - 100_000, count: 0, lastAt: -1e9, lastNote: '' }, T0, phrase), true)
+    assert.match(system, /speak of yourself as a woman: in Hindi "main bhej dungi"/)
+    // Back to a man's voice, and Impulse is a man to her again from the next message on.
+    await toolsFor(her)('set_voice').run({ voice: 'puck' })
+    assert.match(await buildContext((await users.byId(u.id))!, []), MAN)
+    await toolsFor(her)('set_voice').run({ voice: 'default' })
+    assert.match(await buildContext((await users.byId(u.id))!, []), MAN)
+  } finally {
+    for (const [k, v] of [['IMPULSE_VOICE_GENDER', saved.gender], ['IMPULSE_VOICE_ENGINE', saved.engine], ['IMPULSE_GEMINI_VOICE', saved.gemini]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('without a choice, a voice note whose voice was set by hand to the other gender is still worded to match it', opts, async () => {
+  const saved = process.env.IMPULSE_VOICE_GENDER
+  process.env.IMPULSE_VOICE_GENDER = 'female'
+  try {
+    // Notes for everyone are read in Charon, a man's voice, while Impulse is a woman: the note is worded as a man.
+    assert.match(voiceLine(await person()), /charon.*the default.*speak of yourself as a man, to match that voice/i)
   } finally {
     if (saved === undefined) delete process.env.IMPULSE_VOICE_GENDER
     else process.env.IMPULSE_VOICE_GENDER = saved

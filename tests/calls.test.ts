@@ -26,7 +26,7 @@ import { callNumber } from '../src/gateway/numbers.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const realFetch = globalThis.fetch
-const ENV = ['IMPULSE_STRANGER_CALLS_PER_DAY', 'IMPULSE_UNCLAIMED_SOCKETS', 'IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
+const ENV = ['IMPULSE_STRANGER_CALLS_PER_DAY', 'IMPULSE_UNCLAIMED_SOCKETS', 'IMPULSE_CALL_OVER_WHATSAPP', 'IMPULSE_VOICE_ENGINE', 'IMPULSE_GEMINI_PROJECT', 'IMPULSE_GEMINI_VOICE', 'IMPULSE_VOICE', 'IMPULSE_VOICE_GENDER', 'IMPULSE_CALL_HELLO_WAIT_MS', 'IMPULSE_CALL_MINUTES_PER_DAY', 'TWILIO_WA_SIP_DOMAIN_SID', 'WHATSAPP_SIP_PASSWORD', 'WHATSAPP_DISPLAY_NUMBER', 'IMPULSE_CALL_COUNTRIES', 'IMPULSE_CONCIERGE_OPEN', 'IMPULSE_CALLS_PER_PERSON_PER_DAY', 'IMPULSE_CALLS_PER_DAY', 'IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 'IMPULSE_CALL_MINUTES', 'IMPULSE_CALL_TRUST_CALLER_ID', 'IMPULSE_CALL_GOODBYE_MS', 'IMPULSE_LIMITS', 'IMPULSE_WORKER']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 let server: Server
 let base = ''
@@ -510,6 +510,44 @@ test('on a call with them, Impulse speaks in the voice and accent the person cho
   assert.match(text, /\n- Your voice on this call is a woman's\./, 'Kore is a woman\'s voice, so the call speaks of itself as a woman')
   phone.say({ event: 'stop' })
   await over
+})
+
+test('a call with the person agrees with their chat and voice notes on who Impulse is, and a call to a business keeps the call voice', opts, async () => {
+  // Impulse is settled as a man by hand, and the person picked Kore, a woman's voice: with them it is a woman.
+  process.env.IMPULSE_VOICE_GENDER = 'male'
+  process.env.IMPULSE_CALL_GOODBYE_MS = '20'
+  const u = await person('+12025550152', 'Asha Rao')
+  await q(`update users set proactive = '{"voice":{"id":"kore"}}'::jsonb where id = $1`, [u.id])
+  // On OpenAI's engine: a woman's voice that matches Kore, and words that match it.
+  const mine = await stream(callId((await ring('+12025550152', { StirVerstat: 'TN-Validation-Passed-A' })).xml))
+  assert.equal(mine.model!.session.audio.output.voice, 'marin')
+  assert.match(mine.model!.session.instructions, /\n- Your voice on this call is a woman's\. Wherever a language marks the speaker's own gender, speak of yourself as a woman: in Hindi "main bhej dungi"/)
+  mine.phone.say({ event: 'stop' })
+  await mine.over
+  // On Gemini Live: Kore itself, and the same words.
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_PROJECT = 'impulse-test'
+  const id = callId((await ring('+12025550152', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  let gemini: FakeModel | undefined
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
+  phone.say({ event: 'start', start: { streamSid: 'MZ7', customParameters: { call: id } } })
+  await tick()
+  gemini!.ready()
+  const setup = gemini!.sent[0].setup
+  assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore')
+  assert.match(setup.systemInstruction.parts[0].text, /\n- Your voice on this call is a woman's\./)
+  assert.doesNotMatch(setup.systemInstruction.parts[0].text, /speak of yourself as a man/)
+  phone.say({ event: 'stop' })
+  await over
+  // A business she has Impulse ring hears the call voice, a man's, and Impulse speaks of itself as one.
+  delete process.env.IMPULSE_VOICE_ENGINE
+  await (await tool(u, 'call_business')).run({ phone: '+14155550152', purpose: 'Book a table', details: '2 people, 8pm' })
+  const biz = await stream(callId(dialed.at(-1)!.Twiml!))
+  assert.equal(biz.model!.session.audio.output.voice, 'cedar')
+  assert.match(biz.model!.session.instructions, /\n- Your voice on this call is a man's\./)
+  biz.phone.say({ event: 'stop' })
+  await biz.over
 })
 
 test('on Gemini Live a call speaks Indian English, hears the caller, runs its tools and keeps the transcript', opts, async () => {

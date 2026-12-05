@@ -46,7 +46,7 @@ test('change the voice and Impulse changes with it: its words on a call, its oth
   assert.match(genderLine(geminiVoice()), /^\n- Your voice on this call is a man's\. Wherever a language marks the speaker's own gender, speak of yourself as a man: in Hindi "main bhej dunga" and "main aaya tha", never "dungi" or "aayi thi"/)
   assert.equal(openaiVoice(), 'cedar', 'the stand-in when Gemini cannot start is a man\'s voice too')
   assert.equal(noteVoice(), 'ash', 'and so is the one that reads voice notes')
-  assert.match(selfLine(), /^On calls and in voice notes your voice is a man's\..*Write of yourself the same way in chat\.$/)
+  assert.match(selfLine(), /^On calls and in voice notes your voice is a man's\..*Write of yourself the same way in chat, even where your earlier messages were worded otherwise\.$/)
 
   // Switch to a woman's voice: nothing else needs setting.
   set({ IMPULSE_VOICE_ENGINE: 'gemini', IMPULSE_GEMINI_VOICE: 'Kore' })

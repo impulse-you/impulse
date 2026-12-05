@@ -145,8 +145,9 @@ function session(plan: CallPlan) {
   return {
     type: 'realtime',
     model: REALTIME_MODEL,
-    // How it speaks of itself follows the voice it speaks in (see persona.ts).
-    instructions: plan.instructions + genderLine(openaiFor(plan)),
+    // How it speaks of itself follows the voice it speaks in (see persona.ts), and on a call with a person who chose a
+    // voice, that voice: what their chat and voice notes say too (voices.ts personaFor).
+    instructions: plan.instructions + genderLine(openaiFor(plan), genderOf(plan.voice)),
     // The hint keeps the written record in the language actually spoken (short answers were being written down as other languages).
     audio: { output: { voice: openaiFor(plan) }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
     tools: plan.tools,
