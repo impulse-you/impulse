@@ -53,7 +53,7 @@ test('every Chat route is for signed-in people only, and a cookie that names no 
   assert.equal(await count('groups'), 0)
 })
 
-test('a body that is not a JSON object is a bad request, not a server error', { ...opts, todo: 'src/web/chat.ts parses bodies with JSON.parse(ctx.raw || "{}") (lines 367, 405, 528, 537, 561, 571, 620, 650, 660, 671): a body that is not JSON, or is null, is a 500' }, async () => {
+test('a body that is not a JSON object is a bad request, not a server error', opts, async () => {
   const { cookie } = await person()
   for (const path of POSTS.filter((p) => p !== 'away' && p !== 'diag')) {
     for (const body of ['not json', 'null']) assert.equal((await api(`/api/chat/${path}`, cookie, body)).status, 400, `${path} with ${body}`)
