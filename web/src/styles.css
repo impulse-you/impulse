@@ -527,6 +527,10 @@ html[data-theme='dark'] .chat.chat-web { --chat-note-web: #1d1f1f; --chat-note-w
 /* On an iPhone the items also take the top 10 of the home indicator's strip, so they sit 10 below the border rather
    than 6 (the owner, 2026-12-04), while the bar's edge stays level with the chat's message bar. */
 html.on-iphone { --tab-h: 49px; --tab-lift: 10px; }
+/* What the bar takes below its items: the home indicator's strip, but never less than the lift. In Safari's own tab
+   there is no strip (its toolbar sits there), so the items would sit only 6 below the border; the lift is then added
+   below them instead, and they sit 10 below it as in the installed app (the owner's screenshot, 2026-12-05). */
+html { --tab-under: max(env(safe-area-inset-bottom), var(--tab-lift)); }
 @keyframes chat-flash {
   0% { filter: brightness(0.82); }
   100% { filter: none; }
