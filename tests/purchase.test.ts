@@ -131,8 +131,16 @@ test('paying on delivery still asks first', opts, async () => {
   assert.equal(state.stop, true)
 })
 
+/** A checkout where the page itself has chosen how to pay: `ways` are the options, `chosen` the one checked. */
+const payWith = (ways: string[], chosen: number | number[], total = '₹55') => `<html><head><title>Checkout</title></head><body>
+  <p>2 × Cream wafers. Total ${total}</p>
+  <fieldset><legend>Pay with</legend>${ways.map((w, k) => `<label><input type="${Array.isArray(chosen) ? 'checkbox' : 'radio'}" name="pay"${(Array.isArray(chosen) ? chosen.includes(k) : chosen === k) ? ' checked' : ''}> ${w}</label>`).join('')}</fieldset>
+  <button id="pay" onclick="window.n=(window.n||0)+1; document.title='ORDERED '+window.n">Place order</button>
+</body></html>`
+
 test('within the limit they set, a prepaid wallet pays without asking, and they are told', opts, async () => {
   const { tools, state } = await setup({ autopayLimit: 500 })
+  await page.setContent(payWith(['QuickMart wallet (balance ₹320)', 'Visa ending 4242'], 0))
   const out = await tools.request_purchase_approval!.run({ ...order, payment: 'merchant_wallet' })
   assert.match(String(out), /Approved without asking: within their limit for prepaid balances/)
   assert.equal(state.stop, false, 'the task carries on')
@@ -149,10 +157,11 @@ test('over that limit, or with a card, the same person is asked', opts, async ()
   const b = await setup2({ autopayLimit: 5000 })
   assert.match(String(await b.tools.request_purchase_approval!.run({ ...order, payment: 'saved_at_merchant' })), /requested/, 'a card always asks, whatever the limit')
 })
-/** A second person, for a second case in one test. */
-async function setup2(o: { autopayLimit: number }) {
-  const u = await users.create('+12025550184', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'buy2@mail.impulse.you' })
-  await identities.upsert(u.id, 'whatsapp', '+12025550184')
+/** A second person, for a second case in one test (`n` for more of them). */
+async function setup2(o: { autopayLimit: number }, n = 0) {
+  const phone = `+1202555${String(184 + n * 7).padStart(4, '0')}`
+  const u = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `buy2-${n}@mail.impulse.you` })
+  await identities.upsert(u.id, 'whatsapp', phone)
   await q(`UPDATE users SET last_user_msg_at = now(), autopay_limit = $2 WHERE id = $1`, [u.id, o.autopayLimit])
   const user = (await users.byId(u.id))!
   return toolsFor(user, await tasks.create(user.id, 'Order', 'in-9', 'whatsapp', 'Order wafers.'))
@@ -291,4 +300,31 @@ test('the total they are asked about must name its currency', opts, async () => 
   const { tools } = await setup()
   await assert.rejects(tools.request_purchase_approval!.run({ ...order, total: '55' }), /with its currency/)
   assert.equal(wa.transcript(PHONE).length, 0, 'nothing was asked')
+})
+
+test('no-ask holds only while the page has a balance chosen as the way to pay; a card, or nothing chosen, asks', opts, async () => {
+  const wallet = { ...order, payment: 'merchant_wallet' }
+  const cases: Array<[string, string, boolean]> = [
+    ['a card is chosen', payWith(['QuickMart wallet', 'Visa ending 4242'], 1), false],
+    ['nothing is chosen', payWith(['QuickMart wallet', 'Visa ending 4242'], -1), false],
+    ['a balance and a card together', payWith(['Use QuickMart wallet balance', 'Mastercard •••• 1881'], [0, 1]), false],
+    ['UPI is chosen', payWith(['Wallet', 'UPI'], 1), false],
+    ['a gift card balance is chosen', payWith(['Gift card balance (₹900)', 'Credit card'], 0), true],
+    ['a store credit balance is chosen', payWith(['Store credit', 'Debit card'], 0), true],
+  ]
+  for (const [k, [why, html, free]] of cases.entries()) {
+    await page.setContent(html)
+    const who = await setup2({ autopayLimit: 500 }, k)
+    const out = String(await who.tools.request_purchase_approval!.run(wallet))
+    assert.match(out, free ? /Approved without asking/ : /Approval [0-9a-f-]{36} requested/, why)
+  }
+})
+
+test('a no-ask yes does not pay once the page has switched to a card', opts, async () => {
+  const { tools } = await setup({ autopayLimit: 500 })
+  await page.setContent(payWith(['QuickMart wallet', 'Visa ending 4242'], 0))
+  const out = await tools.request_purchase_approval!.run({ ...order, payment: 'merchant_wallet' })
+  await page.setContent(payWith(['QuickMart wallet', 'Visa ending 4242'], 1))
+  await assert.rejects(tools.place_order!.run({ approval_id: approvalId(out), ...press }), /wallet or balance chosen/)
+  assert.equal(await page.title(), 'Checkout')
 })

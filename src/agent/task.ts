@@ -145,6 +145,37 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
   return !!p && p.currency === currency && p.amount > 0 && p.amount <= user.autopayLimit
 }
 
+/**
+ * The labels of what a page has chosen: its checked radio buttons and boxes, the options picked in its lists, and
+ * anything marked as the chosen one of a group. How the page will be paid is among them. Runs in the page, so it
+ * uses nothing from outside itself.
+ */
+function chosenLabels(): string[] {
+  const say = (n: Element | null | undefined) => ((n as HTMLElement | null)?.innerText ?? n?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  const out: string[] = []
+  document.querySelectorAll('input[type=radio]:checked, input[type=checkbox]:checked, [role=radio][aria-checked=true], [role=option][aria-selected=true], select').forEach((n) => {
+    if (n instanceof HTMLSelectElement) return void out.push(say(n.selectedOptions[0]))
+    const labels = [...((n as HTMLInputElement).labels ?? [])].map(say).join(' ')
+    out.push(labels || n.getAttribute('aria-label') || say(n.closest('label, li, [role=radio], [role=option]')) || say(n.parentElement))
+  })
+  return out
+}
+
+// A balance the person tops up themselves, and the ways to pay that are not one. "Gift card" is a balance, so a
+// card is named by its network, its last digits or the words "credit card" and "debit", never by "card" alone.
+const BALANCE = /\b(wallet|balance|gift ?card|store credit)\b/i
+const NOT_BALANCE = /\b(visa|master ?card|amex|american express|rupay|discover|maestro|diners|debit|credit card|card ending|ending (in|with)|upi|net ?banking|paypal|klarna|afterpay|cash)\b|[*•x]{2,}\s?\d{4}/i
+
+/**
+ * Whether the page has a store wallet or a gift card balance chosen as the way to pay, and nothing else that pays.
+ * A card chosen beside a balance, nothing chosen at all, or a page that cannot be read is no: then the person is
+ * asked, as for any purchase.
+ */
+export async function paysFromBalance(page: Page): Promise<boolean> {
+  const chosen = await page.evaluate(chosenLabels).catch(() => [] as string[])
+  return chosen.some((l) => BALANCE.test(l) && !NOT_BALANCE.test(l)) && !chosen.some((l) => NOT_BALANCE.test(l))
+}
+
 /** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
 export const APPROVAL_HOLDS_MS = 30 * 60_000
 
@@ -502,7 +533,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
         // person tops up, only within the per-purchase limit they set. Cards always ask.
         // ...and never in a task Impulse began by itself: nobody asked for it, so the person is asked.
-        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user) && !String(task.instructions ?? '').includes(ON_ITS_OWN)
+        // The page itself must show a balance chosen as the way to pay: what the agent says it will use is not enough.
+        const within = i.payment === 'merchant_wallet' && withinNoAskLimit(String(i.total), user) && !String(task.instructions ?? '').includes(ON_ITS_OWN) && session.open && (await paysFromBalance(await session.page()))
         if (within) {
           const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, noAsk: true } })
           await questions.answer(qid, true)
@@ -537,6 +569,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         }
         const page = await session.page()
         const el = locate(page, String(i.target))
+        if (meta.noAsk && !(await paysFromBalance(page))) throw new Error('Not placed. Paying without asking holds only while the page has their wallet or balance chosen as the way to pay, and it does not now. Choose the wallet or balance again, or ask them with request_purchase_approval.')
         // The total is read off the page at the moment of paying. One higher than they said yes to is asked again,
         // and one that cannot be read is not paid: a total nobody checked is a total nobody approved.
         const approved = priceOf(String(meta.total), currencyOfCountry(user.country))
