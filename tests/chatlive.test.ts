@@ -1,7 +1,7 @@
 // Chat's live connection (src/web/live.ts, src/db/changes.ts): a signed-in tab's stream hears which of its chats
 // changed the moment a write is made, on whichever copy of the server holds it, and nothing about anyone else's.
 // Through the real server and database; a second hub with its own listening connection stands in for another copy.
-import { after, before, beforeEach, test, type TestContext } from 'node:test'
+import { after, afterEach, before, beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -88,6 +88,13 @@ async function open(cookie: string | undefined, o: { at?: string; open?: boolean
   streams.push(s)
   return s
 }
+// Each test's streams end with it. A stream left open keeps its copy's heartbeat marking its person as looking
+// (every 100 ms on a copy made with a short seenEveryMs), on the same pool as everything else: a later test that
+// counts the statements one request makes counted that write too whenever it fell inside the request.
+afterEach(async () => {
+  streams.splice(0).forEach((s) => s.close())
+  await until(() => hub.size() === 0 && others.every((o) => o.hub.size() === 0), 'every stream to be let go')
+})
 after(() => streams.forEach((s) => s.close()))
 
 /** Another copy of the server: its own hub, listening on its own connection, behind its own port. */
