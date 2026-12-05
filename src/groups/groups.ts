@@ -324,7 +324,8 @@ export async function readPublicPage(url: string): Promise<string> {
 export interface GroupDue { scheduleId: string; title: string; instructions: string }
 
 export async function groupContext(g: Group, due?: GroupDue): Promise<string> {
-  const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id))
+  // In the order they joined, so the group's Impulse sees the same list every turn.
+  const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id)).orderBy(t.groupMembers.joinedAt, t.groupMembers.externalId)
   const recent = (await orm().select().from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(60)).reverse()
   // In an app group members are accounts: they are called by their first names, not their ids.
   const names = new Map<string, string>()

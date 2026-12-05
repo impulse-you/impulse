@@ -117,6 +117,8 @@ test('an app group: today for each member, a request carries the app, who asked 
   b.name = 'Dipali K'
   const g0 = await createGroup(a, 'Plans')
   await joinGroup(b, g0.externalId)
+  // Vivek made the group a minute before Dipali joined, so the two never join in the same millisecond.
+  await orm().update(t.groupMembers).set({ joinedAt: new Date(Date.now() - 60_000) }).where(eq(t.groupMembers.userId, a.id))
   // Vivek asks; Dipali wrote a little earlier.
   await orm().insert(t.messages).values({ groupId: g0.id, channel: 'app', direction: 'in', kind: 'text', body: 'Hi', meta: { from: b.id }, createdAt: new Date(Date.now() - 3 * 60_000) })
   await orm().insert(t.messages).values({ groupId: g0.id, channel: 'app', direction: 'in', kind: 'text', body: 'When can we meet tomorrow?', meta: { from: a.id } })
