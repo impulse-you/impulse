@@ -11,12 +11,12 @@ import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { pages as table } from '../db/schema.ts'
 import { deleteObject, getObject, listKeys, putObject } from '../storage/r2.ts'
-import { mediaUrl } from '../storage/media.ts'
+import { mediaSignature, mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
 import { identities, messages, users, type User } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
-import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type GuideMap, type GuideOption, type Reach } from './guide.ts'
+import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, mapOf, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type GuideOption, type Reach } from './guide.ts'
 import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
 import { drawMap, type TileSource } from './staticmap.ts'
@@ -150,6 +150,8 @@ export interface RenderOptions {
   signIn?: string
   /** Where the owner talks to Impulse, for a guide's Book links. Without it a guide has none (a PDF). */
   reach?: Reach
+  /** Replaces the address of a guide's map (a PDF is printed with the map inside it); null for no map. */
+  map?: string | null
   now?: Date
 }
 
@@ -182,8 +184,25 @@ function renderGuidePage(page: PageRow, g: Guide, o: RenderOptions): string {
     passed: !!page.publicUntil && now >= page.publicUntil,
     picture: o.pictures ?? mediaUrl,
     ...(o.reach ? { book: (x) => bookLink(o.reach!, page.id, g, x) } : {}),
+    ...(mapOf(g) && o.map !== null ? { map: o.map ?? mapLink(page.id, g) } : {}),
   })
   return shell(page, body, body, o, { css: GUIDE_CSS })
+}
+
+/**
+ * A guide's map picture, at the app's own address: made the first time it is asked for, then kept. It is signed
+ * like a stored file's link, since only a page that may be opened carries it, and it names the points it is
+ * drawn from, so a guide whose stays move gets a new picture rather than a browser's old one.
+ */
+export function mapLink(id: string, g: Guide): string {
+  const m = mapOf(g)!
+  return appLink(`/p/${encodeURIComponent(id)}/map?v=${pointsHash(m.points)}&s=${mediaSignature(`pages/${id}/map`)}`)
+}
+const pointsHash = (points: Array<{ lat: number; lon: number }>) => createHash('sha256').update(JSON.stringify(points)).digest('hex').slice(0, 12)
+/** Where a guide's map is kept once made: one picture for each set of points. */
+const mapKey = (id: string, g: Guide): string | undefined => {
+  const m = mapOf(g)
+  return m ? `pages/${id}/map-${pointsHash(m.points)}.jpg` : undefined
 }
 
 /** Impulse's look around a page's body: the header with who it is for and Share, and the footer. */
@@ -321,24 +340,6 @@ async function locate(userId: string, d: Draft, options: Placed[], old: Guide | 
   return { options: out, ...(anchor ? { anchor } : {}) }
 }
 
-/**
- * The guide's map, made once with it from OpenStreetMap's tiles: through the shared cache and the owner's daily
- * tiles, at most 12 of them. The same pins as the guide it replaces keep that map. Without one, the guide goes out
- * without a map.
- */
-async function mapFor(id: string, g: Guide, old: Guide | undefined, tiles: TileSource): Promise<GuideMap | undefined> {
-  const placed = g.options.filter((o) => o.lat !== undefined && o.lon !== undefined)
-  if (!placed.length) return undefined
-  const spot = g.anchor?.lat !== undefined && g.anchor.lon !== undefined ? { lat: g.anchor.lat, lon: g.anchor.lon } : undefined
-  const points = [...placed.map((o) => ({ lat: o.lat!, lon: o.lon! })), ...(spot ? [spot] : [])]
-  const key = `pages/${id}/map-${createHash('sha256').update(JSON.stringify(points)).digest('hex').slice(0, 12)}.jpg`
-  if (old?.map?.key === key) return { ...old.map, pins: placed.map((o, k) => ({ n: o.n, x: old.map!.pins[k]?.x ?? 0, y: old.map!.pins[k]?.y ?? 0 })) }
-  const drawn = await drawMap(points, tiles).catch((err) => (console.warn('[guide] map', String(err).slice(0, 160)), undefined))
-  if (!drawn) return undefined
-  await putObject(key, drawn.jpeg, 'image/jpeg')
-  return { key, pins: placed.map((o, k) => ({ n: o.n, ...drawn.at[k]! })), ...(spot ? { anchor: drawn.at[placed.length]! } : {}) }
-}
-
 // ---- Making and changing --------------------------------------------------------
 
 export type PageOptions = {
@@ -386,7 +387,7 @@ export const pages = {
    * priority's order and numbered, and each price is stamped with when it was read. Public by link until the
    * start of check-in day where the owner lives; it carries no name.
    */
-  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date; listings?: Array<Listing | undefined>; tiles?: TileSource } = {}): Promise<{ id: string; url: string; guide: Guide }> {
+  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date; listings?: Array<Listing | undefined> } = {}): Promise<{ id: string; url: string; guide: Guide }> {
     const now = o.now ?? new Date()
     const before = o.id ? await pages.byId(o.id) : undefined
     if (o.id && (!before || before.userId !== user.id || before.kind !== 'guide')) throw new Error(`There is no guide ${o.id} of theirs to replace.`)
@@ -410,8 +411,6 @@ export const pages = {
     const anchor = located.anchor
     const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, located.options, d.pick)
     const guide: Guide = { place: d.place, checkIn: d.checkIn, checkOut: d.checkOut, guests: d.guests, priority: d.priority, intro: d.intro, currency: d.currency, pick, ...(anchor ? { anchor } : {}), options }
-    const map = await mapFor(id, guide, old, o.tiles ?? ((z, x, y) => keptTile(user.id, z, x, y)))
-    if (map) guide.map = map
     const r2Key = `pages/${id}.json`
     await putObject(r2Key, JSON.stringify(guide), 'application/json')
     const summary = d.summary ?? `${options.length} places to stay in ${d.place}, ${stayDates(d)}.`
@@ -421,12 +420,28 @@ export const pages = {
     if (before) {
       await orm().update(table).set({ title: d.title, summary, publicUntil, imageKey, version: sql`${table.version} + 1`, updatedAt: now }).where(and(eq(table.id, id), eq(table.userId, user.id)))
       // Pictures of options the new guide dropped.
-      const kept = new Set([...options.flatMap((x) => (x.photo ? [x.photo] : [])), ...(map ? [map.key] : [])])
+      // (A map already made for the same points is kept: it is the new guide's map too.)
+      const map = mapKey(id, guide)
+      const kept = new Set([...options.flatMap((x) => (x.photo ? [x.photo] : [])), ...(map ? [map] : [])])
       for (const k of await listKeys(`pages/${id}/`).catch(() => [])) if (!kept.has(k)) await deleteObject(k).catch(() => {})
     } else {
       await orm().insert(table).values({ id, userId: user.id, title: d.title, isPublic: true, r2Key, summary, kind: 'guide', publicUntil, imageKey })
     }
     return { id, url: pageLink({ id, title: d.title }), guide }
+  },
+  /**
+   * A guide's map picture: the one kept for its points, or made now from OpenStreetMap's tiles, through the
+   * shared cache and the owner's daily tiles, and kept. Nothing when it cannot be made (the day's tiles are used
+   * up, or the map cannot be reached).
+   */
+  async guideMap(page: PageRow, g: Guide, tiles: TileSource = (z, x, y) => keptTile(page.userId, z, x, y)): Promise<Uint8Array | undefined> {
+    const key = mapKey(page.id, g)
+    if (!key) return undefined
+    const kept = await getObject(key).catch(() => undefined)
+    if (kept) return kept.data
+    const drawn = await drawMap(mapOf(g)!.points, tiles).catch((err) => (console.warn('[guide] map', String(err).slice(0, 160)), undefined))
+    if (drawn) await putObject(key, drawn, 'image/jpeg')
+    return drawn
   },
   /** A guide's data, as the task saved it and the server put it in order. */
   async guide(page: PageRow): Promise<Guide | undefined> {

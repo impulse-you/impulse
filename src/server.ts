@@ -355,6 +355,20 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
 })
 
+/**
+ * A guide's map, made the first time its page is opened and kept (pages.guideMap). The link is signed, and only a
+ * page that may be opened carries it, so it needs no sign-in: a guide on the files host loads it from here.
+ */
+route('GET', '/p/:id/map', async (_req, res, ctx) => {
+  const id = ctx.params.id!
+  if (!verifyMedia(`pages/${id}/map`, ctx.url.searchParams.get('s') ?? '')) return send(res, 403, 'forbidden', 'text/plain')
+  const page = await pages.byId(id)
+  const g = page ? await pages.guide(page) : undefined
+  const map = page && g ? await pages.guideMap(page, g).catch(() => undefined) : undefined
+  if (!map) return send(res, 404, 'No map', 'text/plain', { 'cache-control': 'no-store' })
+  send(res, 200, map, 'image/jpeg', { 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' })
+})
+
 /** What a generated page may do: run its own script, in a box with no origin of its own, loading only over https. */
 const PAGE_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'"
 /**

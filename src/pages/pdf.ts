@@ -41,14 +41,19 @@ export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; 
   const inline = (o: { data: Uint8Array; contentType: string }) => `data:${o.contentType.startsWith('image/') ? o.contentType : 'image/jpeg'};base64,${Buffer.from(o.data).toString('base64')}`
   const picture = page.imageKey && page.kind !== 'guide' ? await getObject(page.imageKey) : undefined
   const inside = new Map<string, string>()
+  // A guide whose map cannot be made is printed without one, never with a link to fetch while printing.
+  let map: string | null = null
   if (page.kind === 'guide') {
     const g = JSON.parse(stored) as Guide
-    for (const key of [...g.options.flatMap((o) => (o.photo ? [o.photo] : [])), ...(g.map ? [g.map.key] : [])]) {
+    for (const key of g.options.flatMap((o) => (o.photo ? [o.photo] : []))) {
       const o = await getObject(key).catch(() => undefined)
       if (o) inside.set(key, inline(o))
     }
+    // Made now if nobody has opened the guide yet: the file is someone looking at it.
+    const drawn = await pages.guideMap(page, g).catch(() => undefined)
+    if (drawn) map = inline({ data: drawn, contentType: 'image/jpeg' })
   }
-  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: inline(picture) } : {}), pictures: (k) => inside.get(k) ?? mediaUrl(k) }))
+  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: inline(picture) } : {}), pictures: (k) => inside.get(k) ?? mediaUrl(k), map }))
   const sbx = await e2b().ensure(user.id, 'computer')
   const dir = `/home/user/.impulse/pdf/${page.id}`
   await e2b().run(sbx, `rm -rf ${dir} && mkdir -p ${dir}`)

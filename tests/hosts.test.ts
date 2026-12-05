@@ -144,11 +144,10 @@ test('the files host shows a hotel guide in its stricter box until check-in day,
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
   const stay = (name: string) => ({ name, room: 'Family room', per_night: 9800, total: 29400, taxes_included: true, facts: [], why: 'A room for four.', link: `https://www.makemytrip.com/hotels/${name.toLowerCase()}`, site: 'MakeMyTrip' })
   const guide = (from: number) => readGuide({ title: 'Udaipur stays', place: 'Udaipur', check_in: day(from), check_out: day(from + 3), guests: '2 adults', priority: 'balanced', intro: 'Three stays.', currency: 'INR', pick: 1, options: [stay('Lakend'), stay('Jagat'), stay('Amet')] })
-  // Each stay placed from its listing and no tile to be had: nothing is asked of Photon or the map.
+  // Each stay placed from its listing: nothing is asked of Photon, and the map is made only when it is opened.
   const placed = [{ url: 'x', lat: 24.6, lon: 73.68 }, { url: 'y', lat: 24.58, lon: 73.68 }, { url: 'z', lat: 24.57, lon: 73.69 }]
-  const none = async () => { throw new Error('no tiles in this test') }
-  const soon = await pages.saveGuide(u, guide(10), { listings: placed, tiles: none })
-  const begun = await pages.saveGuide(u, guide(-1), { listings: placed, tiles: none })
+  const soon = await pages.saveGuide(u, guide(10), { listings: placed })
+  const begun = await pages.saveGuide(u, guide(-1), { listings: placed })
   try {
     assert.equal(soon.url, `https://files.impulse.you/${soon.id}-udaipur-stays`)
     const shown = await ask('files.impulse.you', new URL(soon.url).pathname)
@@ -156,6 +155,7 @@ test('the files host shows a hotel guide in its stricter box until check-in day,
     assert.match(shown.csp!, /^sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src https:\/\/app\.impulse\.you data:;/, 'no script, pictures only from the app')
     assert.equal(shown.body.match(/<a class="book" href="https:\/\/wa\.me\/15550100200\?text=Book%20option/g)?.length, 3)
     assert.match(shown.body, />Sign in</)
+    assert.match(shown.body, new RegExp(`<img src="https://app\\.impulse\\.you/p/${soon.id}/map\\?v=`), 'its map from the app, where it is made')
     const closed = await ask('files.impulse.you', new URL(begun.url).pathname)
     assert.deepEqual([closed.status, closed.location], [302, `https://app.impulse.you/p/${begun.id}`], 'from check-in day: to the app, which asks who it is')
   } finally {

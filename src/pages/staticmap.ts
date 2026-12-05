@@ -1,6 +1,7 @@
-// A hotel guide's map: a still picture made once, when the guide is made, from OpenStreetMap's tiles. The page
-// runs no script, so there is no map to move about; the pins are HTML laid over the picture, placed in percent
-// so they stay on their points at any width. No model is asked for any of it.
+// A hotel guide's map: a still picture from OpenStreetMap's tiles, made the first time someone opens the guide
+// (fetching tiles nobody is looking at is what OpenStreetMap's rules call pre-emptive) and kept. The page runs no
+// script, so there is no map to move about; the pins are HTML laid over the picture, placed in percent so they
+// stay on their points at any width. No model is asked for any of it.
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
 
@@ -42,10 +43,23 @@ export function frame(points: Point[]): { z: number; left: number; top: number }
 }
 
 /**
- * The map as a JPEG, and where each point sits on it in percent. At most 12 tiles are asked for (a 720 by 480
- * picture spans at most 4 by 3 of them); a square past the top or bottom of the world is left white.
+ * Where each point sits on the map, in percent of its width and height. The frame follows from the points alone,
+ * so a page can place its pins before the picture under them has ever been made.
  */
-export async function drawMap(points: Point[], tile: TileSource): Promise<{ jpeg: Uint8Array; at: Array<{ x: number; y: number }> } | undefined> {
+export function placed(points: Point[]): Array<{ x: number; y: number }> | undefined {
+  const f = frame(points)
+  if (!f) return undefined
+  return points.map((p) => {
+    const q = project(p, f.z)
+    return { x: Math.round(((q.x - f.left) / MAP_WIDTH) * 1000) / 10, y: Math.round(((q.y - f.top) / MAP_HEIGHT) * 1000) / 10 }
+  })
+}
+
+/**
+ * The map as a JPEG. At most 12 tiles are asked for (a 720 by 480 picture spans at most 4 by 3 of them); a square
+ * past the top or bottom of the world is left white.
+ */
+export async function drawMap(points: Point[], tile: TileSource): Promise<Uint8Array | undefined> {
   const f = frame(points)
   if (!f) return undefined
   const n = 2 ** f.z
@@ -64,9 +78,5 @@ export async function drawMap(points: Point[], tile: TileSource): Promise<{ jpeg
       }
     }
   }
-  const at = points.map((p) => {
-    const q = project(p, f.z)
-    return { x: Math.round(((q.x - f.left) / MAP_WIDTH) * 1000) / 10, y: Math.round(((q.y - f.top) / MAP_HEIGHT) * 1000) / 10 }
-  })
-  return { jpeg: jpeg.encode({ data: out, width: MAP_WIDTH, height: MAP_HEIGHT }, 82).data, at }
+  return jpeg.encode({ data: out, width: MAP_WIDTH, height: MAP_HEIGHT }, 82).data
 }

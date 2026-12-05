@@ -7,6 +7,7 @@
 // is the same on its card, its pin, its Book link and in read_guide.
 import { chatLink } from '../gateway/numbers.ts'
 import { metresBetween } from '../place/osm.ts'
+import { placed } from './staticmap.ts'
 
 export const PRIORITIES = ['location', 'cost', 'family', 'rating', 'balanced'] as const
 export type Priority = (typeof PRIORITIES)[number]
@@ -52,17 +53,27 @@ export interface Guide {
   /** A public place the distances are measured from (never a private address). */
   anchor?: { name: string; lat?: number; lon?: number }
   options: GuideOption[]
-  map?: GuideMap
 }
 
-/** The guide's map: a still picture made with the guide, and where its pins sit on it. */
+/** Where the guide's pins sit on its map, worked out from the places alone. */
 export interface GuideMap {
-  /** A JPEG we keep under pages/<id>/. */
-  key: string
   /** Each option on the map, by its number, in percent of the picture's width and height. */
   pins: Array<{ n: number; x: number; y: number }>
   /** The public place the distances are measured from, when it is on the map. */
   anchor?: { x: number; y: number }
+  /** The points the picture is drawn from, in order: the options on it, then the public place. */
+  points: Array<{ lat: number; lon: number }>
+}
+
+/** The guide's map, when any stay has a place and they fit one picture. */
+export function mapOf(g: Pick<Guide, 'options' | 'anchor'>): GuideMap | undefined {
+  const on = g.options.filter((o) => o.lat !== undefined && o.lon !== undefined)
+  if (!on.length) return undefined
+  const spot = g.anchor?.lat !== undefined && g.anchor.lon !== undefined ? { lat: g.anchor.lat, lon: g.anchor.lon } : undefined
+  const points = [...on.map((o) => ({ lat: o.lat!, lon: o.lon! })), ...(spot ? [spot] : [])]
+  const at = placed(points)
+  if (!at) return undefined
+  return { pins: on.map((o, k) => ({ n: o.n, ...at[k]! })), ...(spot ? { anchor: at[on.length]! } : {}), points }
 }
 
 const DAY = 86_400_000
@@ -327,6 +338,8 @@ export interface GuideView {
   picture: (key: string) => string
   /** The Book link for an option, opening the owner's own chat with Impulse. None in a PDF. */
   book?: (o: GuideOption) => string | undefined
+  /** The map's picture, made when it is first asked for. Without it the guide has no map. */
+  map?: string
 }
 
 export const GUIDE_CSS = `
@@ -384,7 +397,7 @@ function rating(o: GuideOption): string {
   return `${o.rating} out of ${o.ratingOutOf}${o.reviews ? ` from ${o.reviews.toLocaleString('en-GB')} review${o.reviews === 1 ? '' : 's'}` : ''}`
 }
 
-function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest: number): string {
+function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest: number, map: GuideMap | undefined): string {
   const head = headline(g, o)
   const stay = `${money(o.total, g.currency)} for ${nightsWord(nightsOf(g))} ${o.taxesIncluded ? 'with' : 'before'} taxes`
   const price = g.priority === 'cost' ? `<b>${money(o.perNight, g.currency)} a night</b>` : `<b>${money(o.perNight, g.currency)} a night</b>, ${stay}`
@@ -392,7 +405,7 @@ function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest
   const meta = [
     g.priority !== 'rating' && o.rating !== undefined ? rating(o) : '',
     g.priority !== 'location' && m !== undefined ? `${distance(m)} from ${g.anchor!.name} in a straight line` : '',
-    g.map && !g.map.pins.some((p) => p.n === o.n) ? 'Not on the map' : '',
+    map && !map.pins.some((p) => p.n === o.n) ? 'Not on the map' : '',
   ].filter(Boolean)
   const age = ago(new Date(o.checkedAt), v.now)
   const tags = [o.n === g.pick ? '<span class="tag pick">My pick</span>' : '', g.priority === 'cost' && o.n === cheapest ? '<span class="tag">Cheapest</span>' : ''].join('')
@@ -420,10 +433,10 @@ function card(g: Guide, o: GuideOption, v: GuideView, shownAge: string, cheapest
 /** The map with its numbered pins over it, credited to OpenStreetMap as its licence asks. */
 // The star goes in first and the pins from the last card back, so where they crowd together the place marked
 // lies beneath and the first cards' numbers, the ones the priority put first, stay on top.
-function mapFigure(g: Guide, m: GuideMap, v: GuideView, big: boolean): string {
+function mapFigure(g: Guide, m: GuideMap, picture: string, big: boolean): string {
   const pin = (p: GuideMap['pins'][number]) => `<a class="pin${p.n === g.pick ? ' pick' : ''}" href="#o${p.n}" style="left:${p.x}%;top:${p.y}%">${p.n}</a>`
   const spot = m.anchor && g.anchor ? `<span class="pin spot" style="left:${m.anchor.x}%;top:${m.anchor.y}%">★</span>` : ''
-  return `<figure class="map${big ? ' big' : ''}"><div class="frame"><img src="${esc(v.picture(m.key))}" alt="Map of the stays in ${esc(g.place)}" width="720" height="480">${spot}${[...m.pins].reverse().map(pin).join('')}</div>`
+  return `<figure class="map${big ? ' big' : ''}"><div class="frame"><img src="${esc(picture)}" alt="Map of the stays in ${esc(g.place)}" width="720" height="480">${spot}${[...m.pins].reverse().map(pin).join('')}</div>`
     + `<figcaption><span>${spot ? `★ ${esc(g.anchor!.name)}` : ''}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></figcaption></figure>`
 }
 
@@ -438,6 +451,7 @@ export function renderGuide(g: Guide, title: string, v: GuideView): string {
   const days = Math.floor((v.now.getTime() - oldest) / DAY)
   const cheapest = g.options.reduce((a, o) => (o.total < a.total ? o : a), g.options[0]!).n
   const nights = nightsOf(g)
+  const map = mapOf(g)
   const note = v.passed
     ? '<div class="note"><b>These dates have passed.</b> Ask me for a new guide.</div>'
     : days >= 1
@@ -446,9 +460,9 @@ export function renderGuide(g: Guide, title: string, v: GuideView): string {
   return `<h1>${esc(title)}</h1><p class="lede">${esc(g.intro)}</p>`
     + `<p class="trip">${esc([g.place, stayDates(g), nightsWord(nights), g.guests].join(' · '))}</p>`
     + `<p class="checked">Prices checked ${shownAge}</p>${note}`
-    + (g.map && g.priority === 'location' ? mapFigure(g, g.map, v, true) : '')
-    + `<div class="stays">${g.options.map((o) => card(g, o, v, shownAge, cheapest)).join('')}</div>`
-    + (g.map && g.priority !== 'location' ? mapFigure(g, g.map, v, false) : '')
+    + (map && v.map && g.priority === 'location' ? mapFigure(g, map, v.map, true) : '')
+    + `<div class="stays">${g.options.map((o) => card(g, o, v, shownAge, cheapest, map && v.map ? map : undefined)).join('')}</div>`
+    + (map && v.map && g.priority !== 'location' ? mapFigure(g, map, v.map, false) : '')
 }
 
 /** The start of a day where the owner lives: a guide closes to everyone else from the start of its check-in day. */

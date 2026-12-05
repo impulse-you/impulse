@@ -430,7 +430,7 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
 
   // The PDF: printed from a file with the pictures inside it.
   const wrote = new Map<string, string>()
-  setMachines({ ensure: async () => ({ commands: { run: async () => undefined }, files: { write: async (path: string, data: string) => void wrote.set(path, data), read: async () => new TextEncoder().encode('%PDF-1.7 made') } }) } as never)
+  setMachines({ ensure: async () => ({ files: { write: async (path: string, data: string) => void wrote.set(path, data), read: async () => new TextEncoder().encode('%PDF-1.7 made') } }), run: async () => ({ stdout: '', stderr: '', exitCode: 0 }) } as never)
   try {
     const f = await pagePdf(owner, row)
     made.add(f.id)
@@ -438,7 +438,9 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
     setMachines(undefined)
   }
   const printed = [...wrote.values()][0]!
-  assert.equal(printed.match(/<img src="data:image\/jpeg;base64,/g)?.length, 2, 'both photos inside the file')
+  // Both photos inside the file, and the map too when tiles for it are kept already (none is fetched here).
+  assert.ok((printed.match(/<img src="data:image\/jpeg;base64,/g)?.length ?? 0) >= 2, 'both photos inside the file')
+  assert.doesNotMatch(printed, /<img src="(?!data:)/, 'no picture is fetched while printing')
   assert.doesNotMatch(printed, /<img src="[^"]*\/m\/pages\//, 'none fetched while printing')
   assert.doesNotMatch(printed, /class="book"/, 'a printed guide has no Book buttons')
 
