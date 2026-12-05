@@ -8,7 +8,7 @@ import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { navTypes, noteNav, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { keepSwipePictures, navTypes, noteNav, watchAndroidBack, watchEdgeSwipes } from './lib/back'
 import { habits } from './lib/habits'
 import { Toaster } from './components/ui/toast'
 import { startTheme } from './lib/theme'
@@ -198,6 +198,7 @@ const scrollKey = (location: { pathname: string; href: string; state: unknown })
   return own
 }
 export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: scrollKey, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
+keepSwipePictures(router as never)
 watchEdgeSwipes()
 watchAndroidBack(router as never, habits() === 'android')
 

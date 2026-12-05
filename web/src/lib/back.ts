@@ -127,6 +127,49 @@ export function useBackClose(open: boolean, onClose: () => void): void {
 
 const chatPath = (p: string) => /^\/chat(\/|$)/.test(p)
 
+/** Chat and the chat list have a frame of their own (components/shell.tsx): the window itself never scrolls there. */
+const framed = (p: string) => chatPath(p) || p === '/chats'
+const restoring = (on: boolean) => {
+  try {
+    window.history.scrollRestoration = on ? 'auto' : 'manual'
+  } catch {
+    /* a document not fully active: nothing to mark */
+  }
+}
+/**
+ * The iPhone's swipe back shows its picture of the page beneath only when that page's history step lets the
+ * browser put its scroll back, or when the page on screen is scrolled exactly where that page was when it was left
+ * (WebKit, ViewGestureControllerIOS.mm, beginSwipeGesture). The router keeps scroll places itself and marks every
+ * step `manual`, so a page of Settings (at its top) over Settings (scrolled down to its rows) showed no picture at
+ * all (the owner, 2026-12-05). The chat never met this: neither it nor its list scrolls the window, so both sit
+ * at 0.
+ *
+ * So a step is marked `auto` whenever a page whose window scrolls is on either side of it: the browser may put
+ * the scroll back first and the router then puts it in the same place. Steps from one part of the chat to another
+ * (a chat over the list, a menu over a chat) stay `manual`, as they were when the picture showed on the owner's
+ * phone, so the browser never moves the window under the chat (the keyboard pans it there, lib/frame.ts). The mark
+ * belongs to a step and a new step takes its mark from the one it is made from, so it is set on the page being
+ * left, just before the next step is made, and again once each page is shown.
+ */
+export function keepSwipePictures(router: { history: { push: (path: string, state?: never, o?: never) => void; location: { pathname: string } }; subscribe(e: 'onResolved', f: (e: { toLocation: { pathname: string } }) => void): unknown }): void {
+  const h = router.history
+  const push = h.push
+  h.push = (path, state, o) => {
+    let to = path
+    try {
+      to = new URL(path, window.location.origin).pathname
+    } catch {
+      /* the path itself */
+    }
+    restoring(!framed(h.location.pathname) || !framed(to))
+    push(path, state, o)
+  }
+  router.subscribe('onResolved', ({ toLocation }) => restoring(!framed(toLocation.pathname)))
+  // Back from another site, from the browser's cache: the router marks that step `manual` again as it comes back.
+  window.addEventListener('pageshow', (e) => void (e.persisted && restoring(!framed(h.location.pathname))))
+  restoring(!framed(h.location.pathname))
+}
+
 let edgeTouchAt = 0
 let edgeTouching = false
 /**
