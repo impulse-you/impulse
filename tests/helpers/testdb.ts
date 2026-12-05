@@ -19,6 +19,10 @@ if (hasDb && template) {
   const c = new pg.Client({ connectionString: url })
   await c.connect()
   try {
+    // A copy is dropped with the rest of the run's databases when the run ends (global-setup.ts), not when this
+    // process exits: a process cannot wait for the database while it exits. Within a run's lifetime a process
+    // id can come round again, so a copy under this name may still be here, left by a process long finished.
+    await c.query(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`)
     await c.query(`CREATE DATABASE "${copy}" TEMPLATE "${template}"`)
   } finally {
     await c.end()

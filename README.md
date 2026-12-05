@@ -59,7 +59,9 @@ node --env-file=.env scripts/live-turn.ts "message"   # one real agent turn agai
 The tests need a built workspace (`npm run web:build`) and the database `TEST_DATABASE_URL` names. They
 leave that database as it is: each run migrates a database of its own next to it, and each test file
 works on a copy of that one, so files run side by side (`tests/helpers/global-setup.ts`). All of them
-are dropped when the run ends, and those a killed run left behind at the next start. Storage is each
+are dropped when the run ends, and those a killed run left behind at the next start. A run holds up to
+about 40 of the database server's connections (local Postgres allows 100 by default), so two or three
+runs at the same moment against one server can be refused with "too many clients". Storage is each
 file's own, in memory (`tests/helpers/memory-r2.ts`); only a test of R2's own answers uses the
 development bucket.
 
