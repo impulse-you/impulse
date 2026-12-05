@@ -335,7 +335,7 @@ test('Resend: other events are answered and not fetched; an unsigned one is refu
   }
 })
 
-test('Resend: an email Resend delivers twice is kept and woken on once', { ...opts, todo: 'server.ts receiveEmail(): mail from anyone other than the owner is stored with messages.add() and woken on with events.add() without a check for its id (messages.provider_id is not unique), so a webhook Resend delivers again adds a second row and a second event for the agent' }, async () => {
+test('Resend: an email Resend delivers twice is kept and woken on once', opts, async () => {
   const u = await users.create('+15550008311', { status: 'active', agentEmail: 'ef34gh@mail.impulse.you' })
   const api = resendWith({ em_twice: { id: 'em_twice', from: 'Shop <orders@shop.com>', to: ['ef34gh@mail.impulse.you'], subject: 'Order shipped', text: 'On its way.' } })
   try {
