@@ -49,6 +49,10 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 
 Impulse is built for millions of people. Every change holds these:
 
+- **Scale with use, both ways, at no fixed cost.** Capacity follows load: the autoscaler (`src/autoscaler.ts`) adds
+  copies when work waits and gives them back when quiet, down to one. Nothing added costs money while idle. Prefer
+  what Postgres already gives (the jobs queue, `LISTEN/NOTIFY`, `SKIP LOCKED`) over a new paid service, and add one
+  only when real usage needs it. A copy can start or stop at any moment without losing work.
 - **Every query on a growing table has an index that serves it.** Name it in the PR.
 - **No work proportional to all people runs on one copy.** A periodic pass claims a bounded batch (`UPDATE … SKIP
   LOCKED LIMIT n RETURNING`), marks what it took in the same statement, never overlaps itself, and enqueues jobs that
