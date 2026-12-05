@@ -7,11 +7,12 @@
 // only fraud makes. Ceilings on a total across everyone exist only as switches that are off unless set.
 // Covered: sign-in texts, replies to strangers, wakes from incoming mail, group
 // chat turns. Counters live in Postgres so they hold across restarts and several servers. The web
-// API also has a per-address limit kept in memory, since it is checked on every request.
+// API's per-network limit is checked on every request, so each copy counts in memory and shares its counts
+// through Postgres every few seconds (apiLimiter).
 import { callingCodeOf, codeNumberRefused } from './numbers.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { orm } from '../db/pool.ts'
+import { orm, q } from '../db/pool.ts'
 
 const HOUR = 3600_000
 /** How long a sign-in code is given before it is expected to have been entered. */
@@ -307,9 +308,95 @@ export const codeEntered = (phone: string) => allow(`code:entered:${callingCodeO
 
 const alert = async (key: string, text: string) => (await import('./alerts.ts')).alertOwner(key, text)
 
-// ---- Per-address limit for the web API (in memory) --------------------------
+// ---- Per-network limit for the web API -----------------------------------------
 
-const hits = new Map<string, { n: number; until: number }>()
+/** How often a copy shares its API counts with the others, at most: one statement per copy per this long. */
+const API_SHARE_MS = 2_000
+type ApiSave = (counts: Array<[key: string, n: number]>) => Promise<Map<string, number>>
+
+/** Adds each copy's new counts to the shared ones in Postgres, in one statement, and returns the totals. */
+const saveApiCounts: ApiSave = async (counts) => {
+  // Through pg directly: it sends each list as one array parameter, where the query builder would spread it.
+  const rows = await q<{ key: string; count: number }>(
+    `INSERT INTO limits (key, count, reset_at)
+     SELECT 'api:' || k, n, now() + interval '60 seconds' FROM unnest($1::text[], $2::int[]) AS x(k, n)
+     ON CONFLICT (key) DO UPDATE SET
+       count = CASE WHEN limits.reset_at <= now() THEN excluded.count ELSE limits.count + excluded.count END,
+       reset_at = CASE WHEN limits.reset_at <= now() THEN excluded.reset_at ELSE limits.reset_at END
+     RETURNING substr(key, 5) AS key, count`,
+    [counts.map((c) => c[0]), counts.map((c) => c[1])],
+  )
+  return new Map(rows.map((r) => [r.key, Number(r.count)]))
+}
+
+/**
+ * A per-minute budget for each key (a network, a signed-in person) that holds across every copy of the app.
+ * The check runs on every request, so it must not wait on the database: each copy counts in memory and, at most
+ * every API_SHARE_MS, adds what it counted to a row per key in Postgres in one statement and learns the total.
+ * A request is allowed while the last total it learned plus what it has counted since is within the budget.
+ *
+ * Between shares a copy does not see the others' newest requests, so the budget can be overshot by what the other
+ * copies take in one share interval (two seconds of their traffic from that network), never more: the next share
+ * shows each copy the total. If the database cannot be reached, each copy keeps refusing on its own count, as the
+ * limit did before it was shared.
+ */
+export function apiLimiter(save: ApiSave = saveApiCounts) {
+  /** Per key in this window: the total learned at the last share, what is being shared now, and what is not yet. */
+  const counts = new Map<string, { shared: number; sending: number; unsent: number; until: number }>()
+  let sharedAt = 0
+  let warnedAt = 0
+  let sharing = false
+  let queue: Promise<void> = Promise.resolve()
+  const share = async () => {
+    const batch = [...counts].filter(([, c]) => c.unsent > 0).map(([key, c]) => ({ key, c, n: c.unsent }))
+    if (!batch.length) return
+    for (const b of batch) {
+      b.c.unsent -= b.n
+      b.c.sending += b.n
+    }
+    try {
+      const totals = await save(batch.map((b) => [b.key, b.n]))
+      for (const b of batch) {
+        b.c.sending -= b.n
+        // The row's total includes what was just sent, and it is the truth: when the row's minute has started
+        // again it is small, and this copy follows it rather than what it believed before.
+        b.c.shared = totals.get(b.key) ?? b.c.shared + b.n
+      }
+    } catch (err) {
+      for (const b of batch) {
+        b.c.sending -= b.n
+        b.c.shared += b.n
+      }
+      if (Date.now() - warnedAt > 60_000) {
+        warnedAt = Date.now()
+        console.warn('[limits] could not share API counts; each copy limits on its own count meanwhile:', String(err instanceof Error ? err.message : err).slice(0, 160))
+      }
+    }
+  }
+  /** Shares what this copy has counted now, after any share already under way. */
+  const flush = () => (queue = queue.then(share, share))
+  return {
+    flush,
+    /** Counts one more for `key` and says whether it is still within `max` this minute. */
+    allowed(key: string, max: number, now = Date.now()): boolean {
+      let c = counts.get(key)
+      if (!c || c.until <= now) {
+        c = { shared: 0, sending: 0, unsent: 0, until: now + 60_000 }
+        counts.set(key, c)
+        if (counts.size > 50_000) for (const [k, v] of counts) if (v.until <= now) counts.delete(k)
+      }
+      c.unsent++
+      if (!sharing && now - sharedAt >= API_SHARE_MS) {
+        sharing = true
+        sharedAt = now
+        void flush().catch(() => {}).finally(() => (sharing = false))
+      }
+      return c.shared + c.sending + c.unsent <= max
+    },
+  }
+}
+
+let api: ReturnType<typeof apiLimiter> | undefined
 
 /**
  * Provider messages are exempt from rate limits, at the edge and here, because every real one comes from a
@@ -332,18 +419,11 @@ export function forgedBlocked(address: string, now = Date.now()): boolean {
   return !!f && f.until > now && f.n >= ceilings.forgedWebhooksPerMinute()
 }
 
-/** True if this address is within its per-minute budget for the web API. */
-/** Whether one more API request from `address` is allowed this minute: up to `times` the API allowance. */
+/** Whether one more API request from `address` (a network or a person) is allowed this minute: up to `times` the API allowance, across every copy. */
 export function apiAllowed(address: string, times = 1, now = Date.now()): boolean {
   if (process.env.IMPULSE_LIMITS === '0' || !address) return true
-  const h = hits.get(address)
-  if (!h || h.until <= now) {
-    hits.set(address, { n: 1, until: now + 60_000 })
-    if (hits.size > 50_000) for (const [k, v] of hits) if (v.until <= now) hits.delete(k)
-    return true
-  }
-  h.n++
-  return h.n <= ceilings.apiPerMinute() * times
+  api ??= apiLimiter()
+  return api.allowed(address, ceilings.apiPerMinute() * times, now)
 }
 
 /**

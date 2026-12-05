@@ -14,6 +14,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { config, need } from '../config.ts'
 import { spend } from '../db/repo.ts'
 import { noteClaudeHeaders } from '../capacity.ts'
+import { everyoneSince } from './spent.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
@@ -98,15 +99,22 @@ const dayStart = () => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
 }
 
+/**
+ * Everyone's spending since `since`, from this copy's cache (spent.ts): summed from the table at most once a
+ * minute, with this copy's own spending added as it happens. So a cap stops calls at once on the copy that
+ * reached it and within a minute on the others, and no model call sums the day's spend itself.
+ */
+const spentSince = (since: Date) => ledgerTotal(since) ?? everyoneSince(since, () => spend.total(since))
+
 async function checkCap() {
-  const day = ledgerTotal(dayStart()) ?? (await spend.total(dayStart()))
+  const day = await spentSince(dayStart())
   const passed = SPEND_MILESTONES.filter((m) => day >= m).at(-1)
   if (passed) {
     const { alertOwner } = await import('../safety/alerts.ts')
     void alertOwner(`spend:day:${passed}`, `model spending today has passed US$${passed.toLocaleString('en-US')} (now US$${day.toFixed(2)}). Nothing is paused; this is to keep you informed.`)
   }
   const caps: Array<[string, number, number]> = [['today', day, spendCapDayUsd()]]
-  if (Number.isFinite(spendCapUsd())) caps.push(['this month', ledgerTotal(monthStart()) ?? (await spend.total(monthStart())), spendCapUsd()])
+  if (Number.isFinite(spendCapUsd())) caps.push(['this month', await spentSince(monthStart()), spendCapUsd()])
   for (const [what, spent, cap] of caps) {
     if (!Number.isFinite(cap)) continue
     if (spent >= cap) {

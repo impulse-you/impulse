@@ -16,6 +16,17 @@ export function metresBetween(a: { lat: number; lon: number }, b: { lat: number;
   return Math.round(Math.hypot(x, (a.lat - b.lat) * k) * 6371000)
 }
 
+/**
+ * OpenStreetMap's fair-use share of its free tile server: new squares a day across everyone, the one total kept on
+ * purpose (the owner's decision), since it is their server's limit and not ours. It is counted in TILE_SHARDS rows,
+ * each allowed its share, and each new square counts on one picked at random: so no one row is written by every map
+ * anyone opens, and the shares still add up to the total exactly, so it is never passed. Near the end of a busy
+ * day one row can fill a little before the others; a square refused then is served from what we keep if we have it.
+ */
+export const TILES_PER_DAY = 20_000
+export const TILE_SHARDS = 16
+const tileShareLeft = () => allow(`tiles:all:${Math.floor(Math.random() * TILE_SHARDS)}`, TILES_PER_DAY / TILE_SHARDS, windows.DAY)
+
 /** Why a tile could not be had: the day's tiles are used up, or the map could not be reached and none is kept. */
 export class TileRefused extends Error {
   readonly why: 'limit' | 'unavailable'
@@ -29,15 +40,14 @@ export class TileRefused extends Error {
  * A map tile, from what we keep or else from OpenStreetMap, then kept. OpenStreetMap's tile rules are followed:
  * we name ourselves, fetch nothing ahead of need, keep each tile at least a week and then ask whether it has
  * changed. New squares are rationed per person and overall: a map that is moved about needs many, a scraper
- * needs more. The overall 20,000 is OpenStreetMap's fair-use rule for its free tile server, the one total across
- * everyone kept on purpose. If the map cannot be reached, a tile we already hold is used as it is.
+ * needs more. The overall 20,000 is OpenStreetMap's fair-use rule for its free tile server (TILES_PER_DAY). If the map cannot be reached, a tile we already hold is used as it is.
  */
 export async function keptTile(userId: string, z: number, x: number, y: number): Promise<Uint8Array> {
   const key = `tiles/${z}/${x}/${y}.png`
   const kept = await getObject(key).catch(() => undefined)
   const age = kept ? Date.now() - Number(kept.meta.fetched ?? 0) : Infinity
   if (kept && age < TILE_FRESH_MS) return kept.data
-  if (!(await allow(`tiles:${userId}`, ceilings.tilesPerPersonPerDay(), windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
+  if (!(await allow(`tiles:${userId}`, ceilings.tilesPerPersonPerDay(), windows.DAY)) || !(await tileShareLeft())) {
     if (kept) return kept.data
     throw new TileRefused('limit')
   }

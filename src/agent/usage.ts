@@ -10,6 +10,7 @@ import { orm } from '../db/pool.ts'
 import { spend } from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
 import { isAdmin } from '../admins.ts'
+import { personSince } from './spent.ts'
 
 export const dailyAllowanceUsd = () => Number(process.env.IMPULSE_DAILY_ALLOWANCE_USD ?? 5)
 
@@ -23,9 +24,17 @@ export function localMidnight(now: Date, timeZone: string): Date {
   return new Date(Math.floor((now.getTime() - sinceMidnight) / 1000) * 1000)
 }
 
+/**
+ * What the person has spent since their midnight. Read on every turn, so it is kept for about a minute on each
+ * copy (spent.ts): past the allowance, replies slow at once on the copy that spent it and within that minute on
+ * any other. Served by spend_user_id_created_at.
+ */
 export async function usedToday(user: Pick<User, 'id' | 'timeZone'>, now = new Date()): Promise<number> {
-  const [r] = await orm().select({ usd: sql<number>`coalesce(sum(${spend.usd}), 0)` }).from(spend).where(and(eq(spend.userId, user.id), gte(spend.createdAt, localMidnight(now, user.timeZone))))
-  return Number(r?.usd ?? 0)
+  const since = localMidnight(now, user.timeZone)
+  return personSince(user.id, since, async () => {
+    const [r] = await orm().select({ usd: sql<number>`coalesce(sum(${spend.usd}), 0)` }).from(spend).where(and(eq(spend.userId, user.id), gte(spend.createdAt, since)))
+    return Number(r?.usd ?? 0)
+  })
 }
 
 export interface Usage {

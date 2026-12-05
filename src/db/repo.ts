@@ -216,14 +216,23 @@ export const messages = {
   },
   /**
    * The apps the person writes to Impulse on, most used first: by messages from them in the past week (the
-   * latest breaking a tie), then any they used before that, latest first. Not email.
+   * latest breaking a tie), then any they used before that, latest first. Not email. Read on every message sent,
+   * so both reads are bounded whatever the person's history: the week's messages, and their last 200 before it,
+   * each through messages_user_id_created_at.
    */
   async channelsByUse(userId: string, now = new Date()): Promise<string[]> {
-    const rows = await orm().select({ c: t.messages.channel, n: sql<number>`count(*) filter (where ${t.messages.createdAt} >= ${new Date(now.getTime() - 7 * 86400_000)})::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
-      .where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email')))
+    const weekAgo = new Date(now.getTime() - 7 * 86400_000)
+    const theirs = and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), ne(t.messages.channel, 'email'))
+    const week = await orm().select({ c: t.messages.channel, n: sql<number>`count(*)::int`, last: sql<Date>`max(${t.messages.createdAt})` }).from(t.messages)
+      .where(and(theirs, gte(t.messages.createdAt, weekAgo)))
       .groupBy(t.messages.channel)
-    rows.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
-    return rows.map((r) => r.c)
+    week.sort((a, b) => b.n - a.n || new Date(b.last).getTime() - new Date(a.last).getTime())
+    const before = orm().select({ c: t.messages.channel, at: t.messages.createdAt }).from(t.messages)
+      .where(and(theirs, lt(t.messages.createdAt, weekAgo))).orderBy(desc(t.messages.createdAt)).limit(200).as('before')
+    const older = await orm().select({ c: before.c, last: sql<Date>`max(${before.at})` }).from(before).groupBy(before.c)
+    older.sort((a, b) => new Date(b.last).getTime() - new Date(a.last).getTime())
+    const used = week.map((r) => r.c)
+    return [...used, ...older.map((r) => r.c).filter((c) => !used.includes(c))]
   },
   /** The channel of the person's last message (not email). */
   async lastInboundChannel(userId: string): Promise<string | undefined> {
@@ -792,8 +801,12 @@ export const events = {
   },
   /** When the agent last checked whether to speak first. */
   async lastInitiative(userId: string): Promise<Date | null> {
-    const r = first(await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), inArray(t.events.kind, ['initiative', 'initiative_check']))))
-    return r?.at ?? null
+    // The later of the two kinds' latest, each one read of events_user_id_kind_created_at; a max over both at once
+    // would read every check-in ever considered for them.
+    const latest = (kind: string) => orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, kind)))
+    const [a, b] = await Promise.all([latest('initiative'), latest('initiative_check')])
+    const at = [a[0]?.at, b[0]?.at].filter((d): d is Date => !!d).sort((x, y) => y.getTime() - x.getTime())[0]
+    return at ?? null
   },
 }
 
@@ -804,8 +817,18 @@ export const spend = {
     const { recordToLedger } = await import('../agent/claude.ts')
     recordToLedger(f.usd)
     await orm().insert(t.spend).values({ ...f, userId: f.userId ?? null })
+    // This copy's own spending counts against the caps at once, without waiting for the cache to be read again.
+    ;(await import('../agent/spent.ts')).noteSpent(f.userId ?? null, f.usd)
   },
-  total: async (since?: Date) => Number(first(await orm().select({ usd: sql<number>`coalesce(sum(${t.spend.usd}), 0)` }).from(t.spend).where(gte(t.spend.createdAt, since ?? new Date(0))))?.usd ?? 0),
+  /**
+   * Everyone's spending since `since`. Calls older than 30 whole days are kept as day totals (spend_days, see
+   * retention.ts) and count here by whole days, so a total from the start of a day or a month is exact.
+   */
+  total: async (since = new Date(0)) =>
+    Number((await q<{ usd: number }>(
+      `SELECT (SELECT coalesce(sum(usd), 0) FROM spend WHERE created_at >= $1) + (SELECT coalesce(sum(usd), 0) FROM spend_days WHERE day >= $1::timestamp::date) AS usd`,
+      [since],
+    ))[0]?.usd ?? 0),
 }
 
 

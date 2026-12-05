@@ -107,6 +107,15 @@ export const gauges: Gauge[] = [
     },
   },
   {
+    // The hourly clean-up of old rows (db/retention.ts): how far past its age the oldest row it should have removed
+    // is. Two days behind means it cannot keep up (or keeps failing, which it also reports), and the tables grow.
+    name: 'Clean-up of old rows',
+    async read() {
+      const { backlogHours } = await import('./db/retention.ts')
+      return { used: Math.round(await backlogHours()), limit: 48, unit: 'hours behind', raise: 'Look for [retention] errors in the log; if it only runs out of time, raise IMPULSE_RETENTION_BATCHES (batches of IMPULSE_RETENTION_BATCH rows per rule per hour).' }
+    },
+  },
+  {
     name: 'Database storage',
     async read() {
       const token = process.env.IMPULSE_RAILWAY_TOKEN

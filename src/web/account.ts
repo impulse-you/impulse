@@ -64,6 +64,7 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
   await db.delete(t.sandboxes).where(alive.length ? and(eq(t.sandboxes.userId, userId), notInArray(t.sandboxes.id, alive)) : eq(t.sandboxes.userId, userId))
   await db.delete(t.spend).where(eq(t.spend.userId, userId))
+  await db.delete(t.spendDays).where(eq(t.spendDays.userId, userId))
   await db.delete(t.identities).where(eq(t.identities.userId, userId))
   await db.delete(t.sessions).where(eq(t.sessions.userId, userId))
   // Its live Chat streams end on whichever copy holds them (web/live.ts).
