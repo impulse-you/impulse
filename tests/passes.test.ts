@@ -16,6 +16,8 @@ beforeEach(async () => {
   process.env.IMPULSE_LIMITS = '0'
 })
 afterEach(async () => {
+  const { uninstall } = await import('./helpers/model.ts')
+  uninstall()
   await stopLeading()
 })
 after(async () => {
@@ -23,12 +25,21 @@ after(async () => {
 })
 
 /** `n` active people in `zone`, made in one statement; their ids, in order. */
+let made = 0
 async function people(n: number, zone = 'UTC'): Promise<string[]> {
   const rows = await q<{ id: string }>(`INSERT INTO users (id, phone, status, time_zone, agent_email)
     SELECT gen_random_uuid()::text, '+1' || (3000000000 + g), 'active', $2, 'p' || g || '@mail.impulse.you'
-    FROM generate_series(1, $1) g RETURNING id`, [n, zone])
+    FROM generate_series($3::int + 1, $3::int + $1) g RETURNING id`, [n, zone, made])
+  made += n
+  await analyse()
   return rows.map((r) => r.id)
 }
+
+/**
+ * Brings the planner's figures up to date after a bulk insert, as autovacuum does for a live table. Without it,
+ * tables just emptied by the wipe look empty to the planner, and it picks plans no real database would.
+ */
+const analyse = () => q(`ANALYZE users, schedules, connectors, jobs`)
 
 /** A promise and the function that settles it. */
 function gate() {
@@ -115,6 +126,7 @@ test('schedules: 10,000 due in the same minute all fire within the minute, throu
   const ids = await people(10_000)
   const due = new Date(Date.now() - 1000)
   await q(`INSERT INTO schedules (id, user_id, kind, title, cron, next_run_at, payload) SELECT gen_random_uuid()::text, id, 'cron', 'Morning brief', '0 8 * * *', $2, '{"instructions":"brief"}' FROM unnest($1::text[]) id`, [ids, due])
+  await analyse()
   const t0 = Date.now()
   await queueSchedules()
   const claimed = Date.now() - t0
@@ -149,4 +161,121 @@ test('schedules: one whose job was lost is queued again after ten minutes, and s
   await runQueued('schedules')
   assert.equal(Number((await q<{ n: string }>(`SELECT count(*) AS n FROM events WHERE kind = 'timer'`))[0]!.n), 1)
   assert.deepEqual(await q(`SELECT priority FROM jobs WHERE kind = 'agent_turn'`), [{ priority: 0 }], 'one wake, raised')
+})
+
+/**
+ * A time zone where it is `hour` o'clock now (Etc/GMT-5 is five hours ahead of UTC), so jobs that check the
+ * person's clock when they run find it as the test set it.
+ */
+function zoneAt(hour: number): string {
+  let off = hour - new Date().getUTCHours()
+  if (off > 14) off -= 24
+  if (off < -12) off += 24
+  return off === 0 ? 'Etc/GMT' : `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}`
+}
+
+/** A model stand-in that answers every one-shot decision with `answer`, and counts them. */
+async function standIn(n: number, answer: unknown) {
+  const { ScriptedModel } = await import('./helpers/model.ts')
+  return new ScriptedModel([], Array.from({ length: n }, () => answer)).install()
+}
+
+test('check-ins reach everyone due, not only the first 1,000, each once, through jobs any copy can run', opts, async () => {
+  const { queueInitiative, INITIATIVE_EVERY_MS } = await import('../src/worker.ts')
+  assert.ok(INITIATIVE_EVERY_MS <= 60_000)
+  const zone = zoneAt(14)
+  const ids = await people(3000, zone)
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '7 hours', last_agent_msg_at = now() - interval '7 hours', created_at = now() - interval '30 days'`)
+  // Two copies take at once, 500 a statement.
+  const [a, b] = await Promise.all([queueInitiative(new Date(), 500), queueInitiative(new Date(), 500)])
+  assert.equal(a + b, 3000, 'everyone due, in one pass')
+  const [r] = await q<{ n: string; people: string }>(`SELECT count(*) AS n, count(DISTINCT user_id) AS people FROM jobs WHERE kind = 'initiative'`)
+  assert.deepEqual([Number(r!.n), Number(r!.people)], [3000, 3000], 'one job each')
+  assert.equal(await queueInitiative(), 0, 'and not again before a quiet spell has passed')
+  // Their checks run on the workers, several at once, and wake only those worth waking.
+  const model = await standIn(3000, { worth: false, kind: 'none', reason: 'nothing' })
+  const t0 = Date.now()
+  assert.equal(await runQueued('initiative', 64), 3000)
+  console.log(`[passes.test] 3,000 check-ins ran in ${Date.now() - t0} ms`)
+  model.done()
+  const [noted] = await q<{ n: string }>(`SELECT count(DISTINCT user_id) AS n FROM events WHERE kind = 'initiative_check' AND user_id = ANY($1)`, [ids])
+  assert.equal(Number(noted!.n), 3000)
+})
+
+test('check-ins: people at night are put off to their morning and not read again each pass', opts, async () => {
+  const { queueInitiative } = await import('../src/worker.ts')
+  await people(2000, zoneAt(2))
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '7 hours', last_agent_msg_at = now() - interval '7 hours'`)
+  const { queueQuiet } = await import('../src/db/repo.ts')
+  const before = new Date(Date.now() - 4 * 3600_000)
+  assert.deepEqual(await queueQuiet(before, new Date(), 5000), { taken: 2000, queued: 0 }, 'read once, nobody is due at 02:00')
+  assert.deepEqual(await queueQuiet(before, new Date(), 5000), { taken: 0, queued: 0 }, 'and not read again on the next pass')
+  const [r] = await q<{ hour: number }>(`SELECT DISTINCT extract(hour from (next_initiative_at::timestamp at time zone 'UTC' at time zone time_zone))::int AS hour FROM users`)
+  assert.equal(r!.hour, 9, 'they come round at their 09:00')
+  assert.equal(await queueInitiative(), 0)
+})
+
+test('check-ins: a job that runs after their day is over, or a second time, says nothing', opts, async () => {
+  const { queueInitiative } = await import('../src/worker.ts')
+  const [id] = await people(1, zoneAt(14))
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '7 hours', last_agent_msg_at = now() - interval '7 hours'`)
+  assert.equal(await queueInitiative(), 1)
+  // By the time a worker gets to it, it is night where they are: no model call, no word.
+  await q(`UPDATE users SET time_zone = $1`, [zoneAt(23)])
+  const { uninstall } = await import('./helpers/model.ts')
+  uninstall()
+  assert.equal(await runQueued('initiative'), 1)
+  assert.deepEqual(await q(`SELECT kind FROM events`), [])
+  // A retry of a check that already got as far as saying something does not say it again.
+  await q(`UPDATE users SET time_zone = $1`, [zoneAt(14)])
+  const { events } = await import('../src/db/repo.ts')
+  await q(`UPDATE jobs SET done_at = NULL, locked_at = NULL, attempts = 1, payload = jsonb_build_object('at', $1::bigint)`, [Date.now() - 1000])
+  await events.add(id!, 'initiative', { reason: 'Your bill is due', kind: 'time_sensitive' })
+  assert.equal(await runQueued('initiative'), 1)
+  assert.equal((await q(`SELECT 1 FROM events WHERE kind IN ('initiative', 'initiative_check')`)).length, 1)
+})
+
+test('check-ins through jobs still hold back what the person chose not to hear', opts, async () => {
+  const { queueInitiative } = await import('../src/worker.ts')
+  const [id] = await people(1, zoneAt(14))
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '7 hours', last_agent_msg_at = now() - interval '7 hours', proactive = '{"pace":"urgent"}'`)
+  assert.equal(await queueInitiative(), 1)
+  const model = await standIn(1, { worth: true, kind: 'follow_up', reason: 'Welcome back' })
+  await runQueued('initiative')
+  model.done()
+  assert.deepEqual((await q<{ kind: string; payload: { held?: string } }>(`SELECT kind, payload FROM events WHERE user_id = $1`, [id])).map((e) => [e.kind, e.payload.held]), [['initiative_check', 'follow_up']])
+})
+
+test('the evening pass reaches everyone whose 20:00 it is, not only the first 500, once a night', opts, async () => {
+  const { queueEvenings } = await import('../src/worker.ts')
+  await people(3000, zoneAt(20))
+  await people(1000, zoneAt(15)).then(() => q(`UPDATE users SET last_user_msg_at = now() - interval '1 day'`))
+  assert.equal(await queueEvenings(new Date(), 500), 3000, 'everyone whose evening it is, in one pass')
+  const [r] = await q<{ n: string; people: string }>(`SELECT count(*) AS n, count(DISTINCT user_id) AS people FROM jobs WHERE kind = 'evening'`)
+  assert.deepEqual([Number(r!.n), Number(r!.people)], [3000, 3000])
+  assert.equal(await queueEvenings(), 0, 'once a night')
+  const [hours] = await q<{ n: string }>(`SELECT count(DISTINCT extract(hour from (next_evening_at::timestamp at time zone 'UTC' at time zone time_zone))) AS n FROM users WHERE extract(hour from (next_evening_at::timestamp at time zone 'UTC' at time zone time_zone)) = 20`)
+  assert.equal(Number(hours!.n), 1, 'everyone comes round again at their next 20:00')
+  const model = await standIn(3000, { worth: false, kind: 'none', reason: 'nothing tomorrow' })
+  const t0 = Date.now()
+  assert.equal(await runQueued('evening', 64), 3000)
+  console.log(`[passes.test] 3,000 evening looks ran in ${Date.now() - t0} ms`)
+  model.done()
+  // A job that only gets to run once their 20:00 hour has gone does nothing, as the pass never looked outside it.
+  await q(`UPDATE jobs SET done_at = NULL, locked_at = NULL, attempts = 0 WHERE kind = 'evening'`)
+  await q(`UPDATE users SET time_zone = $1`, [zoneAt(22)])
+  const { uninstall } = await import('./helpers/model.ts')
+  uninstall()
+  assert.equal(await runQueued('evening', 64), 3000)
+  assert.equal(Number((await q<{ n: string }>(`SELECT count(*) AS n FROM events`))[0]!.n), 3000, 'nothing more was noted')
+})
+
+test('a person who moves to another time zone is looked at afresh on their new clock', opts, async () => {
+  const { users } = await import('../src/db/repo.ts')
+  const { queueEvenings } = await import('../src/worker.ts')
+  const [id] = await people(1, zoneAt(15))
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '1 day'`)
+  assert.equal(await queueEvenings(), 0, 'afternoon: nothing yet, and their 20:00 is hours away')
+  await users.update(id!, { timeZone: zoneAt(20) })
+  assert.equal(await queueEvenings(), 1, 'where they are now it is 20:00')
 })

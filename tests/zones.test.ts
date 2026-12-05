@@ -52,6 +52,8 @@ test('daytime is the person\'s own: India is checked in its morning and left alo
   const before = new Date('2026-11-29T00:00:00Z')
   // 23:00 in India (17:30 UTC, which the UTC fallback counted as daytime): left alone.
   assert.deepEqual(await quietUsers(before, new Date('2026-11-30T17:30:00Z')), [])
+  // The test's clock goes back to that morning: the 09:00 the pass set for the next day is forgotten.
+  await q(`UPDATE users SET next_initiative_at = NULL`)
   // 09:30 in India (04:00 UTC, which the UTC fallback counted as night): checked.
   assert.deepEqual((await quietUsers(before, new Date('2026-11-30T04:00:00Z'))).map((x) => x.id), [u.id])
 })

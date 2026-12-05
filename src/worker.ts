@@ -6,7 +6,7 @@ import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
+import { events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
 import { agentTurn, gaveUp } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
@@ -15,7 +15,7 @@ import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 import { endedJob, holding, JobLost, lostJob } from './held.ts'
-import { drain, runPass } from './passes.ts'
+import { drain, inParallel, runPass } from './passes.ts'
 import { tx } from './db/pool.ts'
 
 const WORKER = REPLICA
@@ -80,6 +80,8 @@ async function runHeld(job: Job, started: Date, last: (tries: number) => Promise
     if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow })
     else if (job.kind === 'task_run') await runTask(job, beat)
     else if (job.kind === 'schedules') await fireDue((job.payload as { ids?: string[] }).ids ?? [])
+    else if (job.kind === 'initiative') await personJob(job, (zone, now) => { const h = localHour(now, zone); return h >= 9 && h <= 20 }, (id, now) => considerInitiative(id, now))
+    else if (job.kind === 'evening') await personJob(job, (zone, now) => localHour(now, zone) === 20, async (id, now) => considerEvening((await users.byId(id))!, now))
     else {
       const h = handlers.get(job.kind)
       if (!h) throw new Error(`no handler for job ${job.kind}`)
@@ -261,46 +263,125 @@ export async function reportOrphans() {
   }
 }
 
+type Check = (userId: string, now: Date) => Promise<{ worth: boolean; reason: string; kind?: Kind }>
+
 /**
- * The initiative loop. For people who have been quiet for a few hours, in
- * their daytime, a cheap model looks at what is known and decides whether
- * there is something worth raising. Only then is the main agent woken (and
- * the send policy still caps how often it may speak first).
+ * The check-in pass, sized so everyone due is reached. At a million people in one time zone, each may be
+ * considered once a quiet spell (4 hours) during their 12 hours of day: at most a million every 4 hours, about
+ * 70 a second. The leader takes 5,000 at a time (IMPULSE_INITIATIVE_BATCH), every minute, and keeps taking while
+ * batches come back full, for up to 10 s: one batch a minute alone is 83 a second. People taken but not due
+ * (at night, or spoken to lately) are moved on to when they could be, so each is read about once a spell.
+ *
+ * Each person is then a job for any copy's workers: a call to a fast model, a second or two. 70 a second keeps
+ * about 140 workers busy, two or three copies' worth. Their jobs wait behind replies (priority 1) and do not
+ * add copies, so on a busy day they run late, and one that runs outside the person's day does nothing.
  */
-export async function initiative(now = new Date(), check: (userId: string, now: Date) => Promise<{ worth: boolean; reason: string; kind?: Kind }> = initiativeCheck, limit = Number(process.env.IMPULSE_INITIATIVE_BATCH) || 1000) {
+export const INITIATIVE_EVERY_MS = 60_000
+export const initiativeBatch = () => Number(process.env.IMPULSE_INITIATIVE_BATCH) || 5_000
+
+/**
+ * The evening pass. Everyone's evening is the same hour of their own clock, so at a million people in one zone
+ * a million fall due between 20:00 and 21:00: about 280 a second for that hour. The leader takes 5,000 at a
+ * time every 15 s, more while batches come back full: one batch per pass alone is 330 a second. Each person is
+ * a job of one fast-model call, so that hour needs about 400 workers, six or seven copies. A job that runs after
+ * the person's 20:00 hour has passed does nothing, as the pass never looked at anyone outside it.
+ */
+export const EVENING_EVERY_MS = 15_000
+export const EVENING_BATCH = 5_000
+
+/**
+ * Whether to raise something with this person now: a cheap model looks at what is known and decides. Only then
+ * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
+ */
+export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
+  const verdict = await check(userId, now)
+  // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
+  const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
+  if (verdict.worth && !held) {
+    await events.add(userId, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
+    return true
+  }
+  // Nothing of theirs is waiting, so this quiet moment can carry the suggestion to bring the people they plan
+  // with: by a fixed rule, not the model's judgement, and only until it has reached them.
+  const who = await users.byId(userId)
+  const people = who && mayRaise('people', prefsOf(who)) ? await peopleNudge(who, now) : undefined
+  if (people) {
+    await events.add(userId, 'initiative', { reason: people, kind: 'people' })
+    return true
+  }
+  await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
+  return false
+}
+
+/** Queues a check-in job for each person due one (see INITIATIVE_EVERY_MS). Returns how many it queued. */
+export async function queueInitiative(now = new Date(), batch = initiativeBatch()) {
+  return (await drain('initiative', (limit) => queueQuiet(new Date(now.getTime() - INITIATIVE_QUIET_MS), now, limit), batch)).queued
+}
+
+/**
+ * The check-in pass run to the end here and now, several at once, instead of queueing jobs: for scripts and
+ * tests. Returns how many it woke.
+ */
+export async function initiative(now = new Date(), check: Check = initiativeCheck, limit = initiativeBatch()) {
   // Taken and marked in the database, in their daytime only, longest-waiting first (see quietUsers).
   const batch = await quietUsers(new Date(now.getTime() - INITIATIVE_QUIET_MS), now, limit)
   let woke = 0
-  // Several at once: each is a call to a fast model, and one at a time would not get through a large batch.
-  let next = 0
-  const one = async () => {
-    while (next < batch.length) {
-      const u = batch[next++]!
-      try {
-        const verdict = await check(u.id, now)
-        // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
-        const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(u.id)))
-        if (verdict.worth && !held) {
-          await events.add(u.id, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
-          woke++
-        } else {
-          // Nothing of theirs is waiting, so this quiet moment can carry the suggestion to bring the people
-          // they plan with: by a fixed rule, not the model's judgement, and only until it has reached them.
-          const who = await users.byId(u.id)
-          const people = who && mayRaise('people', prefsOf(who)) ? await peopleNudge(who, now) : undefined
-          if (people) {
-            await events.add(u.id, 'initiative', { reason: people, kind: 'people' })
-            woke++
-          } else {
-            await events.note(u.id, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
-          }
-        }
-      } catch (err) {
-        console.error('[initiative]', u.id, String(err).slice(0, 160))
-      }
+  await inParallel(batch, 16, async (u) => {
+    try {
+      if (await considerInitiative(u.id, now, check)) woke++
+    } catch (err) {
+      console.error('[initiative]', u.id, String(err).slice(0, 160))
     }
+  })
+  return woke
+}
+
+/**
+ * A job queued by a pass for one person (`at` is when the pass took them). It does nothing when it runs too
+ * late to matter (`stillDue` is false now), or when it is a retry and an earlier try already got as far as
+ * writing what it decided, so the person never hears twice.
+ */
+async function personJob(job: Job, stillDue: (timeZone: string, now: Date) => boolean, run: (userId: string, now: Date) => Promise<unknown>) {
+  const u = job.userId ? await users.byId(job.userId) : undefined
+  if (!u || u.status !== 'active') return
+  const at = new Date(Number((job.payload as { at?: number }).at) || 0)
+  const now = new Date()
+  if (!stillDue(u.timeZone, now)) return
+  if (job.attempts > 1 && ((await events.lastInitiative(u.id)) ?? new Date(0)) >= at) return
+  await run(u.id, now)
+}
+
+/** The evening look for one person: at most one light check-in, if they want them. True when it woke them. */
+export async function considerEvening(u: { id: string; timeZone: string }, now: Date, check: Check = eveningCheck): Promise<boolean> {
+  const prefs = prefsOf(await users.byId(u.id))
+  // Nobody is asked to decide about check-ins they have turned off.
+  if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
+  const verdict = await check(u.id, now)
+  const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
+  const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)
+  if (ok) {
+    await events.add(u.id, 'initiative', { reason: verdict.reason, kind: verdict.kind })
+    return true
   }
-  await Promise.all(Array.from({ length: Math.min(16, batch.length) }, one))
+  await events.note(u.id, 'initiative_check', { reason: verdict.reason, evening: true }, now)
+  return false
+}
+
+/** Queues an evening job for each person whose evening it is (see EVENING_EVERY_MS). Returns how many. */
+export async function queueEvenings(now = new Date(), batch = EVENING_BATCH) {
+  return (await drain('evening', (limit) => queueEvening(now, limit), batch)).queued
+}
+
+/** The evening pass run to the end here and now, instead of queueing jobs: for scripts and tests. */
+export async function evening(now = new Date(), check: Check = eveningCheck, limit = EVENING_BATCH) {
+  let woke = 0
+  await inParallel(await eveningUsers(now, limit), 16, async (u) => {
+    try {
+      if (await considerEvening(u, now, check)) woke++
+    } catch (err) {
+      console.error('[evening]', u.id, String(err).slice(0, 160))
+    }
+  })
   return woke
 }
 
@@ -337,30 +418,6 @@ export async function initiativeCheck(userId: string, now: Date): Promise<{ wort
     schema: { type: 'object', properties: { worth: { type: 'boolean' }, kind: { type: 'string', enum: ['work', 'time_sensitive', 'mail', 'follow_up', 'idea', 'none'] }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' } }, required: ['worth', 'kind', 'reason'], additionalProperties: false },
   })
   return { worth: v.worth && v.kind !== 'none', reason: v.reason, ...(v.kind !== 'none' ? { kind: v.kind } : {}) }
-}
-
-/** The evening pass for people whose evening it is: at most one light check-in each, if they want them. */
-export async function evening(now = new Date(), check = eveningCheck, limit = 500) {
-  let woke = 0
-  for (const u of await eveningUsers(now, limit)) {
-    try {
-      const prefs = prefsOf(await users.byId(u.id))
-      // Nobody is asked to decide about check-ins they have turned off.
-      if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) continue
-      const verdict = await check(u.id, now)
-      const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
-      const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)
-      if (ok) {
-        await events.add(u.id, 'initiative', { reason: verdict.reason, kind: verdict.kind })
-        woke++
-      } else {
-        await events.note(u.id, 'initiative_check', { reason: verdict.reason, evening: true }, now)
-      }
-    } catch (err) {
-      console.error('[evening]', u.id, String(err).slice(0, 160))
-    }
-  }
-  return woke
 }
 
 export async function eveningCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string; kind?: Kind }> {
@@ -493,7 +550,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     pass('nudges', 15_000, () => sendNudges()),
     pass('let-go', 15_000, () => letGo()),
     pass('orphans', 15_000, () => reportOrphans()),
-    ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', 10 * 60_000, () => initiative()), pass('evening', 10 * 60_000, () => evening())] : []),
+    ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', INITIATIVE_EVERY_MS, () => queueInitiative()), pass('evening', EVENING_EVERY_MS, () => queueEvenings())] : []),
     pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
     pass('zones', 6 * 3600_000, () => reportUnknownZones()),
     pass('replicas', 6 * 3600_000, () => sweepReplicas()),

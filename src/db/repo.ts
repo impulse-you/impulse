@@ -58,7 +58,10 @@ export const users = {
       else { const { timeZone: _, ...rest } = fields; fields = rest }
       if (!Object.keys(fields).length) return
     }
-    await orm().update(t.users).set(fields).where(eq(t.users.id, id))
+    // Their next check-in and evening were worked out on their old clock (or while they were not active): the
+    // passes look again at once and work them out afresh.
+    const again = fields.timeZone !== undefined || fields.status !== undefined ? { nextInitiativeAt: null, nextEveningAt: null } : {}
+    await orm().update(t.users).set({ ...fields, ...again }).where(eq(t.users.id, id))
   },
   /**
    * Changes some of the person's preferences (the `proactive` JSON, which holds the pace they set and the voice
@@ -1019,34 +1022,88 @@ export const schedules = {
   },
 }
 
-/** Quiet people who may hear from their agent first (R9.9): active, nothing either way since `before`. */
+/** The zone the database judges a person's local time by (an unknown zone counts as UTC). `u` is their row. */
+const ZONE = `(case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end)`
+/** The first `hour`:00 in `zone` strictly after `at` (SQL expressions), as a UTC timestamp. */
+const nextLocal = (at: string, zone: string, hour: number) =>
+  `((date_trunc('day', (${at}::timestamptz at time zone ${zone}) - interval '${hour} hours') + interval '1 day ${hour} hours') at time zone ${zone})`
+
 /**
- * The next people to consider for an unprompted message: quiet since `before`, not considered since `before`,
- * in their daytime, longest-waiting first, at most `limit`. They are marked considered in the same statement,
- * so two copies never take the same person and a pass never loads everyone (it used to load every quiet
- * person into memory with a query each, which ran the process out of memory at 10 lakh people).
+ * Runs a claim and, in the same statement, queues a job of `kind` for each person it took. `claim` is SQL for
+ * a CTE named `taken` with columns id, time_zone and take (true for those to act on); the job carries `at`,
+ * the moment of the claim. Without `kind`, returns the people to act on instead, for the caller to act itself.
  */
-/**
- * People whose evening it is (20:00 to 20:59 their time) and who have not had tonight's pass: taken and
- * marked in one step, so however many copies run, each person is looked at once a night.
- */
-export async function eveningUsers(now = new Date(), limit = 500) {
-  return q<{ id: string; timeZone: string }>(`UPDATE users SET evening_at = $1 WHERE id IN (
-      SELECT u.id FROM users u
-      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL
-        AND (u.evening_at IS NULL OR u.evening_at < $1::timestamptz - interval '12 hours')
-        AND extract(hour from ($1::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) = 20
-      ORDER BY u.evening_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
-    RETURNING id, time_zone AS "timeZone"`, [now, limit])
+async function claimPeople(claim: string, params: unknown[], o: { kind: string; at: Date; priority: number }): Promise<{ taken: number; queued: number }>
+async function claimPeople(claim: string, params: unknown[]): Promise<Array<{ id: string; timeZone: string }>>
+async function claimPeople(claim: string, params: unknown[], o?: { kind: string; at: Date; priority: number }) {
+  if (!o) return q<{ id: string; timeZone: string }>(`WITH ${claim} SELECT id, time_zone AS "timeZone" FROM taken WHERE take`, params)
+  const n = params.length
+  const [r] = await q<{ taken: number; queued: number }>(`WITH ${claim},
+    queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+      SELECT gen_random_uuid()::text, $${n + 1}, id, jsonb_build_object('at', $${n + 2}::bigint), $${n + 3} FROM taken WHERE take RETURNING 1)
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [...params, o.kind, o.at.getTime(), o.priority])
+  return r ?? { taken: 0, queued: 0 }
 }
 
+/**
+ * The evening pass's claim: people whose next 20:00 has come, at most `limit`, in the order it came. Each is
+ * moved on to their following 20:00 in the same statement, so two copies never take the same person and a pass
+ * never reads everyone. Those for whom it is 20:00 to 20:59 now, who have written to Impulse and have not had
+ * tonight's look (evening_at, twelve hours) are the ones to look at. Anyone taken late (a backlog that ran past
+ * their hour) is moved on with nothing done, as before: the evening note belongs to the evening.
+ */
+const EVENING = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        extract(hour from ($1::timestamptz at time zone ${ZONE})) = 20
+          AND u.last_user_msg_at IS NOT NULL AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
+      FROM users u WHERE u.status = 'active' AND (u.next_evening_at IS NULL OR u.next_evening_at <= $1)
+      ORDER BY u.next_evening_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END, next_evening_at = ${nextLocal('$1', 'd.zone', 20)}
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
+
+/** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
+export async function eveningUsers(now = new Date(), limit = 500) {
+  return claimPeople(EVENING, [now, limit])
+}
+
+/** The evening claim, queueing an `evening` job for each person to look at. */
+export async function queueEvening(now: Date, limit: number) {
+  return claimPeople(EVENING, [now, limit], { kind: 'evening', at: now, priority: 1 })
+}
+
+/**
+ * The check-in pass's claim. The people to consider for an unprompted message are quiet since `before` ($1),
+ * not considered since `before`, and in their daytime at `now` ($2), longest-waiting first. Only people whose
+ * next_initiative_at has come are read, at most `limit` ($3), so a pass never walks everyone (it used to load
+ * every quiet person, and later walked past everyone at night on each pass). In the same statement each is moved
+ * on: those taken are marked considered and come round again a quiet spell later. Someone at night comes round
+ * at their next 09:00, and someone who has spoken since comes round a quiet spell after they last did.
+ */
+const QUIET = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        extract(hour from ($2::timestamptz at time zone ${ZONE})) between 9 and 20 AS day,
+        u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
+          AND (u.initiative_at IS NULL OR u.initiative_at < $1) AS quiet
+      FROM users u WHERE u.status = 'active' AND (u.next_initiative_at IS NULL OR u.next_initiative_at <= $2)
+      ORDER BY u.next_initiative_at NULLS FIRST LIMIT $3 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET
+        initiative_at = CASE WHEN d.day AND d.quiet THEN $2 ELSE u.initiative_at END,
+        next_initiative_at = CASE
+          WHEN NOT d.day THEN ${nextLocal('$2', 'd.zone', 9)}
+          WHEN d.quiet OR u.last_user_msg_at IS NULL THEN $2::timestamp + ($2::timestamp - $1::timestamp)
+          ELSE greatest(u.last_user_msg_at, u.last_agent_msg_at, u.initiative_at) + ($2::timestamp - $1::timestamp)
+        END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AS take)`
+
+/**
+ * The next people to consider for an unprompted message (see QUIET), taken and marked so two copies never take
+ * the same person.
+ */
 export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
-  return q<{ id: string; timeZone: string }>(`UPDATE users SET initiative_at = $2 WHERE id IN (
-      SELECT u.id FROM users u
-      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1
-        AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
-        AND (u.initiative_at IS NULL OR u.initiative_at < $1)
-        AND ${DAYTIME.replace('$NOW', '$2')}
-      ORDER BY u.initiative_at NULLS FIRST LIMIT $3 FOR UPDATE SKIP LOCKED)
-    RETURNING id, time_zone AS "timeZone"`, [before, now, limit])
+  return claimPeople(QUIET, [before, now, limit])
+}
+
+/** The check-in claim, queueing an `initiative` job for each person to consider. */
+export async function queueQuiet(before: Date, now: Date, limit: number) {
+  return claimPeople(QUIET, [before, now, limit], { kind: 'initiative', at: now, priority: 1 })
 }

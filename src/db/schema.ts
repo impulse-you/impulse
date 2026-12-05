@@ -172,10 +172,21 @@ export const users = pgTable("users", {
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
 	/** When the evening pass (the night-before note, the Thursday weekend check-in) last looked at them. */
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),
+	/**
+	 * The earliest the check-in pass could find them due (quiet, not considered lately, in their daytime): it
+	 * looks only at people whose moment has come, never at everyone. Null is "look now". A hint, not the rule:
+	 * the pass checks the rule itself when it takes them, and anything that makes them due later (writing to
+	 * Impulse) only makes it early.
+	 */
+	nextInitiativeAt: timestamp("next_initiative_at", { precision: 3, mode: 'date' }),
+	/** Their next 20:00, when the evening pass looks at them. Null is "look now" (it is then set). */
+	nextEveningAt: timestamp("next_evening_at", { precision: 3, mode: 'date' }),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
 }, (table) => [
-	index("users_initiative_due").on(table.initiativeAt).where(sql`status = 'active'`),
+	// The check-in and evening passes take people in the order they fall due.
+	index("users_next_initiative").on(table.nextInitiativeAt).where(sql`status = 'active'`),
+	index("users_next_evening").on(table.nextEveningAt).where(sql`status = 'active'`),
 	uniqueIndex("users_agent_email_key").on(table.agentEmail),
 	uniqueIndex("users_phone_key").on(table.phone),
 ]);
