@@ -1,7 +1,7 @@
 // Fits a reply to what the channel can carry. The agent writes one reply;
 // SMS cannot show a reaction or play a voice note, so those degrade to text
 // rather than vanish.
-import type { Channel, Outbound } from './types.ts'
+import type { Capabilities, Channel, Outbound } from './types.ts'
 
 export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): Outbound {
   const c = channel.capabilities
@@ -52,19 +52,45 @@ export function splitText(text: string, max: number): string[] {
   return parts
 }
 
+/**
+ * A fitted message as the messages the channel takes one at a time: a text longer than the channel's limit as
+ * several, and words an audio file cannot carry as a text of their own just before it. Only the first part
+ * answers a message or carries an effect.
+ */
+export function parts(m: Outbound, c: Capabilities): Outbound[] {
+  if (m.kind !== 'text') return [m]
+  const opening = { ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.effect ? { effect: m.effect } : {}) }
+  const texts = (): Outbound[] => splitText(m.text, c.maxText ?? Infinity).map((text, i) => ({ kind: 'text', text, ...(i === 0 ? opening : {}) }))
+  const files = m.attachments?.length ? m.attachments : undefined
+  if (!files) return texts()
+  if (m.text && c.captionlessAudio && files[0]!.mime.startsWith('audio/')) return [...texts(), { kind: 'text', text: '', attachments: files }]
+  return [m]
+}
+
 /** Waits between tries when a channel says we are sending too fast. Tests shorten it. */
 export const pacing = { waitsMs: [1000, 3000, 9000] }
 
 /**
- * Sends one message. When the channel refuses for sending too fast (WhatsApp's per-number throughput or
- * per-person pacing, Telegram's flood limit, an HTTP 429), it waits and tries again, using the channel's own
- * "retry after" when it gives one, up to three more times. Any other error is passed straight back.
+ * Sends one message, in as many parts as the channel needs (see parts()). When the channel refuses a part for
+ * sending too fast (WhatsApp's per-number throughput or per-person pacing, Telegram's flood limit, an HTTP 429),
+ * it waits and tries that part again, using the channel's own "retry after" when it gives one, up to three more
+ * times. The parts already sent are never sent again. Any other error is passed straight back.
  */
 export async function deliver(channel: Channel, threadId: string, message: Outbound): Promise<{ messageId: string }> {
-  const fitted = fit(message, channel)
+  let words = ''
+  let last = ''
+  for (const part of parts(fit(message, channel), channel.capabilities)) {
+    last = (await sendPart(channel, threadId, part)).messageId
+    if (part.kind === 'text' && part.text) words = last
+  }
+  // The id of the last part with words: a yes/no question ends the words, and a 👍 there answers it.
+  return { messageId: words || last }
+}
+
+async function sendPart(channel: Channel, threadId: string, part: Outbound): Promise<{ messageId: string }> {
   for (let i = 0; ; i++) {
     try {
-      return await channel.send(threadId, fitted)
+      return await channel.send(threadId, part)
     } catch (err) {
       const text = String(err instanceof Error ? err.message : err)
       const tooFast = /\s429:|\(#130429\)|\(#131056\)|too many requests/i.test(text)

@@ -10,6 +10,7 @@ import { parseTwilio, TwilioChannel } from '../src/gateway/adapters/twilio.ts'
 import { parseLinq, LinqChannel } from '../src/gateway/adapters/linq.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from '../src/gateway/adapters/email.ts'
 import type { Inbound } from '../src/gateway/types.ts'
+import { deliver } from '../src/gateway/deliver.ts'
 
 after(() => assert.deepEqual(blocked, [], 'nothing tried to reach a real provider'))
 
@@ -165,7 +166,8 @@ test('WhatsApp: sends text with link previews, files by link with their caption 
 
 test('WhatsApp: a text sent with an audio file keeps its words', async () => {
   const { ch, calls } = waOut()
-  await ch.send('+16505551234', { kind: 'text', text: 'The recording from the call', attachments: [{ url: 'https://files.impulse.you/r.mp3', mime: 'audio/mpeg' }] })
+  // Every reply goes out through deliver(), which sends the words a channel's file cannot carry.
+  await deliver(ch, '+16505551234', { kind: 'text', text: 'The recording from the call', attachments: [{ url: 'https://files.impulse.you/r.mp3', mime: 'audio/mpeg' }] })
   assert.ok(calls.some((c) => JSON.stringify(c.body).includes('The recording from the call')), 'the words go out with or beside the audio')
   // The words come first, as a caption would read, then the audio.
   assert.deepEqual(calls.map((c) => c.body.type), ['text', 'audio'])
@@ -316,7 +318,8 @@ test('Telegram: photos go as photos and other files as documents, with the capti
 
 test('Telegram: a reply longer than Telegram takes goes out in pieces it accepts', async () => {
   const { ch, calls } = tgOut()
-  await ch.send('1111111', { kind: 'text', text: 'word '.repeat(1000), replyTo: '1111111:1365' })
+  // Every reply goes out through deliver(), which cuts a text to the channel's limit.
+  await deliver(ch, '1111111', { kind: 'text', text: 'word '.repeat(1000), replyTo: '1111111:1365' })
   assert.ok(calls.every((c) => String(c.body.text ?? '').length <= 4096), 'each sendMessage within 4096 characters')
   assert.equal(calls.map((c) => c.body.text).join(' '), 'word '.repeat(1000).trim(), 'every word, in order')
   assert.deepEqual(calls.map((c) => !!c.body.reply_parameters), [true, false], 'only the first part answers their message')

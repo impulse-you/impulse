@@ -2,10 +2,6 @@
 // Outbound: sendMessage with reply_parameters, setMessageReaction, sendVoice,
 // sendPhoto/sendDocument. A threadId is the chat id.
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
-import { splitText } from '../deliver.ts'
-
-/** The most characters Telegram takes in one message (sendMessage's documented limit). */
-const TEXT_MAX = 4096
 
 type Json = Record<string, any>
 
@@ -77,10 +73,7 @@ export class TelegramChannel implements Channel {
           const res = await this.call(method, { chat_id: threadId, [field]: a.url, caption: m.text, ...reply })
           return { messageId: String(res.message_id) }
         }
-        // Telegram refuses a longer message, so a long reply goes as several, in order. Only the first answers
-        // their message. The last one's id is returned: a question comes at the end, and a 👍 there answers it.
-        let res: Json = {}
-        for (const [i, text] of splitText(m.text, TEXT_MAX).entries()) res = await this.call('sendMessage', { chat_id: threadId, text, link_preview_options: { is_disabled: false }, ...(i === 0 ? reply : {}) })
+        const res = await this.call('sendMessage', { chat_id: threadId, text: m.text, link_preview_options: { is_disabled: false }, ...reply })
         return { messageId: String(res.message_id) }
       }
       case 'reaction':

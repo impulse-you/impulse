@@ -63,6 +63,10 @@ export interface Capabilities {
   voiceNotes: boolean
   attachments: boolean
   groups: boolean
+  /** The most characters one message's text may have. None given: no limit. */
+  maxText?: number
+  /** An audio file goes without words: WhatsApp's audio message has no caption. */
+  captionlessAudio?: boolean
 }
 
 export interface Channel {
@@ -74,9 +78,9 @@ export interface Channel {
 
 export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
   imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true },
-  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
+  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, captionlessAudio: true },
   sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false },
-  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
+  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096 },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
   app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true },
 }

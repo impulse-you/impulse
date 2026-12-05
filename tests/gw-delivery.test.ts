@@ -196,6 +196,34 @@ test('when a provider says the person cannot be reached, it is said once and pas
   }
 })
 
+/** A provider stand-in that keeps what each call sent (JSON or a form) and answers the n-th call, from 0, with `answer(n)`. */
+function recording(answer: (n: number) => Response) {
+  const sent: Array<Record<string, any>> = []
+  const f = (async (_u: string, init: RequestInit) => {
+    sent.push(init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : JSON.parse(String(init.body)))
+    return answer(sent.length - 1)
+  }) as unknown as typeof fetch
+  return { f, sent }
+}
+
+test('"too fast" on a later part of a reply tries that part again, never the parts already sent', async () => {
+  // A long Telegram reply in three parts: the second is refused once.
+  const tg = recording((n) => (n === 1 ? reply({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 2' }, 429) : reply({ ok: true, result: { message_id: 100 + n } })))
+  const long = 'word '.repeat(2000).trim()
+  const r = await waitsOf(() => deliver(adapters.telegram!(tg.f), '1111111', { kind: 'text', text: long }))
+  assert.equal(r.error, undefined)
+  const [a, b, again, c] = tg.sent.map((x) => String(x.text))
+  assert.deepEqual([tg.sent.length, b === again, r.waits], [4, true, [2000]], 'the refused part twice, the others once')
+  assert.equal([a, b, c].join(' '), long, 'every word once, in order')
+  assert.deepEqual(r.result, { messageId: '103' }, 'the last part\'s id')
+  // WhatsApp's audio after its words: the audio is refused once, and the words do not go again.
+  const wa = recording((n) => (n === 1 ? reply({ error: { message: '(#130429) Rate limit hit', code: 130429 } }, 429) : reply({ messages: [{ id: `wamid.${n}` }] })))
+  const s = await waitsOf(() => deliver(adapters.whatsapp!(wa.f), '+15550001111', { kind: 'text', text: 'The recording from the call', attachments: [{ url: 'https://files.impulse.you/r.mp3', mime: 'audio/mpeg' }] }))
+  assert.equal(s.error, undefined)
+  assert.deepEqual(wa.sent.map((x) => x.type), ['text', 'audio', 'audio'])
+  assert.deepEqual(s.result, { messageId: 'wamid.0' }, 'the words\' id: a 👍 on them answers a question in them')
+})
+
 test('a reply is fitted to the channel before it is sent: a voice note is its words on SMS', async () => {
   const sent: Array<Record<string, string>> = []
   const sms = new TwilioChannel({ sid: 'AC1', token: 't', from: '+16592157624', fetch: (async (_u: string, init: RequestInit) => (sent.push(Object.fromEntries(init.body as URLSearchParams)), reply({ sid: 'SM9' }, 201))) as unknown as typeof fetch })
