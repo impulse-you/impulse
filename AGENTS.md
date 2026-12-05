@@ -80,6 +80,19 @@ Impulse is built for millions of people. Every change holds these:
   thing first, then go to the page beneath. The page beneath is shown as a preview during the gesture. A page
   opened over another must be fully drawn before the new one is pushed, with no view transition and no `replace`,
   and Back is intercepted only where the browser cannot do it itself. `web/src/lib/back.ts` explains how.
+  - Open a page with a plain `<Link>` or `navigate()` from the person's tap, while the current page is on screen
+    and still. Something over a page (a menu, a sheet) is a step of its own through `useBackClose`.
+  - The iPhone shows its picture only for a step marked `auto` or one at the same scroll place. `keepSwipePictures`
+    marks a step `auto` when a page whose window scrolls is on either side, and keeps `manual` inside the chat.
+    A new page whose window scrolls needs nothing more. One with its own scroll frame belongs in the shell's
+    `chatty` pages and in `framed()` in back.ts, both together.
+  - Android shows its picture only for a Back that Chrome takes itself. The close watcher is open only on a chat
+    with nothing beneath it (the app opened straight onto it). Add no other close watcher or Back handler.
+  - Never push in the same moment as a step back (use `handOff` or `afterHistory`). Never push on Android from
+    code with no tap behind it (Chrome then skips the step beneath on Back). Never push before the page beneath
+    has drawn (the launch waits for the list, its fonts and two frames).
+  - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs` and
+    `android-back.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 
