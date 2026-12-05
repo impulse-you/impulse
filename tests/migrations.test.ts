@@ -20,7 +20,7 @@ const on = (db: string) => {
   return u.toString()
 }
 async function admin(sql: string) {
-  const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await c.connect()
   try {
     await c.query(sql)

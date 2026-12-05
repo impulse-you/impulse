@@ -37,6 +37,32 @@ if (hasDb && template) {
 }
 if (hasDb) process.env.DATABASE_URL = url
 else delete process.env.DATABASE_URL
+// With TEST_POOLER_URL (a PgBouncer in transaction mode in front of the same server), every test runs the app's
+// queries through it, and what keeps session state on the database itself, as in production behind a pooler.
+// The database is given Impulse's session settings, as docs/setup.md has them set on the role, since none can be
+// sent through the pooler. Side connections a test opens for session state (another copy's lock, a LISTEN) take
+// DATABASE_URL_DIRECT, as the app does.
+if (hasDb && process.env.TEST_POOLER_URL) {
+  const { LIMITS } = await import('../../src/db/pool.ts')
+  const { default: pg } = await import('pg')
+  const c = new pg.Client({ connectionString: url })
+  await c.connect()
+  try {
+    const { rows: [d] } = await c.query<{ name: string }>(`SELECT current_database() AS name`)
+    const db = `"${d!.name.replace(/"/g, '""')}"`
+    await c.query(`ALTER DATABASE ${db} SET timezone = 'UTC'`)
+    await c.query(`ALTER DATABASE ${db} SET statement_timeout = ${Number(LIMITS.statementMs)}`)
+    await c.query(`ALTER DATABASE ${db} SET lock_timeout = ${Number(LIMITS.lockMs)}`)
+    await c.query(`ALTER DATABASE ${db} SET idle_in_transaction_session_timeout = ${Number(LIMITS.idleInTransactionMs)}`)
+  } finally {
+    await c.end()
+  }
+  const u = new URL(url!)
+  const p = new URL(process.env.TEST_POOLER_URL)
+  u.host = p.host
+  process.env.DATABASE_URL_DIRECT = url
+  process.env.DATABASE_URL = u.toString()
+}
 
 export async function wipe() {
   const { q } = await import('../../src/db/pool.ts')

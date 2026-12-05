@@ -4,26 +4,41 @@
 // The copy that holds a Postgres advisory lock is the one. The lock belongs to a database connection kept
 // for nothing else: if that copy dies or loses its connection, Postgres lets the lock go by itself and
 // another copy picks it up within seconds. Nothing has to notice the death or time anything out.
-import type pg from 'pg'
-import { db } from './db/pool.ts'
+//
+// The connection is the database's own (config.ts databaseUrls), never one through a pooler, which would hand it to
+// other clients between statements with the lock still on it.
+import pg from 'pg'
+import { databaseUrls } from './config.ts'
 import { LEADER_LOCK } from './db/locks.ts'
+import { beforeClose } from './db/pool.ts'
 
 const LOCK = LEADER_LOCK
 
-let client: pg.PoolClient | undefined
+let client: pg.Client | undefined
 let connecting: Promise<void> | undefined
 
+const end = (c: pg.Client) => void c.end().catch(() => {})
+let hooked = false
+
 async function tryToLead(): Promise<void> {
-  const c = await db().connect()
+  // Probed when idle and limited per query, like the pool's: a connection that died without a word must not hold
+  // the lead for ever.
+  const c = new pg.Client({ connectionString: databaseUrls().direct, keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000, query_timeout: 15_000, options: '-c statement_timeout=10000 -c lock_timeout=5000' })
+  c.on('error', () => { if (client === c) client = undefined })
   try {
+    await c.connect()
     const r = await c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [LOCK])
-    if (!r.rows[0]?.got) return c.release()
+    if (!r.rows[0]?.got) return end(c)
   } catch (err) {
-    c.release(true)
+    end(c)
     throw err
   }
-  c.on('error', () => { if (client === c) client = undefined })
   client = c
+  // Outside the pool, so let go with it (a test's end, a script's), or the process would wait on it.
+  if (!hooked) {
+    hooked = true
+    beforeClose(stopLeading)
+  }
 }
 
 /**
@@ -39,7 +54,7 @@ export async function leading(): Promise<boolean> {
     } catch { /* the connection is gone; fall through and give it up */ }
     const dead = client
     client = undefined
-    try { dead.release(true) } catch { /* already gone */ }
+    end(dead)
   }
   connecting ??= tryToLead().catch(() => {}).finally(() => { connecting = undefined })
   await connecting
@@ -52,5 +67,5 @@ export async function stopLeading(): Promise<void> {
   client = undefined
   if (!c) return
   await c.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {})
-  try { c.release() } catch { /* already gone */ }
+  end(c)
 }

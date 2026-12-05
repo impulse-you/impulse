@@ -18,7 +18,7 @@ after(async () => {
 test('a query waiting on a lock held by a stuck transaction gives up instead of waiting for ever', opts, async () => {
   await q(`INSERT INTO users (id, phone, status, time_zone, agent_email) VALUES ('stuck-1', '+12025550001', 'active', 'UTC', 's1@mail.impulse.you')`)
   // Another connection takes the row and never lets go, as a transaction left open by a stalled process does.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   try {
     await other.query('BEGIN')
@@ -157,7 +157,7 @@ test('a reply wake whose one-at-a-time check cannot be made is left free, its tr
   const u = await users.create('+12025550061', { status: 'active', agentEmail: 'stall61@mail.impulse.you' })
   const id = await jobs.add('agent_turn', u.id, {})
   // Another connection is taking the person's turn and has not finished, past the lock limit.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   try {
     await other.query('BEGIN')

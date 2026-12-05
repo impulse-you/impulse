@@ -124,7 +124,7 @@ after(async () => {
 
 /** Queues a job as another copy would: written there, and announced there, never through this copy's own code. */
 async function fromAnotherCopy(runAt?: Date): Promise<string> {
-  const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await c.connect()
   try {
     const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'wake_test', NULL, '{}', $1) RETURNING id`, [runAt ?? new Date()])

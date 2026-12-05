@@ -2,18 +2,19 @@
 // streams (web/live.ts) and the workers waiting for jobs (worker.ts). One connection whatever the number of screens
 // or workers, so a copy costs the database one more connection, not one per listener.
 //
-// It is opened when the first channel is wanted and closed when
+// LISTEN holds state on its connection, so it is made on the database's own address, never through a pooler that
+// hands connections to other clients between transactions (config.ts databaseUrls). It is opened when the first channel is wanted and closed when
 // the last one is let go. Lost (the database restarted, the network blinked), it comes back soon, then less often
 // while the database stays away; once back, each listener is told, since what was sent meanwhile was never heard.
 import pg from 'pg'
-import { need } from '../config.ts'
+import { databaseUrls } from '../config.ts'
 
 type Heard = (payload: string) => void
 interface Sub { channel: string; heard: Heard; back?: () => void }
 
 /** The keep-alive and time limits every listening connection has. */
 export const listenConnection = () =>
-  new pg.Client({ connectionString: need('DATABASE_URL'), keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000 })
+  new pg.Client({ connectionString: databaseUrls().direct, keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000 })
 
 export type Listener = ReturnType<typeof createListener>
 
