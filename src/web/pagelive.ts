@@ -42,7 +42,7 @@ export interface PageHubOptions {
 }
 
 /** How soon a page's EventSource opens its stream again once it is let go. */
-const RETRY_MS = 3000
+const RETRY_MS = 1000
 /** What may wait to be sent to one stream. A page is at most 64 KB; a reader this far behind is let go, and comes
  * back to the page as it is then. */
 const MOST_BEHIND = 256 * 1024

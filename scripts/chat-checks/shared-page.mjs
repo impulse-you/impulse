@@ -9,7 +9,7 @@
 // test database. Screenshots go to SHOTS (a folder), when set.
 //
 // With RECYCLE_MS set to the server's IMPULSE_LIVE_MAX_AGE_MS (a server started with streams that last a few
-// seconds), it checks only that a page whose stream was let go opens another by itself and still hears a tick.
+// seconds, and IMPULSE_LIVE_HEARTBEAT_MS of a second, since streams are let go on a heartbeat), it checks only that a page whose stream was let go opens another by itself and still hears a tick.
 import { createRequire } from 'node:module'
 const url = process.env.PAGE_URL ?? ''
 const lockedUrl = process.env.LOCKED_URL ?? ''
@@ -129,7 +129,7 @@ async function recycled(name, launch, options, key) {
   const other = await open()
   other.on('request', (r) => r.url().includes('/data/stream') && streams.push(r.url()))
   // Longer than a stream lasts and the wait before the browser opens it again.
-  await other.waitForTimeout(Number(process.env.RECYCLE_MS) * 1.2 + 4000)
+  await other.waitForTimeout(Number(process.env.RECYCLE_MS) * 1.2 + 3000)
   console.log(`${name}: the stream was let go and opened again by itself:`, streams.length >= 1)
   const box = (page) => page.locator(`#item-${key}`)
   const was = await box(a).isChecked()
