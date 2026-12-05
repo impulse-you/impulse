@@ -9,9 +9,10 @@ export async function runQueued(kind: string, width = 16): Promise<number> {
   let ran = 0
   const one = async () => {
     for (;;) {
-      const [job] = await q<Job>(`UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = 'test', attempts = attempts + 1
+      // Held as a worker holds a job (jobs.claim): its end counts only from this claim.
+      const [job] = await q<Job>(`UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = 'test/' || gen_random_uuid(), attempts = attempts + 1
         WHERE id = (SELECT id FROM jobs WHERE kind = $1 AND done_at IS NULL AND locked_at IS NULL AND run_at <= now() ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id, kind, user_id AS "userId", payload, attempts`, [kind])
+        RETURNING id, kind, user_id AS "userId", payload, attempts, locked_by AS holder`, [kind])
       if (!job) return
       await runJob(job)
       ran++
