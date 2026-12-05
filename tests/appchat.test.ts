@@ -29,7 +29,7 @@ import { fit } from '../web/src/lib/image.ts'
 import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
 import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
 import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
-import { PLACES_PER_DAY } from '../src/web/chat.ts'
+import { PLACES_PER_DAY } from '../src/web/maps.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
