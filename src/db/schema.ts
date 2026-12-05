@@ -181,12 +181,15 @@ export const users = pgTable("users", {
 	nextInitiativeAt: timestamp("next_initiative_at", { precision: 3, mode: 'date' }),
 	/** Their next 20:00, when the evening pass looks at them. Null is "look now" (it is then set). */
 	nextEveningAt: timestamp("next_evening_at", { precision: 3, mode: 'date' }),
+	/** When the habits pass next looks at them (learning habits daily, planning offers every 6 hours). Null is "look now". */
+	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
 }, (table) => [
 	// The check-in and evening passes take people in the order they fall due.
 	index("users_next_initiative").on(table.nextInitiativeAt).where(sql`status = 'active'`),
 	index("users_next_evening").on(table.nextEveningAt).where(sql`status = 'active'`),
+	index("users_next_habits").on(table.nextHabitsAt).where(sql`status = 'active'`),
 	uniqueIndex("users_agent_email_key").on(table.agentEmail),
 	uniqueIndex("users_phone_key").on(table.phone),
 ]);

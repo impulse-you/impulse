@@ -63,4 +63,8 @@ onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)
 })
 onTick('mail-waits', 10 * 60_000, () => queueMailWaits())
-onTick('habits', 30 * 60_000, async () => (await import('../memory/patterns.ts')).habitTick())
+// Every minute, a batch at a time (see HABITS_EVERY_MS in patterns.ts for the sizing).
+onTick('habits', 60_000, async () => (await import('../memory/patterns.ts')).queueHabitJobs())
+onJob('habits', async (job) => {
+  if (job.userId) await (await import('../memory/patterns.ts')).habitsFor(job.userId)
+})

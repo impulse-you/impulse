@@ -279,3 +279,38 @@ test('a person who moves to another time zone is looked at afresh on their new c
   await users.update(id!, { timeZone: zoneAt(20) })
   assert.equal(await queueEvenings(), 1, 'where they are now it is 20:00')
 })
+
+test('habits: 5,000 people due are taken in bounded batches and queued, each once, and their jobs run on the workers', opts, async () => {
+  const { queueHabitJobs } = await import('../src/memory/patterns.ts')
+  const { queueHabits } = await import('../src/db/repo.ts')
+  await people(5000)
+  await q(`UPDATE users SET status = 'waitlist' WHERE phone = '+1' || (3000000000 + ${made})`)
+  // One statement takes no more than its batch.
+  assert.deepEqual(await queueHabits(new Date(), 1000, 6 * 3600_000), { taken: 1000, queued: 1000 })
+  // Two copies at once take the rest between them, once each, and nobody waitlisted.
+  const [a, b] = await Promise.all([queueHabitJobs(new Date(), 700), queueHabitJobs(new Date(), 700)])
+  assert.equal(a + b, 3999)
+  const [r] = await q<{ n: string; people: string }>(`SELECT count(*) AS n, count(DISTINCT user_id) AS people FROM jobs WHERE kind = 'habits'`)
+  assert.deepEqual([Number(r!.n), Number(r!.people)], [4999, 4999])
+  assert.equal(await queueHabitJobs(), 0, 'not again for six hours')
+  assert.equal(await queueHabitJobs(new Date(Date.now() + 6 * 3600_000 + 60_000), 5000), 4999, 'and then again')
+  // With too little history and nothing dated ahead, a job asks no model anything.
+  await q(`DELETE FROM jobs WHERE kind = 'habits' AND id NOT IN (SELECT id FROM jobs WHERE kind = 'habits' LIMIT 200)`)
+  const { uninstall } = await import('./helpers/model.ts')
+  uninstall()
+  assert.equal(await runQueued('habits', 64), 200)
+  assert.equal(await waiting('habits'), 0, 'every job finished')
+})
+
+test('habits: a person\'s job learns once a day and plans every six hours, however often it runs', opts, async () => {
+  const { habitsFor } = await import('../src/memory/patterns.ts')
+  const { memory } = await import('../src/db/repo.ts')
+  const { ScriptedModel } = await import('./helpers/model.ts')
+  const [id] = await people(1)
+  for (let i = 0; i < 6; i++) await memory.add(id!, 'observation', `Flight to Goa on the ${10 + i}th, booked`)
+  const model = new ScriptedModel([], [{ patterns: [] }, { offers: [] }]).install()
+  await habitsFor(id!)
+  await habitsFor(id!)
+  model.done()
+  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1 ORDER BY created_at`, [id])).map((e) => e.kind), ['patterns_learned', 'anticipated'])
+})

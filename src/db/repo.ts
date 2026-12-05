@@ -1107,3 +1107,14 @@ export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
 export async function queueQuiet(before: Date, now: Date, limit: number) {
   return claimPeople(QUIET, [before, now, limit], { kind: 'initiative', at: now, priority: 1 })
 }
+
+/**
+ * The habits pass's claim: people whose next look has come, at most `limit`, each moved on by `everyMs` and
+ * queued a `habits` job in the same statement.
+ */
+export async function queueHabits(now: Date, limit: number, everyMs: number) {
+  return claimPeople(`taken AS (UPDATE users u SET next_habits_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
+      SELECT id FROM users WHERE status = 'active' AND (next_habits_at IS NULL OR next_habits_at <= $1)
+      ORDER BY next_habits_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: 1 })
+}
