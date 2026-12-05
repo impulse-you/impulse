@@ -4,7 +4,7 @@
 import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
-import { deliver } from '../gateway/deliver.ts'
+import { deliver, errorCode, tooFast } from '../gateway/deliver.ts'
 import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
@@ -58,7 +58,40 @@ export interface SendResult {
   messageId?: string
   channel?: ChannelKind
   blocked?: PolicyResult
+  /** The channel that refused it, and the provider's code, when it went another way instead. */
+  refused?: { channel: ChannelKind; code: string }
 }
+
+/**
+ * The next way to reach a person, leaving out the channels in `tried`: the app they asked for, else the one they
+ * use most, else the one they signed up on. As Instinct does past WhatsApp's 24 hours, and the same when a channel
+ * refuses a message. The Impulse app counts only when they would be alerted there. Email is never one of these.
+ */
+async function nextWay(user: User, tried: string[], now: Date): Promise<string | undefined> {
+  const ids = await identities.forUser(user.id)
+  const reachable = ids.some((i) => i.channel === 'app') && !tried.includes('app') && (await appReachable(user.id, now))
+  const others = ids.map((i) => i.channel).filter((c) => !tried.includes(c) && c !== 'email' && (c !== 'app' || reachable) && channels().get(c as ChannelKind))
+  const used = await messages.channelsByUse(user.id, now)
+  return others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
+}
+
+/**
+ * Sends what one channel could not carry by the next way that reaches the person (`others`), else keeps it in the
+ * Impulse app when they have it (the app has no 24-hour rule, and it is read when they open it). Undefined when
+ * there is no way left.
+ */
+async function another(user: User, message: Outbound, o: SendOptions, tried: string[], now: Date, others = true): Promise<SendResult | undefined> {
+  // Their message's id means nothing on another channel.
+  const moved: Outbound = message.kind === 'text' && message.replyTo ? { ...message, replyTo: undefined } : message
+  // Recorded with the message: the channel it was meant for.
+  const instead = { ...o, insteadOf: o.insteadOf ?? tried[0], pinned: true, now }
+  const next = others ? await nextWay(user, tried, now) : undefined
+  if (next) return sendVia(user, moved, { ...instead, channel: next }, tried)
+  if (!tried.includes('app') && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendVia(user, moved, { ...instead, channel: 'app' }, tried)
+  return undefined
+}
+
+type SendOptions = { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string; pinned?: boolean; insteadOf?: string | undefined }
 
 /** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */
 export function splitReference(text: string, channel: string): string[] {
@@ -72,7 +105,12 @@ export function splitReference(text: string, channel: string): string[] {
 /** When we last sent to each person from this process, to pace a run of messages. */
 const lastSent = new Map<string, number>()
 
-export async function sendToUser(user: User, message: Outbound, o: { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string; pinned?: boolean } = { origin: 'reply' }): Promise<SendResult> {
+export async function sendToUser(user: User, message: Outbound, o: SendOptions = { origin: 'reply' }): Promise<SendResult> {
+  return sendVia(user, message, o, [])
+}
+
+/** sendToUser, with the channels already tried for this message (each refused it, or could not carry it). */
+async function sendVia(user: User, message: Outbound, o: SendOptions, tried: string[]): Promise<SendResult> {
   const now = o.now ?? new Date()
   // A reaction goes to the channel of the message it is put on: its target means nothing anywhere else.
   const on = message.kind === 'reaction' ? await messages.byProviderIdFor(user.id, message.target) : undefined
@@ -101,19 +139,12 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   if (!verdict.ok) {
     // WhatsApp will not carry a message more than a day after they last wrote there (an approved template
     // would; Meta has not granted one). A follow-up that falls outside it goes by another way the person
-    // already uses, if there is one, so it is not silently dropped.
-    if (verdict.reason === 'whatsapp_window' && !o.channel && o.origin !== 'reply') {
-      const ids = await identities.forUser(user.id)
-      const reachable = ids.some((i) => i.channel === 'app') && (await appReachable(user.id, now))
-      const others = ids.map((i) => i.channel).filter((c) => c !== 'whatsapp' && c !== 'email' && (c !== 'app' || reachable) && channels().get(c as ChannelKind))
-      // As Instinct: past WhatsApp's 24 hours, the app they asked for, else the one they use most after WhatsApp.
-      const used = await messages.channelsByUse(user.id, now)
-      const next = others.find((c) => c === user.channelChoice) ?? used.find((c) => others.includes(c)) ?? others.find((c) => c === user.homeChannel) ?? others[0]
-      if (next) return sendToUser(user, message, { ...o, channel: next, now })
+    // already uses, if there is one, so it is not silently dropped. An answer to what they just said stays
+    // where they asked, unless it is already on its way elsewhere because a channel refused it.
+    if (verdict.reason === 'whatsapp_window') {
+      const r = await another(user, message, o, [...tried, kind], now, tried.length > 0 || (!o.channel && o.origin !== 'reply'))
+      if (r) return r
     }
-    // Nothing else can carry it, and they have the app: it is kept there, to be read when they open it,
-    // rather than dropped. (The app has no 24-hour rule.)
-    if (verdict.reason === 'whatsapp_window' && kind !== 'app' && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendToUser(user, message, { ...o, channel: 'app', pinned: true, now })
     return { sent: false, channel: kind, blocked: verdict }
   }
   // iMessage: the first time, send Impulse's contact card so the line is saved by name (R2.4).
@@ -126,7 +157,7 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
     : message.kind === 'text' ? [{ ...message, text: plain(message.text) }] : [message]
   const typer = ch as Channel & { typing?: (id: string) => Promise<void> }
   let messageId = ''
-  for (const part of parts) {
+  for (const [n, part] of parts.entries()) {
     if (part.kind === 'text' && typer.typing) {
       // Time since they last wrote (or since our last message, in a run of messages) already counts as typing.
       const since = Math.max(user.lastUserMsgAt?.getTime() ?? 0, lastSent.get(user.id) ?? 0)
@@ -155,13 +186,22 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
         const { alertOwner } = await import('../safety/alerts.ts')
         await alertOwner(`whatsapp-recipient:${user.id}`, `Impulse alert: Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`).catch(() => {})
       }
-      throw err
+      // "Too fast" is not a refusal: the job that sent it tries again later, on the same channel (busyFor in
+      // worker.ts). A reaction belongs to its message, which is on this channel only.
+      if (tooFast(err) || message.kind === 'reaction' || message.kind === 'contact_card') throw err
+      // Never silent: what this channel refused goes by the next way that reaches them, from the part it stopped
+      // at. A billing problem once stopped every WhatsApp text from Instinct for days while people waited.
+      const rest: Outbound = n === 0 ? message : { kind: 'text', text: parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n') }
+      const code = errorCode(why)
+      const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
+      if (r?.sent) return { ...r, refused: { channel: kind, code } }
+      throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })
     }
     await messages.add({
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
-      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
+      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
     })
   }
   lastSent.set(user.id, Date.now())
