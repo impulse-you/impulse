@@ -331,7 +331,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
         {outputs ? (
-          <button type="button" ref={hapticTap} onClick={() => void toggleLoud()} aria-pressed={loud} aria-busy={switching} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn(press, 'relative', loud ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
+          <button type="button" ref={hapticTap} onClick={() => void toggleLoud()} aria-pressed={loud} aria-busy={switching} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn(press, 'relative', loud ? 'bg-white text-neutral-950 hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
             {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
             {switching ? <span className="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-white/20 border-t-white" aria-hidden /> : null}
           </button>
@@ -340,7 +340,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
             <Volume2 className="size-6" />
           </button>
         )}
-        <button type="button" ref={hapticTap} onClick={() => (tick(), setMuted((m) => !m))} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn(press, muted ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
+        <button type="button" ref={hapticTap} onClick={() => (tick(), setMuted((m) => !m))} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn(press, muted ? 'bg-white text-neutral-950 hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
           {muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
         </button>
         {phase === 'ended' || phase === 'failed' ? (
