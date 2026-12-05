@@ -12,6 +12,7 @@ import { RATE, WORKLET, decode, encode, fromBase64, mediaMessage, socketUrl, sta
 import { clock } from '@/lib/chat'
 import { claimSound } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
+import { hapticTap, tick } from '@/lib/haptics'
 import { useMe } from '@/components/shell'
 
 type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
@@ -116,20 +117,36 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     l.src = src
     return true
   }
+  // A switch takes the phone a moment (on Android it reopens the microphone). The owner, 2026-12-05: with no sign of
+  // the tap he pressed again, which switched it straight back. So the button turns at once, with a press and a tick,
+  // a ring turns while the phone moves the call, the line under the name says where it is going and then where it is,
+  // and taps in the meantime are let go.
+  const [switching, setSwitching] = useState(false)
+  const [route, setRoute] = useState<string>()
+  const routeTimer = useRef<number | undefined>(undefined)
   const toggleLoud = async () => {
     const audio = live.current?.audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined
-    if (!outputs || !audio) return
-    if (outputs.by === 'mic') {
-      if (await openMic(loud ? outputs.ear : outputs.speaker)) setLoud(!loud)
-    } else {
-      if (!audio.setSinkId) return
+    if (!outputs || !audio || switching) return
+    const want = !loud
+    window.clearTimeout(routeTimer.current)
+    setSwitching(true)
+    setLoud(want)
+    tick()
+    setRoute(want ? 'Switching to the loudspeaker…' : 'Switching to the earpiece…')
+    let ok = false
+    if (outputs.by === 'mic') ok = await openMic(want ? outputs.speaker : outputs.ear)
+    else if (audio.setSinkId) {
       try {
-        await audio.setSinkId(loud ? outputs.ear : outputs.speaker)
-        setLoud(!loud)
+        await audio.setSinkId(want ? outputs.speaker : outputs.ear)
+        ok = true
       } catch {
         /* the phone kept the output it had */
       }
     }
+    if (!ok) setLoud(!want)
+    setRoute(ok ? (want ? 'On the loudspeaker' : 'On the earpiece') : "Couldn't switch. Try again")
+    setSwitching(false)
+    routeTimer.current = window.setTimeout(() => setRoute(undefined), 1800)
     // The phone stops the call's playback as it moves it: started again here, with the sound engine behind it.
     const l = live.current
     await l?.ctx?.resume().catch(() => {})
@@ -137,7 +154,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     window.setTimeout(() => void l?.ctx?.resume().catch(() => {}), 300)
     window.setTimeout(() => {
       const track = l?.stream?.getAudioTracks()[0]
-      diag({ call: 'switched', to: loud ? 'ear' : 'speaker', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted })
+      diag({ call: 'switched', ok, to: want ? 'speaker' : 'ear', ctx: l?.ctx?.state, playing: !audio.paused, mic: track?.readyState, micMuted: track?.muted })
     }, 1200)
   }
   const [small, setSmall] = useState(false)
@@ -277,6 +294,8 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
     }
   }, [phase, onClose])
 
+  // Every call button shows the press at once: it sinks under the finger.
+  const press = 'flex size-14 items-center justify-center rounded-full transition-[transform,background-color,filter] duration-150 active:scale-90'
   const status = phase === 'asking' ? 'Starting…' : phase === 'calling' ? 'Calling…' : phase === 'connected' ? clock(secs) : phase === 'ended' ? 'Call ended' : 'Call failed'
 
   if (small && (phase === 'calling' || phase === 'connected'))
@@ -306,20 +325,22 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
         </span>
         <h2 className="mt-5 text-3xl font-medium">Impulse</h2>
         <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>
+        <p className={cn('mt-1 h-5 text-sm text-white/60 transition-opacity duration-200', route ? 'opacity-100' : 'opacity-0')} aria-live="polite">{route}</p>
         {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-red-300">{why}</p> : null}
         {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-xs text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
       </div>
       <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
         {outputs ? (
-          <button type="button" onClick={() => void toggleLoud()} aria-pressed={loud} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn('flex size-14 items-center justify-center rounded-full transition-colors', loud ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
+          <button type="button" ref={hapticTap} onClick={() => void toggleLoud()} aria-pressed={loud} aria-busy={switching} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn(press, 'relative', loud ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
             {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
+            {switching ? <span className="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-white/20 border-t-white" aria-hidden /> : null}
           </button>
         ) : (
           <button type="button" disabled aria-label="Speaker. It uses the phone's current output" title="The browser chooses the speaker" className="flex size-14 items-center justify-center rounded-full bg-white/10 text-white/50">
             <Volume2 className="size-6" />
           </button>
         )}
-        <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('flex size-14 items-center justify-center rounded-full transition-colors', muted ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
+        <button type="button" ref={hapticTap} onClick={() => (tick(), setMuted((m) => !m))} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} className={cn(press, muted ? 'bg-white text-ink hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
           {muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
         </button>
         {phase === 'ended' || phase === 'failed' ? (
@@ -327,7 +348,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
             <ChevronDown className="size-6" />
           </button>
         ) : (
-          <button type="button" onClick={() => end()} aria-label="End call" className="flex size-14 items-center justify-center rounded-full bg-[var(--color-danger)] transition-[filter] hover:brightness-110">
+          <button type="button" ref={hapticTap} onClick={() => (tick(), end())} aria-label="End call" className={cn(press, 'bg-[var(--color-danger)] hover:brightness-110')}>
             <PhoneOff className="size-6" />
           </button>
         )}
