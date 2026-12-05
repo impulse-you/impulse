@@ -160,7 +160,7 @@ test('a long title is folded at 75 bytes, a continuation starting with a space, 
   assert.equal(p[s + 1]!.toString('utf8'), ` ${'y'.repeat(128 - 75)}`)
 })
 
-test('a title cut at its 120-character limit never leaves half a character', { ...opts, todo: 'src/web/chat.ts:709 cuts the title by UTF-16 units: an emoji across the 120th unit is split and the file carries U+FFFD' }, async () => {
+test('a title cut at its 120-character limit never leaves half a character', opts, async () => {
   const { cookie } = await person()
   const r = await ics(`t=${encodeURIComponent('a'.repeat(119) + '🎉 party')}&d=20261224`, cookie)
   wellFolded(r.bytes)

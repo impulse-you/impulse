@@ -38,7 +38,9 @@ route('GET', '/api/chat/event.ics', async (_req, res, ctx) => {
     return out.join('\r\n ')
   }
   const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const title = (sp.get('t') ?? '').trim().slice(0, 120) || 'Event'
+  // Cut at 120 characters as a person sees them, so an emoji or a flag is never split (a cut by UTF-16 units can
+  // leave half of one, which the file then carries as a replacement mark).
+  const title = Array.from(new Intl.Segmenter().segment((sp.get('t') ?? '').trim()), (g) => g.segment).slice(0, 120).join('') || 'Event'
   const day = sp.get('d')
   const start = new Date(sp.get('s') ?? '')
   // A whole-day event's day must be a real one (20261399 is not): it is built and must read back the same.
