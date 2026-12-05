@@ -1,11 +1,14 @@
-// The conversation on screen: asked for every 2.5 s while the screen is visible (an unchanged answer is a 304
-// and costs almost nothing), older pages on scrolling up, and messages written here shown at once and replaced
-// by the stored copy when it arrives. The server learns the chat is open from the asking itself, and that it
-// was put away from /api/chat/away, so a message then needs a notification.
+// The conversation on screen: asked for when it opens, when the tab's live stream (lib/live.ts) says this chat
+// changed or has just connected, and when the screen comes back into view (an unchanged answer is a 304 and costs
+// almost nothing). While the stream cannot connect it is asked for every 10 s instead. Older pages load on scrolling
+// up, and messages written here are shown at once and replaced by the stored copy when it arrives. The server learns
+// the chat is open from the asking and from the stream, and that it was put away from /api/chat/away, so a message
+// then needs a notification.
 import { readCache, writeCache, type ThreadInfo } from '@/lib/chat-cache'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '@/lib/api'
 import { merge, newId, type ChatFile, type ChatItem } from '@/lib/chat'
+import { liveLooking, onLive, SLOW_CHAT_MS, startLive, useLiveState } from '@/lib/live'
 
 export interface Pending {
   cid: string
@@ -26,8 +29,6 @@ export interface Pending {
   /** A retry that starts over (a file is uploaded again), for messages that carry files or sound. */
   again?: () => void
 }
-
-const POLL_MS = 2500
 
 export function useChat(thread: string) {
   // What the phone already holds of this chat is shown at once; the server's answer follows behind it (lib/chat-cache.ts).
@@ -77,33 +78,70 @@ export function useChat(thread: string) {
     }
   }, [q, thread])
 
-  // Ask now, then every few seconds while the screen is visible; say so when it is put away.
-  useEffect(() => {
-    let timer: number | undefined
-    let stopped = false
-    const tick = async () => {
-      if (stopped) return
-      if (document.visibilityState === 'visible') await poll()
-      timer = window.setTimeout(tick, POLL_MS)
+  // One answer at a time: news that arrives while one is on its way asks once more after it, since that answer may
+  // have been made before the change.
+  const asking = useRef<Promise<void> | undefined>(undefined)
+  const again = useRef(false)
+  const refresh = useCallback(async (): Promise<void> => {
+    if (asking.current) {
+      again.current = true
+      return asking.current
     }
-    void tick()
+    const run = (async () => {
+      do {
+        again.current = false
+        await poll()
+      } while (again.current)
+    })()
+    asking.current = run
+    try {
+      await run
+    } finally {
+      asking.current = undefined
+    }
+  }, [poll])
+
+  // The tab's stream, saying a conversation is on screen while this one is.
+  useEffect(() => {
+    const stop = startLive()
+    const away = liveLooking()
+    return () => {
+      away()
+      stop()
+    }
+  }, [])
+  useEffect(() => onLive((e) => {
+    if (e.t === 'ready' || ((e.t === 'thread' || e.t === 'typing') && e.id === thread)) void refresh()
+  }), [thread, refresh])
+
+  // Ask now, and again when the screen comes back into view; say so when it is put away.
+  useEffect(() => {
+    void refresh()
     const away = () => {
       if (document.visibilityState === 'hidden') void fetch('/api/chat/away', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
-      else {
-        window.clearTimeout(timer)
-        void tick()
-      }
+      else void refresh()
     }
     document.addEventListener('visibilitychange', away)
     window.addEventListener('pagehide', away)
     return () => {
-      stopped = true
-      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', away)
       window.removeEventListener('pagehide', away)
       void fetch('/api/chat/away', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
     }
-  }, [poll])
+  }, [refresh])
+
+  // While the stream is down, ask every few seconds instead, as long as the screen is visible.
+  const down = useLiveState() === 'down'
+  useEffect(() => {
+    if (!down) return
+    let timer: number | undefined
+    const tick = () => {
+      if (document.visibilityState === 'visible') void refresh()
+      timer = window.setTimeout(tick, SLOW_CHAT_MS)
+    }
+    timer = window.setTimeout(tick, SLOW_CHAT_MS)
+    return () => window.clearTimeout(timer)
+  }, [down, refresh])
 
   const loadOlder = useCallback(async () => {
     if (loadingOlder.current || !more || !items.length) return
@@ -124,14 +162,14 @@ export function useChat(thread: string) {
       try {
         await api('/chat/send', { ...p.body, ...(q ? { thread } : {}) })
         etag.current = undefined
-        void poll()
+        void refresh()
       } catch (e) {
         // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
         setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true } : x)))
         if (e instanceof ApiError && e.status < 500 && e.status !== 429) console.warn(e.message)
       }
     },
-    [poll, q, thread],
+    [refresh, q, thread],
   )
 
   /** Shows a message at once and sends it. `body` carries what the server needs beyond the id. */
@@ -180,5 +218,5 @@ export function useChat(thread: string) {
   /** Takes messages out of what is shown (deleted from this person's Chat). */
   const remove = useCallback((ids: string[]) => setItems((all) => all.filter((x) => !ids.includes(x.id))), [])
 
-  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, patch, remove, refresh: poll }
+  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, react, hold, drop, deliver, patch, remove, refresh }
 }
