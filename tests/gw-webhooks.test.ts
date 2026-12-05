@@ -461,6 +461,32 @@ test('Twilio: an "undelivered" status callback, signed, moves the text on, never
   assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(status).toString(), formHeaders(twilioSig(status, TWILIO_URL)), freshNet())).status, 401)
 })
 
+test('Twilio: a status callback unsigned, signed over another address or account, changed after signing, or with no token set is refused, and nothing moves', opts, async () => {
+  const u = await person('+15550008001', 'sms')
+  await identities.upsert(u.id, 'app', u.id)
+  await sent(u, 'sms', 'SMfail2', 'Your parcel arrives today.', { origin: 'nudge' })
+  const status = { MessageSid: 'SMfail2', MessageStatus: 'undelivered', ErrorCode: '30003', AccountSid: 'ACtest', To: '+15550008001', From: '+16592157624' }
+  const sig = twilioSig(status, TWILIO_STATUS_URL)
+  const tries: Array<[string, Record<string, string>, string]> = [
+    ['none', status, ''],
+    ['made up', status, 'bm90IGEgc2lnbmF0dXJl'],
+    ['changed', { ...status, MessageSid: 'SMother' }, sig],
+    ['added', { ...status, ErrorCode: '30007' }, sig],
+    ['local address', status, twilioSig(status, `${base}/api/webhooks/twilio/status`)],
+    ['the SMS address', status, twilioSig(status, TWILIO_URL)],
+    ['other account', status, twilioSig(status, TWILIO_STATUS_URL, 'another-token')],
+  ]
+  for (const [why, f, sg] of tries) {
+    const r = await post('/api/webhooks/twilio/status', new URLSearchParams(f).toString(), formHeaders(sg), freshNet())
+    assert.deepEqual([r.status, r.text], [401, 'bad signature'], why)
+  }
+  config.twilio.token = undefined
+  assert.equal((await post('/api/webhooks/twilio/status', new URLSearchParams(status).toString(), formHeaders(sig), freshNet())).status, 401, 'no token set')
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(await failedOf('SMfail2'), undefined, 'the message is not marked failed')
+  assert.deepEqual([ch.app!.sent.length, ch.whatsapp!.sent.length], [0, 0], 'nor sent anywhere')
+})
+
 test('Linq: a signed message.failed moves the iMessage on to WhatsApp', opts, async () => {
   const u = await person('+15550008201', 'imessage', 'chat_f1')
   await identities.upsert(u.id, 'whatsapp', '+15550008201')
