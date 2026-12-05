@@ -7,7 +7,8 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, identities, messages, users, type User } from '../src/db/repo.ts'
-import { handleInbound, keepAttachments, readGlance, type InboundDeps } from '../src/gateway/inbound.ts'
+import { GLANCE_RULE, glance, handleInbound, keepAttachments, readGlance, type InboundDeps } from '../src/gateway/inbound.ts'
+import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { keepOldNotes } from '../src/gateway/keep.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
@@ -387,6 +388,32 @@ test('the first glance puts its reaction on a text, falls back to the plain one 
   ch.whatsapp!.media = async () => ({ data: bytes(10), mime: 'image/jpeg' })
   await handleInbound(text('+15550007631', 'this', { id: 'gl-file', attachments: [{ url: 'wa-media:gl', mime: 'image/jpeg' }] }), deps({ glance }))
   assert.equal(looked.length, 3)
+})
+
+test('the first glance asks the fast model with its rule, the end of what was last said and the start of their message', opts, async () => {
+  const u = await person('+15550007641')
+  const m = new ScriptedModel([], [{ reaction: '🛒', plain: '👀' }, { reaction: 'sure!', plain: '👍' }]).install()
+  const was = process.env.IMPULSE_GLANCE
+  process.env.IMPULSE_GLANCE = '1'
+  try {
+    const before = 'x'.repeat(500) + ' Anything for today?'
+    const said = 'order oat milk ' + 'y'.repeat(700)
+    assert.deepEqual(await glance(u, said, before), { reaction: '🛒', plain: '👀' })
+    assert.deepEqual(await glance(u, 'ok', undefined), { reaction: '👍', plain: '👍' }, 'words for a reaction fall back to the plain one')
+    const [first, second] = m.decisions.map((d) => JSON.stringify(d))
+    assert.ok(first!.includes(JSON.stringify(GLANCE_RULE).slice(1, 200)), 'the rule is the system prompt')
+    assert.ok(first!.includes(`The assistant last said: ${'x'.repeat(380)} Anything for today?`))
+    assert.ok(!first!.includes('x'.repeat(381)), 'only the last 400 characters of what was said')
+    assert.ok(first!.includes('y'.repeat(585)) && !first!.includes('y'.repeat(586)), 'only the first 600 characters of their message')
+    assert.ok(second!.includes('The assistant last said: (nothing yet)'))
+    m.done()
+    process.env.IMPULSE_GLANCE = '0'
+    assert.deepEqual(await glance(u, 'order milk', undefined), { reaction: '', plain: '' }, 'switched off: no model call')
+  } finally {
+    if (was === undefined) delete process.env.IMPULSE_GLANCE
+    else process.env.IMPULSE_GLANCE = was
+    uninstall()
+  }
 })
 
 test('readGlance keeps one emoji, with a plain one behind it, and nothing else', () => {
