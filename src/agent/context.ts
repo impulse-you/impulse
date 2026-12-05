@@ -174,6 +174,10 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
   }
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
+  // A note they deleted stays deleted unless they say it again, but what they said before is still in the
+  // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.
+  const forgotAt = await memory.lastForgotten(user.id)
+  if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
     // Everything up to your last message has been dealt with; what came after is what to answer now.

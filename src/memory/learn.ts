@@ -48,9 +48,13 @@ interface Learned {
  */
 export async function learnFrom(user: User, evs: AgentEvent[], judge: typeof decide = decide): Promise<number> {
   if (process.env.IMPULSE_LEARN === '0') return 0
+  // A note they had forgotten stays forgotten unless they say it again. A wake can hold a message written before
+  // they deleted something in Settings (this runs after the reply), so only words from after the last deletion
+  // are read.
+  const forgotAt = await memory.lastForgotten(user.id)
   const theirs = evs.filter((e) => {
     const p = e.payload as { kind?: string; channel?: string; forwarded?: boolean }
-    return e.kind === 'message' && (p.kind === 'text' || p.kind === 'voice_note') && p.channel !== 'email' && !p.forwarded
+    return e.kind === 'message' && (p.kind === 'text' || p.kind === 'voice_note') && p.channel !== 'email' && !p.forwarded && !(forgotAt && e.createdAt <= forgotAt)
   })
   // What they said in words: a voice note's transcript, a message's text. A file's name says nothing about them.
   const said = theirs.map((e) => ((e.payload as { kind?: string }).kind === 'voice_note' ? wordsOf(e) : String((e.payload as { text?: string }).text ?? '').trim())).filter(Boolean).join('\n').slice(0, 2000)
@@ -62,7 +66,8 @@ export async function learnFrom(user: User, evs: AgentEvent[], judge: typeof dec
   // What is already known on the same things, read now so that what remember saved in this turn counts.
   const known = await memory.search(user.id, said, 40, { kinds: ['person', 'preference', 'fact', 'procedure', 'goal'] })
   const firstAt = theirs[0]!.createdAt
-  const before = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'out' && m.kind === 'text' && m.body && m.createdAt < firstAt).at(-1)
+  // The assistant's last words are context, and may repeat a note since deleted: those from before then are not shown.
+  const before = (await messages.recent(user.id, 12)).filter((m) => m.direction === 'out' && m.kind === 'text' && m.body && m.createdAt < firstAt && !(forgotAt && m.createdAt <= forgotAt)).at(-1)
   const out = await judge<Learned>({
     userId: user.id,
     purpose: 'learn',

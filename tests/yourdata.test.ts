@@ -20,6 +20,8 @@ import { learnPatterns } from '../src/memory/patterns.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { groupNotes, noteView, usageNote, type Note } from '../web/src/lib/your-data.ts'
 import { usage, usageLine } from '../src/agent/usage.ts'
+import { learnFrom } from '../src/memory/learn.ts'
+import type { AgentEvent } from '../src/db/repo.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
 import { vault } from '../src/vault/vault.ts'
 
@@ -220,8 +222,8 @@ test('a forgotten habit is not learned again by the daily pass', opts, async () 
   const habits = (await memory.all(sam.u.id)).filter((m) => m.kind === 'pattern').map((m) => m.subject)
   assert.deepEqual(habits, ['sunday-milk'])
   // What is kept to keep it forgotten is its key and its one sentence, never the evidence it was learned from.
-  const kept = await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'pattern_forgotten'`, [sam.u.id])
-  assert.deepEqual(kept.map((k) => k.payload), [{ key: 'airport-departure', text: 'Leaves for the airport about 2h45m before domestic flights' }])
+  const kept = await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
+  assert.deepEqual(kept.map((k) => k.payload), [{ kind: 'pattern', key: 'airport-departure', text: 'Leaves for the airport about 2h45m before domestic flights' }])
 })
 
 test('the download has what Impulse keeps, and never what is in the vault', opts, async () => {
@@ -325,4 +327,76 @@ test("Settings says what happens past today's allowance: slower replies, not a p
   assert.match(usageNote({ over: true, slowSeconds: 60 })!, /about a minute before/)
   assert.match(usageNote({ over: true, slowSeconds: 30 })!, /about 30 seconds before/)
   assert.doesNotMatch(usageNote({ over: true, slowSeconds: 120 })!, /[:;—]|[Pp]aused/, 'no colons, semicolons or em dashes, and never "paused"')
+})
+
+// ---- With learning from one mention (learn.ts) -------------------------------------------------------------
+
+let m = 0
+/** Something they wrote, `minutesAgo` before now, as the wake that reads it holds it. */
+const wrote = (text: string, minutesAgo: number): AgentEvent => ({ id: `w${++m}`, kind: 'message', payload: { channel: 'whatsapp', providerId: `wp${m}`, kind: 'text', text }, createdAt: new Date(Date.now() - minutesAgo * 60_000) })
+const learner = (...notes: Array<Record<string, unknown>>) => {
+  const seen: string[] = []
+  return { seen, judge: (async (o: { input: string }) => (seen.push(o.input), { notes })) as never }
+}
+const peanuts = { kind: 'person', subject: 'Priya (wife)', text: 'Priya (wife) is allergic to peanuts', replaces: '' }
+
+test('what Impulse learned from one mention is listed and deleted like anything else it remembers', opts, async () => {
+  const saved = process.env.IMPULSE_LEARN
+  process.env.IMPULSE_LEARN = '1'
+  try {
+    const sam = await person()
+    const a = learner(peanuts, { kind: 'preference', subject: 'flights', text: 'Prefers aisle seats', replaces: '' }, { kind: 'fact', subject: 'home', text: 'Lives in Indiranagar, Bengaluru', replaces: '' })
+    assert.equal(await learnFrom(sam.u, [wrote('my wife Priya is allergic to peanuts, I always take an aisle seat, we live in Indiranagar', 1)], a.judge), 3)
+    const listed = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
+    assert.deepEqual(groupNotes(listed.notes).map((g) => [g.title, g.notes.map((n) => noteView(n).title)]), [['Preferences', ['Flights']], ['People', ['Priya (wife)']], ['About you', ['Home']]])
+    const priya = listed.notes.find((n) => n.kind === 'person')!
+    assert.equal((await call('DELETE', `/api/memories/${priya.id}`, sam.cookie)).status, 200)
+    assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.subject).sort(), ['flights', 'home'])
+  } finally {
+    if (saved === undefined) delete process.env.IMPULSE_LEARN
+    else process.env.IMPULSE_LEARN = saved
+  }
+})
+
+test('a deleted note stays deleted unless they say it again: never learned back from what was said before', opts, async () => {
+  const saved = process.env.IMPULSE_LEARN
+  process.env.IMPULSE_LEARN = '1'
+  try {
+    const sam = await person()
+    const said = wrote('my wife Priya is allergic to peanuts', 2)
+    assert.equal(await learnFrom(sam.u, [said], learner(peanuts).judge), 1)
+    // They delete it in Settings while the same wake, holding that message, is still being answered.
+    const id = (await memory.all(sam.u.id)).find((n) => n.kind === 'person')!.id
+    assert.equal((await call('DELETE', `/api/memories/${id}`, sam.cookie)).status, 200)
+    const again = learner(peanuts)
+    assert.equal(await learnFrom(sam.u, [said], again.judge), 0)
+    assert.equal(again.seen.length, 0, 'words from before the deletion are not even read')
+    assert.deepEqual(await memory.all(sam.u.id), [])
+    // The assistant had repeated it before the deletion: that is not shown to the learner as context any more.
+    await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', 'out', 'text', 'Noted, Priya is allergic to peanuts', now() - interval '90 seconds')`, [sam.u.id])
+    const later = learner()
+    await learnFrom(sam.u, [wrote('my wife also hates mushrooms', -1)], later.judge)
+    assert.equal(later.seen.length, 1)
+    assert.doesNotMatch(later.seen[0]!, /peanuts/)
+    // Said again after the deletion, it is learned again.
+    const restated = learner(peanuts)
+    assert.equal(await learnFrom(sam.u, [wrote('my wife Priya is allergic to peanuts', -1)], restated.judge), 1)
+    assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.text), ['Priya (wife) is allergic to peanuts'])
+  } finally {
+    if (saved === undefined) delete process.env.IMPULSE_LEARN
+    else process.env.IMPULSE_LEARN = saved
+  }
+})
+
+test('forgotten in chat or in Settings, the same way: the agent is told not to save back what was said before', opts, async () => {
+  const sam = await person()
+  await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'text', 'my wife Priya is allergic to peanuts', now() - interval '5 minutes')`, [sam.u.id])
+  const note = await memory.add(sam.u.id, 'person', 'Priya (wife) is allergic to peanuts', 'Priya (wife)')
+  assert.doesNotMatch(await buildContext(sam.u, []), /## Notes they deleted/, 'nothing deleted, nothing said')
+  assert.equal(await tool(sam.u, 'update_memory').run({ id: note, forget: true }), 'Done.')
+  const ctx = await buildContext(sam.u, [])
+  assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in the conversation below\. Save it only if they say it again after that\./)
+  assert.doesNotMatch(ctx.split('## Notes they deleted')[0]!, /allergic/, 'and the note itself is gone from what it knows')
+  const kinds = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
+  assert.deepEqual(kinds.map((k) => k.payload), [{ kind: 'person' }], 'only that a note was forgotten, never its words')
 })

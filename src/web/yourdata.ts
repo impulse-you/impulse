@@ -4,7 +4,7 @@
 // not found, the same as one that never existed.
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
-import { and, asc, eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { memory, schedules, type User } from '../db/repo.ts'
@@ -66,7 +66,7 @@ export async function exportFor(u: User, now = new Date()) {
   const made = await orm().select().from(t.pages).where(eq(t.pages.userId, u.id)).orderBy(asc(t.pages.createdAt))
   const vaulted = await orm().select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt))
   const accounts = [...(await connectedAccounts(u.id))].map(([service, list]) => ({ service, accounts: list.filter(Boolean) }))
-  const forgotten = await orm().select({ payload: t.events.payload, at: t.events.createdAt }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'pattern_forgotten'))).orderBy(asc(t.events.createdAt))
+  const forgotten = await memory.forgottenHabits(u.id)
   const rules = notes.filter((n) => n.kind === 'rule')
   const kept = notes.filter((n) => n.kind !== 'rule')
   const running = scheds.filter((s) => s.active)
@@ -98,7 +98,7 @@ export async function exportFor(u: User, now = new Date()) {
     vault: vaulted.map((v) => ({ kind: v.section, name: v.label, added: v.createdAt })),
     connectedAccounts: accounts,
     // A habit they deleted is kept as one sentence, so the daily pass does not learn it again (see memory.forget).
-    forgottenHabits: forgotten.map((f) => ({ habit: (f.payload as { text?: string }).text ?? '', forgotten: f.at })),
+    forgottenHabits: forgotten.map((f) => ({ habit: f.text, forgotten: f.at })),
   }
 }
 

@@ -569,6 +569,9 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 
 // ---- Memory ----------------------------------------------------------------
 
+/** The event kind that records a note being forgotten. */
+const FORGOTTEN = 'memory_forgotten'
+
 export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt'>
 const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt }
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
@@ -594,17 +597,33 @@ export const memory = {
     return { id: await memory.add(userId, kind, text, subject), added: true }
   },
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
-  remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
   /**
-   * Forgets one of the person's notes, asked in chat or from Settings; undefined when it is not theirs. A habit
-   * is also recorded as forgotten: the daily pass reads the same history every day and would write it back.
-   * Only its key and its one sentence are kept for that, never the evidence it was learned from, and the
-   * export lists them, so what is kept is no more than what keeps it forgotten.
+   * Forgets one of the person's notes, asked in chat or from Settings: the one way a note is deleted.
+   * Undefined when it is not theirs. Each forgetting is recorded with its time, so nothing said before it is
+   * learned back (learn.ts, and the agent is told in its context); only what they say again afterwards is. The
+   * note's words are not kept, except for a habit: the daily pass reads the same history every day and would
+   * write it back, so its key and its one sentence are kept, never the evidence, and the export lists them.
    */
   async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
     const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
-    if (gone?.kind === 'pattern') await events.note(userId, 'pattern_forgotten', { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') })
+    if (!gone) return undefined
+    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : {}
+    // Stamped by the database's clock, like the messages it is compared with.
+    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit }, consumedAt: sql`now()` })
     return gone
+  },
+  /** When the person last had a note forgotten: words from before then are not learned from again. */
+  async lastForgotten(userId: string): Promise<Date | undefined> {
+    const [r] = await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, FORGOTTEN)))
+    return r?.at ?? undefined
+  },
+  /** The habits they had forgotten, as kept to keep them so: key and sentence, oldest first. */
+  async forgottenHabits(userId: string): Promise<Array<{ key: string | null; text: string; at: Date }>> {
+    const rows = await orm().select({ payload: t.events.payload, at: t.events.createdAt }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, FORGOTTEN), sql`${t.events.payload}->>'kind' = 'pattern'`)).orderBy(asc(t.events.createdAt))
+    return rows.map((r) => {
+      const p = r.payload as { key?: string | null; text?: string }
+      return { key: p.key ?? null, text: p.text ?? '', at: r.at }
+    })
   },
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
   /**

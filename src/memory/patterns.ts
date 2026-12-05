@@ -36,7 +36,7 @@ export async function learnPatterns(userId: string): Promise<Pattern[]> {
   if (notes.length + done.length + said.length < 5) return []
   // Habits they asked to have forgotten stay forgotten: this pass reads the same history every day and would
   // otherwise find them again and write them back.
-  const forgotten = (await orm().select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, 'pattern_forgotten')))).map((e) => e.payload as { key?: string | null; text?: string })
+  const forgotten = await memory.forgottenHabits(userId)
   const gone = new Set(forgotten.map((f) => f.key).filter(Boolean))
   const fmt = (d: Date) => d.toLocaleString('en-GB', { timeZone: u.timeZone, dateStyle: 'medium', timeStyle: 'short' })
   const out = await decide<{ patterns: Pattern[] }>({
@@ -49,7 +49,7 @@ export async function learnPatterns(userId: string): Promise<Pattern[]> {
       `\nWhat is remembered and observed:\n${notes.map((n) => `- [${n.kind}${n.subject ? `: ${n.subject}` : ''}] ${n.text}`).join('\n')}`,
       `\nFinished tasks:\n${done.map((d) => `- ${fmt(d.at)}: ${d.title}${d.result ? ` → ${d.result.slice(0, 200)}` : ''}`).join('\n') || '(none)'}`,
       `\nRecent messages (newest first):\n${said.map((m) => `- ${fmt(m.at)} ${m.dir === 'in' ? 'Them' : 'Assistant'}: ${(m.body ?? '').slice(0, 160)}`).join('\n') || '(none)'}`,
-      forgotten.length ? `\nHabits they asked you to forget. Never write these again, under any key:\n${forgotten.map((f) => `- ${f.key ? `${f.key}: ` : ''}${String(f.text ?? '').slice(0, 300)}`).join('\n')}` : '',
+      forgotten.length ? `\nHabits they asked you to forget. Never write these again, under any key:\n${forgotten.map((f) => `- ${f.key ? `${f.key}: ` : ''}${f.text.slice(0, 300)}`).join('\n')}` : '',
     ].join('\n'),
     schema: {
       type: 'object',
