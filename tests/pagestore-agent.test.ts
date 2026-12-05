@@ -44,6 +44,7 @@ test('the page guide says when to make a page people fill in, and how to keep wh
   assert.match(PAGE_GUIDE, /own key/, 'one key per thing people change, so two of them never undo each other')
   assert.match(PAGE_GUIDE, /textContent/, 'what strangers wrote is never drawn as markup')
   assert.match(PAGE_GUIDE, /read_page_data/)
+  assert.match(PAGE_GUIDE, /no <form>/, 'a boxed page cannot submit a form in Chrome')
 })
 
 test('in a reply, Impulse reads what was entered on a page of theirs and locks it when asked', opts, async () => {

@@ -1,0 +1,81 @@
+// A page people fill in (src/pages/store.ts) in real engines: two people open the same shared checklist, each on
+// their own device. A tick on one shows on the other within the page's refresh (10 s), two ticks at the same moment
+// both stay, and a cost entered with markup in it shows as plain text on the other device and runs nothing.
+// iPhone (WebKit), Android (Chromium) and a computer (Chromium).
+//
+// The page is one whose script uses impulse.watch and impulse.save, made for the check (PAGE_URL): a list of
+// items whose checkboxes have ids item-<key>, and a form #add with inputs what, amount, paid, listing costs in
+// #costs. Screenshots go to SHOTS (a folder), when set.
+import { createRequire } from 'node:module'
+const url = process.env.PAGE_URL ?? ''
+const shots = process.env.SHOTS ?? ''
+const require = createRequire(import.meta.url)
+const { webkit, chromium, devices } = require('playwright-core')
+if (!url) throw new Error('Set PAGE_URL to a page people fill in.')
+
+/** How long a change may take to reach the other device: the refresh, and a little for the request. */
+const WITHIN = 12_000
+
+async function check(name, launch, options, items) {
+  const b = await launch()
+  const open = async () => {
+    const page = await (await b.newContext(options)).newPage()
+    page.on('pageerror', (e) => console.log(`${name}: a script error on the page:`, String(e)))
+    await page.goto(url, { waitUntil: 'load' })
+    await page.waitForFunction(() => !!window.impulse)
+    return page
+  }
+  const a = await open()
+  const other = await open()
+  const box = (page, key) => page.locator(`#item-${key}`)
+  /** Waits until `page` shows the box ticked or not, and says how long it took. */
+  const seen = async (page, key, ticked) => {
+    const t0 = Date.now()
+    await page.waitForFunction(([k, t]) => document.getElementById(`item-${k}`)?.checked === t, [key, ticked], { timeout: WITHIN + 3000, polling: 200 })
+    return Date.now() - t0
+  }
+  const [one, two] = items
+  // Start from both unticked.
+  for (const k of items) if (await box(a, k).isChecked()) await box(a, k).click()
+  await seen(other, one, false)
+  await seen(other, two, false)
+
+  await box(a, one).click()
+  const ms = await seen(other, one, true)
+  console.log(`${name}: a tick on one device showed on the other after ${ms} ms, within the refresh:`, ms <= WITHIN)
+  await box(other, one).click()
+  const back = await seen(a, one, false)
+  console.log(`${name}: and taking it off there showed back on the first after ${back} ms:`, back <= WITHIN)
+
+  // Two people tick different things at the same moment: neither undoes the other.
+  await Promise.all([box(a, one).click(), box(other, two).click()])
+  await Promise.all([seen(a, two, true), seen(other, one, true)])
+  console.log(`${name}: two ticks at the same moment both stayed, on both devices:`, (await box(a, one).isChecked()) && (await box(a, two).isChecked()) && (await box(other, one).isChecked()) && (await box(other, two).isChecked()))
+
+  // A cost whose words are markup: the other device shows the words and runs nothing.
+  const evil = `<img src=x onerror="window.pwned=1"> ${name} ${Date.now() % 100000}`
+  await a.fill('#add input[name=what]', evil)
+  await a.fill('#add input[name=amount]', '42')
+  await a.fill('#add input[name=paid]', name)
+  await a.click('#add button')
+  const t0 = Date.now()
+  await other.waitForFunction((w) => [...document.querySelectorAll('#costs li')].some((li) => li.textContent.includes(w)), evil, { timeout: WITHIN + 3000, polling: 200 })
+  console.log(`${name}: a cost entered on one device showed on the other after ${Date.now() - t0} ms:`, Date.now() - t0 <= WITHIN)
+  const ran = await other.evaluate(() => !!window.pwned || !!document.querySelector('#costs img'))
+  console.log(`${name}: the markup in it showed as words and ran nothing:`, !ran)
+
+  // After a reload, what was entered is still there.
+  await other.reload({ waitUntil: 'load' })
+  console.log(`${name}: after a reload the ticks are still there:`, (await box(other, one).isChecked()) && (await box(other, two).isChecked()))
+  if (shots) {
+    // The page rises into view as it opens: the picture is taken once it has.
+    await other.waitForTimeout(1500)
+    await other.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
+    console.log(`${name}: screenshot at ${shots}/${name}.png`)
+  }
+  await b.close()
+}
+
+await check('iphone', () => webkit.launch(), { ...devices['iPhone 15'] }, ['eggplant', 'lemons'])
+await check('android', () => chromium.launch(), { ...devices['Pixel 7'] }, ['garlic', 'feta'])
+await check('computer', () => chromium.launch(), { viewport: { width: 1280, height: 860 } }, ['parsley', 'berries'])
