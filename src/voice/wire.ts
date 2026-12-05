@@ -12,6 +12,7 @@ import { orm } from '../db/pool.ts'
 import { calls, featureAccess, messages as messagesTable } from '../db/schema.ts'
 import { and, eq, gt, or, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
+import { fetchWith } from '../http.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
 const WA_SIP_DOMAIN = () => { const v = process.env.TWILIO_WA_SIP_DOMAIN_SID; return v && v !== 'REPLACE_ME' ? v : undefined }
@@ -81,7 +82,7 @@ route('POST', '/api/call', async (_req, res, ctx) => {
 })
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */
-socket(STREAM_PATH, (ws) => void relay(ws))
+socket(STREAM_PATH, (ws) => void relay(ws).catch((e) => console.error('[voice] relay', e)))
 
 /** A WhatsApp call (from the gateway): only people with an account are answered. */
 export async function whatsappCall(callId: string, sdp: string | undefined, user: User | undefined) {
@@ -148,10 +149,10 @@ export async function askCallPermission(user: User, channel: string | undefined,
   if (times > 0 && past?.last && now.getTime() - new Date(past.last).getTime() < askAgainAfterDays(times) * 86400_000) return false
   const h = { authorization: `Bearer ${wa.token}`, 'content-type': 'application/json' }
   // Not if they have already said yes for good, or if WhatsApp would refuse the request (it rations them).
-  const state = (await (await fetch(`https://graph.facebook.com/v23.0/${wa.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: h })).json().catch(() => ({}))) as { permission?: { status?: string }; actions?: Array<{ action_name: string; can_perform_action: boolean }> }
+  const state = (await (await fetchWith('whatsapp', `https://graph.facebook.com/v23.0/${wa.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: h })).json().catch(() => ({}))) as { permission?: { status?: string }; actions?: Array<{ action_name: string; can_perform_action: boolean }> }
   if (state.permission?.status === 'permanent' || !state.actions?.find((a) => a.action_name === 'send_call_permission_request')?.can_perform_action) return false
   const text = 'May I call you on WhatsApp when something is urgent, like a flight change or a reminder you asked for?'
-  const r = await fetch(`https://graph.facebook.com/v23.0/${wa.phoneNumberId}/messages`, {
+  const r = await fetchWith('whatsapp', `https://graph.facebook.com/v23.0/${wa.phoneNumberId}/messages`, {
     method: 'POST',
     headers: h,
     body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: to.slice(1), type: 'interactive', interactive: { type: 'call_permission_request', action: { name: 'call_permission_request' }, body: { text } } }),

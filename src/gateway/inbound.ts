@@ -9,18 +9,20 @@
 //   then        -> the message is stored and the user's agent is woken with
 //                  an event (a 👍 on an open question becomes an answer)
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
+import { events, identities, messages, pendingQuestions, questions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
 import { putObject } from '../storage/r2.ts'
 import { extOf } from '../storage/keys.ts'
 import { randomUUID } from 'node:crypto'
-import { interpret } from './interpret.ts'
+import { interpret, type SeenEvents } from './interpret.ts'
+import { stillHeld } from '../held.ts'
 import type { Attachment, Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
 import { findLink, useLink } from '../agent/links.ts'
+import { fetchWith } from '../http.ts'
 
 export interface InboundResult {
   userId?: string
@@ -37,7 +39,16 @@ export interface InboundDeps {
   glance?: (user: User, said: string, before: string | undefined) => Promise<Glance>
   /** Turns a voice note's sound into words. Tests stand in for the speech model. */
   transcribe?: (data: Uint8Array, mime: string) => Promise<string>
+  /**
+   * Set when this runs as an inbound job (intake.ts). The event was marked seen when the job was stored, so it is
+   * not checked for a duplicate again. `retry`: an earlier try may have stopped half way, so what it already kept
+   * is not kept twice.
+   */
+  job?: { retry: boolean }
 }
+
+/** For an event that came as a job, whose duplicate check was made when it was stored. */
+const ALREADY_CHECKED: SeenEvents = { firstTime: async () => true }
 
 /** The reactions every chat app can show. */
 const GLANCES = ['', '👀', '⏰', '✅', '👍', '👋', '🙏', '❤️', '🔑', '🎉', '😂'] as const
@@ -96,7 +107,7 @@ export function readGlance(out: { reaction?: unknown; plain?: unknown }): Glance
   return ONE_EMOJI.test(reaction) && reaction.length <= 16 ? { reaction, plain: plain || '👀' } : { reaction: plain, plain }
 }
 
-const live: InboundDeps = {
+export const liveDeps: InboundDeps = {
   channel: (k) => channels().get(k),
   group: async (e) => (await import('../groups/groups.ts')).handleGroupEvent(e),
   call: async (e, user) => (await import('../voice/wire.ts')).whatsappCall(e.callId, e.sdp, user),
@@ -138,13 +149,29 @@ async function findUser(e: Inbound): Promise<User | undefined> {
  * <token>" from the channel step, or "Connect <token>" sent from another
  * WhatsApp number on the connect-WhatsApp page (R1.11).
  */
-async function linkByToken(e: Inbound): Promise<User | undefined> {
+/** The one-time code a linking message carries, if it is one. */
+function linkCode(e: Inbound): string | undefined {
   if (e.kind !== 'text') return undefined
   const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/\bconnect(?:\s+me)?:?\s+([\w-]{20,})\s*$/i)
-  if (!m) return undefined
-  const link = await findLink(m[1]!)
-  const ok = link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
-  if (!ok || !(await useLink(m[1]!))) return undefined
+  return m?.[1]
+}
+
+/** Whether a link is one for connecting this event's channel. */
+const linksChannel = (link: Awaited<ReturnType<typeof findLink>>, e: Inbound) =>
+  !!link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
+
+/** On a second try: whether this message is the one that linked its chat to this person on the first. */
+async function linkedBefore(e: Inbound, user: User): Promise<boolean> {
+  const code = linkCode(e)
+  const link = code ? await findLink(code) : undefined
+  return !!link?.usedAt && link.userId === user.id && linksChannel(link, e)
+}
+
+async function linkByToken(e: Inbound): Promise<User | undefined> {
+  const code = linkCode(e)
+  if (!code) return undefined
+  const link = await findLink(code)
+  if (!linksChannel(link, e) || !(await useLink(code))) return undefined
   await identities.upsert(link!.userId, e.channel, e.from || `bsuid:${e.bsuid}`, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
   return users.byId(link!.userId)
 }
@@ -162,7 +189,7 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
       continue
     }
     try {
-      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => {
+      const got = ch?.media ? await ch.media(a.url) : await fetchWith('media', a.url).then(async (r) => {
         // A refused download (a link that expired) is an error page, not the file: the link is left as it came.
         if (!r.ok) throw new Error(`attachment download ${r.status}`)
         if (Number(r.headers.get('content-length') ?? 0) > ceilings.attachmentMb() * 1024 * 1024) throw new Error('attachment too large')
@@ -186,7 +213,7 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
 /** A voice note's sound, fetched once: it is transcribed and it is kept. */
 async function noteSound(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<{ data: Uint8Array; mime: string }> {
   const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
-  const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => {
+  const media = ch?.media ? await ch.media(e.audio.url) : await fetchWith('media', e.audio.url).then(async (r) => {
     // A refused download is an error page: it must not be put into words or kept as the voice note.
     if (!r.ok) throw new Error(`voice note download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }
@@ -215,9 +242,11 @@ export async function keepSound(userId: string, sound: { data: Uint8Array; mime:
   }
 }
 
-export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promise<InboundResult> {
+export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): Promise<InboundResult> {
+  const seen = deps.job ? ALREADY_CHECKED : seenEvents
   if (e.groupId) {
-    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    if (!(await seen.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    await stillHeld()
     await deps.group?.(e)
     return { action: 'group' }
   }
@@ -231,13 +260,13 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (!user) {
     user = await linkByToken(e)
     linked = !!user
-  }
+  } else if (deps.job?.retry) linked = await linkedBefore(e, user)
   if (e.kind === 'call') {
     await deps.call?.(e, user)
     return { ...(user ? { userId: user.id } : {}), action: 'call' }
   }
   if (!user) {
-    if (!(await seenEvents.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    if (!(await seen.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
     const ch = deps.channel(e.channel)
     // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
     if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY)) && (await allow('stranger:all', ceilings.strangerRepliesPerDay(), windows.DAY))) {
@@ -247,6 +276,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     return { action: 'stranger' }
   }
   if (linked) {
+    // Said once for each linking message, even when its job runs again after its first try said it.
+    if (!(await seenEvents.firstTime(`linked:${e.channel}:${e.id}`))) return { userId: user.id, action: 'linked' }
     const ch = deps.channel(e.channel)
     if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
     // The person has written to Impulse: Settings stops offering "Say hi to Impulse", which asks for this message.
@@ -261,8 +292,24 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     const said = await (await import('../pages/pages.ts')).bookingSaid(user.id, e.text).catch(() => undefined)
     if (said) e = { ...e, text: said }
   }
-  const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents }, user.id)
+  let intent = await interpret(e, { questions: pendingQuestions, seen }, user.id)
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  // A 👍 whose first try answered its question finds the question answered now: it is still that answer, applied
+  // once already, and not a stray reaction for the agent to read.
+  if (deps.job?.retry && intent.type === 'message' && e.kind === 'reaction') {
+    const answered = await questions.answeredBy(user.id, e.target, e.id)
+    if (answered && answered.answer !== null) intent = { type: 'answer', questionId: answered.id, yes: answered.answer, event: e }
+  }
+  // A second try of a job that stopped half way: what the first kept is not kept again. When it went as far as
+  // telling the agent, all that is left is to make sure the agent is woken.
+  const kept = deps.job?.retry ? await messages.byProviderIdFor(user.id, e.id) : undefined
+  if (kept) {
+    const told = await events.forProvider(user.id, e.id)
+    if (told) {
+      if (!told.consumedAt) await events.wake(user.id)
+      return { userId: user.id, action: 'woke' }
+    }
+  }
   // A voice note or a file gets a reaction at once (🎧, 👀), before it is transcribed or read, so they know it
   // landed while Impulse works on it. Plain messages get none: the reply itself is the answer.
   const ack = e.kind === 'voice_note' ? '🎧' : e.kind === 'text' && e.attachments?.length ? '👀' : undefined
@@ -288,7 +335,10 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
       e = { ...note, audio: kept }
     }
   }
-  await messages.add({
+  // A worker that stalled mid-job (a download that hung) and lost the job to another keeps nothing more: the other
+  // one keeps the message and tells the agent (held.ts). Outside a job this asks nothing.
+  await stillHeld()
+  if (!kept) await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
     replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
     meta: {
@@ -306,7 +356,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   })
   // A text gets its reaction at first glance, without waiting for the reply to be thought through. It is
   // noted on the message once it has landed, so nothing later replaces it or counts the message as unseen.
-  if (e.kind === 'text' && !e.attachments?.length && e.text.trim() && user.status === 'active' && deps.glance) {
+  if (!kept && e.kind === 'text' && !e.attachments?.length && e.text.trim() && user.status === 'active' && deps.glance) {
     const to = deps.channel(e.channel)
     const { id: providerId, threadId, text: said } = e
     const before = (await messages.recent(user.id, 4)).filter((m) => m.direction === 'out' && m.kind === 'text').at(-1)?.body ?? undefined
@@ -327,15 +377,16 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon }, e.auto)
     return { userId: user.id, action: 'noted' }
   }
+  await stillHeld()
   await users.touch(user.id, 'user')
   if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })
   // Typing indicator while the agent thinks.
   const ch = deps.channel(e.channel) as (Channel & { typing?: (id: string) => Promise<void> }) | undefined
-  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
+  if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId).catch((err) => console.warn('[inbound] typing', String(err).slice(0, 160)))
 
   if (intent.type === 'answer') {
-    const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes)
+    const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes, e.id)
     await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed, ...(kind ? { kind } : {}) })
     return { userId: user.id, action: 'answered' }
   }

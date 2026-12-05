@@ -40,7 +40,7 @@ export interface Note { title: string; body: string; tag?: string; url?: string;
 export type Sender = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<number>
 let sender: Sender = async (sub, payload) => {
   try {
-    const r = await webpush.sendNotification(sub, payload, { vapidDetails: { subject: config.push.subject, publicKey: config.push.publicKey!, privateKey: config.push.privateKey! }, TTL: 24 * 3600, urgency: 'high' })
+    const r = await webpush.sendNotification(sub, payload, { vapidDetails: { subject: config.push.subject, publicKey: config.push.publicKey!, privateKey: config.push.privateKey! }, TTL: 24 * 3600, urgency: 'high', timeout: 15_000 })
     return r.statusCode
   } catch (e) {
     const status = (e as { statusCode?: number }).statusCode

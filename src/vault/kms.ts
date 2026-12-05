@@ -6,6 +6,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { config } from '../config.ts'
 import { accessToken } from '../gcp.ts'
+import { fetchWith } from '../http.ts'
 
 /** Wraps and unwraps data keys: Google Cloud KMS in production, a local key in tests. */
 export interface Kek {
@@ -20,7 +21,7 @@ export class GoogleKms implements Kek {
     this.key = key
   }
   private async call(op: 'encrypt' | 'decrypt', body: Record<string, string>): Promise<Record<string, string>> {
-    const r = await fetch(`https://cloudkms.googleapis.com/v1/${this.key}:${op}`, {
+    const r = await fetchWith('kms', `https://cloudkms.googleapis.com/v1/${this.key}:${op}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),

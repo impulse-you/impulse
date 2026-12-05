@@ -231,7 +231,7 @@ export async function codeRefused(address: string, phone: string, device?: { id:
   // A thousand consecutive numbers: fraud walks through them, real people do not live next door to each other.
   const digits = phone.replace(/\D/g, '')
   if (digits.length > 6 && !(await allow(`code:block:${digits.slice(0, -3)}`, ceilings.codesPerBlockPerDay(), DAY))) {
-    void alert(`codes:block:${digits.slice(0, -3)}`, `sign-in codes to the block of numbers +${digits.slice(0, -3)}xxx reached ${ceilings.codesPerBlockPerDay()} today and are paused for that block. This is what text-pumping fraud looks like.`)
+    void alert(`codes:block:${digits.slice(0, -3)}`, `sign-in codes to the block of numbers +${digits.slice(0, -3)}xxx reached ${ceilings.codesPerBlockPerDay()} today and are paused for that block. This is what text-pumping fraud looks like.`).catch((e) => console.error('[limits] alert', e))
     return tooMany
   }
   // One country: lots of codes sent and almost none entered is fraud, whatever addresses it comes from.
@@ -239,7 +239,7 @@ export async function codeRefused(address: string, phone: string, device?: { id:
   // Codes sent in the last two minutes are left out: nobody has had time to enter those yet.
   const sent = (await used(`code:sent:${cc}`)) - (await used(`code:fresh:${cc}`))
   if (sent >= ceilings.codeBreakerAfter() && (await used(`code:entered:${cc}`)) / sent < ceilings.codeBreakerShare()) {
-    void alert(`codes:country:${cc}`, `sign-in codes to +${cc} numbers are paused for up to an hour: ${sent} were sent in the last hour and fewer than ${Math.round(ceilings.codeBreakerShare() * 100)}% were entered. Real sign-ups enter their code; this pattern is text-pumping fraud.`)
+    void alert(`codes:country:${cc}`, `sign-in codes to +${cc} numbers are paused for up to an hour: ${sent} were sent in the last hour and fewer than ${Math.round(ceilings.codeBreakerShare() * 100)}% were entered. Real sign-ups enter their code; this pattern is text-pumping fraud.`).catch((e) => console.error('[limits] alert', e))
     return later
   }
   if (!(await allow('code:all', ceilings.codesPerDay(), DAY))) {
@@ -271,7 +271,7 @@ async function byBrowser(address: string, phone: string, device: { id: string; a
   if (!(await allow(`code:dev:${device.id}`, ceilings.codesPerDevicePerDay(), DAY))) return tooMany
   // A new number for this browser counts against how many different numbers it may ask for; the same one again does not.
   if ((await allow(`code:dev:num:${device.id}:${phone}`, 1, DAY)) && !(await allow(`code:dev:nums:${device.id}`, ceilings.codeNumbersPerDevicePerDay(), DAY))) {
-    void alert(`codes:device:${device.id}`, `one browser asked for sign-in codes for more than ${ceilings.codeNumbersPerDevicePerDay()} different numbers today and was stopped (network ${address || 'unknown'}). That is a script looping through numbers.`)
+    void alert(`codes:device:${device.id}`, `one browser asked for sign-in codes for more than ${ceilings.codeNumbersPerDevicePerDay()} different numbers today and was stopped (network ${address || 'unknown'}). That is a script looping through numbers.`).catch((e) => console.error('[limits] alert', e))
     return tooMany
   }
   if ((await used(`code:dev:sent:${device.id}`)) >= ceilings.codesUnenteredPerDevice() && (await used(`code:dev:entered:${device.id}`)) === 0) return tooMany
@@ -280,7 +280,7 @@ async function byBrowser(address: string, phone: string, device: { id: string; a
   // moment from one shared address has not had time to enter them.
   const sent = address ? (await used(`code:net:sent:${address}`)) - (await used(`code:net:fresh:${address}`)) : 0
   if (sent >= ceilings.networkBreakerAfter() && (await used(`code:net:entered:${address}`)) / sent < ceilings.networkBreakerShare()) {
-    void alert(`codes:network:${address}`, `sign-in codes to the network ${address} are paused for the day: ${sent} were sent to it and fewer than ${Math.round(ceilings.networkBreakerShare() * 100)}% were entered.`)
+    void alert(`codes:network:${address}`, `sign-in codes to the network ${address} are paused for the day: ${sent} were sent to it and fewer than ${Math.round(ceilings.networkBreakerShare() * 100)}% were entered.`).catch((e) => console.error('[limits] alert', e))
     return tooMany
   }
   return undefined

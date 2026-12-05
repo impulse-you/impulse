@@ -13,6 +13,7 @@
 import { accessToken } from '../gcp.ts'
 import type { SpeakOptions, SpeechEngine } from './tts.ts'
 import { genderOf, geminiVoice, persona } from './persona.ts'
+import { fetchWith } from '../http.ts'
 
 export const GOOGLE_TTS_MODEL = process.env.IMPULSE_GOOGLE_TTS_MODEL ?? 'gemini-2.5-flash-tts'
 
@@ -20,7 +21,7 @@ const API = 'https://texttospeech.googleapis.com/v1/text:synthesize'
 
 /** The network and the access token. Tests put stand-ins here: no test reaches Google. */
 export const googleIO = {
-  fetch: (url: string, init: RequestInit): Promise<Response> => fetch(url, init),
+  fetch: (url: string, init: RequestInit): Promise<Response> => fetchWith('tts', url, init),
   token: (): Promise<string> => accessToken(),
 }
 

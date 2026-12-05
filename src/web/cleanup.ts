@@ -6,6 +6,7 @@ import { q } from '../db/pool.ts'
 import { config } from '../config.ts'
 import { listKeys } from '../storage/r2.ts'
 import { eraseAccount, PERSON_FOLDERS } from './account.ts'
+import { threadsOf } from '../gateway/intake.ts'
 
 export interface LeftBehind {
   accounts: number
@@ -31,6 +32,10 @@ export async function leftBehind(): Promise<LeftBehind> {
   // What other people's assistants were told, still carrying a deleted account's id.
   const [named] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM events WHERE payload->>'fromUserId' = ANY($1) OR payload->>'byUserId' = ANY($1)`, [ids])
   if (named!.n) rows['events naming them'] = named!.n
+  // Messages from their chats still waiting to be handled, kept under the chat rather than their id.
+  const ids2 = await q<{ channel: string; externalId: string; agentAddr: string | null; bsuid: string | null }>(`SELECT channel, external_id AS "externalId", agent_addr AS "agentAddr", bsuid FROM identities WHERE user_id = ANY($1)`, [ids])
+  const [waiting] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[])`, [threadsOf(ids2)])
+  if (waiting!.n) rows['messages waiting to be handled'] = waiting!.n
   if (config.r2.bucket) {
     for (const id of ids) {
       for (const folder of [...PERSON_FOLDERS, 'profiles']) {

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
-import { one, orm, q } from './pool.ts'
+import { one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -131,6 +131,9 @@ export const messages = {
     return messages.put(m)
   },
   /** Stores any message row, a group's included. */
+  /** Whether a group already has this incoming message (by provider id). Served by messages_provider_id_idx. */
+  inGroup: async (groupId: string, providerId: string) =>
+    !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.providerId, providerId), eq(t.messages.groupId, groupId), eq(t.messages.direction, 'in'))).limit(1)),
   async put(m: typeof t.messages.$inferInsert): Promise<string> {
     const [r] = await orm().insert(t.messages).values(m).returning({ id: t.messages.id })
     changed.message(m)
@@ -301,11 +304,23 @@ export const messages = {
 
 // ---- Jobs ------------------------------------------------------------------
 
-export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number }
+/** `holder` is the claim that holds the job (see jobs.claim); a job's completion counts only from its holder. */
+export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string }
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
 /** How many tries a job has (a task has one: see jobs.claim). */
 export const TRIES = 5
+/** The tries a job of this kind has, in SQL over the jobs row `j`. A task gets one: it may have paid before it stopped. */
+const TRIES_OF = (j: string) => `CASE WHEN ${j}.kind = 'task_run' THEN 1 ELSE ${TRIES} END`
+/**
+ * What closing a job clears, when it closes (`closing`, in SQL). An inbound job carries the message as it came, and
+ * its chat (a phone number) as its key: once it is closed, neither is needed, so neither is kept. The retention
+ * pass (retention.ts) removes the empty row with other finished jobs.
+ */
+const SCRUB = (closing: string) => `payload = CASE WHEN kind = 'inbound' AND (${closing}) THEN '{}'::jsonb ELSE payload END,
+         user_id = CASE WHEN kind = 'inbound' AND (${closing}) THEN NULL ELSE user_id END`
+/** Only the claim that holds a job may end it or put it back: one that stalled and lost it changes nothing ($n is the holder, or null). */
+const HELD = (n: number) => `AND ($${n}::text IS NULL OR locked_by = $${n})`
 
 /**
  * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
@@ -315,7 +330,7 @@ export const TRIES = 5
  */
 const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
            AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
-           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE ${TRIES} END
+           AND j.attempts < ${TRIES_OF('j')}
            AND NOT (j.kind = 'agent_turn' AND EXISTS (
              SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
@@ -324,12 +339,35 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
            AND NOT (j.kind = 'task_run' AND (
              SELECT count(*) FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'task_run' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id) >= $2)
+           -- A chat's messages are handled in the order they came (gateway/intake.ts): one waits while an earlier
+           -- message of its chat is yet to have its first try, or is being handled now. One that failed, or whose
+           -- tries are spent, holds nothing up: a message that cannot be handled must not silence the chat.
+           AND NOT (j.kind = 'inbound' AND j.user_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'inbound' AND o.done_at IS NULL AND o.id <> j.id
+               AND (o.payload->>'seq')::numeric < (j.payload->>'seq')::numeric
+               AND ((o.error IS NULL AND o.attempts < ${TRIES}) OR (o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes'))))
            -- A card's security code lives only in the memory of the copy that received it. While another
            -- copy that is alive and taking work holds one for this person, their task is left for that copy.
            AND NOT (j.kind = 'task_run' AND EXISTS (
              SELECT 1 FROM cvv_holders h JOIN replicas r ON r.id = h.replica
              WHERE h.user_id = j.user_id AND h.until > now() AND h.replica <> $1
                AND r.heartbeat_at > now() - interval '45 seconds' AND NOT r.draining))`
+
+/**
+ * The lock one chat's inbound messages are stored and taken in turn under (gateway/intake.ts). In the two-number
+ * form, whose keys never meet the one-number lock the leading copy holds (leader.ts).
+ */
+export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(7301, hashtext($1))`
+
+/** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
+const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
+       WHERE id = (
+         SELECT j.id FROM jobs j
+         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+         ORDER BY j.priority, j.run_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1)
+       RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`
 
 export const jobs = {
   async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0): Promise<string> {
@@ -342,31 +380,61 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean } = {}): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
-    return one<Job>(
-      `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
-       WHERE id = (
-         SELECT j.id FROM jobs j
-         WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run')
-         ORDER BY j.priority, j.run_at
-         FOR UPDATE SKIP LOCKED
-         LIMIT 1)
-       RETURNING id, kind, user_id as "userId", payload, attempts`,
-      [worker, tasksAtOnce, o.tasks !== false],
-    )
+    // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
+    // that takes over a job its own stalled worker lost.
+    return one<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])
   },
+  /**
+   * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
+   * the chat's lock, as the webhook's intake stores one (gateway/intake.ts): a message stored while the one before
+   * it was finishing is either found here or finds the chat free there, never neither.
+   */
+  claimThread: (thread: string, worker: string) =>
+    tx(async (c) => {
+      await c.query(THREAD_LOCK, [thread])
+      return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
+    }),
+
   /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
   async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
     // Only what people are waiting on: Impulse's own follow-ups and check-ins can wait, and must not add copies.
     const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority = 0`, ['-', tasksAtOnce])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
-  heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),
+  /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
+  async heartbeat(id: string, holder?: string): Promise<boolean> {
+    return (await q(`UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+  },
+  /**
+   * Removes the inbound jobs still open for these chats, with the messages they carry: deleting an account takes
+   * them at once (web/account.ts). Closed ones keep nothing to remove (SCRUB). Served by jobs_open_user.
+   */
+  async eraseInbound(threads: string[]): Promise<number> {
+    if (!threads.length) return 0
+    return (await q(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[]) RETURNING id`, [threads])).length
+  },
+  /** Whether this claim still holds the job: what a send asks before it goes (held.ts). */
+  async holds(id: string, holder: string): Promise<boolean> {
+    return !!(await one(`SELECT 1 FROM jobs WHERE id = $1 AND locked_by = $2`, [id, holder]))
+  },
   /** task_run jobs whose worker died mid-task (never retried; the runner reports them). */
   orphanedTasks: async () =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.kind, 'task_run'), isNull(t.jobs.doneAt), isNotNull(t.jobs.lockedAt), lt(t.jobs.heartbeatAt, STALE)))) as Job[],
-  done: (id: string) => orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(eq(t.jobs.id, id)),
+  /**
+   * Closes other jobs whose worker died on their last try: nothing can claim them again, and open they would stay
+   * in the index of open work for ever. A batch at a time. Returns them, so a reply's person can be told.
+   */
+  closeDead: async (limit = 500) =>
+    q<Job & { createdAt: Date }>(`UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try'), ${SCRUB('true')}
+       WHERE id IN (SELECT id FROM jobs j WHERE done_at IS NULL AND kind <> 'task_run' AND locked_at IS NOT NULL
+         AND heartbeat_at < now() - interval '2 minutes' AND attempts >= ${TRIES_OF('j')} LIMIT $1 FOR UPDATE SKIP LOCKED)
+       RETURNING id, kind, user_id AS "userId", payload, attempts, created_at AS "createdAt"`, [limit]),
+  /** Ends a job. With its holder, only if that claim still holds it: true when this call closed it. */
+  async done(id: string, holder?: string): Promise<boolean> {
+    return (await q(`UPDATE jobs SET done_at = now(), locked_at = NULL, ${SCRUB('true')} WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+  },
   /** Closes a job, but only if it is still open: true for the one caller that did. */
   async close(id: string): Promise<boolean> {
     const rows = await orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(and(eq(t.jobs.id, id), isNull(t.jobs.doneAt))).returning({ id: t.jobs.id })
@@ -375,16 +443,23 @@ export const jobs = {
   /**
    * A provider said "slow down" (a rate limit, an overloaded model): put the job back to run after a pause,
    * without counting the try. A busy spell must not use up the tries a reply has and leave someone unanswered.
+   * Returns the tries the job has used, counting this one or not, or undefined when this claim no longer held it.
+   * A job left with no tries is closed.
    */
-  /** Returns the tries the job has used, counting this one or not. */
-  later: async (id: string, error: string, retryInMs: number): Promise<number> =>
+  later: async (id: string, error: string, retryInMs: number, holder?: string): Promise<number | undefined> =>
     // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
     // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
-    Number((await q<{ attempts: number }>(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+    (await q<{ attempts: number }>(`UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
-         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 RETURNING attempts`, [id, error.slice(0, 2000), retryInMs]))[0]?.attempts ?? 0),
-  failed: (id: string, error: string, retryInMs: number) =>
-    orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
+         done_at = CASE WHEN created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')} THEN now() END,
+         ${SCRUB(`created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')}`)},
+         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING attempts`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
+  /** A try failed: it runs again after `retryInMs`, or, with no tries left, it is closed. False when not held. */
+  failed: async (id: string, error: string, retryInMs: number, holder?: string): Promise<boolean> => {
+    return (await q(`UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
+       done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END, ${SCRUB(`attempts >= ${TRIES_OF('j')}`)}
+       WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
+  },
   pending: async (userId: string, kind: string) =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
 }
@@ -499,6 +574,9 @@ export const questions = {
   },
   answer: (id: string, yes: boolean) => orm().update(t.questions).set({ answer: yes, answeredAt: new Date() }).where(eq(t.questions.id, id)),
   byId: async (id: string) => first(await orm().select().from(t.questions).where(eq(t.questions.id, id))),
+  /** The question this message (by provider id) answered, put on the question it reacted to. Served by questions_user_id_message_id. */
+  answeredBy: async (userId: string, target: string, providerId: string) =>
+    first(await orm().select({ id: t.questions.id, answer: t.questions.answer }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, target), sql`${t.questions.meta}->>'answeredBy' = ${providerId}`)).limit(1)),
   /**
    * Open yes/no questions asked of a person in the last few days. Without their meta: an inbox clean-up keeps
    * the ids of every email it would change there, and this is read on every turn.
@@ -603,7 +681,13 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
   async remember(sandboxId: string, userId: string) {
     await orm().insert(t.sandboxes).values({ id: sandboxId, userId }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId } })
   }
-  async people(userIds: string[]) {
+  async people(userIds: string[]): ReturnType<SweepFacts['people']> {
+    const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
+    // In parts: one IN of every id would pass Postgres's limit of 65,535 values in a statement.
+    for (let i = 0; i < userIds.length; i += 1000) for (const [k, v] of await this.peoplePart(userIds.slice(i, i + 1000))) out.set(k, v)
+    return out
+  }
+  private async peoplePart(userIds: string[]) {
     const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
     if (!userIds.length) return out
     for (const u of await orm().select({ id: t.users.id, status: t.users.status }).from(t.users).where(inArray(t.users.id, userIds))) {
@@ -788,6 +872,12 @@ export const events = {
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
     else if (priority === 0) await orm().update(t.jobs).set({ priority: 0 }).where(eq(t.jobs.id, waiting.id))
   },
+  /**
+   * The event that told the agent of a message (by its provider id), if one was made: unconsumed, or consumed in the
+   * last day. Asked only when an inbound job runs a second time (gateway/inbound.ts).
+   */
+  forProvider: async (userId: string, providerId: string) =>
+    first(await orm().select({ id: t.events.id, consumedAt: t.events.consumedAt }).from(t.events).where(and(eq(t.events.userId, userId), sql`${t.events.payload}->>'providerId' = ${providerId}`, sql`(${t.events.consumedAt} IS NULL OR ${t.events.consumedAt} > now() - interval '1 day')`)).limit(1)),
   /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
   pending: async (userId: string) =>
     (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt))).orderBy(asc(t.events.createdAt))) as AgentEvent[],

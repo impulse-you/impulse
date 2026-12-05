@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config } from '../config.ts'
 import { appLink } from '../agent/outbox.ts'
 import { getObject } from './r2.ts'
+import { timed, type TimedFetch } from '../http.ts'
 
 function sign(key: string): string {
   const secret = config.sessionSecret
@@ -39,7 +40,7 @@ export function keyOfLink(url: string): string | undefined {
 }
 
 /** The bytes a link points to: one of our own is read straight from storage, any other is fetched with `f`. */
-export async function readMedia(url: string, f: typeof fetch = fetch): Promise<{ data: Uint8Array; mime: string }> {
+export async function readMedia(url: string, f: typeof fetch | TimedFetch = timed('media')): Promise<{ data: Uint8Array; mime: string }> {
   const key = keyOfLink(url)
   if (key) {
     const o = await getObject(key)

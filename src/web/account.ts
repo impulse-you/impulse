@@ -12,7 +12,7 @@ import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { OWN_PREFIXES } from '../storage/keys.ts'
-import { PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
+import { identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
 
@@ -61,6 +61,11 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
   await db.delete(t.jobs).where(eq(t.jobs.userId, userId))
+  // Messages they sent that are still waiting to be handled are kept under their chat, not their id, and hold what
+  // they wrote: those go now too, while their channels can still say which chats are theirs (gateway/intake.ts).
+  const { threadsOf } = await import('../gateway/intake.ts')
+  const person = await db.select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
+  await jobs.eraseInbound(threadsOf(await identities.forUser(userId), person[0]?.phone))
   await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
   await db.delete(t.sandboxes).where(alive.length ? and(eq(t.sandboxes.userId, userId), notInArray(t.sandboxes.id, alive)) : eq(t.sandboxes.userId, userId))
   await db.delete(t.spend).where(eq(t.spend.userId, userId))

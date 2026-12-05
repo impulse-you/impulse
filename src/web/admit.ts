@@ -40,7 +40,7 @@ export async function roomToday(): Promise<number> {
   const n = Math.max(0, admitPerDay() - (await used(ADMITTED)))
   if (n === 0) {
     const { alertOwner } = await import('../safety/alerts.ts')
-    void alertOwner('admit:day', `${admitPerDay()} people were let in today, the daily ceiling. New sign-ups wait in the queue until tomorrow (IMPULSE_ADMIT_PER_DAY).`)
+    void alertOwner('admit:day', `${admitPerDay()} people were let in today, the daily ceiling. New sign-ups wait in the queue until tomorrow (IMPULSE_ADMIT_PER_DAY).`).catch((e) => console.error('[admit] alert', e))
   }
   return n
 }

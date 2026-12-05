@@ -9,7 +9,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { events, identities, jobs, messages, users, type User } from '../db/repo.ts'
+import { events, identities, jobs, messages, seenEvents, users, type User } from '../db/repo.ts'
 import { changed } from '../db/changes.ts'
 import type { Inbound } from '../gateway/types.ts'
 import { channels } from '../gateway/channels.ts'
@@ -19,6 +19,7 @@ import { config } from '../config.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { localTime } from '../agent/context.ts'
 import { nextRun } from '../schedule/cron.ts'
+import { fetchWith } from '../http.ts'
 
 export type Group = typeof t.groups.$inferSelect
 
@@ -81,10 +82,12 @@ export async function handleGroupEvent(e: Inbound) {
     const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]${e.label ? ` ${e.label}` : ''}` : '[voice note]'
     // Files and voice notes put in an app group are kept with the message, so the chat can show them.
     const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : e.kind === 'reaction' ? { target: e.target } : {}
-    await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
+    // Kept once: a second try of the job that brought it (its copy stopped part way) finds it kept already.
+    if (!(await messages.inGroup(g!.id, e.id))) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
-  await wakeGroup(g!.id)
+  // Woken once for each event, however many times its job runs: the claim is a row only the first run makes.
+  if (await seenEvents.firstTime(`group-woke:${e.channel}:${e.id}`)) await wakeGroup(g!.id)
 }
 
 /**
@@ -317,7 +320,7 @@ export async function readPublicPage(url: string): Promise<string> {
   if (privateHost && process.env.IMPULSE_ALLOW_PRIVATE_FETCH !== '1') throw new Error('That address is not public.')
   // Every address on the way, redirects included, is checked as the link previews' are (web/preview.ts).
   const html = privateHost
-    ? (await (await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })).text()).slice(0, 400_000)
+    ? (await (await fetchWith('web', u, { redirect: 'follow', timeoutMs: 15_000, headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })).text()).slice(0, 400_000)
     : (await (await import('../web/preview.ts')).safeFetch(url, { limit: 2 * 1024 * 1024, accept: 'text/html,*/*', ms: 15_000 })).data.toString('utf8').slice(0, 400_000)
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<a [^>]*href="([^"]+)"[^>]*>/gi, ' [$1] ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
   return `<page url="${url}">\n${text.slice(0, 12_000)}\n</page>`

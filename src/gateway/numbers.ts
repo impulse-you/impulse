@@ -9,6 +9,7 @@
 // background a few minutes later, while callers get what is known so far.
 import { config } from '../config.ts'
 import { channels } from './channels.ts'
+import { fetchWith } from '../http.ts'
 
 const env = (name: string) => { const v = process.env[name]; return v && v !== 'REPLACE_ME' ? v : undefined }
 
@@ -51,7 +52,7 @@ const within = <T>(p: Promise<T>, ms = patience.lookupMs): Promise<T | undefined
 export const providers = {
   async whatsapp(): Promise<string | undefined> {
     if (!config.whatsapp.token || !config.whatsapp.phoneNumberId) return undefined
-    const r = await fetch(`https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}?fields=display_phone_number`, { headers: { authorization: `Bearer ${config.whatsapp.token}` }, signal: AbortSignal.timeout(patience.lookupMs) })
+    const r = await fetchWith('whatsapp', `https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}?fields=display_phone_number`, { headers: { authorization: `Bearer ${config.whatsapp.token}` }, timeoutMs: patience.lookupMs })
     const d = r.ok ? ((await r.json()) as { display_phone_number?: string }) : undefined
     return d?.display_phone_number ? '+' + d.display_phone_number.replace(/\D/g, '') : undefined
   },
@@ -111,7 +112,7 @@ export function numbers(): Promise<Numbers> {
     const next = lookup().catch(() => withCall(known))
     // A retry runs in the background: callers keep getting what is known until it finishes.
     if (first) asking = next
-    else void next.then(() => { asking = next })
+    else void next.then(() => { asking = next }, (e) => console.warn('[numbers]', String(e).slice(0, 160)))
   }
   return asking!
 }

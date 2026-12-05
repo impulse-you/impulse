@@ -17,7 +17,7 @@ export function e2b(): E2BMachines {
     profiles: config.r2.accessKeyId ? new R2ProfileStore() : undefined,
     // Website work fails for everyone while this lasts, and only the people who run Impulse can fix it (the
     // proxy account: its balance, its plan, its password).
-    offline: () => void alertOwner('browser-offline', 'The cloud browser cannot get online: four addresses in a row reached nothing, so the proxy itself is failing (check its balance, plan and login). Every task that needs a website fails until it is back.'),
+    offline: () => void alertOwner('browser-offline', 'The cloud browser cannot get online: four addresses in a row reached nothing, so the proxy itself is failing (check its balance, plan and login). Every task that needs a website fails until it is back.').catch((e) => console.error('[browser] alert', e)),
     egress: async (userId, fresh, country, anyNetwork) => proxyFor(userId, country ?? homeCountry(await users.byId(userId)), undefined, fresh, anyNetwork),
   })
   return machines

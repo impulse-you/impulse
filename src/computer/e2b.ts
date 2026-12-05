@@ -205,6 +205,9 @@ export interface ListedSandbox {
   startedAt: Date
 }
 
+/** How many listed sandboxes the sweep asks the database about at once. */
+const SWEEP_PART = 1000
+
 /** The E2B calls this module makes, so tests can stand in for the service. */
 export interface SandboxApi {
   create(template: string, opts: Record<string, unknown>): Promise<SandboxLike>
@@ -217,6 +220,8 @@ export interface SandboxApi {
   proxyOf(sandboxId: string): Promise<string | undefined>
   /** Every running or paused sandbox with this metadata, all pages of it; it throws rather than give part. */
   list(metadata: Record<string, string>): Promise<ListedSandbox[]>
+  /** The same listing a page at a time, for one too large to hold at once (every sandbox of every person). */
+  pages(metadata: Record<string, string>): AsyncIterable<ListedSandbox[]>
   /** Kills a sandbox. False when E2B had no such sandbox (already gone); a failure throws. */
   kill(sandboxId: string): Promise<boolean>
 }
@@ -385,6 +390,10 @@ function e2bApi(apiKey: string): SandboxApi {
         for (const s of await pages.nextItems()) all.push({ sandboxId: s.sandboxId, metadata: s.metadata, state: s.state, startedAt: s.startedAt })
       }
       return all
+    },
+    async *pages(metadata) {
+      const pages = Sandbox.list({ apiKey, query: { metadata, state: ['running', 'paused'] } })
+      while (pages.hasNext) yield (await pages.nextItems()).map((s) => ({ sandboxId: s.sandboxId, metadata: s.metadata, state: s.state, startedAt: s.startedAt }))
     },
     kill: (id) => Sandbox.kill(id, { apiKey }),
   }
@@ -656,20 +665,16 @@ export class E2BMachines {
    * computers kept, and how many sandboxes belonged to people this database does not know.
    */
   async sweep(facts: SweepFacts, olderThanMs = 60 * 60_000): Promise<{ killed: Array<{ sandboxId: string; userId: string; why: string }>; spares: Array<{ sandboxId: string; userId: string }>; unknown: number }> {
-    const listed = await this.api.list({ app: 'impulse' })
-    const people = await facts.people([...new Set(listed.map((s) => s.metadata.userId).filter((u): u is string => !!u))])
     const doomed: Array<{ sandboxId: string; userId: string; why: string }> = []
     const spares: Array<{ sandboxId: string; userId: string }> = []
     let unknown = 0
-    for (const s of listed) {
-      const userId = s.metadata.userId ?? ''
-      const p = people.get(userId)
-      if (!p) unknown++
-      if (!p || p.leased || s.state !== 'paused' || this.now() - s.startedAt.getTime() < olderThanMs) continue
-      if (!p.live) doomed.push({ sandboxId: s.sandboxId, userId, why: 'the account is deleted' })
-      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) {
-        if (s.metadata.kind === 'browser') doomed.push({ sandboxId: s.sandboxId, userId, why: 'not their pinned browser' })
-        else spares.push({ sandboxId: s.sandboxId, userId })
+    // A page at a time, and at most SWEEP_PART sandboxes asked about at once: the listing holds every sandbox of
+    // every person, and one lookup of all their ids would pass the database's limit of 65,535 values. Only what
+    // was judged doomed is held, and nothing is killed until every page has been judged, so a failed page kills nothing.
+    for await (const page of this.api.pages({ app: 'impulse' })) {
+      for (let i = 0; i < page.length; i += SWEEP_PART) {
+        const part = page.slice(i, i + SWEEP_PART)
+        unknown += await this.judge(part, facts, olderThanMs, doomed, spares)
       }
     }
     const killed: typeof doomed = []
@@ -684,6 +689,24 @@ export class E2BMachines {
       }
     }
     return { killed, spares, unknown }
+  }
+
+  /** Sorts one part of the listing into the doomed and the spare; returns how many belong to people not known here. */
+  private async judge(listed: ListedSandbox[], facts: SweepFacts, olderThanMs: number, doomed: Array<{ sandboxId: string; userId: string; why: string }>, spares: Array<{ sandboxId: string; userId: string }>): Promise<number> {
+    const people = await facts.people([...new Set(listed.map((s) => s.metadata.userId).filter((u): u is string => !!u))])
+    let unknown = 0
+    for (const s of listed) {
+      const userId = s.metadata.userId ?? ''
+      const p = people.get(userId)
+      if (!p) unknown++
+      if (!p || p.leased || s.state !== 'paused' || this.now() - s.startedAt.getTime() < olderThanMs) continue
+      if (!p.live) doomed.push({ sandboxId: s.sandboxId, userId, why: 'the account is deleted' })
+      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) {
+        if (s.metadata.kind === 'browser') doomed.push({ sandboxId: s.sandboxId, userId, why: 'not their pinned browser' })
+        else spares.push({ sandboxId: s.sandboxId, userId })
+      }
+    }
+    return unknown
   }
 
   /** Runs a command in the user's computer (see `run`). */

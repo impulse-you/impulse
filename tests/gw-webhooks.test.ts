@@ -15,6 +15,7 @@ import { config } from '../src/config.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { createLink } from '../src/agent/links.ts'
+import { settleInline } from '../src/gateway/intake.ts'
 import type { ChannelKind } from '../src/gateway/types.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -38,6 +39,8 @@ let base = ''
 let ch: Record<string, FakeChannel>
 before(async () => {
   secrets()
+  // As the server's start does: the inbound job's handler and the worker are loaded before the first webhook.
+  await import('../src/gateway/wire.ts')
   server = createServer((req, res) => void handle(req, res))
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -47,11 +50,13 @@ beforeEach(async () => {
   ch = Object.fromEntries((['whatsapp', 'telegram', 'sms', 'imessage', 'email', 'app'] as ChannelKind[]).map((k) => [k, new FakeChannel(k)]))
   setChannels({ get: (k) => ch[k] })
   stored.clear()
+  // What the last test's webhooks set running in this process finishes before its rows are wiped.
+  await settleInline()
   if (hasDb) await wipe()
 })
 after(async () => {
   // Anything still being handled finishes before the database goes.
-  await new Promise((r) => setTimeout(r, 100))
+  await settleInline()
   server.close()
   for (const k of ['whatsapp', 'telegram', 'twilio', 'linq', 'resend'] as const) Object.assign(config[k], was[k])
   config.publicUrl = was.publicUrl
@@ -330,6 +335,8 @@ test('Resend: mail from the person to their agent address is a message to their 
       assert.deepEqual([r.status, JSON.parse(r.text)], [200, { ok: true }])
     }
     await until(async () => (await events.pending(u.id)).length === 2, 'both emails')
+    // The mail is kept just after its wake is made (see receiveEmail): both jobs end first.
+    await settleInline()
     const [own, shop] = await events.pending(u.id)
     assert.equal(own!.kind, 'message')
     assert.match((own!.payload as { text: string }).text, /^Email from Sam <sam@gmail\.com>[\s\S]*Can you check in for me\?$/)
@@ -360,7 +367,7 @@ test('Resend: other events are answered and not fetched; an unsigned one is refu
   }
 })
 
-test('Resend: an email Resend delivers twice is kept and woken on once', opts, async () => {
+test('Resend: an email Resend delivers twice is stored once, read once, and woken on once', opts, async () => {
   const u = await users.create('+15550008311', { status: 'active', agentEmail: 'ef34gh@mail.impulse.you' })
   const api = resendWith({ em_twice: { id: 'em_twice', from: 'Shop <orders@shop.com>', to: ['ef34gh@mail.impulse.you'], subject: 'Order shipped', text: 'On its way.' } })
   try {
@@ -369,8 +376,9 @@ test('Resend: an email Resend delivers twice is kept and woken on once', opts, a
     assert.equal((await post('/api/webhooks/resend', b, h)).status, 200)
     await until(async () => (await events.pending(u.id)).length === 1, 'the first delivery')
     assert.equal((await post('/api/webhooks/resend', b, h)).status, 200)
-    await until(async () => api.asked.filter((p) => p.endsWith('/em_twice')).length === 2, 'the second delivery to be read')
-    await new Promise((r) => setTimeout(r, 100))
+    await settleInline()
+    assert.equal(api.asked.filter((p) => p.endsWith('/em_twice')).length, 1, 'the second delivery is known as the same mail before it is fetched')
+    assert.equal((await q(`SELECT 1 FROM jobs WHERE kind = 'inbound'`)).length, 1, 'one job')
     assert.equal((await rows('email:em_twice')).length, 1, 'one row')
     assert.equal((await events.pending(u.id)).length, 1, 'one event for the agent')
   } finally {

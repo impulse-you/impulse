@@ -31,6 +31,7 @@ import { changed } from '../db/changes.ts'
 import { runAgent, type Tool } from '../agent/claude.ts'
 import { mainTools, type TurnState } from '../agent/tools.ts'
 import { buildContext } from '../agent/context.ts'
+import { fetchWith } from '../http.ts'
 
 const API = 'https://api.openai.com/v1'
 export const REALTIME_MODEL = process.env.IMPULSE_REALTIME_MODEL ?? 'gpt-realtime-2.1'
@@ -274,7 +275,7 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: phone, purpose: JSON.stringify({ purpose, details, replyTo }), status: 'dialing' }).returning({ id: calls.id })
   changed.thread(u.id)
   const twiml = streamTwiml(c!.id)
-  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
+  const r = await fetchWith('twilio', `https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
     method: 'POST',
     headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ To: phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit() }),
@@ -300,7 +301,7 @@ export async function whatsappRoute(u: User): Promise<{ to: string; from: string
   // Never risk the permission itself: see whatsappRingAllowed.
   if (!(await whatsappRingAllowed(u.id))) return undefined
   // WhatsApp only lets a business ring someone who has allowed it; asking first avoids a call that would be refused.
-  const r = await fetch(`https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: { authorization: `Bearer ${config.whatsapp.token}` } }).catch(() => undefined)
+  const r = await fetchWith('whatsapp', `https://graph.facebook.com/v23.0/${config.whatsapp.phoneNumberId}/call_permissions?user_wa_id=${to.slice(1)}`, { headers: { authorization: `Bearer ${config.whatsapp.token}` } }).catch(() => undefined)
   const d = r?.ok ? ((await r.json()) as { actions?: Array<{ action_name: string; can_perform_action: boolean }> }) : undefined
   if (!d?.actions?.find((a) => a.action_name === 'start_call')?.can_perform_action) return undefined
   return { to, from, password }
@@ -361,7 +362,7 @@ export async function callPerson(u: User, reason: string): Promise<string> {
   const dial = async (medium: 'whatsapp' | 'pstn', peer: string, to: Record<string, string>) => {
     const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'out', peer, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
     changed.thread(u.id)
-    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
+    const r = await fetchWith('twilio', `https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
       method: 'POST',
       headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ ...to, Twiml: streamTwiml(c!.id), TimeLimit: timeLimit() }),
@@ -386,7 +387,7 @@ export async function callPerson(u: User, reason: string): Promise<string> {
 // ---- The voice model --------------------------------------------------------
 
 export async function hangup(openaiCallId: string) {
-  await fetch(`${API}/realtime/calls/${openaiCallId}/hangup`, { method: 'POST', headers: auth() })
+  await fetchWith('openai', `${API}/realtime/calls/${openaiCallId}/hangup`, { method: 'POST', headers: auth() })
 }
 
 /** Starts a WebRTC call from an SDP offer (WhatsApp's); returns OpenAI's answer and the call id. */
@@ -394,7 +395,7 @@ export async function webrtcCall(offer: string, plan: CallPlan): Promise<{ answe
   const form = new FormData()
   form.set('sdp', offer)
   form.set('session', JSON.stringify(session(plan)))
-  const r = await fetch(`${API}/realtime/calls`, { method: 'POST', headers: auth(), body: form })
+  const r = await fetchWith('openai', `${API}/realtime/calls`, { method: 'POST', headers: auth(), body: form })
   const answer = await r.text()
   if (!r.ok) throw new Error(`webrtc ${r.status}: ${answer.slice(0, 200)}`)
   const callId = (r.headers.get('location') ?? '').split('/').pop() ?? ''
@@ -443,7 +444,7 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
       if (ended) return
       ended = true
       clearTimeout(cap)
-      void plan.finish(transcript).finally(resolve)
+      void plan.finish(transcript).catch((e) => console.error('[voice] call not finished', e)).finally(resolve)
     }
     ws.addEventListener('close', end)
     ws.addEventListener('error', () => {})
@@ -593,7 +594,7 @@ export function relay(
         }
         ready = true
       })
-      void attach(model, plan, toPhone).then(resolve)
+      void attach(model, plan, toPhone).catch((e) => console.error('[voice] attach', e)).then(resolve)
       model.addEventListener('close', end)
       model.addEventListener('error', end)
     }
@@ -627,12 +628,15 @@ export function relay(
         const g = startGemini(plan, toPhone, gemini)
         engine = g
         void g.started.then((ok) => {
-          if (ok) return void g.done.then(resolve)
+          if (ok) return void g.done.catch((e) => console.error('[voice] gemini', e)).then(resolve)
           // Gemini could not start: the call goes on with the other voice rather than stay silent.
           engine = undefined
           if (over) return resolve()
           console.warn('[voice] Gemini Live did not start; this call uses OpenAI')
           openai(plan)
+        }, (e) => {
+          console.error('[voice] gemini start', e)
+          end()
         })
       }).catch((e) => {
         console.error('[voice] stream', e)
@@ -658,6 +662,6 @@ export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, acc
   void control(callId, plan).then(async () => {
     const [c] = await orm().select({ summary: calls.summary }).from(calls).where(eq(calls.id, id))
     console.log(`[voice] WhatsApp call ${id} ended after ${Math.round((Date.now() - began) / 1000)} s, ${(c?.summary ?? '').split('\n').filter(Boolean).length} lines said`)
-  })
+  }).catch((e) => console.error('[voice] WhatsApp call', id, e))
 }
 

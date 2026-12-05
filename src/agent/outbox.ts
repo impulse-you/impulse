@@ -12,6 +12,7 @@ import { config } from '../config.ts'
 import { appReachable } from '../gateway/adapters/app.ts'
 import { emailRefused, windows } from '../safety/limits.ts'
 import { fromAddress } from '../mail/agent-mail.ts'
+import { JobLost } from '../held.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
@@ -305,11 +306,13 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
         messageId = (await deliver(ch, threadOf(id), part)).messageId
       } catch (err) {
         // A reply that can't be threaded (an id the channel doesn't accept) still has to arrive.
-        if (part.kind !== 'text' || !part.replyTo) throw err
+        if (part.kind !== 'text' || !part.replyTo || err instanceof JobLost) throw err
         console.warn(`[outbox] threaded send failed on ${kind}, sending unthreaded:`, String(err).slice(0, 160))
         messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
       }
     } catch (err) {
+      // Not a refusal: another worker took this job over and sends this itself (held.ts). Nothing goes another way.
+      if (err instanceof JobLost) throw err
       // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear of it.
       const why = String(err instanceof Error ? err.message : err).slice(0, 300)
       console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)

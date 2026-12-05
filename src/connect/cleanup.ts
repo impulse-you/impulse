@@ -9,6 +9,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
 import { GMAIL, gapi, header, inFlight, labelId, sendGmail } from './google.ts'
 import { addresses, askYes, emailOf, hashOf, yesFor, type Email, type Where } from './consent.ts'
+import { fetchWith } from '../http.ts'
 
 type Json = Record<string, any>
 
@@ -108,7 +109,7 @@ async function oneClick(url: string): Promise<string | undefined> {
   const form = new FormData()
   form.set('List-Unsubscribe', 'One-Click')
   try {
-    const r = await fetch(url, { method: 'POST', body: form, redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+    const r = await fetchWith('web', url, { method: 'POST', body: form, redirect: 'manual', timeoutMs: 15_000 })
     await r.body?.cancel().catch(() => {})
     return r.ok ? undefined : `their server answered ${r.status}`
   } catch (err) {

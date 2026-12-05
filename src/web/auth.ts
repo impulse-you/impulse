@@ -13,6 +13,7 @@ import { identities, users, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { config } from '../config.ts'
 import { hashToken, newCode, newMailbox, newToken } from './tokens.ts'
+import { fetchWith } from '../http.ts'
 
 export const CODE_TTL_MS = 10 * 60_000
 export const RESEND_AFTER_MS = 30_000
@@ -44,7 +45,7 @@ export function normalisePhone(raw: string): string {
 export async function verifyTurnstile(token: string | undefined, ip?: string): Promise<boolean> {
   if (!config.turnstile.secret) return true
   if (!token) return false
-  const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+  const r = await fetchWith('turnstile', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
     // The visitor's address is optional to the check, and must be a real address: limits are counted per
     // network (an IPv6 connection is written "…::/64"), which is not one, so that is left out.

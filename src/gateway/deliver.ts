@@ -2,6 +2,7 @@
 // SMS cannot show a reaction or play a voice note, so those degrade to text
 // rather than vanish.
 import type { Attachment, Capabilities, Channel, Outbound } from './types.ts'
+import { stillHeld } from '../held.ts'
 
 export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): Outbound {
   const c = channel.capabilities
@@ -115,6 +116,8 @@ export async function deliver(channel: Channel, threadId: string, message: Outbo
 
 async function sendPart(channel: Channel, threadId: string, part: Outbound): Promise<{ messageId: string }> {
   for (let i = 0; ; i++) {
+    // A job that another worker has taken over sends nothing more: that worker sends it (held.ts).
+    await stillHeld()
     try {
       return await channel.send(threadId, part)
     } catch (err) {

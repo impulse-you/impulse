@@ -5,6 +5,7 @@ import { config, need } from '../config.ts'
 import { safeKey } from './keys.ts'
 import { seal, unseal } from '../vault/kms.ts'
 import type { ProfileStore } from '../computer/e2b.ts'
+import { within } from '../http.ts'
 
 let client: AwsClient | undefined
 
@@ -18,6 +19,17 @@ function r2(): AwsClient {
   return client
 }
 
+/**
+ * One request to storage, within its time (http.ts). `read` takes the body inside that time as well, so a download
+ * that stalls half way is given up on too; a stream handed on (openObject) is timed only until it starts.
+ */
+function call<T = Response>(target: string, init: RequestInit, read?: (r: Response) => Promise<T>): Promise<T> {
+  return within('r2', async (signal) => {
+    const r = await r2().fetch(target, { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal })
+    return read ? read(r) : (r as T)
+  })
+}
+
 function url(key: string): string {
   // A key that steps out of its folder ("..") is read as a path and reaches another key: never here (storage/keys.ts).
   if (!safeKey(key)) throw new Error('bad storage key')
@@ -27,19 +39,21 @@ function url(key: string): string {
 export async function putObject(key: string, body: Uint8Array | string, contentType = 'application/octet-stream', meta: Record<string, string> = {}) {
   const headers: Record<string, string> = { 'content-type': contentType }
   for (const [k, v] of Object.entries(meta)) headers[`x-amz-meta-${k}`] = v
-  const r = await r2().fetch(url(key), { method: 'PUT', body: typeof body === 'string' ? body : new Blob([new Uint8Array(body)]), headers })
-  if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
+  await call(url(key), { method: 'PUT', body: typeof body === 'string' ? body : new Blob([new Uint8Array(body)]), headers }, async (r) => {
+    if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
+  })
 }
 
 export async function getObject(key: string): Promise<{ data: Uint8Array; meta: Record<string, string>; contentType: string } | undefined> {
-  const r = await r2().fetch(url(key))
-  if (r.status === 404) return undefined
-  if (!r.ok) throw new Error(`R2 get ${key} failed: ${r.status}`)
-  const meta: Record<string, string> = {}
-  r.headers.forEach((v, k) => {
-    if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
+  return call(url(key), {}, async (r) => {
+    if (r.status === 404) return undefined
+    if (!r.ok) throw new Error(`R2 get ${key} failed: ${r.status}`)
+    const meta: Record<string, string> = {}
+    r.headers.forEach((v, k) => {
+      if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
+    })
+    return { data: new Uint8Array(await r.arrayBuffer()), meta, contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
   })
-  return { data: new Uint8Array(await r.arrayBuffer()), meta, contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
 }
 
 /**
@@ -48,12 +62,12 @@ export async function getObject(key: string): Promise<{ data: Uint8Array; meta: 
  * be loading one at once.
  */
 export function openObject(key: string, o: { range?: string; signal?: AbortSignal } = {}): Promise<Response> {
-  return r2().fetch(url(key), { headers: o.range ? { range: o.range } : {}, ...(o.signal ? { signal: o.signal } : {}) })
+  return call(url(key), { headers: o.range ? { range: o.range } : {}, ...(o.signal ? { signal: o.signal } : {}) })
 }
 
 /** A file's size, type and metadata without its bytes (an S3 HEAD): nothing of its body is downloaded. */
 export async function headObject(key: string): Promise<{ size: number; contentType: string; meta: Record<string, string> } | undefined> {
-  const r = await r2().fetch(url(key), { method: 'HEAD' })
+  const r = await call(url(key), { method: 'HEAD' })
   if (r.status === 404) return undefined
   if (!r.ok) throw new Error(`R2 head ${key} failed: ${r.status}`)
   const meta: Record<string, string> = {}
@@ -68,18 +82,22 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
  * that turns out shorter or longer than `size` fails and nothing is kept.
  */
 export async function putStream(key: string, body: ReadableStream<Uint8Array>, size: number, contentType = 'application/octet-stream') {
-  const r = await r2().fetch(url(key), {
-    method: 'PUT',
-    body,
-    // Not hashed for the signature: that would need the whole file first.
-    headers: { 'content-type': contentType, 'content-length': String(size), 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD' },
-    duplex: 'half',
-  } as RequestInit)
-  if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
+  // The body comes as fast as the person's phone sends it, so this gets longer than one request to storage.
+  await within('r2', async (signal) => {
+    const r = await r2().fetch(url(key), {
+      method: 'PUT',
+      body,
+      // Not hashed for the signature: that would need the whole file first.
+      headers: { 'content-type': contentType, 'content-length': String(size), 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD' },
+      duplex: 'half',
+      signal,
+    } as RequestInit)
+    if (!r.ok) throw new Error(`R2 put ${key} failed: ${r.status} ${await r.text()}`)
+  }, 10 * 60_000)
 }
 
 export async function deleteObject(key: string) {
-  const r = await r2().fetch(url(key), { method: 'DELETE' })
+  const r = await call(url(key), { method: 'DELETE' })
   if (!r.ok && r.status !== 404) throw new Error(`R2 delete ${key} failed: ${r.status}`)
 }
 
@@ -89,9 +107,10 @@ export async function listKeys(prefix: string): Promise<string[]> {
   let token: string | undefined
   do {
     const q = new URLSearchParams({ 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) })
-    const r = await r2().fetch(`https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}?${q}`)
-    if (!r.ok) throw new Error(`R2 list ${prefix} failed: ${r.status}`)
-    const xml = await r.text()
+    const xml = await call(`https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}?${q}`, {}, async (r) => {
+      if (!r.ok) throw new Error(`R2 list ${prefix} failed: ${r.status}`)
+      return r.text()
+    })
     for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) keys.push(m[1]!.replace(/&amp;/g, '&'))
     token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xml.match(/<NextContinuationToken>([^<]+)</)?.[1] : undefined
   } while (token)

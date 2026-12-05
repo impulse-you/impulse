@@ -12,6 +12,7 @@ import { seal, unseal } from '../vault/kms.ts'
 import { createLink, findLink, useLink } from '../agent/links.ts'
 import { events, jobs } from '../db/repo.ts'
 import { randomUUID } from 'node:crypto'
+import { fetchWith } from '../http.ts'
 
 export interface Provider {
   id: string
@@ -50,17 +51,17 @@ export function providers(): Record<string, Provider> {
       id: 'google', name: 'Google', authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
       scopes: GOOGLE_SCOPES, clientId: config.google.clientId, clientSecret: config.google.clientSecret,
       params: { access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true' },
-      account: async (t) => ((await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${t}` } })).json()) as { email?: string }).email,
+      account: async (t) => ((await (await fetchWith('oauth', 'https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${t}` } })).json()) as { email?: string }).email,
     },
     outlook: {
       id: 'outlook', name: 'Outlook', authUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
       scopes: ['offline_access', 'openid', 'email', 'User.Read', 'Mail.ReadWrite', 'Mail.Send', 'Calendars.ReadWrite'], clientId: config.microsoft.clientId, clientSecret: config.microsoft.clientSecret,
-      account: async (t) => ((await (await fetch('https://graph.microsoft.com/v1.0/me', { headers: { authorization: `Bearer ${t}` } })).json()) as { mail?: string; userPrincipalName?: string }).mail ?? undefined,
+      account: async (t) => ((await (await fetchWith('oauth', 'https://graph.microsoft.com/v1.0/me', { headers: { authorization: `Bearer ${t}` } })).json()) as { mail?: string; userPrincipalName?: string }).mail ?? undefined,
     },
     github: {
       id: 'github', name: 'GitHub', authUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token',
       scopes: [], clientId: config.github.clientId, clientSecret: config.github.clientSecret,
-      account: async (t) => ((await (await fetch('https://api.github.com/user', { headers: { authorization: `Bearer ${t}`, 'user-agent': 'impulse' } })).json()) as { login?: string }).login,
+      account: async (t) => ((await (await fetchWith('oauth', 'https://api.github.com/user', { headers: { authorization: `Bearer ${t}`, 'user-agent': 'impulse' } })).json()) as { login?: string }).login,
     },
     slack: {
       id: 'slack', name: 'Slack', authUrl: 'https://slack.com/oauth/v2/authorize', tokenUrl: 'https://slack.com/api/oauth.v2.access',
@@ -154,7 +155,7 @@ async function tokenRequest(p: Provider, body: Record<string, string>): Promise<
     form.set('client_id', p.clientId!)
     form.set('client_secret', p.clientSecret!)
   }
-  const r = await fetch(p.tokenUrl, { method: 'POST', headers, body: form })
+  const r = await fetchWith('oauth', p.tokenUrl, { method: 'POST', headers, body: form })
   const d = (await r.json()) as Record<string, any>
   const access = d.access_token ?? d.authed_user?.access_token
   if (!access) throw new Error(`${p.name} token: ${d.error_description ?? d.error ?? r.status}`)

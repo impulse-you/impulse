@@ -123,7 +123,7 @@ export function startGemini(
     try { ws?.close() } catch { /* already closed */ }
     if (!ready) return resolveStarted(false), resolveDone()
     flush()
-    void plan.finish(transcript).finally(resolveDone)
+    void plan.finish(transcript).catch((e) => console.error('[gemini] call not finished', e)).finally(resolveDone)
   }
 
   void (async () => {
