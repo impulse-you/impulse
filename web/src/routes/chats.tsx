@@ -20,7 +20,7 @@ import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { Conversation } from '@/routes/chat'
-import { ChatListRow, type ChatRow, type RowAction } from '@/components/chat/row'
+import { ChatListRow, useChatState, type ChatRow, type RowAction } from '@/components/chat/row'
 import { MoreSheet, SelectionBar } from '@/components/chat/row-menus'
 import { useBackClose } from '@/lib/back'
 import { Sheet } from '@/components/chat/sheet'
@@ -35,9 +35,6 @@ import { chatRoute } from '@/lib/chat-route'
 export type { ChatRow }
 
 interface Found { id: string; at: string; from: string; text: string; thread: string; chat: string }
-
-/** What a row's action sends to the server. */
-const PATCH: Record<Exclude<RowAction, 'leave' | 'more'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
 
 export function ChatList({ active, page }: { active?: string; page?: boolean }) {
   const navigate = useNavigate()
@@ -119,15 +116,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     tops.current = now
   }, [shown.map((c) => c.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const setState = useChatState()
   const act = (c: ChatRow, a: RowAction) => {
     setHeld(undefined)
     if (a === 'leave' || a === 'more') return
-    // Shown at once; the server's answer follows.
-    qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== c.id ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
-    void attempt(async () => {
-      await api('/chat/state', { ...(c.id === 'impulse' ? {} : { thread: c.id }), ...PATCH[a] })
-      await qc.invalidateQueries({ queryKey: ['chats'] })
-    })
+    setState(c.id, a)
   }
   const openFound = (f: Found) => {
     try {

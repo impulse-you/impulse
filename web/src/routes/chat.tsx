@@ -17,6 +17,7 @@ import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo, Panel } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
 import { MiniPlayer } from '@/components/chat/mini-player'
+import { useChatState } from '@/components/chat/row'
 import { setOrder } from '@/lib/voice-player'
 import { ForwardPicker } from '@/components/chat/forward'
 import { StarredPanel } from '@/components/chat/starred'
@@ -203,16 +204,13 @@ export function Conversation({ thread }: { thread: string }) {
   // A computer's keyboard, as WhatsApp Web's (lib/shortcuts.ts): its shortcuts for this chat, Esc to drop the reply
   // or close the search, and a letter typed anywhere starts a message.
   const desk = habits() === 'web'
-  const setChatState = (patch: Record<string, boolean>, said: string) =>
-    void api('/chat/state', { ...(thread === 'impulse' ? {} : { thread }), ...patch })
-      .then(() => (toast(said), qc.invalidateQueries({ queryKey: ['chats'] })))
-      .catch(() => toast('That did not work. Try again.', 'bad'))
+  const setState = useChatState()
   const rowOf = () => qc.getQueryData<{ chats: Array<{ id: string; muted: boolean; pinned: boolean; archived: boolean }> }>(['chats'])?.chats.find((c) => c.id === thread)
   useShortcuts(desk, {
-    'shift+U': () => setChatState({ unread: true }, 'Marked as unread'),
-    'shift+M': () => (rowOf()?.muted ? setChatState({ mute: false }, 'Notifications on') : setChatState({ mute: true }, 'Muted')),
-    'shift+P': () => (rowOf()?.pinned ? setChatState({ pin: false }, 'Unpinned') : setChatState({ pin: true }, 'Pinned')),
-    'shift+E': () => (thread === 'impulse' ? undefined : rowOf()?.archived ? setChatState({ archive: false }, 'Unarchived') : setChatState({ archive: true }, 'Archived')),
+    'shift+U': () => setState(thread, 'unread', 'Marked as unread'),
+    'shift+M': () => (rowOf()?.muted ? setState(thread, 'unmute', 'Notifications on') : setState(thread, 'mute', 'Muted')),
+    'shift+P': () => (rowOf()?.pinned ? setState(thread, 'unpin', 'Unpinned') : setState(thread, 'pin', 'Pinned')),
+    'shift+E': () => (thread === 'impulse' ? undefined : rowOf()?.archived ? setState(thread, 'unarchive', 'Unarchived') : setState(thread, 'archive', 'Archived')),
     // Search takes the place of a panel docked on the right (only one docks at a time), as Search in Contact info does.
     'shift+F': () => (setPanel(undefined), setFind('')),
     E: () => composer.current?.emoji(),

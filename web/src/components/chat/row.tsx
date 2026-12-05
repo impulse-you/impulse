@@ -5,7 +5,8 @@
 // Pin, to the left for More and Archive, and a press and hold opens the More sheet; on Android nothing slides,
 // and a press and hold selects the row (more by tapping), with the actions in a bar over the list.
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Archive, BellOff, Bell, Camera, Check, ChevronDown, FileText, LogOut, MailCheck, MailOpen, MapPin, Mic, Pin, PinOff, Video, VolumeX } from 'lucide-react'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
@@ -16,6 +17,8 @@ import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { TickMark } from '@/components/chat/bubble'
 import { prefetch } from '@/lib/chat-cache'
+import { api } from '@/lib/api'
+import { attempt } from '@/components/ui/toast'
 import { draftKey } from '@/lib/keys'
 import { chatRoute } from '@/lib/chat-route'
 
@@ -40,6 +43,26 @@ export function actionsFor(c: ChatRow): { right: RowAction[]; left: RowAction[] 
     // The chat with Impulse cannot be archived: it is the app.
     left: ['more', ...(c.isGroup ? ([c.archived ? 'unarchive' : 'archive'] as RowAction[]) : [])],
   }
+}
+
+/** An action that changes a chat's state, and what it sends to the server. */
+export type StateAction = Exclude<RowAction, 'leave' | 'more'>
+const PATCH: Record<StateAction, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
+
+/**
+ * Marks a chat read or unread, pins, mutes or archives it, from the list (a swipe, a menu, the selection bar) or from
+ * the open chat (WhatsApp Web's shortcuts). The list shows it at once and the server's answer follows; the list is
+ * asked for again either way, so a change the server refused does not stay on screen. `said` is told once it worked.
+ */
+export function useChatState(): (thread: string, a: StateAction, said?: string) => void {
+  const qc = useQueryClient()
+  return useCallback(
+    (thread: string, a: StateAction, said?: string) => {
+      qc.setQueryData<{ chats: ChatRow[] }>(['chats'], (d) => (d ? { chats: d.chats.map((x) => (x.id !== thread ? x : { ...x, ...(a === 'unread' ? { unread: Math.max(1, x.unread) } : a === 'read' ? { unread: 0 } : a === 'pin' || a === 'unpin' ? { pinned: a === 'pin' } : a === 'mute' || a === 'unmute' ? { muted: a === 'mute' } : { archived: a === 'archive' }) })) } : d))
+      void attempt(() => api('/chat/state', { ...(thread === 'impulse' ? {} : { thread }), ...PATCH[a] }), said).finally(() => qc.invalidateQueries({ queryKey: ['chats'] }))
+    },
+    [qc],
+  )
 }
 
 /** The swipe actions in Impulse's colours: the first of each side in ink, the other a softer grey. */
