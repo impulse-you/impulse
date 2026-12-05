@@ -35,9 +35,18 @@ export function parseCron(expr: string) {
   }
 }
 
+// Making a formatter costs far more than using one, and finding a next run asks for the local time dozens of
+// times: at the morning peak (hundreds of schedules a second) a new one each time used most of a core.
+const formats = new Map<string, Intl.DateTimeFormat>()
+const formatIn = (timeZone: string) => {
+  let f = formats.get(timeZone)
+  if (!f) formats.set(timeZone, (f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' })))
+  return f
+}
+
 function localParts(d: Date, timeZone: string) {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' })
+    formatIn(timeZone)
       .formatToParts(d)
       .map((x) => [x.type, x.value]),
   )

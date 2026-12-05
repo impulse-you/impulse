@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
-import { one, orm, q, tx } from './pool.ts'
+import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -30,6 +30,8 @@ export async function unknownZones(): Promise<Array<{ id: string; timeZone: stri
 const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between 9 and 20`
 
 const first = <T>(rows: T[]): T | undefined => rows[0]
+/** The pool, or one connection holding a transaction open. */
+type Querier = Pick<ReturnType<typeof db>, 'query'>
 
 // ---- Users -----------------------------------------------------------------
 
@@ -854,6 +856,22 @@ export const events = {
     await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
     return r!.id
   },
+  /**
+   * add, for many people at once (schedules firing at the morning peak): their events in one statement and
+   * their wakes in another, by the same rule as wake. Not for background kinds, whose wakes wait behind replies.
+   */
+  async addMany(items: Array<{ userId: string; kind: string; payload: Record<string, unknown> }>, c: Querier = db()): Promise<void> {
+    if (!items.length) return
+    if (items.some((i) => BACKGROUND.has(i.kind))) throw new Error('addMany is for events a person is waiting on')
+    await c.query(`INSERT INTO events (id, user_id, kind, payload) SELECT gen_random_uuid()::text, u, k, p FROM unnest($1::text[], $2::text[], $3::jsonb[]) AS x(u, k, p)`,
+      [items.map((i) => i.userId), items.map((i) => i.kind), items.map((i) => JSON.stringify(i.payload))])
+    await c.query(`WITH who AS (SELECT DISTINCT unnest($1::text[]) AS id),
+        waiting AS (SELECT j.id, j.user_id FROM jobs j JOIN who ON who.id = j.user_id
+          WHERE j.kind = 'agent_turn' AND j.done_at IS NULL AND j.locked_at IS NULL AND j.attempts < $2 AND j.run_at <= now()),
+        raised AS (UPDATE jobs SET priority = 0 WHERE id IN (SELECT id FROM waiting) AND priority <> 0 RETURNING 1)
+      INSERT INTO jobs (id, kind, user_id, payload, priority)
+        SELECT gen_random_uuid()::text, 'agent_turn', who.id, '{}', 0 FROM who WHERE who.id NOT IN (SELECT user_id FROM waiting)`, [items.map((i) => i.userId), TRIES])
+  },
   /** Records something kept for the person without waking their agent: it waits, unconsumed, for a wake that shows it (turn.ts). */
   async keep(userId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
     await orm().insert(t.events).values({ userId, kind, payload })
@@ -947,27 +965,58 @@ export const schedules = {
   /** Records a run and sets the next one (a one-off ends). */
   advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
   /**
-   * Moves a due schedule on, but only if nobody else has: true for the one caller that did. Two copies of
-   * the app that both saw it due cannot both fire it.
+   * Moves due schedules on to their next run (none ends it), each only if nobody else has: where it is still due
+   * at the time it was seen due. Two copies that both saw one due cannot both fire it. Returns the ids this
+   * caller moved on, which are the ones it may fire.
    */
-  async claim(id: string, wasDueAt: Date, next: Date | undefined): Promise<boolean> {
-    const rows = await orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(and(eq(t.schedules.id, id), eq(t.schedules.active, true), eq(t.schedules.nextRunAt, wasDueAt))).returning({ id: t.schedules.id })
-    return rows.length > 0
+  async claimMany(items: Array<{ id: string; wasDueAt: Date; next: Date | undefined }>, c: Querier = db()): Promise<Set<string>> {
+    if (!items.length) return new Set()
+    const { rows } = await c.query<{ id: string }>(`UPDATE schedules s SET last_run_at = now(), next_run_at = v.next, active = v.next IS NOT NULL
+      FROM (SELECT unnest($1::text[]) AS id, unnest($2::timestamp[]) AS was, unnest($3::timestamp[]) AS next) v
+      WHERE s.id = v.id AND s.active AND s.next_run_at = v.was RETURNING s.id`, [items.map((i) => i.id), items.map((i) => i.wasDueAt), items.map((i) => i.next ?? null)])
+    return new Set(rows.map((r) => r.id))
   },
   active: (userId: string, limit = 15) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true), ne(t.schedules.kind, 'group'))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
   /** Every schedule still to go off (the context shows only the soonest few). */
   all: (userId: string) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true), ne(t.schedules.kind, 'group'))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(1000),
-  /** Schedules due now, of active people, with their time zone. */
-  due: (now: Date) =>
-    orm()
-      .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone, nextRunAt: t.schedules.nextRunAt })
-      .from(t.schedules)
-      .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
-      .where(and(eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))
-      .orderBy(asc(t.schedules.nextRunAt))
-      .limit(100),
+  /** These schedules, if they are still due at `now` and their person is active, with their time zone. */
+  dueOf: (ids: string[], now: Date) =>
+    ids.length
+      ? orm()
+          .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone, nextRunAt: t.schedules.nextRunAt })
+          .from(t.schedules)
+          .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
+          .where(and(inArray(t.schedules.id, ids), eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))
+          .orderBy(asc(t.schedules.nextRunAt))
+      : Promise.resolve([]),
+  /**
+   * Takes up to `limit` due schedules, soonest first, and marks them queued in the same statement, so two copies
+   * never take the same one and a pass never loads everything that is due. With `perJob`, the same statement
+   * also queues a job for each `perJob` of them; without, it returns their ids for the caller to fire itself.
+   * One that was queued ten minutes ago and is still due is taken again (its job was lost): firing compares
+   * next_run_at, so it still goes off once.
+   */
+  async claimDue(now: Date, limit: number, perJob?: number): Promise<{ taken: number; queued: number; ids: string[] }> {
+    const taken = `UPDATE schedules s SET queued_at = $1 WHERE s.id IN (
+        SELECT d.id FROM schedules d JOIN users u ON u.id = d.user_id
+        WHERE d.active AND d.next_run_at <= $1 AND u.status = 'active'
+          AND (d.queued_at IS NULL OR d.queued_at < d.next_run_at OR d.queued_at < $1::timestamp - interval '10 minutes')
+        ORDER BY d.next_run_at LIMIT $2 FOR UPDATE OF d SKIP LOCKED)
+      RETURNING s.id, s.next_run_at`
+    if (!perJob) {
+      const ids = (await q<{ id: string }>(taken, [now, limit])).map((r) => r.id)
+      return { taken: ids.length, queued: 0, ids }
+    }
+    const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (${taken}),
+      queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+        SELECT gen_random_uuid()::text, 'schedules', NULL, jsonb_build_object('ids', jsonb_agg(id ORDER BY next_run_at)), 0
+        FROM (SELECT id, next_run_at, (row_number() OVER (ORDER BY next_run_at) - 1) / $3 AS g FROM taken) x GROUP BY g
+        RETURNING 1)
+      SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, perJob])
+    return { taken: r?.taken ?? 0, queued: r?.queued ?? 0, ids: [] }
+  },
 }
 
 /** Quiet people who may hear from their agent first (R9.9): active, nothing either way since `before`. */

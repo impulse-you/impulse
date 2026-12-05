@@ -367,7 +367,13 @@ export const schedules = pgTable("schedules", {
 	active: boolean().default(true).notNull(),
 	lastRunAt: timestamp("last_run_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/**
+	 * When the schedules pass last queued it to fire. A schedule is queued once for each time it falls due: until
+	 * its job moves next_run_at on, queued_at is at or after next_run_at and the pass leaves it alone.
+	 */
+	queuedAt: timestamp("queued_at", { precision: 3, mode: 'date' }),
 }, (table) => [
+	// Serves the schedules pass: what is due, soonest first.
 	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),
 	// A person's own schedules, listed every turn.
 	index("schedules_user_id").on(table.userId),

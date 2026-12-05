@@ -10,12 +10,13 @@ import { events, eveningUsers, jobs, loops, memory, messages, quietUsers, schedu
 import { agentTurn, gaveUp } from './agent/turn.ts'
 import { reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
-import { claimSchedule } from './agent/tools.ts'
+import { nextRun } from './schedule/cron.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 import { endedJob, holding, JobLost, lostJob } from './held.ts'
-import { runPass } from './passes.ts'
+import { drain, runPass } from './passes.ts'
+import { tx } from './db/pool.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -78,6 +79,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number) => Promise
   try {
     if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow })
     else if (job.kind === 'task_run') await runTask(job, beat)
+    else if (job.kind === 'schedules') await fireDue((job.payload as { ids?: string[] }).ids ?? [])
     else {
       const h = handlers.get(job.kind)
       if (!h) throw new Error(`no handler for job ${job.kind}`)
@@ -110,21 +112,65 @@ async function runHeld(job: Job, started: Date, last: (tries: number) => Promise
   }
 }
 
-/** Fires due schedules as timer events on the owner's agent, and a group's as a turn in that group. */
-export async function fireSchedules(now = new Date()) {
-  const due = await schedules.due(now)
-  for (const s of due) {
-    // Only the caller that moves it on fires it: another copy that saw it due at the same moment does not.
-    if (!s.nextRunAt || !(await claimSchedule(s.id, s.nextRunAt, s.cron, s.timeZone, now))) continue
-    // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
-    // kept under.
-    if (s.kind === 'group') {
-      await (await import('./groups/groups.ts')).groupDue(s)
-      continue
-    }
-    await events.add(s.userId, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions })
-  }
-  return due.length
+/**
+ * The schedules pass, sized for the morning peak. At a million people, an 08:00 brief that many of them keep
+ * in one time zone means about 300 schedules a second to fire (a million briefs spread over the hour it takes
+ * them to be set across a zone, or 50,000 due in the same minute in one city).
+ *
+ * - The leader takes 2,500 at a time, in one statement that marks them and queues a job for each 50, and keeps
+ *   taking until a batch comes back short or 10 s pass. A pass starts every 5 s.
+ * - Measured on one laptop with a 10-connection pool (tests/passes.test.ts): 10,000 due in one minute were
+ *   claimed and queued in about 0.25 s and all fired in about 3 s, so about 3,000 a second from one copy.
+ *   That is ten times the peak, and more copies add workers.
+ * - Firing makes no model call: a job's 50 are moved on, given their events and woken in three statements.
+ *   The agent turns they wake are the ordinary reply work, which the autoscaler sizes.
+ */
+export const SCHEDULES_EVERY_MS = 5_000
+export const SCHEDULES_BATCH = 2_500
+export const SCHEDULES_PER_JOB = 50
+
+/** Queues jobs that fire what is due. Returns how many schedules it took. */
+export async function queueSchedules(now = new Date(), batch = SCHEDULES_BATCH) {
+  return (await drain('schedules', (limit) => schedules.claimDue(now, limit, SCHEDULES_PER_JOB), batch)).taken
+}
+
+/**
+ * Fires these schedules if they are still due: a timer event on the owner's agent, or a turn in the group whose
+ * set time it is. Each one only by the caller that moves it on, so a job run twice, or a schedule queued twice,
+ * fires once.
+ */
+export async function fireDue(ids: string[], now = new Date()) {
+  const due = (await schedules.dueOf(ids, now)).filter((s) => s.nextRunAt)
+  // All of them moved on in one statement, their events written in one and their agents woken in one: at the
+  // morning peak a write each would be several hundred commits a second for a single job's worth.
+  // Moved on and told in one transaction: a job that dies between the two leaves neither, and its retry fires
+  // them, where otherwise the schedule would have moved on with nobody told.
+  const fired = await tx(async (c) => {
+    const mine = await schedules.claimMany(due.map((s) => ({ id: s.id, wasDueAt: s.nextRunAt!, next: s.cron ? nextRun(s.cron, s.timeZone, now) : undefined })), c)
+    const fired = due.filter((s) => mine.has(s.id))
+    await events.addMany(fired.filter((s) => s.kind !== 'group').map((s) => ({
+      userId: s.userId,
+      kind: 'timer',
+      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions },
+    })), c)
+    return fired
+  })
+  // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
+  // kept under.
+  for (const s of fired.filter((s) => s.kind === 'group')) await (await import('./groups/groups.ts')).groupDue(s)
+  return fired.length
+}
+
+/**
+ * Fires due schedules here and now, a batch at a time, instead of queueing jobs: for scripts and tests. The app
+ * runs queueSchedules, and the jobs it queues run fireDue on every copy.
+ */
+export async function fireSchedules(now = new Date(), batch = SCHEDULES_BATCH) {
+  return (await drain('schedules', async (limit) => {
+    const r = await schedules.claimDue(now, limit)
+    await fireDue(r.ids, now)
+    return r
+  }, batch)).taken
 }
 
 /** One reminder ~30 minutes after a task started waiting on the person, never more (R9.10). */
@@ -443,7 +489,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   // and it asks whether it still leads each time (see leader.ts).
   const pass = (name: string, everyMs: number, run: () => Promise<unknown>): Pass => ({ name, everyMs, last: 0, run })
   const own: Pass[] = [
-    pass('schedules', 15_000, () => fireSchedules()),
+    pass('schedules', SCHEDULES_EVERY_MS, () => queueSchedules()),
     pass('nudges', 15_000, () => sendNudges()),
     pass('let-go', 15_000, () => letGo()),
     pass('orphans', 15_000, () => reportOrphans()),
