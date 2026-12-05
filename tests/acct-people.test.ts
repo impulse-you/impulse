@@ -179,6 +179,9 @@ test('connection requests are rationed per person, not across everyone', opts, a
     assert.match(String(await ta.connect_person!.run({ phone: '+12025550781' })), /don't use Impulse yet/)
     assert.match(String(await ta.connect_person!.run({ phone: '+12025550782' })), /^Not sent: today's limit of 1/)
     assert.match(String(await tb.connect_person!.run({ phone: '+12025550782' })), /don't use Impulse yet/, 'someone else still can')
+    process.env.IMPULSE_CONNECTION_REQUESTS_PER_PERSON_PER_DAY = '5'
+    assert.equal(await tb.connect_person!.run({ phone: a.u.phone, name: 'Asha' }), 'Request sent. Their Impulse will ask them; you will hear when they accept.')
+    assert.equal(await tb.connect_person!.run({ phone: a.u.phone }), 'Already connected or requested.')
   } finally {
     delete process.env.IMPULSE_CONNECTION_REQUESTS_PER_PERSON_PER_DAY
     process.env.IMPULSE_LIMITS = '0'
