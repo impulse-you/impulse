@@ -69,7 +69,10 @@ To turn it off, unset `DATABASE_URL_DIRECT` and set `DATABASE_URL` back to the d
 To run the tests through a pooler, start one in front of the test database's server and name it in
 `TEST_POOLER_URL` (only its host and port are used, the database stays each test's own). Locally, with
 `pgbouncer.ini` saying `* = host=127.0.0.1 port=5432`, `pool_mode = transaction`, `listen_port = 6433`,
-`auth_type = plain` and `auth_file` a `userlist.txt` holding `"impulse" "impulse"`:
+`auth_type = plain` and `auth_file` a `userlist.txt` holding `"impulse" "impulse"`. Each test process has a
+database of its own, so keep each one's server pool small and close it soon, or the run's databases take every
+connection Postgres has: `default_pool_size = 3`, `max_db_connections = 3`, `server_idle_timeout = 2` and
+`server_lifetime = 30`.
 
 ```bash
 docker run -d --name impulse-bouncer --network host -v "$PWD":/etc/pgbouncer:ro edoburu/pgbouncer:latest

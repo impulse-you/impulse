@@ -95,6 +95,11 @@ test('a job queued in a transaction is announced once it commits, and never if i
 const periodic = ticks.splice(0)
 const ran: Array<{ id: string; at: number }> = []
 let claims = 0
+/** Set, the next claim takes one job whatever it was asked for, as a claim the per-person rules cut short. */
+let shortOnce = false
+/** Jobs of kind wake_slow wait for this before they end. */
+let release: () => void = () => {}
+let slow = new Promise<void>((r) => (release = r))
 let loop: Promise<void> | undefined
 const real = jobs.claimMany
 before(async () => {
@@ -103,8 +108,16 @@ before(async () => {
   process.env.IMPULSE_INITIATIVE = '0'
   process.env.IMPULSE_CLAIM_POLL_MS = '60000'
   onJob('wake_test', async (job) => void ran.push({ id: job.id, at: Date.now() }))
+  onJob('wake_slow', async (job) => {
+    ran.push({ id: job.id, at: Date.now() })
+    await slow
+  })
   jobs.claimMany = (async (...a: Parameters<typeof real>) => {
     claims++
+    if (shortOnce) {
+      shortOnce = false
+      a[1] = 1
+    }
     return real.apply(jobs, a)
   }) as typeof real
   loop = workLoop(4)
@@ -123,11 +136,11 @@ after(async () => {
 })
 
 /** Queues a job as another copy would: written there, and announced there, never through this copy's own code. */
-async function fromAnotherCopy(runAt?: Date): Promise<string> {
+async function fromAnotherCopy(runAt?: Date, kind = 'wake_test'): Promise<string> {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await c.connect()
   try {
-    const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'wake_test', NULL, '{}', $1) RETURNING id`, [runAt ?? new Date()])
+    const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, $2, NULL, '{}', $1) RETURNING id`, [runAt ?? new Date(), kind])
     await c.query(`SELECT pg_notify($1, $2)`, [JOBS_CHANNEL, runAt ? String(+runAt) : ''])
     return r!.id
   } finally {
@@ -164,13 +177,48 @@ test('a job queued for later starts when it comes due', opts, async () => {
   assert.ok(late >= -5 && late < 500, `started ${late} ms after it came due`)
 })
 
+test('a claim cut short by the per-person rules is followed by another at once, not by the next ask', opts, async () => {
+  // Two long jobs are waiting; the first claim takes only one of them, though two workers are free.
+  const [a] = await q<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload) VALUES (gen_random_uuid()::text, 'wake_slow', NULL, '{}') RETURNING id`)
+  const [b] = await q<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload) VALUES (gen_random_uuid()::text, 'wake_slow', NULL, '{}') RETURNING id`)
+  shortOnce = true
+  await fromAnotherCopy()
+  await until(() => [a!.id, b!.id].every((id) => ran.some((r) => r.id === id)), 'both long jobs to start while the first still runs', 2000)
+  release()
+  slow = new Promise<void>((r) => (release = r))
+})
+
 test('a copy whose listening connection is lost still finds work, and listens again', opts, async () => {
+  const { listenLost, render } = await import('../src/metrics.ts')
+  const lostBefore = listenLost.all().reduce((n, s) => n + s.value, 0)
   const pid = (listener.client() as unknown as { processID: number }).processID
   await q(`SELECT pg_terminate_backend($1)`, [pid])
   // Queued with no announcement at all: found by asking while not listening, or on coming back.
   const { id } = (await q<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload) VALUES (gen_random_uuid()::text, 'wake_test', NULL, '{}') RETURNING id`))[0]!
   await until(() => ran.some((r) => r.id === id), 'the job to run', 3000)
   await until(() => listener.up(), 'listening again', 5000)
+  assert.equal(listenLost.all().reduce((n, s) => n + s.value, 0), lostBefore + 1, 'the loss is counted once')
+  assert.match(await render(), /^impulse_listening\{[^}]*\} 1$/m)
   const again = await fromAnotherCopy()
   await until(() => ran.some((r) => r.id === again), 'woken again', 2000)
+})
+
+// Last: it stops the workers.
+test('a copy that is stopping tells the other copies when a job of its own ends', opts, async () => {
+  const id = await fromAnotherCopy(undefined, 'wake_slow')
+  await until(() => ran.some((r) => r.id === id), 'the long job to start')
+  const other = createListener()
+  const heard: string[] = []
+  const off = other.subscribe(JOBS_CHANNEL, (p) => heard.push(p))
+  await other.ready()
+  try {
+    stopWorker()
+    release()
+    await loop
+    await sentWakes()
+    await until(() => heard.includes(''), 'the others told')
+  } finally {
+    await off()
+    await other.close()
+  }
 })

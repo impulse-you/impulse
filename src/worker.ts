@@ -601,7 +601,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   const { beat, leave, sweepReplicas } = await import('./replicas.ts')
   const { liveCalls } = await import('./voice/calls.ts')
   const { listener } = await import('./db/listen.ts')
-  const { JOBS_CHANNEL, waker } = await import('./db/wake.ts')
+  const { JOBS_CHANNEL, jobsQueued, waker } = await import('./db/wake.ts')
   // Woken when a job is queued on any copy, and at once when the listening connection comes back after missing some.
   const unlisten = listener.subscribe(JOBS_CHANNEL, (payload) => waker.heard(payload), () => waker.wake())
   void listener.ready().catch((e) => console.warn('[worker] not listening for jobs yet; asking every quarter second meanwhile:', String(e).slice(0, 160)))
@@ -652,7 +652,9 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       const want = Math.min(free, CLAIM_BATCH)
       const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning) }))
       heard = seen
-      more = got.length === want
+      // Anything taken means more may wait: a batch comes back short not only when the queue is empty but when the
+      // claim kept one reply and one task per person, or no more tasks than there was room for.
+      more = got.length > 0
       for (const job of got) {
         busy++
         const isTask = job.kind === 'task_run'
@@ -662,7 +664,9 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
           busy--
           if (isTask) tasksRunning--
           // A worker is free, and the job's end may have let another go (the person's next reply, their next task).
-          waker.wake()
+          // A copy that is stopping takes nothing more, so it tells the others instead.
+          if (stopping) jobsQueued()
+          else waker.wake()
         })
         running.add(p)
       }

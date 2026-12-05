@@ -8,6 +8,7 @@
 // while the database stays away; once back, each listener is told, since what was sent meanwhile was never heard.
 import pg from 'pg'
 import { databaseUrls } from '../config.ts'
+import { listenLost } from '../metrics.ts'
 
 type Heard = (payload: string) => void
 interface Sub { channel: string; heard: Heard; back?: () => void }
@@ -66,6 +67,11 @@ export function createListener(o: { connect?: () => pg.Client } = {}) {
     listener = undefined
     listening = undefined
     void client.end().catch(() => {})
+    // Said once when it goes, not on every failed try to come back.
+    if (failures === 0 && subs.size) {
+      listenLost.inc()
+      console.warn('[listen] the listening connection was lost; trying to listen again')
+    }
     failures++
     clearTimeout(retry)
     retry = undefined
@@ -115,6 +121,8 @@ export function createListener(o: { connect?: () => pg.Client } = {}) {
     client: () => listener,
     /** Whether notifications are being heard now. */
     up: () => !!listener,
+    /** Whether anything wants to hear them. */
+    wanted: () => subs.size > 0,
     /** Lets every channel go and closes the connection. */
     async close() {
       subs.clear()
