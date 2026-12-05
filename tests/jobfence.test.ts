@@ -46,6 +46,43 @@ test('a worker that stalled and lost its job to another does not send what the o
   assert.equal((await row(id)).done, true)
 })
 
+test('a reply sent through the outbox by a worker that lost its job is not sent, moved to another way, or alerted', opts, async () => {
+  const { sendToUser } = await import('../src/agent/outbox.ts')
+  const { setChannels } = await import('../src/gateway/channels.ts')
+  const { identities } = await import('../src/db/repo.ts')
+  const ch = { whatsapp: new FakeChannel('whatsapp'), telegram: new FakeChannel('telegram') }
+  setChannels({ get: (k) => ch[k as keyof typeof ch] })
+  try {
+    const u = await users.create('+12025550188', { status: 'active', agentEmail: 'fence2@mail.impulse.you' })
+    await identities.upsert(u.id, 'whatsapp', '+12025550188')
+    await identities.upsert(u.id, 'telegram', '5550188')
+    await q(`INSERT INTO messages (id, user_id, channel, direction, provider_id, kind, body, meta) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'wamid.f1', 'text', 'hi', '{}')`, [u.id])
+    await users.touch(u.id, 'user')
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let runs = 0
+    onJob('outbox_probe', async () => {
+      if (++runs === 1) await gate
+      await sendToUser((await users.byId(u.id))!, { kind: 'text', text: 'Your table is booked for 8.' }, { origin: 'reply' })
+    })
+    const id = await jobs.add('outbox_probe', u.id, {})
+    const a = (await jobs.claim('copy-a'))!
+    const first = runJob(a)
+    await new Promise((r) => setTimeout(r, 20))
+    await stall(id)
+    await runJob((await jobs.claim('copy-b'))!)
+    release()
+    await first
+    assert.deepEqual(ch.whatsapp.transcript('+12025550188'), ['Your table is booked for 8.'], 'sent once, by the worker that holds the job')
+    assert.equal(ch.telegram.sent.length, 0, 'and not moved to another way by the one that lost it')
+    assert.equal((await q(`SELECT 1 FROM messages WHERE direction = 'out'`)).length, 1)
+    assert.equal((await q(`SELECT 1 FROM events WHERE kind = 'held'`)).length, 0, 'nor kept for later')
+    assert.equal((await q(`SELECT 1 FROM limits WHERE key LIKE 'alert:%'`).catch(() => [])).length, 0, 'nor alerted about')
+  } finally {
+    setChannels(undefined)
+  }
+})
+
 test("a stalled worker's late failure, pause or completion does not touch the job its successor holds", opts, async () => {
   for (const ending of ['failed', 'later', 'done'] as const) {
     await wipe()
