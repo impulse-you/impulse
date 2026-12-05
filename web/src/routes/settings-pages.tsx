@@ -209,7 +209,7 @@ export function GeneralPage() {
   )
 }
 
-/** Data and privacy: all of it in one file, whether conversations help improve Impulse, and Google's deletion. */
+/** Data and privacy: all of it in one file, whether what went wrong helps improve Impulse, and Google's deletion. */
 export function PrivacyPage() {
   const me = useMe()
   const change = useChange()
@@ -218,7 +218,7 @@ export function PrivacyPage() {
     <SettingsPage title="Data and privacy">
       <Card className="divide-y divide-line/70">
         <DownloadRow />
-        <Row title="Help improve Impulse" detail="Allow your conversations to be used to improve Impulse. Turning this off applies from now on.">
+        <Row title="Help improve Impulse" detail="Impulse learns from tasks that went wrong to get better for everyone. Names, numbers and anything personal are removed first, and what is kept is deleted after 90 days. Turning this off applies from now on.">
           <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
         </Row>
         <Row title="Google data deletion" detail="You haven't asked for your Google data to be deleted." />

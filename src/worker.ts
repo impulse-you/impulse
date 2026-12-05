@@ -60,8 +60,8 @@ export const pauseFor = (job: Pick<Job, 'kind'>, err: unknown) => (job.kind === 
 export async function runJob(job: Job): Promise<void> {
   const started = new Date()
   // A wake on its last try that fails leaves the person who wrote with nothing: they are told (see gaveUp).
-  const last = async (tries: number) => {
-    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started, { again: !!(job.payload as { again?: boolean } | null)?.again })
+  const last = async (tries: number, err: unknown) => {
+    if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started, { again: !!(job.payload as { again?: boolean } | null)?.again, error: err })
     // A message that came in and could not be handled in five tries never reaches the person's Impulse.
     if (job.kind === 'inbound' && tries >= TRIES) await deadInbound(job)
     // Any other job that has used its tries is work that will not happen: the owner hears, once an hour. A reply
@@ -73,7 +73,7 @@ export async function runJob(job: Job): Promise<void> {
   return timed(jobSeconds, { kind: job.kind }, holding(job.id, async () => !job.holder || (await jobs.holds(job.id, job.holder)), () => runHeld(job, started, last)))
 }
 
-async function runHeld(job: Job, started: Date, last: (tries: number) => Promise<void>): Promise<void> {
+async function runHeld(job: Job, started: Date, last: (tries: number, err: unknown) => Promise<void>): Promise<void> {
   const beat = async () => {
     if (!(await jobs.heartbeat(job.id, job.holder))) lostJob()
   }
@@ -103,7 +103,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number) => Promise
       const tries = await jobs.later(job.id, String(err), pause, job.holder)
       if (tries === undefined) return
       endedJob()
-      await last(tries)
+      await last(tries, err)
       return
     }
     console.error(`[worker] ${job.kind} ${job.id} failed:`, err)
@@ -112,7 +112,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number) => Promise
     endedJob()
     // Not silence: one plain line a day, sent without a model, so they know it is us and not them.
     if (capped && job.userId && (job.kind === 'agent_turn' || job.kind === 'task_run')) await busyNotice(job.userId)
-    await last(job.attempts)
+    await last(job.attempts, err)
   } finally {
     clearInterval(timer)
     typing()

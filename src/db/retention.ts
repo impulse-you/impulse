@@ -11,7 +11,7 @@ import { db } from './pool.ts'
 import { TRIES } from './repo.ts'
 
 /** Days each kind of row is kept. */
-export const RETENTION = { jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30 }
+export const RETENTION = { jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
 
@@ -33,6 +33,12 @@ const RULES = {
   // Served by events_initiative_check_created_at. Only the record of a check-in that was considered; nothing reads
   // these back past a few days (lastInitiative takes the latest).
   initiativeChecks: `DELETE FROM events WHERE id IN (SELECT id FROM events WHERE kind = 'initiative_check' AND created_at < now() - interval '${RETENTION.initiativeChecks} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by learning_cases_created_at. What went wrong is learned from within days; 90 is ample to count people.
+  learningCases: `DELETE FROM learning_cases WHERE id IN (SELECT id FROM learning_cases WHERE created_at < now() - interval '${RETENTION.learning} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by task_outcomes_created_at. A lesson's baseline is counted when it starts (improve/lessons.ts).
+  taskOutcomes: `DELETE FROM task_outcomes WHERE task_id IN (SELECT task_id FROM task_outcomes WHERE created_at < now() - interval '${RETENTION.learning} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // A small table (a few lessons a site): lessons retired or rejected long ago.
+  oldLessons: `DELETE FROM lessons WHERE id IN (SELECT id FROM lessons WHERE status <> 'active' AND coalesce(retired_at, created_at) < now() - interval '${RETENTION.learning} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by spend_created_at_idx. Whole UTC days only, and the removal and the roll-up are one statement, so a
   // reader sees each call either in spend or in spend_days, never in both and never in neither.
   spendRolledUp: `WITH gone AS (
@@ -51,7 +57,7 @@ export type PassResult = Record<keyof typeof RULES, number>
 export async function retentionPass(o: { batch?: number; maxBatches?: number } = {}): Promise<PassResult> {
   const batch = o.batch ?? BATCH()
   const maxBatches = o.maxBatches ?? BATCHES()
-  const out: PassResult = { jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0 }
+  const out: PassResult = { jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0 }
   for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {
     for (let i = 0; i < maxBatches; i++) {
       const r = await db().query<{ n: number }>(statement, [batch])
@@ -76,6 +82,8 @@ export async function backlogHours(): Promise<number> {
         (SELECT extract(epoch FROM now() - interval '${RETENTION.jobsDone} days' - min(done_at)) FROM jobs WHERE done_at IS NOT NULL),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.seenEvents} days' - min(seen_at)) FROM seen_events),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.initiativeChecks} days' - min(created_at)) FROM events WHERE kind = 'initiative_check'),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.learning} days' - min(created_at)) FROM learning_cases),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.learning} days' - min(created_at)) FROM task_outcomes),
         (SELECT extract(epoch FROM date_trunc('day', now() - interval '${RETENTION.spendCalls} days') - min(created_at)) FROM spend)
       ) / 3600 AS h`)
     return Math.max(0, Number(rows[0]?.h ?? 0))
@@ -88,7 +96,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (r.jobs + r.deadJobs + r.staleTurns + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
+    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

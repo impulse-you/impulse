@@ -34,6 +34,8 @@ import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
 import { personaFor } from '../voice/voices.ts'
+import { afterRun } from '../improve/runs.ts'
+import { generalLessons, siteLessons } from '../improve/lessons.ts'
 import type { ElementHandle, Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
@@ -302,6 +304,10 @@ interface RunState {
   cancelled: boolean
   /** How many of the person's later additions (ADDED lines in the notes) this run has been shown. */
   added?: number
+  /** The website this run last opened. */
+  site?: string
+  /** The lessons learned from other tasks that this run was shown (improve/lessons.ts). */
+  lessons?: Set<string>
 }
 
 /**
@@ -384,6 +390,12 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const out = await run(i)
         if (ACTS.has(t.name)) s.unverified = true
         else if (LOOKS.has(t.name)) s.unverified = false
+        // Where the work is: the site a failure is about, and the site whose lessons it is shown.
+        if (t.name === 'browser_open' && siteKey(String(i.url ?? ''))) {
+          s.site = siteKey(String(i.url))
+          const learned = await siteLessons(s.site, (s.lessons ??= new Set()))
+          if (learned && typeof out === 'string') return `${out}\n\n${learned}`
+        }
         return out
       },
     }
@@ -516,7 +528,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'save_site_know_how',
-      description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order.',
+      description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order. Leave out lessons learned from other tasks: those are kept apart and shown to you on the site anyway.',
       input_schema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s domain, e.g. blinkit.com' }, text: { type: 'string' } }, required: ['site', 'text'], additionalProperties: false },
       async run(i) {
         await memory.saveHowTo(user.id, siteKey(String(i.site)), String(i.text).slice(0, 1200))
@@ -881,7 +893,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   const user = await users.byId(task.userId)
   if (!user) return
   // Additions already in the notes are part of what this run is given at its start.
-  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length }
+  const s: RunState = { stop: false, ordered: false, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length, lessons: new Set() }
   const session = openSession(() => acquireBrowser(user.id, !!resume))
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }
@@ -900,7 +912,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
       purpose: 'task',
       // Steps that pay, order or book run on the most careful model; finding things and filling a cart on a faster one.
       model: s.careful ? config.models.main : config.models.clicks,
-      system: TASK_SYSTEM,
+      // With what tasks have learned from what went wrong before (improve/lessons.ts).
+      system: TASK_SYSTEM + (await generalLessons((s.lessons ??= new Set()))),
       tools: await taskTools(user, task, session, s),
       computer: (() => {
         const act = computerFor(session, user.id)
@@ -951,6 +964,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   } finally {
     clearTimeout(limit)
     clearInterval(beat)
+    // Before the browser goes, while what it typed from the vault is still known (removed from any case kept).
+    await afterRun(user.id, task.id, { site: s.site, lessons: s.lessons ?? new Set(), secrets: session.secrets }).catch((e) => console.error('[task] learning record', String(e).slice(0, 160)))
     // Bounded: closing a browser that hangs must not hold the run past its limit.
     await Promise.race([session.close(), new Promise((r) => setTimeout(r, 30_000).unref())])
     // Only once the browser has been let go: the copy that carries on must find it free, not take a

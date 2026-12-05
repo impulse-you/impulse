@@ -308,6 +308,59 @@ function People() {
   )
 }
 
+/** A lesson Impulse learned from what went wrong (/api/admin/lessons). The cases behind it are never shown. */
+interface LessonRow { id: string; site: string | null; taskKind: string | null; text: string; status: 'active' | 'retired' | 'rejected'; support: number; retiredBy: string | null; reason: string | null; beforeTasks: number; beforeFailed: number; seenTasks: number; seenFailed: number; createdAt: string }
+
+const LESSON_STATUS = {
+  active: { label: 'In use', className: 'bg-[#dcefe3] text-[#1f7a4d]' },
+  retired: { label: 'Retired', className: 'bg-mist text-ink-soft' },
+  rejected: { label: 'Rejected', className: 'bg-danger text-white' },
+} as const
+const failedOf = (failed: number, all: number) => (all ? `${failed} of ${all} failed (${Math.round((failed / all) * 100)}%)` : 'none yet')
+
+/** What Impulse learned from tasks that went wrong, for people who help improve it, and how each lesson is doing. */
+function Lessons() {
+  const list = useQuery({ queryKey: ['admin-lessons'], queryFn: () => api<{ lessons: LessonRow[] }>('/admin/lessons'), retry: false })
+  const [busy, setBusy] = useState<string>()
+  const rows = list.data?.lessons ?? []
+  const set = async (id: string, status: 'active' | 'retired') => {
+    setBusy(id)
+    try {
+      await api(`/admin/lessons/${encodeURIComponent(id)}`, { status })
+      await list.refetch()
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  return (
+    <Panel title="Lessons" note="What Impulse learned from tasks that went wrong, for people who help improve it. A lesson is used once cases from three people back it and the safety check passes it. It is retired by itself when the tasks that saw it fail more often than similar tasks did before.">
+      {rows.length ? (
+        <ul className="divide-y divide-line">
+          {rows.map((l) => {
+            const st = LESSON_STATUS[l.status] ?? LESSON_STATUS.retired
+            return (
+              <li key={l.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3 text-sm">
+                <span className={`w-20 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-medium ${st.className}`}>{st.label}</span>
+                <div className="min-w-0 flex-1 basis-64">
+                  <div className="text-xs text-ink-faint">{l.site ?? 'Every task'}{l.taskKind ? ` · ${l.taskKind}` : ''} · {when(l.createdAt)}</div>
+                  <p className="mt-0.5">{l.text}</p>
+                  <p className="mt-1 text-xs text-ink-soft tabular-nums">Backed by {l.support} people. Before it, {failedOf(l.beforeFailed, l.beforeTasks)}. Since, {failedOf(l.seenFailed, l.seenTasks)}.</p>
+                  {l.status !== 'active' && l.reason ? <p className="mt-1 text-xs text-ink-faint">{l.reason}</p> : null}
+                </div>
+                {l.status === 'active' ? (
+                  <button disabled={busy === l.id} onClick={() => void set(l.id, 'retired').catch(() => undefined)} className="min-h-8 rounded-full border border-line px-3 py-1 text-ink-soft hover:text-ink disabled:opacity-50">Retire</button>
+                ) : l.status === 'retired' ? (
+                  <button disabled={busy === l.id} onClick={() => void set(l.id, 'active').catch(() => undefined)} className="min-h-8 rounded-full border border-line px-3 py-1 text-ink-soft hover:text-ink disabled:opacity-50">Restore</button>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      ) : <p className="text-sm text-ink-soft">{list.isLoading ? 'Loading…' : list.isError ? 'Lessons could not be read.' : 'Nothing learned yet.'}</p>}
+    </Panel>
+  )
+}
+
 export function Admin() {
   useTitle('Dashboard')
   const [days, setDays] = useState(30)
@@ -374,6 +427,8 @@ export function Admin() {
       </Panel>
 
       <People />
+
+      <Lessons />
 
       <details className="rounded-2xl border border-line bg-surface p-5 text-sm">
         <summary className="cursor-pointer font-medium">Daily figures as a table</summary>

@@ -16,6 +16,7 @@ import { OWN_PREFIXES } from '../storage/keys.ts'
 import { identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
+import { eraseCases } from '../improve/cases.ts'
 
 export async function deleteImportedData(userId: string) {
   await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation')))
@@ -138,6 +139,8 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.chatVersions).where(eq(t.chatVersions.owner, userId))
   await db.delete(t.messageState).where(eq(t.messageState.userId, userId))
   await db.delete(t.groupMembers).where(eq(t.groupMembers.userId, userId))
+  // What went wrong for them, kept to help improve Impulse: found by their key, since a case holds no user id.
+  await eraseCases(userId)
 }
 
 /** How someone who deleted their account is named in what other people keep. */

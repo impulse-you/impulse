@@ -3,6 +3,7 @@
 // waitlist replies from code, without a model call.
 import { noteWaiting } from './followthrough.ts'
 import { learnFrom } from '../memory/learn.ts'
+import { keepCase } from '../improve/cases.ts'
 import { events, identities, jobs, memory, messages, tasks, users, type AgentEvent, type User } from '../db/repo.ts'
 import { runAgent, WEB_SEARCH, type Tool } from './claude.ts'
 import { buildContext, describeEvent } from './context.ts'
@@ -216,7 +217,7 @@ export const AGAIN_AFTER_MS = 5 * 60_000
  * few minutes on, rather than waiting unseen until they next write. If that one fails too (`again`), what it held
  * is let go and the owner is told, so one event that breaks every wake can never loop for ever.
  */
-export async function gaveUp(userId: string, began: Date, o: { again?: boolean } = {}): Promise<void> {
+export async function gaveUp(userId: string, began: Date, o: { again?: boolean; error?: unknown } = {}): Promise<void> {
   // Whether or not they wrote, a wake that failed every try is something broken: the owner hears, once an hour.
   console.error(`[turn] ${userId.slice(0, 8)}: a wake failed on its last try`)
   const { alertOwner } = await import('../safety/alerts.ts')
@@ -238,6 +239,9 @@ export async function gaveUp(userId: string, began: Date, o: { again?: boolean }
   if (!user || user.status !== 'active' || !said.length) return
   await sayGaveUp(user, (said.at(-1)!.payload as { channel?: string }).channel)
   await events.consume(said.map((e) => e.id))
+  // Kept to learn from, if they help improve Impulse: only what failed, never what they wrote.
+  const why = o.error instanceof Error ? `${o.error.name}: ${o.error.message}` : o.error ? String(o.error) : 'its worker stopped'
+  await keepCase(userId, { kind: 'gave_up', wrong: `A reply failed on every try and was given up on (${why.slice(0, 200)}).`, outcome: 'gave_up' }).catch((e) => console.error('[turn] case not kept:', String(e).slice(0, 160)))
 }
 
 /** `opts.waited`: this wake already waited out the slow-down, so it runs now. */

@@ -3,6 +3,7 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { REPLICA } from '../src/replica.ts'
 import pg from 'pg'
 import { closeDb, q } from '../src/db/pool.ts'
 import { PgSandboxRegistry, events, identities, jobs, schedules, tasks, users } from '../src/db/repo.ts'
@@ -112,8 +113,10 @@ test('a task goes to the copy that holds the person\'s card security code; if th
   await holdCvv(u.id, 'card-1', '123')
   const [row] = await q<Record<string, unknown>>(`SELECT * FROM cvv_holders WHERE user_id = $1`, [u.id])
   assert.deepEqual(Object.keys(row!).sort(), ['card_id', 'replica', 'until', 'user_id'])
-  // The text fields are the only ones that could hold it (until is a time, and its digits can read 123).
-  for (const field of ['card_id', 'replica', 'user_id']) assert.ok(!String(row![field]).includes('123'), field)
+  // The text fields are the only ones that could hold it (until is a time, and its digits can read 123). Each holds
+  // exactly what it should, so none holds the code. Asking that none contains "123" failed now and then, since a
+  // process id or a random user id can contain those digits by chance.
+  assert.deepEqual([row!.card_id, row!.replica, row!.user_id], ['card-1', REPLICA, u.id])
   await q(`UPDATE cvv_holders SET replica = 'copy-a' WHERE user_id = $1`, [u.id]) // as if copy-a had received it
   const mine = await jobs.add('task_run', u.id, { taskId: 't1' }, new Date(Date.now() - 2000))
   const theirs = await jobs.add('task_run', other.id, { taskId: 't2' }, new Date(Date.now() - 1000))
