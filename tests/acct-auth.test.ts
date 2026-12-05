@@ -281,7 +281,7 @@ test('guessing codes from one network is cut off', opts, async () => {
   assert.equal((await enter('+12025550429', '000000', { ip: '198.51.100.81' })).status, 400, 'another network is not')
 })
 
-test('only wrong codes count against the ceiling on wrong codes from one network', { ...opts, todo: 'POST /api/auth/verify counts every attempt against verify:addr (src/server.ts:212) before the code is checked, so right codes use up the "wrong sign-in codes per address" ceiling (src/safety/limits.ts:90) and a busy shared network is cut off after 60 sign-ins an hour' }, async () => {
+test('only wrong codes count against the ceiling on wrong codes from one network', opts, async () => {
   limitsOn({ IMPULSE_WRONG_CODES_PER_ADDRESS_PER_HOUR: '3' })
   for (let i = 0; i < 4; i++) {
     const phone = `+1202555043${i}`
@@ -289,6 +289,8 @@ test('only wrong codes count against the ceiling on wrong codes from one network
     const r = await enter(phone, lastCode(phone), { ip: '198.51.100.90' })
     assert.equal(r.status, 200, `person ${i + 1} behind one address enters the right code`)
   }
+  for (let i = 0; i < 3; i++) assert.equal((await enter(`+1202555043${i}`, '000000', { ip: '198.51.100.90' })).status, 400)
+  assert.equal((await enter('+12025550439', '000000', { ip: '198.51.100.90' })).status, 429, 'wrong ones still count')
 })
 
 // ---- The session ----------------------------------------------------------------------------------------
