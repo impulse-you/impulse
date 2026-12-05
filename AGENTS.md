@@ -92,5 +92,9 @@ Impulse is built for millions of people. Every change holds these:
 ## Git
 
 - **Work in your own git worktree and branch,** never on `main`. Changes reach `main` only through a pull request.
+- **Never use `git stash`.** Every worktree of the repo shares one stash list, so one worktree's pop can take
+  another's changes. Set work aside with a temporary commit on your own branch.
+- **Keep everything per worktree:** its own `node_modules` (`npm ci`, not a link to another checkout), its own test
+  database and its own server port, so parallel work never collides.
 - **Commit one logical unit at a time:** an imperative subject under 72 characters, and a body that says why.
 - **No AI attribution** in commits or PRs: no Co-Authored-By, no session links or trailers.
