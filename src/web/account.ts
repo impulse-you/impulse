@@ -20,14 +20,30 @@ export async function deleteImportedData(userId: string) {
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
 }
 
+/**
+ * The storage folders kept under a person's id: every file they ever sent (photos, documents, voice notes, mail
+ * attachments), and every file kept for them, which is what tasks and connected accounts saved, screenshots,
+ * voice replies, made images, the pictures of links they shared, and files they sent a trusted contact.
+ */
+export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared']
+
 export async function deleteAccount(userId: string) {
+  await eraseAccount(userId)
+  await orm()
+    .update(t.users)
+    .set({ status: 'deleted', phone: sql`'deleted:' || ${t.users.id}`, name: null, email: null, birthDate: null, gender: null, agentEmail: null })
+    .where(eq(t.users.id, userId))
+}
+
+/**
+ * Everything deleting an account erases, short of making its row a tombstone. It can be run again on an account
+ * already deleted, and finds nothing more the second time (scripts/cleanup-deleted-accounts.ts does that).
+ */
+export async function eraseAccount(userId: string) {
   for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
-  // Every file the person ever sent (photos, documents, voice notes, mail attachments), and every file kept
-  // for them: what tasks and connected accounts saved, screenshots, voice replies, made images, the pictures
-  // of links they shared, and files they sent a trusted contact.
   if (config.r2.bucket) {
-    for (const kind of [...OWN_PREFIXES, 'previews', 'shared']) await deletePrefix(`${kind}/${userId}/`).catch((err) => console.error(`[delete] ${kind}`, err))
+    for (const kind of PERSON_FOLDERS) await deletePrefix(`${kind}/${userId}/`).catch((err) => console.error(`[delete] ${kind}`, err))
   }
   // Destroy the person's sandboxes (browser, computer, forks) at E2B. One whose kill failed is still running, so
   // it keeps a row under the person, and the sweep (computer/machines.ts) kills it later: nothing protects the
@@ -69,10 +85,6 @@ export async function deleteAccount(userId: string) {
   await db.delete(t.chatState).where(eq(t.chatState.userId, userId))
   await db.delete(t.messageState).where(eq(t.messageState.userId, userId))
   await db.delete(t.groupMembers).where(eq(t.groupMembers.userId, userId))
-  await db
-    .update(t.users)
-    .set({ status: 'deleted', phone: sql`'deleted:' || ${t.users.id}`, name: null, email: null, birthDate: null, gender: null, agentEmail: null })
-    .where(eq(t.users.id, userId))
 }
 
 /** How someone who deleted their account is named in what other people keep. */

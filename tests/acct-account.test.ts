@@ -11,6 +11,7 @@ import { createLink, findLink } from '../src/agent/links.ts'
 import { pages } from '../src/pages/pages.ts'
 import { accept, connectLink, messageAgent, requestConnection } from '../src/people/people.ts'
 import { deleteAccount, deleteImportedData, updateAccount } from '../src/web/account.ts'
+import { cleanupDeleted } from '../src/web/cleanup.ts'
 import { config } from '../src/config.ts'
 import { forgetNumbers, providers } from '../src/gateway/numbers.ts'
 import { meData } from '../src/web/boot.ts'
@@ -120,6 +121,39 @@ test('deleting an account erases the trusted people, connect link and passkeys t
   const asked = told.filter((e) => e.kind === 'connection_request')
   assert.deepEqual(asked.map((e) => [e.payload.fromName, e.consumed_at !== null]), [['Deleted account', true], ['Deleted account', true]], 'a request c never answered is not put to them')
   assert.equal((await users.byId(b.u.id))!.status, 'active')
+})
+
+test('accounts deleted before deletion erased everything are cleaned up the same way, only when asked, and once', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  const c = await person({ name: 'Meera Iyer' })
+  await lived(c)
+  await accept(b.u, (await requestConnection(a.u, b.u.phone)).connectionId!)
+  await messageAgent(a.u, b.u, 'Asha is free on Saturday after 6')
+  await connectLink(a.u.id)
+  await q(`INSERT INTO passkeys (id, user_id, public_key, counter) VALUES ('pk-old', $1, '\\x00', 0)`, [a.u.id])
+  for (const key of [`files/${a.u.id}/kept.pdf`, `shots/${a.u.id}/s.png`]) r2.set(key, { data: new Uint8Array([1]), type: 'application/octet-stream', meta: {} })
+  // Deleted as it was before: only the tables erased then, and the tombstone.
+  for (const table of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend', 'identities', 'sessions', 'vault_items', 'tasks', 'open_loops', 'schedules', 'pages', 'memory_notes', 'connectors']) await q(`DELETE FROM ${table} WHERE user_id = $1`, [a.u.id])
+  await q(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`, [a.u.id])
+  const tomb = await users.byId(a.u.id)
+  const expected = {
+    rows: { 'agent_messages.from_user_id': 2, 'agent_messages.to_user_id': 1, 'connect_links.user_id': 1, 'connections.from_user_id': 1, 'connections.to_user_id': 1, 'passkeys.user_id': 1, 'events naming them': 1 },
+    files: { files: 1, shots: 1 },
+  }
+  const dry = await cleanupDeleted(false)
+  assert.deepEqual([dry.found.accounts, dry.found.rows, dry.found.files, dry.left], [1, expected.rows, expected.files, undefined], 'a dry run says what is left, by table and folder')
+  assert.deepEqual([await rows('passkeys', a.u.id), r2.has(`files/${a.u.id}/kept.pdf`)], [1, true], 'and changes nothing')
+  const done = await cleanupDeleted(true)
+  assert.deepEqual([done.found.rows, done.left!.rows, done.left!.files], [expected.rows, {}, {}])
+  assert.ok(!r2.has(`files/${a.u.id}/kept.pdf`) && !r2.has(`shots/${a.u.id}/s.png`))
+  const [told] = await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'agent_message'`, [b.u.id])
+  assert.deepEqual([told!.payload.fromName, told!.payload.fromUserId], ['Deleted account', undefined], 'what b was told stays, naming a as gone')
+  assert.deepEqual(await users.byId(a.u.id), tomb, 'the tombstone itself is left as it was')
+  for (const table of ['messages', 'memory_notes', 'vault_items', 'connectors', 'pages']) assert.ok((await rows(table, c.u.id)) > 0, `${table}: someone else’s stay`)
+  assert.ok(r2.has(`files/${c.u.id}/kept`), 'and their files')
+  const again = await cleanupDeleted(true)
+  assert.deepEqual([again.found.rows, again.found.files], [{}, {}], 'a second run finds nothing')
 })
 
 test('deleting imported data removes what was read from connected accounts and the accounts themselves, and keeps what the person said', opts, async () => {
