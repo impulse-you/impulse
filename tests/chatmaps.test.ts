@@ -479,12 +479,13 @@ test('more than four seconds of queued Photon requests: the rest are told none a
   await sleep(1100) // whatever an earlier test asked has had its second
   const times: number[] = []
   answer((url) => (times.push(Date.now()), features([f('Queued Place', Number(url.searchParams.get('lat')), Number(url.searchParams.get('lon')))])))
-  const points = Array.from({ length: 6 }, somewhere)
+  // Eight at once: four seconds' worth are asked, a second apart, and the rest are refused at once.
+  const points = Array.from({ length: 8 }, somewhere)
   for (const p of points) nearKey(p)
   const all = await Promise.all(points.map((p) => places(p, cookie)))
   const refused = all.filter((r) => r.data.places.length === 0).length
-  assert.ok(refused >= 1, 'at least the sixth is refused')
-  assert.equal(asked.length + refused, 6, 'a refused one never asks')
+  assert.ok(refused >= 1, 'the ones past four seconds are refused')
+  assert.equal(asked.length + refused, 8, 'a refused one never asks')
   assert.ok(all.every((r) => r.status === 200))
   times.sort((a, b) => a - b)
   for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= 950, `asked ${times[i]! - times[i - 1]!} ms after the one before`)
@@ -492,7 +493,7 @@ test('more than four seconds of queued Photon requests: the rest are told none a
 
 test('a refused request does not hold a place in the queue: a second after the last real ask, the next is served', { ...withR2, todo: 'src/web/chat.ts:825 (and 858 for /api/chat/place) moves the queue on for a request it then refuses, so under steady demand every request is refused' }, async () => {
   const { cookie } = await person()
-  await sleep(1500) // the previous test's queue has drained, refused slots included
+  await sleep(3000) // the previous test's queue has drained, refused slots included
   answer((url) => features([f('Queued Place', Number(url.searchParams.get('lat')), Number(url.searchParams.get('lon')))]))
   // Fifteen at once: five are asked over four seconds, ten are refused.
   const burst = Array.from({ length: 15 }, somewhere)
@@ -581,11 +582,11 @@ test('more than four seconds of queued Nominatim requests: the rest are told non
   const { cookie } = await person()
   await sleep(1200)
   answer(() => named({ name: 'Queued Corner' }))
-  const points = Array.from({ length: 6 }, somewhere)
+  const points = Array.from({ length: 8 }, somewhere)
   for (const p of points) placeKey(p)
   const all = await Promise.all(points.map((p) => pick(p, cookie)))
   const refused = all.filter((r) => r.data.label === '').length
   assert.ok(refused >= 1)
-  assert.equal(asked.length + refused, 6, 'a refused one never asks')
+  assert.equal(asked.length + refused, 8, 'a refused one never asks')
   for (const [n, r] of all.entries()) if (r.data.label === '') assert.equal(await getObject(placeKey(points[n]!)), undefined, 'a refusal is not kept')
 })
