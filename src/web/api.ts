@@ -73,7 +73,9 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
 route('GET', '/api/pages/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
   if (!page || page.userId !== me(ctx).id) return json(res, 404, { error: 'This page isn’t here.' })
-  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page) })
+  // A hotel guide closes to everyone but its owner at check-in, whatever is chosen here: the page says when.
+  const closes = page.kind === 'guide' && page.publicUntil ? { closesAt: page.publicUntil.toISOString(), closed: Date.now() >= page.publicUntil.getTime() } : {}
+  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page), ...closes })
 })
 
 route('POST', '/api/pages/:id', async (_req, res, ctx) => {

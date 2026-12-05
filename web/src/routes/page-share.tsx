@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy'
 import { ErrorText } from '@/components/ui/misc'
 
-type Shared = { title: string; public: boolean; link: string }
+/** closesAt and closed are a hotel guide's: open by link until its check-in day, then to its owner only. */
+type Shared = { title: string; public: boolean; link: string; closesAt?: string; closed?: boolean }
 
 export function PageShare() {
   const { id } = useParams({ strict: false }) as { id: string }
@@ -24,13 +25,16 @@ export function PageShare() {
   if (page.isLoading) return <AuthSkeleton />
   if (page.isError) return <AuthShell title="This page isn’t here" subtitle="The link may be old, or the page may belong to someone else." children={null} />
   const d = page.data!
-  const choice = (open: boolean, label: string) => (
+  // A guide past its check-in day is its owner's alone, whatever was chosen, so it reads as only theirs.
+  const open = d.public && !d.closed
+  const until = d.closesAt ? new Date(d.closesAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : undefined
+  const choice = (to: boolean, label: string) => (
     <Button
-      variant={d.public === open ? 'default' : 'outline'}
+      variant={open === to ? 'default' : 'outline'}
       className="flex-1"
-      aria-pressed={d.public === open}
-      disabled={set.isPending}
-      onClick={() => d.public !== open && set.mutate(open)}
+      aria-pressed={open === to}
+      disabled={set.isPending || (to && d.closed)}
+      onClick={() => open !== to && set.mutate(to)}
     >
       {label}
     </Button>
@@ -44,7 +48,13 @@ export function PageShare() {
             {choice(false, 'Only me')}
             {choice(true, 'Anyone with the link')}
           </div>
-          <p className="mt-2 text-sm text-ink-soft">{d.public ? 'Anyone you send the link to can open it. No sign-in needed.' : 'Only you can open it, signed in. Anyone else is asked to sign in and is turned away.'}</p>
+          <p className="mt-2 text-sm text-ink-soft">
+            {d.closed
+              ? 'Its check-in day has come, so only you can open it now, signed in. Anyone else is asked to sign in and is turned away.'
+              : d.public
+                ? until ? `Anyone you send the link to can open it until check-in day, ${until}. From then only you can.` : 'Anyone you send the link to can open it. No sign-in needed.'
+                : 'Only you can open it, signed in. Anyone else is asked to sign in and is turned away.'}
+          </p>
         </div>
         <ErrorText>{set.error ? (set.error instanceof ApiError ? set.error.message : 'Something went wrong.') : undefined}</ErrorText>
         <div className="flex items-center gap-2 border-y border-line py-2">

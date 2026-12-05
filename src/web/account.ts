@@ -41,6 +41,8 @@ export async function deleteAccount(userId: string) {
  */
 export async function eraseAccount(userId: string) {
   for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
+  // What a page keeps beside it (a guide's pictures), which the row does not list.
+  if (config.r2.bucket) for (const id of await pages.ids(userId)) await deletePrefix(`pages/${id}/`).catch((err) => console.error('[delete] page files', err))
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
   if (config.r2.bucket) {
     for (const kind of PERSON_FOLDERS) await deletePrefix(`${kind}/${userId}/`).catch((err) => console.error(`[delete] ${kind}`, err))

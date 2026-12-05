@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from 'playwright-core'
 import { putObject } from '../storage/r2.ts'
 import type { BrowserSession } from './browser.ts'
-import { PAY_BUTTON } from './task.ts'
+import { commits } from './task.ts'
 
 type Content = Array<Record<string, unknown>> | string
 
@@ -66,8 +66,8 @@ export function computerFor(session: BrowserSession, userId?: string) {
     }
   }
   const refusePay = async (page: Page, x: number, y: number, submit = false) => {
-    if (PAY_BUTTON.test(await labelAt(page, x, y, submit))) {
-      throw new Error('That pays or places an order. Call request_purchase_approval first; once approved, use place_order.')
+    if (await commits(page, await labelAt(page, x, y, submit), { x, y })) {
+      throw new Error('That pays, orders or books. Call request_purchase_approval first; once approved, use place_order.')
     }
   }
   return async (name: string, input: Record<string, unknown>): Promise<Content> => {

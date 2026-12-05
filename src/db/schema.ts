@@ -295,6 +295,10 @@ export const pages = pgTable("pages", {
 	imageKey: text("image_key"),
 	// Who it was made for, as the page shows it: a first name, or a group's name.
 	madeFor: text("made_for"),
+	// "page" is HTML the agent wrote; "guide" is a hotel guide, kept as data and drawn by its own renderer.
+	kind: text().default('page').notNull(),
+	// A guide is public by link until its check-in day; from then on only its owner may open it.
+	publicUntil: timestamp("public_until", { precision: 3, mode: 'date' }),
 	version: integer().default(1).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),

@@ -425,7 +425,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private.',
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. A hotel guide takes no html or picture here: a task changes it with make_guide.',
       input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
       async run(i) {
         const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}) })

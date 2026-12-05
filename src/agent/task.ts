@@ -27,8 +27,11 @@ import { getObject, putObject } from '../storage/r2.ts'
 import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
+import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
+import type { Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
 export interface TaskVault {
@@ -82,7 +85,47 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
   return !!user.autopayLimit && n !== undefined && n > 0 && n <= user.autopayLimit
 }
 
-export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment)|confirm (and pay|booking|order|purchase|payment)|book now|submit order|reserve now|proceed to pay)\b/i
+// A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
+// it still books.
+export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b/i
+/**
+ * Words a last button may say on their own ("Reserve", "Book", "Buy") that also open the next step half-way
+ * through: Booking.com's "I'll reserve" only leads to the guest details. Said on the last step, they book or pay.
+ */
+const COMMIT_WORD = /\b(reserve|book|buy)\b/i
+
+/**
+ * Whether a control is on the last step of a checkout, where pressing it commits: the page asks for a card, the
+ * control's own form asks how to reach the guest or buyer (an email or a phone), or the page says that pressing
+ * it agrees to terms. A total with taxes and "you won't be charged yet" are no sign: Booking.com shows both
+ * beside its first Reserve. Runs in the page, so it uses nothing from outside itself.
+ */
+function lastStep(n: Element | null): boolean {
+  if (!n) return false
+  const card = document.querySelector('input[autocomplete^="cc-"],input[name*="card" i],input[id*="card" i],input[name*="cvv" i],input[name*="cvc" i],iframe[src*="stripe"],iframe[src*="adyen"],iframe[src*="braintree"],iframe[src*="razorpay"],iframe[title*="card" i]')
+  const form = (n as HTMLInputElement).form ?? n.closest('form')
+  const reach = form?.querySelector('input[type=email],input[type=tel],input[autocomplete=email],input[autocomplete=tel]')
+  const terms = /\bby (clicking|tapping|booking|reserving|confirming|placing|continuing|selecting)\b[^.]{0,150}\b(agree|accept|consent)/i.test(document.body?.innerText ?? '')
+  return !!(card || reach || terms)
+}
+
+/**
+ * Whether pressing a control pays, orders or books: its words say so outright, or it says "Reserve", "Book" or
+ * "Buy" on the last step of a checkout. What it says decides less than where it is: a €375 room was once
+ * charged through a bare "Reserve".
+ */
+export async function commits(page: Page, label: string, at: Locator | { x: number; y: number }): Promise<boolean> {
+  if (PAY_BUTTON.test(label)) return true
+  if (!COMMIT_WORD.test(label)) return false
+  const last = 'x' in at
+    ? page.evaluateHandle(({ x, y }) => document.elementFromPoint(x, y), at).then(async (h) => {
+        const el = h.asElement()
+        return el ? el.evaluate(lastStep) : false
+      })
+    : at.evaluate(lastStep, undefined, { timeout: 5000 })
+  // A page that cannot be read is taken to be the last step: asking costs a message, a wrong booking costs money.
+  return last.catch(() => true)
+}
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
 let browserFactory: ((userId: string, keepCountry?: boolean) => Promise<BrowserLease>) | undefined
@@ -157,23 +200,26 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
   // Payment controls need an approval: clicks, Enter and form submits that
   // would pay are refused and routed to place_order.
   const refuse = () => {
-    throw new Error('This pays or places an order. Call request_purchase_approval first; once approved, use place_order with the approval id.')
+    throw new Error('This pays, orders or books. Call request_purchase_approval first; once approved, use place_order with the approval id.')
   }
   const guard: Record<string, (i: Record<string, unknown>) => Promise<void>> = {
     async browser_click(i) {
       const page = await session.page()
       const target = String(i.target)
-      if (PAY_BUTTON.test(target) || PAY_BUTTON.test(await controlLabel(locate(page, target), false))) refuse()
+      const el = locate(page, target)
+      if (await commits(page, `${target} ${await controlLabel(el, false)}`, el)) refuse()
     },
     async browser_type(i) {
       if (!i.submit) return
       const page = await session.page()
-      if (PAY_BUTTON.test(await controlLabel(locate(page, String(i.target)), true))) refuse()
+      const el = locate(page, String(i.target))
+      if (await commits(page, await controlLabel(el, true), el)) refuse()
     },
     async browser_press(i) {
       if (!/^(Enter|NumpadEnter|Space| )$/i.test(String(i.key))) return
       const page = await session.page()
-      if (PAY_BUTTON.test(await controlLabel(page.locator(':focus').first(), String(i.key).toLowerCase().includes('enter')))) refuse()
+      const el = page.locator(':focus').first()
+      if (await commits(page, await controlLabel(el, String(i.key).toLowerCase().includes('enter')), el)) refuse()
     },
   }
   const ACTS = new Set(['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault'])
@@ -205,14 +251,16 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     recallTool(user.id),
     {
       name: 'request_purchase_approval',
-      description: 'Ask the person to approve a purchase before paying: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
+      description: 'Ask the person to approve a purchase or a booking before paying or reserving: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
       input_schema: {
         type: 'object',
         properties: {
-          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"). No notes.' },
+          item: { type: 'string', description: 'What is being bought, with quantity (e.g. "2 × Lay\'s Cream & Onion 52 g"), or the stay and its room ("Lakend, family room for 4"). No notes.' },
           seller: { type: 'string' },
           total: { type: 'string', description: 'e.g. "₹412 incl. delivery" or "$286.40"' },
-          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery'] },
+          payment: { type: 'string', enum: ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery', 'pay_at_property'], description: 'pay_at_property: a stay where nothing is charged now and they pay at the hotel.' },
+          terms: { type: 'string', description: 'For a stay: the dates, the room and the cancellation terms, in one plain line with no colons ("12 to 15 Dec, 3 nights in a family room. Free cancellation until 10 Dec").' },
+          was: { type: 'string', description: 'For a stay booked from a guide whose total has changed: the total the guide showed, e.g. "₹29,400".' },
           card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
           saved_card: { type: 'string', description: 'When payment is saved_at_merchant: which of the cards saved at the shop, as the site names it (e.g. "Visa ending 4242"). The one the site has selected, unless the person named another.' },
         },
@@ -234,18 +282,24 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
         }
         const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
-        let text = `Ready to order:\n${String(i.item).replace(/\.$/, '')}\nFrom: ${i.seller}\nTotal: ${i.total}\n\n`
+        const terms = typeof i.terms === 'string' && i.terms.trim() ? i.terms.trim().replace(/\.$/, '') : undefined
+        const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
+        const amount = (v: string) => Number(v.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0])
+        const moved = was ? `, ${amount(String(i.total)) < amount(was) ? 'down' : 'up'} from ${was} on your guide` : ''
+        // What they are agreeing to, one thing a line and no colons, as everything Impulse writes. A stay reads as
+        // a booking, with its dates, room and cancellation, and its total against the guide's.
+        let text = `${terms || i.payment === 'pay_at_property' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
         let link: string | undefined
         if (i.payment === 'vault_card') {
           const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
           link = l.url
-          text += `To pay with your saved card, confirm here with the card's CVV (and your bank's code if it asks): ${link}`
+          text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
         } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it: send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
         }
         const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
         const id = await route(user, r.channel)
-        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null } })
+        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null, ...(terms ? { terms } : {}) } })
         await savePlace(`approval of ${summary}`)
         await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
         s.stop = true
@@ -419,6 +473,87 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
     },
     {
+      name: 'make_guide',
+      description: 'Make the hotel guide: a page of the stays you found (3 to 8, from one site), shaped around what matters most to them, with a Book button on each that opens their chat with Impulse. Or replace a guide you made before, in place (page_id: same link). Everything in it is read by the person: plain sentences, no colons, semicolons or dashes. The page orders and numbers the options for the priority; it returns them as numbered, and the person books by those numbers. Then ask_person which one to book, with the link and your pick, and stop.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          page_id: { type: 'string', description: 'Only to replace a guide made before (same link).' },
+          title: { type: 'string', description: 'e.g. "Udaipur stays for 12 to 15 Dec"' },
+          summary: { type: 'string', description: 'One sentence for the card the link gets in chat.' },
+          place: { type: 'string', description: 'The town or area, e.g. "Udaipur"' },
+          check_in: { type: 'string', description: 'YYYY-MM-DD' },
+          check_out: { type: 'string', description: 'YYYY-MM-DD' },
+          guests: { type: 'string', description: 'Who is staying, e.g. "2 adults and 2 children in one room"' },
+          priority: { type: 'string', enum: [...PRIORITIES] },
+          intro: { type: 'string', description: 'One or two sentences: what they asked for and what you assumed.' },
+          anchor: { type: 'string', description: 'For distances: the public place they are going to (a palace, a venue, a station, a beach). Never a home or another private address.' },
+          currency: { type: 'string', description: 'Three letters, one for every price, e.g. INR' },
+          pick: { type: 'integer', description: 'Your pick, by its place in options, from 1.' },
+          options: {
+            type: 'array',
+            description: '3 to 8 stays, best fit first.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                area: { type: 'string', description: 'The neighbourhood, e.g. "Lake Pichola"' },
+                room: { type: 'string', description: 'The room you would book, e.g. "Family room"' },
+                sleeps: { type: 'integer', description: 'How many the room sleeps, when the site says.' },
+                per_night: { type: 'number', description: 'Price a night for that room, as a number.' },
+                total: { type: 'number', description: 'Total for the stay, with taxes when the site shows them.' },
+                taxes_included: { type: 'boolean' },
+                rating: { type: 'number' },
+                rating_out_of: { type: 'number', description: '5 or 10, as the site scores.' },
+                reviews: { type: 'integer' },
+                cancellation: { type: 'string', description: 'e.g. "Free cancellation until 10 Dec"' },
+                facts: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short facts that matter for them, e.g. "Pool", "Breakfast included".' },
+                why: { type: 'string', description: 'One or two sentences on why it fits them.' },
+                link: { type: 'string', description: "The listing's https address." },
+                site: { type: 'string', description: 'The site, e.g. "MakeMyTrip"' },
+                listing: { type: 'string', description: 'The id capture_listing gave on its page: its picture and place.' },
+              },
+              required: ['name', 'room', 'per_night', 'total', 'taxes_included', 'facts', 'why', 'link', 'site'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['title', 'place', 'check_in', 'check_out', 'guests', 'priority', 'intro', 'currency', 'pick', 'options'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const d = readGuide(i)
+        // Only listings this person's own tasks captured: the id names a file of theirs.
+        const listings = await Promise.all(d.options.map((o) => (o.listing ? listingOf(user.id, o.listing) : undefined)))
+        const lost = d.options.filter((o, k) => o.listing && !listings[k]).map((o) => o.listing)
+        if (lost.length) throw new Error(`The guide was not made: no listing ${lost.join(', ')} was captured. Use the ids capture_listing gave, or leave listing out.`)
+        const g = await pages.saveGuide(user, d, { listings, ...(typeof i.page_id === 'string' && i.page_id.trim() ? { id: i.page_id.trim() } : {}) })
+        // In the notes too, so a run resumed with their choice books from what the page shows.
+        await tasks.note(task.id, `[guide ${g.id}] ${g.url} ${guideText(g.guide, g.id).replace(/\n/g, ' | ')}`)
+        return `Guide made: ${g.url}\n${guideText(g.guide, g.id)}\n\nNow ask_person which one to book, giving the link and your pick (option ${g.guide.pick}) in one line, and stop. They answer with the option's number.`
+      },
+    },
+    {
+      name: 'capture_listing',
+      description: "For a hotel guide: on a listing's own page, with its main picture on screen, keep that picture and where the place is. You are not shown the picture. Returns a listing id to give make_guide for that stay.",
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        return captureListing(user.id, session)
+      },
+    },
+    {
+      name: 'read_guide',
+      description: "Read a hotel guide you made for this person: every option with its number, room, prices, when each price was read, and its listing link. To book from a guide (\"Book option 3 from my Udaipur guide ... (guide K7f2Qa_x)\"), read it first and book exactly that option. If the name they gave does not match that number, ask which they meant.",
+      input_schema: { type: 'object', properties: { page_id: { type: 'string' } }, required: ['page_id'], additionalProperties: false },
+      async run(i) {
+        const page = await pages.byId(String(i.page_id).trim())
+        // Only the owner's own guides: a page id travels in a link anyone may be sent.
+        const g = page && page.userId === user.id ? await pages.guide(page) : undefined
+        if (!g) throw new Error(`There is no guide ${i.page_id} of theirs.`)
+        return guideText(g, page!.id)
+      },
+    },
+    {
       name: 'finish',
       description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why. success is true when you bring back something they can use, even if part is missing or unchecked (say which part); false only when you come back with nothing they asked for, or the thing they wanted done did not happen.',
       input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
@@ -565,7 +700,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
           return out
         }
       })(),
-      sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order'],
+      sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order', 'capture_listing'],
       pageMark: async () => (session.open ? (await session.page()).url() : ''),
       input: await taskInput(user, task, resume),
       effort: 'medium',

@@ -16,6 +16,9 @@ export function mediaUrl(key: string): string {
   return appLink(`/m/${key.split('/').map(encodeURIComponent).join('/')}?s=${sign(key)}`)
 }
 
+/** The signature alone, for an address of ours that is not a stored file's (a guide's map, made when first asked for). */
+export const mediaSignature = (key: string): string => sign(key)
+
 export function verifyMedia(key: string, s: string): boolean {
   const want = Buffer.from(sign(key))
   const got = Buffer.from(s)

@@ -179,7 +179,7 @@ test('with the files host set up, a page’s link and its share answer are on th
 })
 
 test('a page made in someone’s time zone is dated there, and an unknown zone falls back to UTC', () => {
-  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z') }
+  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z') }
   assert.match(render(row, '<p>x</p>', { timeZone: 'Asia/Kolkata' }), /on Wed 2 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { timeZone: 'Not/AZone' }), /on Tue 1 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { signIn: 'https://app.example/signin?next=%2Fp%2Fabc' }), /<a class="share" href="https:\/\/app\.example\/signin\?next=%2Fp%2Fabc">Sign in<\/a>/)
