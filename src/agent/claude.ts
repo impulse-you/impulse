@@ -147,6 +147,11 @@ export interface RunOptions {
   model?: string
   system: string | Anthropic.Beta.BetaTextBlockParam[]
   tools: Tool[]
+  /**
+   * How many of the first tools are the same, byte for byte, for everyone. The cache marker goes after them, so
+   * that part of every request is read from the prompt cache whoever it is for.
+   */
+  sharedTools?: number
   /** The opening user content of this run. */
   input: string | Anthropic.Beta.BetaContentBlockParam[]
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -198,14 +203,18 @@ const BETAS = ['server-side-fallback-2026-07-01', 'thinking-binding-controls-202
 export async function runAgent(o: RunOptions): Promise<RunResult> {
   const model = o.model ?? config.models.main
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: o.input }]
+  // Caching is a match on the request's opening bytes: tools, then the system prompt, then the messages. The
+  // system prompt's marker caches the tools with it. A second marker after the tools everyone has lets people
+  // whose own tools differ (their connected accounts) still share that part. The messages are cached as they
+  // grow by the marker on the whole request.
+  const kept = { type: 'ephemeral' as const }
   const toolDefs = o.tools.map((t, i) => ({
     name: t.name,
     description: t.description,
     input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
-    // Cache everything up to the last tool definition: identical on every call.
-    ...(i === o.tools.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    ...(o.sharedTools && i === o.sharedTools - 1 ? { cache_control: kept } : {}),
   }))
-  const system = typeof o.system === 'string' ? [{ type: 'text' as const, text: o.system, cache_control: { type: 'ephemeral' as const } }] : o.system
+  const system = typeof o.system === 'string' ? [{ type: 'text' as const, text: o.system, cache_control: kept }] : o.system
   let usd = 0
   let turns = 0
   let last: Anthropic.Beta.BetaMessage | undefined

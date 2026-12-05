@@ -68,9 +68,13 @@ test('the system prompt and the tool list are sent cacheable, identical on every
     assert.ok((req.system as Array<{ cache_control?: unknown }>)[0]!.cache_control, 'the system prompt is marked for caching')
     const tools = req.tools!
     assert.deepEqual(tools.map((t) => t.name), ['web_search', 'alpha', 'beta'])
-    assert.ok(tools.at(-1)!.cache_control && !tools[1]!.cache_control, 'only the last tool carries the cache mark')
+    // The system prompt's mark caches the tools ahead of it; a tool is marked only where the shared ones end.
+    assert.ok(!tools.some((t) => t.cache_control), 'no tool carries a mark of its own')
   }
   assert.deepEqual(m.requests[0]!.tools, m.requests[1]!.tools)
+  const shared = new ScriptedModel([{ text: 'ok' }]).install()
+  await runAgent({ ...base, tools: [recorder('alpha').tool, recorder('beta').tool], sharedTools: 1 })
+  assert.deepEqual(shared.requests[0]!.tools!.map((t) => !!t.cache_control), [true, false], 'the mark goes after the tools everyone has')
   assert.equal(m.requests[1]!.messages.length, 3, 'the conversation only grows: opening, reply, results')
 })
 

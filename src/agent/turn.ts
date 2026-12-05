@@ -23,8 +23,26 @@ import { allow, windows } from '../safety/limits.ts'
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
 type MainToolFactory = (user: User, state: TurnState) => Tool[] | Promise<Tool[]>
 const extraTools: MainToolFactory[] = []
-export function addMainTools(f: MainToolFactory) {
-  extraTools.push(f)
+const ownTools: MainToolFactory[] = []
+/**
+ * `perPerson`: which of these tools a person has, or what they say, depends on that person (the accounts they
+ * connected). Those go after the tools everyone has, so the long start of every request is the same bytes for
+ * everyone and is read from the prompt cache instead of being paid for again for each person.
+ */
+export function addMainTools(f: MainToolFactory, o: { perPerson?: boolean } = {}) {
+  ;(o.perPerson ? ownTools : extraTools).push(f)
+}
+
+/** Every tool the main agent has for this person, those everyone has first, and how many those are. */
+export async function mainToolsFor(user: User, state: TurnState): Promise<{ tools: Tool[]; shared: number }> {
+  const shared = [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
+  const own = (await Promise.all(ownTools.map((f) => f(user, state)))).flat()
+  return { tools: [...shared, ...own], shared: shared.length }
+}
+
+/** Every tool the main agent has for this person: the core set plus each module's. */
+export async function allMainTools(user: User, state: TurnState): Promise<Tool[]> {
+  return (await mainToolsFor(user, state)).tools
 }
 
 /** Things other modules do once the agent has answered someone (for example, a one-time request on that channel). */
@@ -32,11 +50,6 @@ type AfterReply = (user: User, channel: string | undefined) => Promise<void>
 const repliedHooks: AfterReply[] = []
 export function afterReply(f: AfterReply) {
   repliedHooks.push(f)
-}
-
-/** Every tool the main agent has for this person: the core set plus each module's. */
-export async function allMainTools(user: User, state: TurnState): Promise<Tool[]> {
-  return [...mainTools(user, state), ...(await Promise.all(extraTools.map((f) => f(user, state)))).flat()]
 }
 
 export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean } {
@@ -294,7 +307,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])
-  const tools = (await allMainTools(user, state)).map((tl) => QUIET.has(tl.name) ? tl : { ...tl, run: async (i: Record<string, unknown>) => {
+  const toolset = await mainToolsFor(user, state)
+  const tools = toolset.tools.map((tl) => QUIET.has(tl.name) ? tl : { ...tl, run: async (i: Record<string, unknown>) => {
     const out = await tl.run(i)
     did.push(`${tl.name} ${JSON.stringify(i).slice(0, 200)}`)
     return out
@@ -317,6 +331,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     model: config.models.main,
     system: MAIN_SYSTEM,
     tools,
+    sharedTools: toolset.shared,
     serverTools: [WEB_SEARCH],
     guard: async (tool, input) => {
       // An email to the person's own address is a reply to them, like a chat message: no review needed.
