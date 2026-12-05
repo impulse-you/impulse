@@ -440,6 +440,8 @@ export function Conversation({ thread }: { thread: string }) {
   const goTo = (id: string, n = 0) => {
     if (document.getElementById(`m-${id}`) || itemsNow.current.some((i) => i.id === id)) return jumpRef.current(id)
     if (n < 30) window.setTimeout(() => goTo(id, n + 1), 100)
+    // Older than what the chat has loaded: said, as a jump to one does, rather than nothing happening.
+    else toast('That message is further back. Scroll up to load it.')
   }
   // A message picked in Starred in this very chat: no new chat opens to look for it, so this one goes to it (the owner,
   // 2026-12-05: on a computer only another chat went to it).
