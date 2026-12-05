@@ -22,14 +22,9 @@ export function videoTools(userId: string): Tool[] {
       async run(i) {
         const source = String(i.source)
         const sbx = await e2b().ensure(userId, 'computer')
-        const sh = async (cmd: string, timeoutMs = 300_000) => {
-          try {
-            return (await sbx.commands.run(cmd, { timeoutMs })) as Run
-          } catch (err) {
-            const e = err as Partial<Run> & { message?: string }
-            return { stdout: e.stdout ?? '', stderr: e.stderr ?? e.message ?? '', exitCode: e.exitCode ?? 1 }
-          }
-        }
+        // A step that could not finish (a long video's ffmpeg out of time) is read as a failed one, and the rest goes
+        // on with what there is.
+        const sh = (cmd: string, timeoutMs = 300_000): Promise<Run> => e2b().run(sbx, cmd, { timeoutMs }).catch((err: Error) => ({ stdout: '', stderr: err.message, exitCode: 1 }))
         await sh('rm -rf /home/user/video && mkdir -p /home/user/video')
         let meta = ''
         if (source.startsWith('r2:')) {

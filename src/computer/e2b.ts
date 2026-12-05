@@ -424,6 +424,8 @@ export class E2BMachines {
   private readonly onOffline?: (userId: string) => void
   /** When each computer sandbox's address was last checked. */
   private readonly checkedAt = new Map<string, number>()
+  /** The deadline this process last gave each sandbox a command ran on (see `run`). */
+  private readonly deadlines = new Map<string, number>()
   /** One ensure in flight per user and kind within this process. */
   private readonly inflight = new Map<string, Promise<SandboxLike>>()
 
@@ -672,18 +674,41 @@ export class E2BMachines {
     return { killed, unknown }
   }
 
-  /** Runs a command in the user's computer. */
-  async exec(userId: string, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}) {
+  /** Runs a command in the user's computer (see `run`). */
+  async exec(userId: string, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}): Promise<RunResult> {
     const sbx = await this.ensure(userId, 'computer')
     // The computer goes online through the same kind of address; check it now and then, not on every command.
     if (this.now() - (this.checkedAt.get(sbx.sandboxId) ?? 0) > 10 * 60_000) {
       this.checkedAt.set(sbx.sandboxId, this.now())
       await this.workingAddress(userId, sbx).catch((err) => this.warn('could not check the computer\'s address', err))
     }
-    return sbx.commands.run(cmd, {
-      ...(opts.root ? { user: 'root' } : {}),
-      ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
-    }) as Promise<RunResult>
+    return this.run(sbx, cmd, opts)
+  }
+
+  /**
+   * Runs a command on a sandbox the caller already has, after pushing the sandbox's deadline past the command's end.
+   * The timeout is a deadline, not an idle timer, so a download or an ffmpeg longer than what was left of it would
+   * be paused under the command. It goes to the larger of the idle time and the command's own timeout plus a minute,
+   * and never earlier than one this process set, so a short command cannot cut a long one's back.
+   *
+   * A command that exits non-zero is a result: the SDK throws it (CommandExitError, carrying what was printed), and
+   * it comes back here as one. Anything else (a command out of time, a sandbox out of reach) throws.
+   */
+  async run(sbx: SandboxLike, cmd: string, opts: { root?: boolean; timeoutMs?: number } = {}): Promise<RunResult> {
+    // The SDK's own default.
+    const timeoutMs = opts.timeoutMs ?? 60_000
+    const now = Date.now()
+    if (this.deadlines.size > 1000) this.deadlines.clear()
+    const until = Math.max(now + Math.max(this.idleMs, timeoutMs + 60_000), this.deadlines.get(sbx.sandboxId) ?? 0)
+    this.deadlines.set(sbx.sandboxId, until)
+    await sbx.setTimeout(until - now)
+    try {
+      return (await sbx.commands.run(cmd, { ...(opts.root ? { user: 'root' } : {}), timeoutMs })) as RunResult
+    } catch (err) {
+      const e = err as Error & Partial<RunResult>
+      if (e?.name === 'CommandExitError') return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', exitCode: e.exitCode ?? 1 }
+      throw err
+    }
   }
 
   /** Copies the primary's Chrome profile out, if the last copy is old enough. */

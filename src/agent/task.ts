@@ -323,11 +323,11 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         if (!(await allow(`cmd:${user.id}`, ceilings.commandsPerPersonPerDay(), windows.DAY))) return 'Not run: today\'s limit of commands on this computer is used up. Finish with what you have.'
         const sbx = await e2b().ensure(user.id, 'computer')
         try {
-          const r = (await sbx.commands.run(String(i.command), { timeoutMs: Math.min(600, Number(i.timeout_seconds ?? 120)) * 1000 })) as { stdout: string; stderr: string; exitCode: number }
-          return `exit ${r.exitCode}\n${(r.stdout ?? '').slice(-8000)}${r.stderr ? `\nstderr:\n${r.stderr.slice(-4000)}` : ''}`
+          const r = await e2b().run(sbx, String(i.command), { timeoutMs: Math.min(600, Number(i.timeout_seconds ?? 120)) * 1000 })
+          return `exit ${r.exitCode}\n${r.stdout.slice(-8000)}${r.stderr ? `\nstderr:\n${r.stderr.slice(-4000)}` : ''}`
         } catch (err) {
-          const e = err as { stdout?: string; stderr?: string; exitCode?: number; message?: string }
-          return `exit ${e.exitCode ?? '?'}\n${(e.stdout ?? '').slice(-6000)}\nstderr:\n${(e.stderr ?? e.message ?? '').slice(-4000)}`
+          // It did not finish: out of time, or the computer could not be reached.
+          return `exit ?\nstderr:\n${String((err as Error)?.message ?? err).slice(-4000)}`
         }
       },
     },
@@ -343,7 +343,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const sbx = await e2b().ensure(user.id, 'computer')
         // A safe name: the agent goes on to use this path in commands of its own.
         const path = `/home/user/inbox/${safeName(key.split('/').pop()!)}`
-        await sbx.commands.run('mkdir -p /home/user/inbox')
+        await e2b().run(sbx, 'mkdir -p /home/user/inbox')
         await sbx.files.write(path, new Blob([Buffer.from(o.data)]))
         return `Saved to ${path}`
       },

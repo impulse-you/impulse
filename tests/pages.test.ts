@@ -159,9 +159,9 @@ test('a page is opened with its picture and card; only the owner’s own files c
   const wrote = new Map<string, string>()
   setMachines({
     ensure: async () => ({
-      commands: { run: async (cmd: string) => void ran.push(cmd) },
       files: { write: async (path: string, data: string) => void wrote.set(path, data), read: async () => new TextEncoder().encode('%PDF-1.7 made') },
     }),
+    run: async (_: unknown, cmd: string) => (ran.push(cmd), { stdout: '', stderr: '', exitCode: 0 }),
   } as never)
   const f = await pagePdf(u, edited)
   assert.equal(f.name, 'A week of meals.pdf')
@@ -175,6 +175,6 @@ test('a page is opened with its picture and card; only the owner’s own files c
   assert.doesNotMatch(printed, /\/fonts\/geist\.woff2/)
   assert.ok(ran.some((c) => /google-chrome-stable --headless=new .*--print-to-pdf=/.test(c)))
   // When nothing comes out, it says so instead of storing an empty file.
-  setMachines({ ensure: async () => ({ commands: { run: async () => undefined }, files: { write: async () => undefined, read: async () => { throw new Error('no such file') } } }) } as never)
+  setMachines({ ensure: async () => ({ files: { write: async () => undefined, read: async () => { throw new Error('no such file') } } }), run: async () => ({ stdout: '', stderr: '', exitCode: 1 }) } as never)
   await assert.rejects(pagePdf(u, edited), /could not be made/)
 })

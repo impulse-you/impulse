@@ -619,3 +619,31 @@ test('a dead address is replaced from the home networks first, then from the who
     process.env.IMPULSE_EGRESS_NETWORKS = ''
   }
 })
+
+test('a command on the computer first pushes the sandbox\'s deadline past its end, and a failed one is a result', async () => {
+  const { CommandExitError } = await import('e2b')
+  const log: string[] = []
+  const sbx = {
+    sandboxId: 'pc1',
+    setTimeout: async (ms: number) => void log.push(`timeout ${ms}`),
+    commands: {
+      run: async (cmd: string, o?: { timeoutMs?: number }) => {
+        log.push(`run ${cmd} ${o?.timeoutMs}`)
+        // As the SDK reports a command that exits non-zero: it throws, carrying what the command printed.
+        if (cmd === 'false') throw new CommandExitError({ exitCode: 3, stdout: 'partial', stderr: 'no such file', error: 'exit status 3' })
+        if (cmd === 'lost') throw new Error('sandbox not reachable')
+        return { stdout: 'ok', stderr: '', exitCode: 0 }
+      },
+    },
+  } as unknown as SandboxLike
+  const { machines } = fakeE2B({ idleMs: 10 * 60_000 })
+  // A long download: the sandbox stays up for the whole of it and a minute more, not just its idle ten minutes.
+  assert.deepEqual(await machines.run(sbx, 'yt-dlp x', { timeoutMs: 20 * 60_000 }), { stdout: 'ok', stderr: '', exitCode: 0 })
+  assert.deepEqual(log.splice(0), [`timeout ${21 * 60_000}`, `run yt-dlp x ${20 * 60_000}`], 'the deadline is pushed first')
+  // A short one right after does not cut that deadline back under the download.
+  await machines.run(sbx, 'ls')
+  assert.ok(Number(log[0]!.split(' ')[1]) >= 21 * 60_000 - 1000, log[0])
+  log.length = 0
+  assert.deepEqual(await machines.run(sbx, 'false'), { stdout: 'partial', stderr: 'no such file', exitCode: 3 })
+  await assert.rejects(machines.run(sbx, 'lost'), /not reachable/, 'a computer that cannot be reached is not a result')
+})
