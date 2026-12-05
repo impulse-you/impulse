@@ -135,11 +135,13 @@ export async function labelId(userId: string, name: string): Promise<string> {
 }
 
 /** Sends an email from the person's Gmail, from the account it names. Only ever called with an approved email. */
-export async function sendGmail(userId: string, e: Email): Promise<string> {
+/** Sends an email as the person; Gmail's id for what went, and the thread it is in. */
+export async function sendGmail(userId: string, e: Email): Promise<{ id: string; threadId?: string }> {
+  const sent = (r: Json) => ({ id: String(r.id), ...(r.threadId ? { threadId: String(r.threadId) } : {}) })
   return currentAccount.run(e.account || undefined, async () => {
-    if (e.draft) return String((await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: e.draft } })).id)
+    if (e.draft) return sent(await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: e.draft } }))
     const raw = rawEmail({ to: e.to.join(', '), subject: e.subject, body: e.body, ...(e.cc.length ? { cc: e.cc.join(', ') } : {}), ...(e.bcc.length ? { bcc: e.bcc.join(', ') } : {}), ...(e.inReplyTo ? { inReplyTo: e.inReplyTo } : {}) })
-    return String((await gapi(userId, `${GMAIL}/messages/send`, { method: 'POST', json: { raw, ...(e.thread ? { threadId: e.thread } : {}) } })).id)
+    return sent(await gapi(userId, `${GMAIL}/messages/send`, { method: 'POST', json: { raw, ...(e.thread ? { threadId: e.thread } : {}) } }))
   })
 }
 
@@ -159,8 +161,8 @@ export async function findCodes(userId: string, from?: string, minutes = 15) {
   return out
 }
 
-const wrapMail = (m: { from: string; subject: string; date?: string; text?: string; snippet?: string; id: string }) =>
-  `<email id="${m.id}" from="${m.from.replace(/"/g, "'")}" subject="${m.subject.replace(/"/g, "'")}"${m.date ? ` date="${m.date}"` : ''}>\n${m.text ?? m.snippet ?? ''}\n</email>`
+const wrapMail = (m: { from: string; subject: string; date?: string; text?: string; snippet?: string; id: string; threadId?: string }) =>
+  `<email id="${m.id}"${m.threadId ? ` thread="${m.threadId}"` : ''} from="${m.from.replace(/"/g, "'")}" subject="${m.subject.replace(/"/g, "'")}"${m.date ? ` date="${m.date}"` : ''}>\n${m.text ?? m.snippet ?? ''}\n</email>`
 
 /**
  * The edits that fill a new deck: its own first slide becomes the title slide, then one titled slide per item.
@@ -177,6 +179,16 @@ export function slideRequests(title: string, slides: Array<{ heading: string; bo
     if (s.body.trim()) requests.push({ insertText: { objectId: body, text: s.body } })
   })
   return requests
+}
+
+/**
+ * After gmail_send: the reply to what went (`sent`, Gmail's answer to the send) is waited for in its thread
+ * (mailwait.ts), so it is seen within the hour it lands. Never at the cost of the send, which has happened by then.
+ */
+async function waitForTheReply(userId: string, e: Email, sent: { id: string; threadId?: string }): Promise<void> {
+  if (!sent.threadId) return
+  await (await import('./mailwait.ts')).waitForReply(userId, { id: sent.id, threadId: sent.threadId, account: e.account || undefined, to: e.to, subject: e.subject })
+    .catch((err) => console.warn('[gmail] reply wait', String(err).slice(0, 160)))
 }
 
 function googleToolsFor(userId: string): Tool[] {
@@ -242,10 +254,23 @@ function googleToolsFor(userId: string): Tool[] {
         const no = await spendEmailYes(userId, ok.id)
         if (no) return `Not sent: ${no}.`
         try {
-          return `Sent (message ${await sendGmail(userId, ok.email)}).`
+          const sent = await sendGmail(userId, ok.email)
+          await waitForTheReply(userId, ok.email, sent)
+          return `Sent (message ${sent.id}).`
         } catch (err) {
           return sendFailed(err)
         }
+      },
+    },
+    {
+      name: 'wait_for_email',
+      description: 'When you or a task are waiting on an email to the person (a refund, a booking confirmation, a business answering): their Gmail is looked at for it every hour, and you are woken only when something new comes from that sender or in that thread. Replies to what gmail_send sends are waited for already. Give from (an address, or a domain like amazon.in) or thread_id (from gmail_search). It ends after days (14 unless given, at most 30), or when you cancel_schedule it once you have what you waited for.',
+      input_schema: { type: 'object', properties: { about: { type: 'string', description: 'What you are waiting for, in a few words.' }, from: { type: 'string' }, thread_id: { type: 'string' }, days: { type: 'number' } }, required: ['about'], additionalProperties: false },
+      async run(i) {
+        if (!i.from && !i.thread_id) return 'Give from or thread_id.'
+        const { openMailWait } = await import('./mailwait.ts')
+        const id = await openMailWait(userId, { about: String(i.about), ...(i.from ? { from: String(i.from) } : {}), ...(i.thread_id ? { thread: String(i.thread_id) } : {}), ...(i.days ? { days: Number(i.days) } : {}) })
+        return `Waiting (schedule ${id}). Their Gmail is looked at for it every hour, and you will be woken when something comes.`
       },
     },
     {
