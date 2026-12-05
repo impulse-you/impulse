@@ -20,7 +20,7 @@ import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
 import { NotificationsSection } from '@/components/chat/push-card'
-import { KnowsSection, RemindersSection } from '@/components/your-data'
+import { DownloadRow, KnowsSection, RemindersSection } from '@/components/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { Moon, Sun } from 'lucide-react'
 import { connectError } from '@/lib/connect-error'
@@ -363,6 +363,7 @@ export function Settings() {
         <Row title="Help improve Impulse" detail="Allow your conversations to be used to improve Impulse. Turning this off applies from now on.">
           <Switch checked={user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
         </Row>
+        <DownloadRow />
       </Section>
 
       <Section title="Account management">
