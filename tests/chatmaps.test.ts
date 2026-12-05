@@ -141,7 +141,7 @@ function wellFolded(bytes: Buffer) {
 
 test('a long title is folded at 75 bytes, a continuation starting with a space, and never inside a character', opts, async () => {
   const { cookie } = await person()
-  // Two-, three- and four-byte characters, 85 UTF-16 units (under the 120 cut), 234 bytes on its line.
+  // Two-, three- and four-byte characters, 75 of them (under the 120 cut), 234 bytes on its line.
   const title = 'Café ' + '日本語の会議'.repeat(10) + '🎉'.repeat(10)
   const r = await ics(`t=${encodeURIComponent(title)}&d=20261224`, cookie)
   const raw = wellFolded(r.bytes)
@@ -506,7 +506,7 @@ test('more than four seconds of queued Photon requests: the rest are told none a
 
 test('a refused request does not hold a place in the queue: a second after the last real ask, the next is served', withR2, async () => {
   const { cookie } = await person()
-  await sleep(3000) // the previous test's queue has drained, refused slots included
+  await sleep(3000) // the previous test's queue has drained
   answer((url) => features([f('Queued Place', Number(url.searchParams.get('lat')), Number(url.searchParams.get('lon')))]))
   // Fifteen at once: five are asked over four seconds, ten are refused.
   const burst = Array.from({ length: 15 }, somewhere)
