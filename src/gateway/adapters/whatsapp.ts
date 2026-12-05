@@ -130,6 +130,13 @@ export class WhatsAppChannel implements Channel {
         if (m.attachments?.length) {
           const a = m.attachments[0]!
           const type = a.mime.startsWith('image/') ? 'image' : a.mime.startsWith('video/') ? 'video' : a.mime.startsWith('audio/') ? 'audio' : 'document'
+          // Audio takes no caption, so the words go just before it as a text of their own. That text's id is the
+          // one returned: a reply or a 👍 answers the words, as it would a caption.
+          if (type === 'audio' && m.text) {
+            const words = await this.send(threadId, { kind: 'text', text: m.text, ...(m.replyTo ? { replyTo: m.replyTo } : {}) })
+            await this.send(threadId, { kind: 'text', text: '', attachments: [a] })
+            return words
+          }
           body = { ...base, type, [type]: { link: a.url, ...(type !== 'audio' && m.text ? { caption: m.text } : {}), ...(type === 'document' && a.name ? { filename: a.name } : {}) } }
         } else body = { ...base, type: 'text', text: { body: m.text, preview_url: true } }
         if (m.replyTo) body.context = { message_id: m.replyTo }

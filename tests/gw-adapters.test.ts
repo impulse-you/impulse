@@ -163,10 +163,12 @@ test('WhatsApp: sends text with link previews, files by link with their caption 
   assert.deepEqual([calls[4]!.body.type, calls[4]!.body.audio], ['audio', { link: 'https://files.impulse.you/n.ogg' }])
 })
 
-test('WhatsApp: a text sent with an audio file keeps its words', { todo: 'whatsapp.ts send() drops the text of a message whose attachment is audio (no caption on audio, and the words are not sent another way); the agent\'s send tool puts its caption on the first file' }, async () => {
+test('WhatsApp: a text sent with an audio file keeps its words', async () => {
   const { ch, calls } = waOut()
   await ch.send('+16505551234', { kind: 'text', text: 'The recording from the call', attachments: [{ url: 'https://files.impulse.you/r.mp3', mime: 'audio/mpeg' }] })
   assert.ok(calls.some((c) => JSON.stringify(c.body).includes('The recording from the call')), 'the words go out with or beside the audio')
+  // The words come first, as a caption would read, then the audio.
+  assert.deepEqual(calls.map((c) => c.body.type), ['text', 'audio'])
 })
 
 test('WhatsApp: a contact card goes nowhere; read receipts and typing never throw; a refusal names the error', async () => {
