@@ -16,6 +16,7 @@
 // - messages and memory_notes: the person's, never removed by age.
 // - orders: the person's record of what they bought and booked, one row per order, never removed by age. Erased
 //   with the account, and the rows read from their mail with "Delete imported data".
+// - learning_cases and task_outcomes: removed after 90 days. Retired and rejected lessons: 90 days after.
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
@@ -779,5 +780,98 @@ export const orders = pgTable("orders", {
 			columns: [table.userId],
 			foreignColumns: [users.id],
 			name: "orders_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * What went wrong, kept so Impulse can learn from it (src/improve/cases.ts), only for people who leave "Help improve
+ * Impulse" on. A case holds no user id and nothing personal: `person` is a salted hash, used to count distinct
+ * people and to erase someone's cases when they delete their account. Retention: removed after 90 days
+ * (db/retention.ts).
+ */
+export const learningCases = pgTable("learning_cases", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	person: text().notNull(),
+	/** task_failed, gave_up or correction. */
+	kind: text().notNull(),
+	site: text(),
+	taskKind: text("task_kind"),
+	/** What was asked, what Impulse did and what went wrong, with everything personal removed. */
+	summary: text().notNull(),
+	outcome: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/** When the lessons pass took it. Null while it waits. */
+	learnedAt: timestamp("learned_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	// The lessons pass: what it has not taken yet, oldest first. Empty almost always, so "nothing new" is one read.
+	index("learning_cases_waiting").on(table.createdAt).where(sql`learned_at IS NULL`),
+	// A group's recent cases (site and task kind), read when its lessons are worked out.
+	index("learning_cases_group").on(table.site, table.taskKind, table.createdAt),
+	// Retention, by age.
+	index("learning_cases_created_at").on(table.createdAt),
+	// Erasing one person's cases.
+	index("learning_cases_person").on(table.person),
+]);
+
+/**
+ * Short lessons learned from many people's cases (src/improve/lessons.ts). Few by design: at most about five active
+ * per site and ten general ones. Retention: retired and rejected lessons are removed 90 days after (db/retention.ts).
+ */
+export const lessons = pgTable("lessons", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	/** The website it is about, or null for a general lesson. */
+	site: text(),
+	taskKind: text("task_kind"),
+	text: text().notNull(),
+	/** active, retired or rejected. */
+	status: text().notNull(),
+	/** How many distinct people's cases back it. */
+	support: integer().notNull(),
+	/** Who retired or rejected it (auto, owner, safety), and why. */
+	retiredBy: text("retired_by"),
+	reason: text(),
+	/** Similar tasks in the 30 days before it was active, and how many of them failed. */
+	beforeTasks: integer("before_tasks").default(0).notNull(),
+	beforeFailed: integer("before_failed").default(0).notNull(),
+	/** Tasks that saw it since, and how many of them failed, as last counted. */
+	seenTasks: integer("seen_tasks").default(0).notNull(),
+	seenFailed: integer("seen_failed").default(0).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	activatedAt: timestamp("activated_at", { precision: 3, mode: 'date' }),
+	retiredAt: timestamp("retired_at", { precision: 3, mode: 'date' }),
+	/** When the owner was told of it (the daily note). */
+	announcedAt: timestamp("announced_at", { precision: 3, mode: 'date' }),
+	checkedAt: timestamp("checked_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	index("lessons_status_site").on(table.status, table.site),
+]);
+
+/**
+ * How each task of someone who helps improve Impulse ended, and which lessons it saw, so a lesson that makes tasks
+ * worse is retired (src/improve/lessons.ts). No person is named: a row goes with its task, and so with an erased
+ * account. Retention: removed after 90 days (db/retention.ts).
+ */
+export const taskOutcomes = pgTable("task_outcomes", {
+	taskId: text("task_id").primaryKey().notNull(),
+	site: text(),
+	taskKind: text("task_kind").notNull(),
+	lessons: text().array().default(sql`'{}'::text[]`).notNull(),
+	/** Null while the task has not ended. */
+	failed: boolean(),
+	endedAt: timestamp("ended_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// Tasks that saw a lesson.
+	index("task_outcomes_lessons").using("gin", table.lessons),
+	// Similar tasks before a lesson: on its site, or any for a general one.
+	index("task_outcomes_site_ended").on(table.site, table.endedAt),
+	index("task_outcomes_ended").on(table.endedAt),
+	// Whether any task that saw a lesson ended lately: the lessons pass's cheap look.
+	index("task_outcomes_used").on(table.endedAt).where(sql`cardinality(lessons) > 0`),
+	index("task_outcomes_created_at").on(table.createdAt),
+	foreignKey({
+			columns: [table.taskId],
+			foreignColumns: [tasks.id],
+			name: "task_outcomes_task_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
 ]);

@@ -208,3 +208,18 @@ test('the capacity watch reads how far behind the clean-up is', opts, async () =
   assert.ok(r.used >= 47 && r.used <= 49, `two days past its 30: ${r.used}`)
   assert.equal(r.unit, 'hours behind')
 })
+
+test('learning cases and task outcomes go after 90 days, and old retired or rejected lessons with them', opts, async () => {
+  const u = await someone()
+  for (const [id, days] of [['case-91d', 91], ['case-89d', 89]] as const) await q(`INSERT INTO learning_cases (id, person, kind, summary, outcome, created_at) VALUES ($1, 'p', 'gave_up', 'x', 'gave_up', $2)`, [id, ago(days)])
+  for (const [id, days] of [['task-91d', 91], ['task-89d', 89]] as const) {
+    await q(`INSERT INTO tasks (id, user_id, title) VALUES ($1, $2, 'x')`, [id, u.id])
+    await q(`INSERT INTO task_outcomes (task_id, task_kind, created_at) VALUES ($1, 'other', $2)`, [id, ago(days)])
+  }
+  for (const [id, status, days] of [['retired-91d', 'retired', 91], ['retired-89d', 'retired', 89], ['active-200d', 'active', 200]] as const) await q(`INSERT INTO lessons (id, text, status, support, retired_at, created_at) VALUES ($1, 'x', $2, 3, $3, $4)`, [id, status, status === 'active' ? null : ago(days), ago(days)])
+  const done = await retentionPass()
+  assert.deepEqual([done.learningCases, done.taskOutcomes, done.oldLessons], [1, 1, 1])
+  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM learning_cases`)).map((r) => r.id), ['case-89d'])
+  assert.deepEqual((await q<{ task_id: string }>(`SELECT task_id FROM task_outcomes`)).map((r) => r.task_id), ['task-89d'])
+  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM lessons ORDER BY id`)).map((r) => r.id), ['active-200d', 'retired-89d'], 'an active lesson is never removed by age')
+})
