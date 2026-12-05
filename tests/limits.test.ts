@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { wipe } from './helpers/testdb.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { allow, apiAllowed, clientAddress } from '../src/safety/limits.ts'
+import { allow, apiAllowed, apiLimiter, clientAddress } from '../src/safety/limits.ts'
 import { events, identities, messages, users } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 
@@ -17,6 +17,42 @@ test('a counter allows up to its ceiling, then refuses until the window passes',
   assert.equal(await allow('t:b', 2, 60_000), true, 'other keys are separate')
   await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = 't:a'`)
   assert.equal(await allow('t:a', 2, 60_000), true, 'a new window starts')
+})
+
+test('the web API budget per network holds across copies: each shares its count with the others', opts, async () => {
+  // Two copies of the app, each with its own memory, behind one load balancer.
+  const a = apiLimiter()
+  const b = apiLimiter()
+  const net = 'net:198.51.100.20'
+  const now = Date.now()
+  for (let i = 0; i < 6; i++) assert.equal(a.allowed(net, 10, now), true)
+  for (let i = 0; i < 6; i++) assert.equal(b.allowed(net, 10, now), true, 'each copy alone is under the ceiling')
+  await a.flush()
+  await b.flush()
+  // Each copy learns the total the next time it shares (every two seconds while it is asked): from then on it refuses.
+  a.allowed(net, 10, now)
+  await a.flush()
+  assert.equal(a.allowed(net, 10, now), false, 'twelve in all: the first copy refuses')
+  b.allowed(net, 10, now)
+  await b.flush()
+  assert.equal(b.allowed(net, 10, now), false, 'and so does the second')
+  assert.equal(a.allowed('net:198.51.100.21', 10, now), true, 'another network has its own budget')
+  const [row] = await q<{ count: number }>(`SELECT count FROM limits WHERE key = $1`, [`api:${net}`])
+  assert.ok(row && row.count >= 12, 'the count lives in Postgres, where every copy reads it')
+  // A copy that only just started learns the count on its first share.
+  const c = apiLimiter()
+  c.allowed(net, 10, now)
+  await c.flush()
+  assert.equal(c.allowed(net, 10, now), false)
+})
+
+test('when the database cannot be reached, each copy still holds its own count', async () => {
+  const lost = apiLimiter(async () => { throw new Error('database away') })
+  const now = Date.now()
+  for (let i = 0; i < 5; i++) assert.equal(lost.allowed('net:198.51.100.30', 5, now), true)
+  await lost.flush()
+  assert.equal(lost.allowed('net:198.51.100.30', 5, now), false, 'the sixth is refused on what this copy counted')
+  assert.equal(lost.allowed('net:198.51.100.30', 5, now + 61_000), true, 'and the window still refills')
 })
 
 test('the web API budget is per address, and the address comes from the proxy', () => {
