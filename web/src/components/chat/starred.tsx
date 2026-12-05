@@ -7,6 +7,7 @@ import { dayLabel, timeLabel, type ChatItem } from '@/lib/chat'
 import { Panel } from '@/components/chat/sheets'
 import { FIND_EVENT, FIND_KEY } from '@/lib/keys'
 import { chatRoute } from '@/lib/chat-route'
+import { labelOf } from '@/lib/label'
 
 type StarredItem = ChatItem & { thread: string; chat: string }
 
@@ -24,7 +25,6 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
     onClose()
     void navigate(chatRoute(i.thread))
   }
-  const words = (i: StarredItem) => i.text || (i.kind === 'voice' ? 'Voice message' : i.kind === 'location' ? (i.location?.label ?? 'Location') : i.files?.length ? (/^image\//.test(i.files[0]!.mime) ? 'Photo' : /^video\//.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '')
   return (
     <Panel title="Starred messages" onClose={onClose}>
       {q.data?.items.length ? (
@@ -41,7 +41,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
                   </span>
                 </span>
                 <span className="mt-1 flex items-start gap-2">
-                  <span className="line-clamp-3 flex-1 whitespace-pre-wrap text-[15.5px] leading-snug text-[var(--chat-ink)]">{words(i)}</span>
+                  <span className="line-clamp-3 flex-1 whitespace-pre-wrap text-[15.5px] leading-snug text-[var(--chat-ink)]">{labelOf(i)}</span>
                   <Star className="mt-0.5 size-3.5 shrink-0 fill-[var(--chat-meta)] text-[var(--chat-meta)]" aria-hidden />
                 </span>
               </button>

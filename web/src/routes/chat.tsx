@@ -43,6 +43,7 @@ import { ImpulseAvatar, GroupFace, SymbolArrowDownRounded, SymbolDoubleDown } fr
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from '@/lib/keys'
+import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
 
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
@@ -594,7 +595,8 @@ export function Conversation({ thread }: { thread: string }) {
       }
     })()
   }, [])
-  const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: i.text || (i.kind === 'voice' ? 'Voice note' : i.kind === 'location' ? 'Location' : i.files?.length ? (/^image/.test(i.files[0]!.mime) ? 'Photo' : /^video/.test(i.files[0]!.mime) ? 'Video' : (i.files[0]!.name ?? 'Document')) : '') })
+  // Worded and cut as the server words the stored copy's quote (src/web/chat.ts), so it does not change when that arrives.
+  const quoteOf = (i: ChatItem): ReplyTo => ({ id: i.id, from: i.from, text: labelOf(i).slice(0, 160) })
   const actable = (i: ChatItem) => !i.id.startsWith('p:') && i.kind !== 'call' && i.kind !== 'note'
   // A swipe to the right replies, as in WhatsApp: the reply opens with the keyboard, inside the same touch.
   const allRef = useRef(all)
