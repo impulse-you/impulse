@@ -9,13 +9,12 @@ import { handle } from '../../src/server.ts'
 import { closeDb, q } from '../../src/db/pool.ts'
 import { users, type User } from '../../src/db/repo.ts'
 import { hashToken } from '../../src/web/tokens.ts'
-import { config } from '../../src/config.ts'
 import '../../src/routes.ts'
 
 export { hasDb, wipe, q, closeDb }
 export const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
-/** For what needs a kept copy in storage too (R2 is what keeps tiles and places). */
-export const withR2 = { skip: hasDb && config.r2.accessKeyId ? false : 'needs the test database and R2' }
+/** For what needs a kept copy in storage too (R2 keeps tiles and places). Storage in tests is the process's own, in memory (memory-r2.ts), so the database is all it takes. */
+export const withR2 = opts
 export const uuid = () => crypto.randomUUID()
 export const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000)
 

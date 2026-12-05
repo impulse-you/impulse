@@ -1,6 +1,7 @@
 // The app chat's defences (PR #243): what one account, one network or one crafted page can make the server do is
 // bounded. Each test here failed, or could not be written, before its fix.
 import { hasDb, wipe } from './helpers/testdb.ts'
+import { realR2 } from './helpers/memory-r2.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
@@ -161,7 +162,11 @@ test('messages, reactions and forwards from one person are counted by the minute
 
 // ---- Files ------------------------------------------------------------------------------------------------------
 
-test('a file is stored as it arrives and read back whole, in part, or not at all past its end', opts, async () => {
+// On the real bucket: the parts and the refusal past the end are R2's own answers, which the server passes on.
+// Its key is this person's, made fresh, so files running side by side never share it.
+test('a file is stored as it arrives and read back whole, in part, or not at all past its end', opts, async (t) => {
+  realR2.on = true
+  t.after(() => { realR2.on = false })
   const { cookie } = await person()
   const data = new Uint8Array(300_000).map((_, i) => i % 251)
   const up = await api('/api/chat/upload', cookie, data, { 'content-type': 'image/png', 'x-file-name': 'a.png' })

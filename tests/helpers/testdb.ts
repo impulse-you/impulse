@@ -1,4 +1,5 @@
 import './no-providers.ts' // never a real messaging provider, whatever the .env holds
+import './memory-r2.ts' // storage of this process's own, in memory, not the shared development bucket
 process.env.IMPULSE_TYPING_DELAY ??= '0' // no typing pauses in tests
 process.env.IMPULSE_DEBOUNCE_MS ??= '0' // no wait for more messages in tests
 process.env.IMPULSE_GLANCE ??= '0' // no model call for the first-glance reaction in tests
