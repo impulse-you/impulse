@@ -6,7 +6,7 @@
 // has its arrow go to Settings in its place, so a Back from Settings does not return to it. Links into Settings still
 // land where they did: a failed connection's line, and the Connectors the Say hi card points to.
 //
-// The rows are read from the page, so a page added later (Voice) is checked with no change here. Against a preview
+// The rows are read from the page, so a page added later is checked with no change here. Against a preview
 // seeded by scripts/chat-seed.ts:
 //
 //   CHAT_BASE=http://localhost:3117 CHAT_SESSION=<token> node scripts/chat-checks/settings-menus.mjs
@@ -45,6 +45,10 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 })
   const rows = await p.$$eval('main nav a[href^="/settings/"]', (as) => as.map((a) => ({ href: a.getAttribute('href'), title: a.querySelector('div.min-w-0 > div')?.textContent ?? '' })))
   say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 5)
+
+  // The Action Button is an iPhone's: its row is in Contact on an iPhone and a computer, never on Android.
+  const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
+  say(`${name}, the Action Button row is ${name === 'Android' ? 'left out' : 'in Contact'}`, name === 'Android' ? actionButton === 0 : actionButton === 1)
 
   if (!phone) {
     // A row is a link with the hand, lit on hover like the app's other clickable rows.

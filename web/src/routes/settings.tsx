@@ -314,7 +314,7 @@ export function Settings() {
         <Card className="divide-y divide-line/70">
           <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled yet') : undefined} />
           <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing remembered yet') : undefined} />
-          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={`${user.autopayLimit ? `Pays up to ${cur}${user.autopayLimit.toLocaleString()} without asking` : 'Asks before paying'}, ${choice === 'system' ? 'system' : choice} theme`} />
+          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit ? `Pays up to ${cur}${user.autopayLimit.toLocaleString()} without asking` : `Asks before paying, ${choice} theme`} />
         </Card>
         <Card className="divide-y divide-line/70">
           <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail={user.trainingOptIn ? 'Helping improve Impulse' : 'Not helping improve Impulse'} />
