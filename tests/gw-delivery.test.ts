@@ -108,6 +108,7 @@ test('splitText: a text too long for one message is cut between paragraphs, then
   assert.deepEqual(splitText('Hi.\n\nthis is a longer paragraph', 20), ['Hi.\n\nthis is a', 'longer paragraph'])
   const link = 'https://example.com/' + 'x'.repeat(40)
   assert.deepEqual(splitText(link, 25), [link.slice(0, 25), link.slice(25, 50), link.slice(50)], 'a run with no space is cut at the limit')
+  assert.deepEqual(splitText(`see this one: ${link}`, 65), ['see this one:', link], 'a link that fits a part is not cut while a space before it would keep it whole')
   // An emoji is two UTF-16 units: a cut never falls between them.
   const faces = '😀'.repeat(15)
   const cut = splitText(faces, 11)
