@@ -5,7 +5,8 @@
 //
 // Idle cost is every statement the copy sends, on every connection it holds (the pool, the leader's, the passes'
 // locks, the listening one), over the time given, by kind. The copy's own periodic passes run as they do in production
-// (the leader's passes and the heartbeat), but not the passes other modules add, which would call real providers.
+// (the leader's passes and the heartbeat), but not the passes and per-copy checks other modules add, which would
+// call real providers.
 // The latency is measured for jobs queued by this copy and, where the code has wakes, by another copy (written and
 // announced on a connection of its own).
 import { performance } from 'node:perf_hooks'
@@ -32,7 +33,7 @@ pg.Client.prototype.query = function (this: unknown, ...a: unknown[]) {
 } as typeof pg.Client.prototype.query
 const { q, closeDb } = await import('../../src/db/pool.ts')
 const { jobs } = await import('../../src/db/repo.ts')
-const { ticks } = await import('../../src/ticks.ts')
+const { copyTicks, ticks } = await import('../../src/ticks.ts')
 ticks.splice(0)
 const { onJob, stopWorker, workLoop } = await import('../../src/worker.ts')
 const wake = await import('../../src/db/wake.ts').catch(() => undefined)
@@ -42,6 +43,9 @@ const started = new Map<string, number>()
 onJob('idle_probe', async (job) => void started.set(job.id, performance.now()))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// The checks every copy makes of its own (capacity, providers' balances) would ask real providers with the .env's
+// keys: they go too, after the worker has registered its own.
+copyTicks.splice(0)
 const loop = workLoop(4)
 await sleep(3_000) // settled: the first claim and the first passes are behind it
 counting = true
