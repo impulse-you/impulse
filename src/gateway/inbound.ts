@@ -9,7 +9,7 @@
 //   then        -> the message is stored and the user's agent is woken with
 //                  an event (a 👍 on an open question becomes an answer)
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { events, identities, messages, pendingQuestions, seenEvents, users, type User } from '../db/repo.ts'
+import { events, identities, messages, pendingQuestions, questions, seenEvents, users, type User } from '../db/repo.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
 import { putObject } from '../storage/r2.ts'
@@ -149,13 +149,29 @@ async function findUser(e: Inbound): Promise<User | undefined> {
  * <token>" from the channel step, or "Connect <token>" sent from another
  * WhatsApp number on the connect-WhatsApp page (R1.11).
  */
-async function linkByToken(e: Inbound): Promise<User | undefined> {
+/** The one-time code a linking message carries, if it is one. */
+function linkCode(e: Inbound): string | undefined {
   if (e.kind !== 'text') return undefined
   const m = e.channel === 'telegram' ? e.text.match(/^\/start\s+(\S+)/) : e.text.trim().match(/\bconnect(?:\s+me)?:?\s+([\w-]{20,})\s*$/i)
-  if (!m) return undefined
-  const link = await findLink(m[1]!)
-  const ok = link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
-  if (!ok || !(await useLink(m[1]!))) return undefined
+  return m?.[1]
+}
+
+/** Whether a link is one for connecting this event's channel. */
+const linksChannel = (link: Awaited<ReturnType<typeof findLink>>, e: Inbound) =>
+  !!link && ((e.channel === 'telegram' && link.purpose === 'connect_telegram') || (link.purpose === 'connect_channel' && (link.meta as { channel?: string }).channel === e.channel))
+
+/** On a second try: whether this message is the one that linked its chat to this person on the first. */
+async function linkedBefore(e: Inbound, user: User): Promise<boolean> {
+  const code = linkCode(e)
+  const link = code ? await findLink(code) : undefined
+  return !!link?.usedAt && link.userId === user.id && linksChannel(link, e)
+}
+
+async function linkByToken(e: Inbound): Promise<User | undefined> {
+  const code = linkCode(e)
+  if (!code) return undefined
+  const link = await findLink(code)
+  if (!linksChannel(link, e) || !(await useLink(code))) return undefined
   await identities.upsert(link!.userId, e.channel, e.from || `bsuid:${e.bsuid}`, { bsuid: e.bsuid, agentAddr: e.channel === 'imessage' ? e.threadId : undefined })
   return users.byId(link!.userId)
 }
@@ -230,6 +246,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
   const seen = deps.job ? ALREADY_CHECKED : seenEvents
   if (e.groupId) {
     if (!(await seen.firstTime(`${e.channel}:${e.id}`))) return { action: 'ignored' }
+    await stillHeld()
     await deps.group?.(e)
     return { action: 'group' }
   }
@@ -243,7 +260,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
   if (!user) {
     user = await linkByToken(e)
     linked = !!user
-  }
+  } else if (deps.job?.retry) linked = await linkedBefore(e, user)
   if (e.kind === 'call') {
     await deps.call?.(e, user)
     return { ...(user ? { userId: user.id } : {}), action: 'call' }
@@ -259,6 +276,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     return { action: 'stranger' }
   }
   if (linked) {
+    // Said once for each linking message, even when its job runs again after its first try said it.
+    if (!(await seenEvents.firstTime(`linked:${e.channel}:${e.id}`))) return { userId: user.id, action: 'linked' }
     const ch = deps.channel(e.channel)
     if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
     // The person has written to Impulse: Settings stops offering "Say hi to Impulse", which asks for this message.
@@ -273,8 +292,14 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     const said = await (await import('../pages/pages.ts')).bookingSaid(user.id, e.text).catch(() => undefined)
     if (said) e = { ...e, text: said }
   }
-  const intent = await interpret(e, { questions: pendingQuestions, seen }, user.id)
+  let intent = await interpret(e, { questions: pendingQuestions, seen }, user.id)
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
+  // A 👍 whose first try answered its question finds the question answered now: it is still that answer, applied
+  // once already, and not a stray reaction for the agent to read.
+  if (deps.job?.retry && intent.type === 'message' && e.kind === 'reaction') {
+    const answered = await questions.answeredBy(user.id, e.target, e.id)
+    if (answered && answered.answer !== null) intent = { type: 'answer', questionId: answered.id, yes: answered.answer, event: e }
+  }
   // A second try of a job that stopped half way: what the first kept is not kept again. When it went as far as
   // telling the agent, all that is left is to make sure the agent is woken.
   const kept = deps.job?.retry ? await messages.byProviderIdFor(user.id, e.id) : undefined
@@ -361,7 +386,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
   if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId).catch((err) => console.warn('[inbound] typing', String(err).slice(0, 160)))
 
   if (intent.type === 'answer') {
-    const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes)
+    const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes, e.id)
     await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed, ...(kind ? { kind } : {}) })
     return { userId: user.id, action: 'answered' }
   }

@@ -131,6 +131,9 @@ export const messages = {
     return messages.put(m)
   },
   /** Stores any message row, a group's included. */
+  /** Whether a group already has this incoming message (by provider id). Served by messages_provider_id_idx. */
+  inGroup: async (groupId: string, providerId: string) =>
+    !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.providerId, providerId), eq(t.messages.groupId, groupId), eq(t.messages.direction, 'in'))).limit(1)),
   async put(m: typeof t.messages.$inferInsert): Promise<string> {
     const [r] = await orm().insert(t.messages).values(m).returning({ id: t.messages.id })
     changed.message(m)
@@ -571,6 +574,9 @@ export const questions = {
   },
   answer: (id: string, yes: boolean) => orm().update(t.questions).set({ answer: yes, answeredAt: new Date() }).where(eq(t.questions.id, id)),
   byId: async (id: string) => first(await orm().select().from(t.questions).where(eq(t.questions.id, id))),
+  /** The question this message (by provider id) answered, put on the question it reacted to. Served by questions_user_id_message_id. */
+  answeredBy: async (userId: string, target: string, providerId: string) =>
+    first(await orm().select({ id: t.questions.id, answer: t.questions.answer }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, target), sql`${t.questions.meta}->>'answeredBy' = ${providerId}`)).limit(1)),
   /**
    * Open yes/no questions asked of a person in the last few days. Without their meta: an inbox clean-up keeps
    * the ids of every email it would change there, and this is read on every turn.
