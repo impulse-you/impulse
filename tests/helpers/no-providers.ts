@@ -3,14 +3,16 @@
 // of these hosts is refused with an error naming the host. Some callers swallow errors (the number lookups, the
 // capacity checks), so the test file is also failed when it ends, with the hosts it tried. Every other request
 // goes through: this machine, and the R2 development bucket some tests use on purpose.
-// Imports nothing, so tests/helpers/testdb.ts can load it before anything reads the environment.
+// Only in a test run: scripts in scripts/ and tests/scenarios load testdb.ts too, and some reach a provider on
+// purpose (scripts/live-task.ts drives a real E2B browser). Imports nothing, so testdb.ts can load it first.
 const PROVIDERS = ['graph.facebook.com', 'lookaside.fbsbx.com', 'api.telegram.org', 'api.linqapp.com', 'api.twilio.com', 'api.resend.com', 'e2b.app', 'e2b.dev']
 
 /** The provider hosts this test file tried to reach. */
 export const refused: string[] = []
 
+const testRun = !!process.env.NODE_TEST_CONTEXT || /\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? '')
 const real = globalThis.fetch
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+if (testRun) globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   let host = ''
   try {
     host = new URL(input instanceof Request ? input.url : String(input)).hostname
