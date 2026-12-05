@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { db, closeDb, q } from '../src/db/pool.ts'
+import { MIGRATE_LOCK } from '../src/db/locks.ts'
 
 const folder = new URL('../drizzle', import.meta.url).pathname
 if (process.argv.includes('--baseline')) {
@@ -22,10 +23,10 @@ if (process.argv.includes('--baseline')) {
 // this first. A lock lets one apply what is pending while the others wait and then find nothing to do.
 const lock = await db().connect()
 try {
-  await lock.query('SELECT pg_advisory_lock(7274001)')
+  await lock.query('SELECT pg_advisory_lock($1)', [MIGRATE_LOCK])
   await migrate(drizzle(db()), { migrationsFolder: folder })
 } finally {
-  await lock.query('SELECT pg_advisory_unlock(7274001)').catch(() => {})
+  await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATE_LOCK]).catch(() => {})
   lock.release()
 }
 console.log('migrations applied')

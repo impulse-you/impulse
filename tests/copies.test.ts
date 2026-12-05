@@ -7,6 +7,7 @@ import pg from 'pg'
 import { closeDb, q } from '../src/db/pool.ts'
 import { PgSandboxRegistry, events, identities, jobs, schedules, tasks, users } from '../src/db/repo.ts'
 import { leading, stopLeading } from '../src/leader.ts'
+import { LEADER_LOCK } from '../src/db/locks.ts'
 import { alive, beat, leave } from '../src/replicas.ts'
 import { fireSchedules, reportOrphans, sendNudges, NUDGE_AFTER_MS } from '../src/worker.ts'
 import { leaving } from '../src/replica.ts'
@@ -33,7 +34,7 @@ test('one copy leads at a time, and another takes over the moment it lets go or 
   // Another copy of the app, as far as the database can tell: a separate connection wanting the same lock.
   const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
   await other.connect()
-  const otherLeads = async () => (await other.query<{ got: boolean }>('SELECT pg_try_advisory_lock(7274002) AS got')).rows[0]!.got
+  const otherLeads = async () => (await other.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [LEADER_LOCK])).rows[0]!.got
   try {
     assert.equal(await leading(), true)
     assert.equal(await leading(), true, 'asked again, it still leads')

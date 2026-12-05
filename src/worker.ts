@@ -494,8 +494,8 @@ If both fit, choose night_before. Say worth=false (kind none) otherwise. In reas
 // The list lives in its own module with no imports, so a module can register while this one is still loading.
 export { onTick }
 
-// Rows past their use are removed every hour, on the leading copy (see db/retention.ts). A pass that finds another
-// still running does nothing, so passes never overlap, however long one takes.
+// Rows past their use are removed every hour, on the leading copy (see db/retention.ts). Like every pass, it is
+// started only when no copy is running it (passes.ts), so passes never overlap, however long one takes.
 onTick('retention', 60 * 60_000, async () => {
   if (process.env.IMPULSE_RETENTION === '0') return
   await (await import('./db/retention.ts')).retentionTick()

@@ -6,7 +6,7 @@ import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, db, q } from '../src/db/pool.ts'
 import { spend, users } from '../src/db/repo.ts'
-import { backlogHours, retentionPass, retentionTick, RETENTION_LOCK } from '../src/db/retention.ts'
+import { backlogHours, retentionPass, retentionTick } from '../src/db/retention.ts'
 import { usedToday } from '../src/agent/usage.ts'
 import { metrics, person } from '../src/web/admin.ts'
 import { eraseAccount } from '../src/web/account.ts'
@@ -48,7 +48,6 @@ test('each rule removes only what is past its age, and only of its own kind', op
   const u = await someone()
   await seed(u.id)
   const done = await retentionPass()
-  assert.equal(done.skipped, false)
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM jobs ORDER BY id`)).map((r) => r.id), ['job-dead-2d', 'job-done-6d', 'job-open-old'], 'done jobs go after 7 days, and those out of tries a week after they were made; a job that may still run is never removed')
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM seen_events ORDER BY id`)).map((r) => r.id), ['seen-29d'], 'webhook ids are kept 30 days')
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM events ORDER BY id`)).map((r) => r.id), ['check-89d', 'initiative-200d', 'message-200d'], 'check-ins considered go after 90 days; what the person said and what was sent are theirs')
@@ -66,20 +65,45 @@ test('the work is taken in bounded batches, and the next pass carries on where t
   assert.equal(await count(`SELECT count(*) n FROM jobs`), 0)
 })
 
-test('a pass never runs alongside another: while one holds the clean-up, a second does nothing', opts, async () => {
+test('the clean-up runs on the copy that leads, and removes old done jobs', opts, async () => {
+  // It once took the leader's own lock number, so on the one copy that runs it, it never ran.
   const u = await someone()
   await seed(u.id)
+  const { leading, stopLeading } = await import('../src/leader.ts')
+  const { runDue } = await import('../src/worker.ts')
+  const { ticks } = await import('../src/ticks.ts')
+  const was = process.env.IMPULSE_RETENTION
+  process.env.IMPULSE_RETENTION = '1'
+  try {
+    assert.equal(await leading(), true)
+    let finished!: () => void
+    const ran = new Promise<void>((r) => (finished = r))
+    const pass = ticks.filter((t) => t.name === 'retention').map((t) => ({ ...t, last: 0, run: async () => { await t.run(); finished() } }))
+    assert.deepEqual(await runDue(pass), ['retention'])
+    await ran
+    assert.deepEqual((await q<{ id: string }>(`SELECT id FROM jobs WHERE done_at IS NOT NULL ORDER BY id`)).map((r) => r.id), ['job-done-6d'], 'the 8-day-old done job is gone')
+  } finally {
+    process.env.IMPULSE_RETENTION = was
+    await stopLeading()
+  }
+})
+
+test('a pass never runs alongside another: while another copy runs the clean-up, this one does nothing', opts, async () => {
+  const u = await someone()
+  await seed(u.id)
+  const { runPass, PASS_LOCKS, closePassLocks } = await import('../src/passes.ts')
   const other = await db().connect()
   try {
-    await other.query('SELECT pg_advisory_lock($1)', [RETENTION_LOCK])
-    const skipped = await retentionPass()
-    assert.equal(skipped.skipped, true)
+    await other.query('SELECT pg_advisory_lock($1, hashtext($2))', [PASS_LOCKS, 'retention'])
+    assert.equal(await runPass('retention', () => retentionTick()), false)
     assert.equal(await count(`SELECT count(*) n FROM jobs`), 6, 'nothing was removed')
   } finally {
-    await other.query('SELECT pg_advisory_unlock($1)', [RETENTION_LOCK])
+    await other.query('SELECT pg_advisory_unlock($1, hashtext($2))', [PASS_LOCKS, 'retention'])
     other.release()
   }
-  assert.equal((await retentionPass()).skipped, false, 'once it is free, the next pass runs')
+  assert.equal(await runPass('retention', () => retentionTick()), true, 'once it is free, the next pass runs')
+  assert.equal(await count(`SELECT count(*) n FROM jobs`), 3)
+  await closePassLocks()
 })
 
 test('old spend is rolled up into a day per person, and every number read from spend stays the same', opts, async () => {

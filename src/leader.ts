@@ -6,8 +6,9 @@
 // another copy picks it up within seconds. Nothing has to notice the death or time anything out.
 import type pg from 'pg'
 import { db } from './db/pool.ts'
+import { LEADER_LOCK } from './db/locks.ts'
 
-const LOCK = 7274002
+const LOCK = LEADER_LOCK
 
 let client: pg.PoolClient | undefined
 let connecting: Promise<void> | undefined

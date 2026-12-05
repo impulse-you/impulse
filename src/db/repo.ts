@@ -7,6 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
+import { THREAD_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -372,7 +373,7 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
  * The lock one chat's inbound messages are stored and taken in turn under (gateway/intake.ts). In the two-number
  * form, whose keys never meet the one-number lock the leading copy holds (leader.ts).
  */
-export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(7301, hashtext($1))`
+export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(${THREAD_LOCKS}, hashtext($1))`
 
 /** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
 const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1

@@ -11,11 +11,12 @@
 // - With nothing due, a pass is one read of the start of an index.
 import pg from 'pg'
 import { need } from './config.ts'
+import { PASS_LOCKS } from './db/locks.ts'
+
+export { PASS_LOCKS }
 
 /** How long a pass keeps claiming batches before it leaves the rest to the next pass. */
 export const BUDGET_MS = 10_000
-/** The first half of every pass's advisory lock; the second is the pass's name, hashed by Postgres. */
-export const PASS_LOCKS = 7274003
 
 const running = new Set<string>()
 
