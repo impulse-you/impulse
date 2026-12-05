@@ -540,6 +540,22 @@ test("a forward goes once to each chat named, only to the person's own chats, an
   assert.equal(await copies(), 2)
 })
 
+test('a forward naming one chat that is not theirs sends to none, and spends none of the day', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Ben Cole')
+  const shared = await group('Trip', a, b)
+  const bens = await group('Ben only', b)
+  const id = await row({ userId: a.u.id, body: 'all or nothing', minutesAgo: 1 })
+  const copies = () => count(`messages WHERE body = 'all or nothing' AND meta->>'forwarded' = 'true'`)
+  // The good chats come first, so a forward that sends as it goes would have sent to them before the bad one.
+  for (const to of [['impulse', shared.id, bens.id], ['impulse', shared.id, uuid()], ['impulse', 'not a chat']]) {
+    const r = await limited(() => api('/api/chat/forward', a.cookie, { id, to }))
+    assert.deepEqual([r.status, r.data], [404, { error: 'Not found.' }], JSON.stringify(to))
+  }
+  assert.equal(await copies(), 0, 'nothing went to her own chats either')
+  assert.equal((await q(`SELECT 1 FROM limits WHERE key = $1`, [`forward:${a.u.id}`])).length, 0, 'a refused forward is not counted')
+})
+
 // ---- Groups ---------------------------------------------------------------------------------------------------
 
 test('a group needs a name, kept tidy and short, and only so many are made a day', opts, async () => {

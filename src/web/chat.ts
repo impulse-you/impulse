@@ -688,12 +688,14 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
   const m = await ownMessage(u.id, b.id)
   const to = Array.isArray(b.to) ? [...new Set(b.to)].slice(0, 5) : []
   if (!m || !to.length) throw new AuthError('Not found.', 404)
+  // Every chat named is checked before anything is sent or counted: one that is missing or not theirs fails the whole
+  // forward, rather than after the chats named before it already have their copy.
+  const groups = await Promise.all(to.map((thread) => threadOf(u, thread === IMPULSE ? undefined : thread)))
   if (!(await allow(`forward:${u.id}`, ceilings.forwardsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many forwards today.', 429)
   const meta = (m.meta ?? {}) as Record<string, unknown>
   await ensureAppIdentity(u.id)
   let sent = 0
-  for (const thread of to) {
-    const g = await threadOf(u, thread === IMPULSE ? undefined : thread)
+  for (const g of groups) {
     const base = { id: `${u.id}:${randomUUID()}`, channel: 'app' as const, from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), forwarded: true, ...(g ? { groupId: g.externalId } : {}) }
     const files = Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map(carried).filter((f): f is Attachment => !!f) : []
     const audio = m.kind === 'voice_note' && meta.audio ? carried(meta.audio as Record<string, unknown>) : undefined
