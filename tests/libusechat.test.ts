@@ -3,12 +3,12 @@
 // when it arrives. Driven without React (tests/helpers/hooks.ts) against a stand-in server.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, put, settle, storage, win } from './helpers/browser.ts'
+import { clock, put, settle, storage, win, lib } from './helpers/browser.ts'
 import { mount } from './helpers/hooks.ts'
 import type { ChatItem } from '../web/src/lib/chat.ts'
 
-const { useChat } = await import('../web/src/lib/use-chat.ts')
-const { writeCache, clearCaches } = await import('../web/src/lib/chat-cache.ts')
+const { useChat } = await lib('use-chat')
+const { writeCache, clearCaches } = await lib('chat-cache')
 
 const at = (m: number) => new Date(Date.UTC(2026, 11, 5, 9, 0) + m * 60_000).toISOString()
 const item = (id: string, m: number, o: Partial<ChatItem> = {}): ChatItem => ({ id, at: at(m), from: 'impulse', channel: 'app', kind: 'text', text: id, ...o })
@@ -71,9 +71,9 @@ test('the chat opens on what the phone holds, then the server’s answer, and as
   s.items = [item('a', 1), item('b', 2)]
   s.busy = true
   const h = chat()
-  assert.deepEqual([h.result.items.map((i) => i.id), h.result.loaded, h.result.more, h.result.info?.title], [['a'], true, true, 'Impulse'], 'drawn at once from the phone')
+  assert.deepEqual([h.result.items.map((i: ChatItem) => i.id), h.result.loaded, h.result.more, h.result.info?.title], [['a'], true, true, 'Impulse'], 'drawn at once from the phone')
   await settle()
-  assert.deepEqual([h.result.items.map((i) => i.id), h.result.busy, h.result.more], [['a', 'b'], true, false])
+  assert.deepEqual([h.result.items.map((i: ChatItem) => i.id), h.result.busy, h.result.more], [['a', 'b'], true, false])
   assert.deepEqual(polls()[0], { url: '/api/chat', method: 'GET' })
   time.tick(2499)
   await settle()
@@ -81,7 +81,7 @@ test('the chat opens on what the phone holds, then the server’s answer, and as
   time.tick(1)
   await settle()
   assert.deepEqual(polls()[1], { url: '/api/chat', method: 'GET', tag: '"v1"' }, 'an unchanged answer costs a 304')
-  assert.deepEqual(h.result.items.map((i) => i.id), ['a', 'b'])
+  assert.deepEqual(h.result.items.map((i: ChatItem) => i.id), ['a', 'b'])
   // Put away: not asked, and the server is told; back in view: asked at once.
   doc.visibilityState = 'hidden'
   doc.dispatchEvent(new Event('visibilitychange'))
@@ -110,7 +110,7 @@ test('a group’s chat is asked for by its thread, and its newest page replaces 
   const h = chat('g 1')
   await settle()
   assert.equal(s.calls[0]!.url, '/api/chat?thread=g%201')
-  assert.deepEqual(h.result.items.map((i) => [i.id, i.text]), [['old', 'old'], ['kept', 'edited'], ['new', 'new']], 'deleted on the server: gone; older pages: kept')
+  assert.deepEqual(h.result.items.map((i: ChatItem) => [i.id, i.text]), [['old', 'old'], ['kept', 'edited'], ['new', 'new']], 'deleted on the server: gone; older pages: kept')
   assert.deepEqual([h.result.info, h.result.more], [{ title: 'Trip' }, false], 'the phone said there was more; the server’s first answer decides')
   h.unmount()
 })
@@ -127,7 +127,7 @@ test('a message is shown at once, sent with its own id, and replaced by the stor
   await settle(6)
   assert.deepEqual(s.calls.find((c) => c.url === '/api/chat/send')!.body, { text: 'hello', id: cid })
   assert.deepEqual(h.result.pending, [], 'the stored copy has arrived')
-  assert.deepEqual(h.result.items.map((i) => i.cid), [cid])
+  assert.deepEqual(h.result.items.map((i: ChatItem) => i.cid), [cid])
   // A chosen id is kept (a file sent after its upload).
   assert.equal(h.result.send({ cid: 'mine-1', text: '', kind: 'voice', body: {} }), 'mine-1')
   await settle(6)
@@ -157,7 +157,7 @@ test('a message the server refuses is marked failed; a retry sends it again, or 
   h.result.retry('nothing')
   assert.equal(again, 1)
   h.result.hold({ cid: 'f1', at: at(9), text: 'replaced', kind: 'text', body: {} })
-  assert.deepEqual(h.result.pending.map((p) => p.text), ['replaced'], 'held again: one copy')
+  assert.deepEqual(h.result.pending.map((p: { text: string }) => p.text), ['replaced'], 'held again: one copy')
   h.result.drop('f1')
   assert.deepEqual(h.result.pending, [])
   h.unmount()
@@ -203,7 +203,7 @@ test('older messages load on scrolling up, once at a time, only while there are 
   await settle()
   const older = s.calls.filter((c) => c.url.includes('before='))
   assert.deepEqual(older.map((c) => c.url), [`/api/chat?thread=g3&before=${encodeURIComponent(at(10))}`])
-  assert.deepEqual([h.result.items.map((i) => i.id), h.result.more], [['a', 'b', 'c', 'd'], false])
+  assert.deepEqual([h.result.items.map((i: ChatItem) => i.id), h.result.more], [['a', 'b', 'c', 'd'], false])
   await h.result.loadOlder()
   assert.equal(s.calls.filter((c) => c.url.includes('before=')).length, 1, 'no more to load')
   h.unmount()
@@ -229,7 +229,7 @@ test('an older page that fails is tried again on the next scroll; an empty chat 
   s.older = [item('a', 1)]
   await h.result.loadOlder()
   await settle()
-  assert.deepEqual(h.result.items.map((i) => i.id), ['a', 'c'])
+  assert.deepEqual(h.result.items.map((i: ChatItem) => i.id), ['a', 'c'])
   h.unmount()
 })
 
@@ -253,7 +253,7 @@ test('a reaction shows at once, replacing the person’s own, and a star or a de
   h.result.patch('n', { starred: true })
   assert.equal(h.result.items[1]!.starred, true)
   h.result.remove(['m'])
-  assert.deepEqual(h.result.items.map((i) => i.id), ['n'])
+  assert.deepEqual(h.result.items.map((i: ChatItem) => i.id), ['n'])
   await h.result.refresh()
   h.unmount()
 })

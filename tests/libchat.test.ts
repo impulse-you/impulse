@@ -226,7 +226,7 @@ test('the time inside a bubble, a call’s length, a note’s clock, a file’s 
 })
 
 test('a call row says what kind of call, and whether it was missed or not answered', () => {
-  const words = (o: Partial<typeof call> & { medium?: 'phone' | 'whatsapp' | 'app' }) => callLabel({ ...call, ...o })
+  const words = (o: Partial<Omit<typeof call, 'medium'>> & { medium?: 'phone' | 'whatsapp' | 'app' }) => callLabel({ ...call, ...o })
   assert.deepEqual(words({ medium: 'phone', answered: true, seconds: 185 }), { title: 'Phone call', detail: '3 min', missed: false })
   assert.deepEqual(words({ medium: 'app', answered: true, seconds: 12, theyCalled: true }), { title: 'Voice call', detail: '12 sec', missed: false })
   assert.deepEqual(words({ medium: 'whatsapp', answered: false, theyCalled: false }), { title: 'Missed whatsapp call', detail: 'No answer', missed: true })

@@ -3,12 +3,12 @@
 // a stand-in that can also refuse everything, as a browser set to keep nothing does.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { El, clock, media, noStorage, put, settle, storage, win } from './helpers/browser.ts'
+import { El, clock, media, noStorage, put, settle, storage, win, lib } from './helpers/browser.ts'
 import { mount } from './helpers/hooks.ts'
 import type { ChatItem } from '../web/src/lib/chat.ts'
 
-const cache = await import('../web/src/lib/chat-cache.ts')
-const { isWarm, warm, warmItems } = await import('../web/src/lib/warm.ts')
+const cache = await lib('chat-cache')
+const { isWarm, warm, warmItems } = await lib('warm')
 const theme = await import('../web/src/lib/theme.ts')
 const passkey = await import('../web/src/lib/passkey.ts')
 
@@ -22,7 +22,7 @@ test('a chat is kept as the server sent it, never with messages still being sent
   const local = storage()
   t.after(put({ localStorage: local }))
   cache.writeCache('impulse', { items: [item('1'), item('p:2'), item('3')], more: false, info: { title: 'Impulse' } })
-  assert.deepEqual(cache.readCache('impulse')!.items.map((i) => i.id), ['1', '3'])
+  assert.deepEqual(cache.readCache('impulse')!.items.map((i: ChatItem) => i.id), ['1', '3'])
   const kept = JSON.parse(local.getItem('impulse:chat-cache:impulse')!)
   assert.deepEqual([kept.items.length, kept.more, kept.info, kept.at], [2, false, { title: 'Impulse' }, Date.UTC(2026, 11, 5, 10, 0)])
   cache.writeCache('g1', { items: many(75), more: false })
@@ -40,7 +40,7 @@ test('a chat kept from an earlier visit is read from the device once, then from 
     'impulse:chat-cache:odd': JSON.stringify({ items: 'nope' }),
   })
   t.after(put({ localStorage: local }))
-  assert.deepEqual(cache.readCache('old')!.items.map((i) => i.id), ['7'])
+  assert.deepEqual(cache.readCache('old')!.items.map((i: ChatItem) => i.id), ['7'])
   local.removeItem('impulse:chat-cache:old')
   assert.equal(cache.readCache('old')!.more, true, 'from memory')
   assert.equal(cache.readCache('broken'), undefined)

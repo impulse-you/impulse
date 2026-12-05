@@ -4,7 +4,7 @@
 // notifications (lib/push.ts), and the small helpers lib/phone.ts and lib/utils.ts.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { El, as, clock, ev, put, settle, win } from './helpers/browser.ts'
+import { El, as, clock, ev, put, settle, win, lib } from './helpers/browser.ts'
 import { mount } from './helpers/hooks.ts'
 
 const { shortcutOf, startsTyping, useShortcuts } = await import('../web/src/lib/shortcuts.ts')
@@ -12,7 +12,7 @@ const { ApiError, api } = await import('../web/src/lib/api.ts')
 const { startFromPage, visitor } = await import('../web/src/lib/boot.ts')
 const { focusHeading, setTitleCount, useTitle } = await import('../web/src/lib/page.ts')
 const { refreshIfBehind, safeToReload, keepFresh } = await import('../web/src/lib/fresh.ts')
-const push = await import('../web/src/lib/push.ts')
+const push = await lib('push')
 const { formatPhone } = await import('../web/src/lib/phone.ts')
 const { cn } = await import('../web/src/lib/utils.ts')
 

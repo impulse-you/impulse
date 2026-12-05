@@ -22,6 +22,13 @@ registerHooks({
   },
 })
 
+/**
+ * Imports a module of web/src/lib by a computed path. For the modules that use the `@/` alias, which only web's own
+ * tsconfig knows: a literal import would pull them into the root type check (`tsc --noEmit`), where `@/` cannot be
+ * resolved. `tsc -p web` checks them; here their exports are untyped.
+ */
+export const lib = (name: string): Promise<any> => import(new URL(`../../web/src/lib/${name}.ts`, import.meta.url).href)
+
 /** Puts globals in place (`window`, `navigator`, …). Returns how to put back what was there: `t.after(put({...}))`. */
 export function put(globals: Record<string, unknown>): () => void {
   const undo: Array<() => void> = []

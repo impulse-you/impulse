@@ -3,11 +3,11 @@
 // once the person taps (a phone opens its share sheet only from the tap itself, so a second tap shares).
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { put, settle } from './helpers/browser.ts'
+import { put, settle, lib } from './helpers/browser.ts'
 import { mount } from './helpers/hooks.ts'
 import type { ChatFile, ChatItem } from '../web/src/lib/chat.ts'
 
-const { canShareOut, shareLinks, textOf, useShareOut } = await import('../web/src/lib/share-out.ts')
+const { canShareOut, shareLinks, textOf, useShareOut } = await lib('share-out')
 
 let n = 0
 const item = (o: Partial<ChatItem>): ChatItem => ({ id: `m${++n}`, at: '2026-12-05T10:00:00.000Z', from: 'me', channel: 'app', kind: 'text', text: '', ...o })

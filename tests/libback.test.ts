@@ -7,10 +7,10 @@
 // window and router it meets, so the whole file shares one of each.
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, finger, media, put, settle, touch, win } from './helpers/browser.ts'
+import { clock, finger, media, put, settle, touch, win, lib } from './helpers/browser.ts'
 import { mount, setRouter } from './helpers/hooks.ts'
 
-const back = await import('../web/src/lib/back.ts')
+const back = await lib('back')
 
 interface Entry { href: string; pathname: string; state: Record<string, unknown> }
 const log: string[] = []

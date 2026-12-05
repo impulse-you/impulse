@@ -198,22 +198,22 @@ test('a video whose frame cannot be drawn still goes with its size; one the phon
 test('a video the phone never reports on goes after 6 seconds, with whatever it learned', async (t) => {
   const time = clock(t)
   const p = page(t)
-  let got: Awaited<ReturnType<typeof prepareVideo>> | undefined
+  let got = undefined as Awaited<ReturnType<typeof prepareVideo>> | undefined
   void prepareVideo(file('slow.mp4', 'video/mp4')).then((r) => (got = r))
   const v = p.videos[0]!
   Object.assign(v, { videoWidth: 1280, videoHeight: 720, duration: 30.4 })
   time.tick(5999)
   await settle()
-  assert.equal(got, undefined)
+  assert.equal(got === undefined, true, 'not yet')
   time.tick(1)
   await settle()
   assert.deepEqual([got?.w, got?.h, got?.seconds, got?.thumb], [1280, 720, 30, undefined])
-  let none: Awaited<ReturnType<typeof prepareVideo>> | undefined
+  let none = undefined as Awaited<ReturnType<typeof prepareVideo>> | undefined
   void prepareVideo(file('dark.mp4', 'video/mp4')).then((r) => (none = r))
   time.tick(6000)
   await settle()
   assert.deepEqual(Object.keys(none!), ['blob', 'mime', 'name'], 'nothing learned: the video alone')
-  let endless: Awaited<ReturnType<typeof prepareVideo>> | undefined
+  let endless = undefined as Awaited<ReturnType<typeof prepareVideo>> | undefined
   void prepareVideo(file('live.mp4', 'video/mp4')).then((r) => (endless = r))
   Object.assign(p.videos[2]!, { videoWidth: 100, videoHeight: 100, duration: Infinity })
   time.tick(6000)
