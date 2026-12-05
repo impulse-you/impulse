@@ -16,7 +16,7 @@ import { getObject } from '../storage/r2.ts'
 import { and, desc, eq, gte, inArray } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { usage } from './usage.ts'
+import { slowReplyMs, usage } from './usage.ts'
 import { allow, windows } from '../safety/limits.ts'
 
 /** Extra tool groups other modules add (vault, connectors, people, groups). */
@@ -157,7 +157,7 @@ export interface TurnResult {
 }
 
 /** Looking things up doesn't need the latest message; anything that acts or speaks does. */
-const NO_STEER = new Set(['recall', 'list_tasks', 'list_pages', 'list_contacts', 'files_sent', 'read_attachment'])
+const NO_STEER = new Set(['recall', 'list_tasks', 'list_pages', 'list_schedules', 'list_contacts', 'files_sent', 'read_attachment'])
 
 /**
  * Steering: a message that arrives while the agent is still working joins this turn instead of waiting for
@@ -179,8 +179,8 @@ export async function steer(userId: string, tz: string, evs: AgentEvent[], tool:
 /** How hard the model thinks before a chat reply. Lower is faster; tasks do the heavy work. */
 const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REPLY_EFFORT ?? '') ? process.env.IMPULSE_REPLY_EFFORT : 'low') as 'low' | 'medium' | 'high'
 
-/** How long a reply waits once the person is past today's allowance. */
-export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
+// Lives with the allowance it belongs to; still offered from here, where the slowing happens.
+export { slowReplyMs }
 
 /** How long what a new connection showed waits for the person's first message before it is dropped as stale. */
 const HOLD_NEWS_MS = 7 * 86400_000

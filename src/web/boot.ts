@@ -9,6 +9,8 @@ import type { User } from '../db/repo.ts'
 import { identities, messages } from '../db/repo.ts'
 import { numbers, numbersFor } from '../gateway/numbers.ts'
 import { usage } from '../agent/usage.ts'
+import { listSchedules } from '../schedule/list.ts'
+import { listNotes } from './yourdata.ts'
 import { isAdmin } from './admin.ts'
 import { connectorList, inviteFor } from './api.ts'
 import { passkeyState } from './passkeys.ts'
@@ -68,14 +70,16 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
   const settings = /^\/settings\/?$/.test(pathname) || pathname === '/'
   // The step decides at once whether Google is connected already, so it never shows to someone it would skip.
   const step = STEP.test(pathname)
-  const [me, invites, passkeys, used, connectors] = await Promise.all([
+  const [me, invites, passkeys, used, connectors, scheduled, memories] = await Promise.all([
     meData(u),
     workspace ? inviteFor(u.id) : undefined,
     settings ? passkeyState(u.id, token) : undefined,
     settings ? usage(u) : undefined,
     settings || step ? connectorList(u.id) : undefined,
+    settings ? listSchedules(u) : undefined,
+    settings ? listNotes(u.id) : undefined,
   ])
-  return { me, ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}) }
+  return { me, ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}), ...(scheduled ? { schedules: { schedules: scheduled } } : {}), ...(memories ? { memories } : {}) }
 }
 
 /** Characters that could end the block or start a tag, and the two line separators JSON allows but older script parsers do not. */

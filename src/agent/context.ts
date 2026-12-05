@@ -8,6 +8,7 @@ import { callNumber } from '../gateway/numbers.ts'
 import { identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
 import { paceLine, prefsOf } from './pace.ts'
+import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { known, noteLine } from '../memory/recall.ts'
 
@@ -88,6 +89,9 @@ export function describeEvent(e: AgentEvent, tz: string): string {
   }
 }
 
+/** How many schedules the context lists; list_schedules has the rest. */
+const SCHEDULES_SHOWN = 15
+
 /** How long ago, in words short enough for a list. */
 const ago = (then: Date, now: Date) => {
   const m = Math.max(0, Math.round((now.getTime() - then.getTime()) / 60_000))
@@ -139,7 +143,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
   const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
-  const scheds = await schedules.active(user.id, 15)
+  // One more than is shown, to know whether there are others the agent must ask for.
+  const scheds = await schedules.active(user.id, SCHEDULES_SHOWN + 1)
   const openQs = await questions.open(user.id)
   const waitingOn = await loops.waiting(user.id)
   const lines: string[] = []
@@ -151,6 +156,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : i.channel)).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
   lines.push(paceLine(prefsOf(user)))
+  // Today's usage, so "how much have I used?" is answered from the real count, with the calls allowance when calls are on.
+  const calls = callNumber() ? await (await import('../voice/calls.ts')).callTime(user, now) : undefined
+  lines.push(usageLine(await usage(user, now), tz, now, calls))
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)
   const seen = await messages.lastLocation(user.id)
@@ -166,6 +174,10 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
   }
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
+  // A note they deleted stays deleted unless they say it again, but what they said before is still in the
+  // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.
+  const forgotAt = await memory.lastForgotten(user.id)
+  if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
     // Everything up to your last message has been dealt with; what came after is what to answer now.
@@ -199,7 +211,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
-  if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
+  if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   if (!recent.some((m) => m.direction === 'out') && !reset) {
     lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
   }

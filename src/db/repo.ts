@@ -569,6 +569,9 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 
 // ---- Memory ----------------------------------------------------------------
 
+/** The event kind that records a note being forgotten. */
+const FORGOTTEN = 'memory_forgotten'
+
 export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt'>
 const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt }
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
@@ -594,7 +597,34 @@ export const memory = {
     return { id: await memory.add(userId, kind, text, subject), added: true }
   },
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
-  remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
+  /**
+   * Forgets one of the person's notes, asked in chat or from Settings: the one way a note is deleted.
+   * Undefined when it is not theirs. Each forgetting is recorded with its time, so nothing said before it is
+   * learned back (learn.ts, and the agent is told in its context); only what they say again afterwards is. The
+   * note's words are not kept, except for a habit: the daily pass reads the same history every day and would
+   * write it back, so its key and its one sentence are kept, never the evidence, and the export lists them.
+   */
+  async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
+    const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
+    if (!gone) return undefined
+    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : {}
+    // Stamped by the database's clock, like the messages it is compared with.
+    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit }, consumedAt: sql`now()` })
+    return gone
+  },
+  /** When the person last had a note forgotten: words from before then are not learned from again. */
+  async lastForgotten(userId: string): Promise<Date | undefined> {
+    const [r] = await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, FORGOTTEN)))
+    return r?.at ?? undefined
+  },
+  /** The habits they had forgotten, as kept to keep them so: key and sentence, oldest first. */
+  async forgottenHabits(userId: string): Promise<Array<{ key: string | null; text: string; at: Date }>> {
+    const rows = await orm().select({ payload: t.events.payload, at: t.events.createdAt }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, FORGOTTEN), sql`${t.events.payload}->>'kind' = 'pattern'`)).orderBy(asc(t.events.createdAt))
+    return rows.map((r) => {
+      const p = r.payload as { key?: string | null; text?: string }
+      return { key: p.key ?? null, text: p.text ?? '', at: r.at }
+    })
+  },
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
   /**
    * Notes on what the query is about, best first: each of its words a note has counts twice, and being on the
@@ -735,7 +765,18 @@ export const schedules = {
     const [r] = await orm().insert(t.schedules).values({ userId: f.userId, kind: f.kind, title: f.title, cron: f.cron, nextRunAt: f.nextRunAt, payload: { instructions: f.instructions } }).returning({ id: t.schedules.id })
     return r!.id
   },
-  cancel: (userId: string, id: string) => orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId))),
+  /**
+   * Stops one of the person's schedules; false when it is not theirs or already stopped. It is switched off,
+   * not erased: the habit planner skips offers it has a row for, so an erased offer would be planned again.
+   * A reminder that went off a moment ago and is still waiting for the agent is dropped too, so a stopped
+   * schedule never speaks once more.
+   */
+  async cancel(userId: string, id: string): Promise<boolean> {
+    const rows = await orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, id), eq(t.schedules.userId, userId), eq(t.schedules.active, true))).returning({ id: t.schedules.id })
+    if (!rows.length) return false
+    await orm().update(t.events).set({ consumedAt: new Date() }).where(and(eq(t.events.userId, userId), eq(t.events.kind, 'timer'), isNull(t.events.consumedAt), sql`${t.events.payload}->>'scheduleId' = ${id}`))
+    return true
+  },
   /** Records a run and sets the next one (a one-off ends). */
   advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
   /**
@@ -748,6 +789,9 @@ export const schedules = {
   },
   active: (userId: string, limit = 15) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
+  /** Every schedule still to go off (the context shows only the soonest few). */
+  all: (userId: string) =>
+    orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(1000),
   /** Schedules due now, of active people, with their time zone. */
   due: (now: Date) =>
     orm()

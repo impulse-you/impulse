@@ -13,6 +13,9 @@ import { isAdmin } from '../admins.ts'
 
 export const dailyAllowanceUsd = () => Number(process.env.IMPULSE_DAILY_ALLOWANCE_USD ?? 5)
 
+/** How long a reply waits once the person is past today's allowance. */
+export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
+
 /** The start of the person's local day, as a UTC instant. */
 export function localMidnight(now: Date, timeZone: string): Date {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map((p) => [p.type, p.value]))
@@ -25,9 +28,44 @@ export async function usedToday(user: Pick<User, 'id' | 'timeZone'>, now = new D
   return Number(r?.usd ?? 0)
 }
 
-export async function usage(user: Pick<User, 'id' | 'timeZone'> & { phone?: string | null }, now = new Date()) {
+export interface Usage {
+  used: number
+  allowance: number
+  percent: number
+  over: boolean
+  resetsAt: Date
+  /** Has no allowance at all (runs Impulse). */
+  unlimited: boolean
+  /** How long each reply waits once past the allowance, so Settings says what really happens. */
+  slowSeconds: number
+}
+
+export async function usage(user: Pick<User, 'id' | 'timeZone'> & { phone?: string | null }, now = new Date()): Promise<Usage> {
   const used = await usedToday(user, now)
   const allowance = dailyAllowanceUsd()
   const unlimited = isAdmin(user.phone)
-  return { used, allowance, percent: unlimited ? 0 : Math.min(100, Math.round((used / allowance) * 100)), over: !unlimited && used >= allowance, resetsAt: new Date(localMidnight(now, user.timeZone).getTime() + 24 * 3600_000) }
+  return { used, allowance, percent: unlimited ? 0 : Math.min(100, Math.round((used / allowance) * 100)), over: !unlimited && used >= allowance, resetsAt: new Date(localMidnight(now, user.timeZone).getTime() + 24 * 3600_000), unlimited, slowSeconds: Math.round(slowReplyMs() / 1000) }
+}
+
+/** "midnight", or the local time it resets when that is not midnight (the day a clock changes). */
+function resetWords(at: Date, timeZone: string): string {
+  const t = at.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return t === '00:00' ? 'midnight' : t
+}
+
+const span = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60_000))
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
+
+/**
+ * Today's usage for the agent, so "how much have I used?" gets a true answer: the share of the allowance used,
+ * when it resets, and what happens past it (replies slow down, nothing stops). A share, never dollars: the
+ * allowance is not something they buy. Calls have their own minutes and are added when given.
+ */
+export function usageLine(u: Usage, timeZone: string, now: Date, calls?: { used: number; allowance: number }): string {
+  const callsLine = calls ? ` Calls: ${Math.round(calls.used)} of ${calls.allowance} minutes used today, reset at the same time.` : ''
+  if (u.unlimited) return `Today's usage: no daily allowance (they help run Impulse), so their replies are never slowed.${callsLine}`
+  const wait = u.slowSeconds >= 90 ? `${Math.round(u.slowSeconds / 60)} minutes` : u.slowSeconds >= 60 ? 'a minute' : `${u.slowSeconds} seconds`
+  return `Today's usage: ${u.percent}% of their daily allowance used. It resets at ${resetWords(u.resetsAt, timeZone)} their time (in ${span(u.resetsAt.getTime() - now.getTime())}). Past it nothing stops: each reply waits about ${wait} before it starts, and answers to approvals, their own reminders and results of work already under way still go at once.${u.over ? ' They are past it now, so your replies are being slowed.' : ''}${callsLine} If they ask how much they have used, give the percent and when it resets.`
 }

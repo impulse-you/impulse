@@ -1,0 +1,59 @@
+// Every schedule a person has, in words: what it is, when it next goes off and how often. The agent's
+// list_schedules, Settings' "Reminders and routines" and the data export all read it from here, so what the
+// person sees and what the agent says never disagree.
+import { schedules, type Schedule } from '../db/repo.ts'
+import { describeCron } from './cron.ts'
+
+/** What each kind of schedule is called where a person reads it. */
+export const SCHEDULE_KINDS: Record<string, string> = {
+  reminder: 'Reminder',
+  cron: 'Routine',
+  watch: 'Watch',
+  follow_up: 'Follow-up',
+  brief: 'Brief',
+  place: 'Place',
+  anticipate: 'Offer',
+}
+
+export interface ScheduleView {
+  id: string
+  kind: string
+  /** The kind in words: "Reminder", "Routine". */
+  label: string
+  title: string
+  /** When and how often, as a sentence: "Every weekday at 07:30. Next Mon 8 Dec at 07:30." */
+  detail: string
+  next: string | null
+  /** Impulse planned it from their habits; nobody asked for it. */
+  byImpulse: boolean
+}
+
+/** "Mon 8 Dec at 07:30" in the person's time zone. */
+export function dayAndTime(d: Date, timeZone: string): string {
+  try {
+    const day = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(d).replace(',', '')
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
+    return `${day} at ${time}`
+  } catch {
+    return d.toISOString()
+  }
+}
+
+type Row = Pick<Schedule, 'id' | 'kind' | 'title' | 'cron' | 'nextRunAt' | 'payload'>
+
+export function scheduleView(s: Row, timeZone: string): ScheduleView {
+  const p = (s.payload ?? {}) as { on?: string }
+  const next = s.nextRunAt ? dayAndTime(s.nextRunAt, timeZone) : undefined
+  let detail: string
+  // A place has no time: it goes off when a shared location crosses it.
+  if (s.kind === 'place') detail = `Each time you ${p.on === 'leave' ? 'leave' : 'arrive'}, from the locations you share.`
+  else if (s.cron) detail = `${describeCron(s.cron) ?? 'Repeats on a set schedule'}.${next ? ` Next ${next}.` : ''}`
+  else detail = next ? `Once, ${next}.` : 'Not timed.'
+  if (s.kind === 'anticipate') detail += ' Impulse planned this from your habits.'
+  return { id: s.id, kind: s.kind, label: SCHEDULE_KINDS[s.kind] ?? 'Scheduled', title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' }
+}
+
+/** Every schedule still to go off, soonest first, places last. */
+export async function listSchedules(user: { id: string; timeZone: string }): Promise<ScheduleView[]> {
+  return (await schedules.all(user.id)).map((s) => scheduleView(s, user.timeZone))
+}

@@ -168,6 +168,8 @@ export const ceilings = {
   placeNamesPerPersonPerDay: () => num('IMPULSE_PLACE_NAMES_PER_PERSON_PER_DAY', 200),
   /** Link cards one person may have made in a day, while typing and under messages together. Each fetches another site's page. */
   linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
+  /** Downloads of everything Impulse keeps, per person per day. Each reads every note, page and schedule they have. */
+  exportsPerPersonPerDay: () => num('IMPULSE_EXPORTS_PER_PERSON_PER_DAY', 5),
 }
 
 /**

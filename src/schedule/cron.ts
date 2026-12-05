@@ -59,3 +59,45 @@ export function nextRun(expr: string, timeZone: string, after: Date = new Date()
   }
   return undefined
 }
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const two = (n: number) => String(n).padStart(2, '0')
+const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '')
+const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
+
+/**
+ * How often a cron repeats, in words a person reads: "Every weekday at 07:30", "Every 30 minutes". The common
+ * shapes only; anything else is "Repeats on a set schedule" rather than a guess, since a wrong "every day" on a
+ * routine that runs monthly is worse than a vague one. Undefined when the cron itself does not parse.
+ */
+export function describeCron(expr: string): string | undefined {
+  let c: ReturnType<typeof parseCron>
+  try {
+    c = parseCron(expr)
+  } catch {
+    return undefined
+  }
+  const [m, h, dom, mon] = expr.trim().split(/\s+/) as [string, string, string, string, string]
+  const step = (f: string) => f.match(/^(?:\*|0)\/(\d+)$/)?.[1]
+  const fixed = (s: Set<number>) => [...s].sort((a, b) => a - b)
+  const everyDay = c.anyDom && c.anyDow && mon === '*'
+  // Every few minutes or hours, all day, every day: what a watch on a price or a table usually is.
+  if (everyDay && step(m) && h === '*') return `Every ${step(m)} minutes`
+  if (everyDay && /^\d+$/.test(m) && step(h)) return Number(step(h)) === 1 ? 'Every hour' : `Every ${step(h)} hours`
+  if (everyDay && /^\d+$/.test(m) && h === '*') return 'Every hour'
+  if (!/^\d+$/.test(m) || !/^[\d,]+$/.test(h)) return 'Repeats on a set schedule'
+  const at = `at ${and(fixed(c.hour).map((x) => `${two(x)}:${two(Number(m))}`))}`
+  if (everyDay) return `Every day ${at}`
+  if (c.anyDom && mon === '*') {
+    const days = fixed(c.dow)
+    if (days.join() === '1,2,3,4,5') return `Every weekday ${at}`
+    if (days.join() === '0,6') return `Every Saturday and Sunday ${at}`
+    return `Every ${and(days.map((d) => DAYS[d]!))} ${at}`
+  }
+  if (c.anyDow && /^\d+$/.test(dom)) {
+    if (mon === '*') return `On the ${nth(Number(dom))} of every month ${at}`
+    if (/^\d+$/.test(mon)) return `Every year on ${Number(dom)} ${MONTHS[Number(mon) - 1]} ${at}`
+  }
+  return 'Repeats on a set schedule'
+}
