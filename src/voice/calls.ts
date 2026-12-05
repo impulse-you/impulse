@@ -60,7 +60,8 @@ export function callable(phone: string): boolean {
 export async function callTime(u: Pick<User, 'id' | 'timeZone'>, now = new Date()) {
   // Times are stored as UTC without a zone, so `now` is compared the same way, whatever the database session's zone.
   const [r] = await orm()
-    .select({ seconds: sql<number>`coalesce(sum(extract(epoch from coalesce(${calls.endedAt}, ${now.toISOString()}::timestamp) - ${calls.startedAt})), 0)` })
+    // A live call runs to now (its ended_at is only its last heartbeat).
+    .select({ seconds: sql<number>`coalesce(sum(extract(epoch from (case when ${calls.status} = 'connected' then ${now.toISOString()}::timestamp else coalesce(${calls.endedAt}, ${now.toISOString()}::timestamp) end) - ${calls.startedAt})), 0)` })
     .from(calls)
     .where(and(eq(calls.userId, u.id), gte(calls.startedAt, localMidnight(now, u.timeZone)), inArray(calls.status, ['connected', 'ended', 'done']), sql`(${calls.status} <> 'connected' or ${calls.startedAt} > ${now.toISOString()}::timestamp - interval '1 hour')`))
   const used = Math.max(0, Number(r?.seconds ?? 0)) / 60
@@ -152,6 +153,11 @@ export interface CallPlan {
   run(name: string, args: Record<string, unknown>): Promise<string>
   /** At the end: what was said. */
   finish(transcript: string[]): Promise<void>
+  /**
+   * Every half a minute while the call goes on: what has been said so far, and that the call is still alive. A copy
+   * that dies mid-call leaves both behind, so the call is closed by the sweep and nothing said is lost.
+   */
+  progress?(transcript: string[]): Promise<void>
   /** Ends the call. Set by whatever carries it (the audio stream, or the voice model's own call). */
   hangup?: () => void
   /** The longest this call may run, in minutes: the per-call ceiling, or what is left of the person's day if that is less. */
@@ -253,6 +259,7 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
       const [c] = await orm().update(calls).set({ status: 'ended', endedAt: new Date(), summary: keepEnds(transcript.join('\n')) }).where(eq(calls.id, callId)).returning({ userId: calls.userId })
       if (c) changed.message(c)
     },
+    progress: (transcript) => callProgress(callId, transcript.join('\n')),
   }
 }
 
@@ -302,15 +309,70 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
       setTimeout(() => plan.hangup?.(), HANGUP_AFTER_MS()).unref?.()
       return 'Say a brief goodbye.'
     },
+    progress: (transcript) => callProgress(callId, transcript.join('\n')),
     async finish(transcript) {
       const summary = outcome?.summary ?? 'The call ended before an outcome was reached.'
-      await orm().update(calls).set({ status: outcome?.success ? 'done' : 'failed', endedAt: new Date(), summary: keepEnds(`${summary}\n\n${transcript.join('\n')}`) }).where(eq(calls.id, callId))
+      // Only while it is still live: a call the sweep already closed (this copy stalled past its heartbeat) has
+      // been reported, and is not reported twice.
+      const [row] = await orm().update(calls).set({ status: outcome?.success ? 'done' : 'failed', endedAt: new Date(), summary: keepEnds(`${summary}\n\n${transcript.join('\n')}`) }).where(and(eq(calls.id, callId), eq(calls.status, 'connected'))).returning({ id: calls.id })
       changed.thread(u.id)
+      if (!row) return
       await events.add(u.id, outcome?.success ? 'task_done' : 'task_failed', { taskId: callId, title: `Call: ${purpose}`, result: summary, error: summary, replyTo })
     },
   }
   return plan
 }
+/** How often a live call writes what has been said and that it is still going (see CallPlan.progress). */
+export const beatMs = () => Number(process.env.IMPULSE_CALL_BEAT_MS ?? 30_000)
+
+/**
+ * A live call's heartbeat: its transcript so far, and `ended_at` moved to now. While a call is connected,
+ * `ended_at` is the last moment it was known to be going, so a call whose copy died is closed at that moment.
+ */
+async function callProgress(callId: string, text: string) {
+  await orm().update(calls).set({ summary: keepEnds(text), endedAt: new Date() }).where(and(eq(calls.id, callId), eq(calls.status, 'connected')))
+}
+
+/** A live call with no heartbeat for this long is taken to have died with its copy. */
+export const staleMs = () => 4 * beatMs()
+/** How many dead calls the sweep closes in one statement. */
+export const STALE_BATCH = 200
+
+/**
+ * Closes calls whose copy died mid-call (a deploy that could not wait, a crash): live, with no heartbeat for
+ * `staleMs`. Left alone, such a call counted as live minutes for an hour and kept "already on a call" for its
+ * ceiling. It is closed at its last heartbeat, with the transcript written by then. A Concierge call is reported
+ * to the person as cut off, in the same statement's transaction, so it is reported once. Returns how many it closed.
+ */
+export async function closeStaleCalls(now = new Date(), batch = STALE_BATCH): Promise<number> {
+  const { drain } = await import('../passes.ts')
+  const before = new Date(now.getTime() - staleMs()).toISOString()
+  const r = await drain('stale-calls', async (limit) => {
+    const closed = await tx(async (c) => {
+      const { rows } = await c.query<{ id: string; user_id: string | null; status: string; purpose: string | null; summary: string | null; concierge: boolean }>(
+        `WITH stale AS (
+           SELECT id FROM calls WHERE status IN ('connected', 'connecting') AND coalesce(ended_at, started_at) < $1::timestamp
+           ORDER BY coalesce(ended_at, started_at) LIMIT $2 FOR UPDATE SKIP LOCKED)
+         UPDATE calls k SET
+           status = CASE WHEN k.status = 'connecting' OR (k.direction = 'out' AND coalesce(k.purpose, '') NOT LIKE '{"person":true%') THEN 'failed' ELSE 'ended' END,
+           ended_at = coalesce(k.ended_at, k.started_at)
+         FROM stale WHERE k.id = stale.id
+         RETURNING k.id, k.user_id, k.status, k.purpose, k.summary, (k.direction = 'out' AND k.status = 'failed' AND k.purpose LIKE '{%') AS concierge`, [before, limit])
+      const told = rows.filter((x) => x.concierge && x.user_id).map((x) => {
+        const p = JSON.parse(x.purpose ?? '{}') as { purpose?: string; replyTo?: string | null }
+        const said = (x.summary ?? '').trim()
+        return { userId: x.user_id!, kind: 'task_failed', payload: { taskId: x.id, title: `Call: ${p.purpose ?? ''}`, error: `The call was cut off before it finished.${said ? ` What was said before it dropped:\n${said.slice(-1500)}` : ''}`, replyTo: p.replyTo ?? null } }
+      })
+      await events.addMany(told, c)
+      return rows
+    })
+    for (const x of closed) if (x.user_id) changed.thread(x.user_id)
+    if (closed.length) console.warn(`[voice] closed ${closed.length} call(s) whose copy stopped mid-call`)
+    return { taken: closed.length, queued: 0 }
+  }, batch)
+  return r.taken
+}
+
 /** How long Impulse waits for a hello on a call it placed before speaking anyway. */
 const helloWaitMs = () => Number(process.env.IMPULSE_CALL_HELLO_WAIT_MS ?? 3500)
 const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000)
@@ -493,12 +555,15 @@ function attach(ws: WebSocket, plan: CallPlan, o: { audio?: (base64: string) => 
     plan.hangup?.()
   }, minutes * 60_000)
   cap.unref?.()
+  const beat = setInterval(() => void plan.progress?.(transcript).catch((e) => console.error('[voice] call progress', String(e).slice(0, 160))), beatMs())
+  beat.unref?.()
   return new Promise((resolve) => {
     let ended = false
     const end = () => {
       if (ended) return
       ended = true
       clearTimeout(cap)
+      clearInterval(beat)
       void plan.finish(transcript).catch((e) => console.error('[voice] call not finished', e)).finally(resolve)
     }
     ws.addEventListener('close', end)
@@ -541,7 +606,8 @@ export async function ringing(u: User, from: string, verified: boolean, medium: 
  */
 export async function claimCall(id: string): Promise<CallPlan | undefined> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return undefined
-  const [c] = await orm().update(calls).set({ status: 'connected' })
+  // Connecting is its first heartbeat (see callProgress).
+  const [c] = await orm().update(calls).set({ status: 'connected', endedAt: new Date() })
     .where(and(eq(calls.id, id), inArray(calls.status, ['dialing', 'ringing']), gt(calls.startedAt, new Date(Date.now() - 5 * 60_000))))
     .returning()
   if (c) changed.message(c)
@@ -579,9 +645,16 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
 /** Call-audio connections open now that have not named their call. */
 let unclaimed = 0
 export const unclaimedNow = () => unclaimed
-/** Calls in progress on this copy: a copy asked to stop waits for them to end. */
+/**
+ * Calls in progress on this copy, phone and WhatsApp alike: a copy asked to stop waits for them to end. A call
+ * counts until its record is written, not only until its line closes, so a stopping copy never exits between.
+ */
 let live = 0
 export const liveCalls = () => live
+function tracked<T>(p: Promise<T>): Promise<T> {
+  live++
+  return p.finally(() => live--)
+}
 
 /** The phone provider's side of a call's audio stream, as much of it as the relay needs. */
 export interface StreamSocket {
@@ -610,7 +683,8 @@ export function relay(
   const named = () => { if (counted) { counted = false; unclaimed-- } }
   phone.on('close', named)
   phone.on('error', named)
-  return new Promise((resolve) => {
+  let inCall: (() => void) | undefined
+  const over = new Promise<void>((resolve) => {
     let streamSid = ''
     let model: WebSocket | undefined
     let engine: Engine | undefined
@@ -674,11 +748,8 @@ export function relay(
       if (m.event !== 'start' || streamSid) return
       clearTimeout(idle)
       named()
-      live++
-      const ended = () => { if (inCall) { inCall = false; live-- } }
-      let inCall = true
-      phone.on('close', ended)
-      phone.on('error', ended)
+      // Counted until the call's record is written (the relay resolves only then).
+      inCall?.()
       streamSid = m.start?.streamSid ?? ''
       void claimCall(String(m.start?.customParameters?.call ?? '')).then((plan) => {
         if (!plan || over) return end()
@@ -703,6 +774,9 @@ export function relay(
       })
     })
   })
+  let started: Promise<void> | undefined
+  inCall = () => { started ??= tracked(over) }
+  return over
 }
 
 /** A WhatsApp call from a known person: bridge WhatsApp's WebRTC to OpenAI's (R12.2). */
@@ -714,11 +788,11 @@ export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, acc
   const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)
   await accept(answer)
-  await orm().update(calls).set({ status: 'connected', purpose: `wa:${waCallId} oa:${callId}` }).where(eq(calls.id, id))
+  await orm().update(calls).set({ status: 'connected', endedAt: new Date(), purpose: `wa:${waCallId} oa:${callId}` }).where(eq(calls.id, id))
   changed.thread(u.id)
   console.log(`[voice] WhatsApp call ${id} connected (voice call ${callId})`)
   const began = Date.now()
-  void control(callId, plan).then(async () => {
+  void tracked(control(callId, plan)).then(async () => {
     const [c] = await orm().select({ summary: calls.summary }).from(calls).where(eq(calls.id, id))
     console.log(`[voice] WhatsApp call ${id} ended after ${Math.round((Date.now() - began) / 1000)} s, ${(c?.summary ?? '').split('\n').filter(Boolean).length} lines said`)
   }).catch((e) => console.error('[voice] WhatsApp call', id, e))

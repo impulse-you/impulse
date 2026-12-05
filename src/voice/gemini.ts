@@ -8,7 +8,7 @@
 // back into 8 kHz μ-law for the phone.
 import { accessToken, serviceAccount } from '../gcp.ts'
 import { ceilings } from '../safety/limits.ts'
-import type { CallPlan } from './calls.ts'
+import { beatMs, type CallPlan } from './calls.ts'
 import { genderLine, genderOf, geminiVoice, voiceEngine } from './persona.ts'
 
 export { geminiVoice, voiceEngine }
@@ -125,10 +125,15 @@ export function startGemini(
   }, minutes * 60_000)
   cap.unref?.()
 
+  // What has been said so far, and that the call is alive, every half a minute (CallPlan.progress).
+  const beat = setInterval(() => { if (ready) void plan.progress?.([...transcript]).catch((e) => console.error('[gemini] call progress', String(e).slice(0, 160))) }, beatMs())
+  beat.unref?.()
+
   const finish = () => {
     if (over) return
     over = true
     clearTimeout(cap)
+    clearInterval(beat)
     clearTimeout(setup)
     clearTimeout(hello)
     try { ws?.close() } catch { /* already closed */ }

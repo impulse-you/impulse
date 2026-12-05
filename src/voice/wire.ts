@@ -4,7 +4,7 @@ import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools, afterReply } from '../agent/turn.ts'
-import { STATUS_PATH, STREAM_PATH, callBusiness, callStatusReported, statusCallback, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
+import { STATUS_PATH, STREAM_PATH, callBusiness, callStatusReported, closeStaleCalls, statusCallback, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
 import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
@@ -13,6 +13,7 @@ import { calls, featureAccess, messages as messagesTable } from '../db/schema.ts
 import { and, eq, gt, or, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 import { fetchWith } from '../http.ts'
+import { onTick } from '../ticks.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
 const WA_SIP_DOMAIN = () => { const v = process.env.TWILIO_WA_SIP_DOMAIN_SID; return v && v !== 'REPLACE_ME' ? v : undefined }
@@ -89,6 +90,9 @@ route('POST', '/api/call', async (_req, res, ctx) => {
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
   json(res, 200, { id: await ringing(u, u.id, true, 'app') })
 })
+
+// Calls whose copy died mid-call are closed about two minutes after their last heartbeat (calls.ts).
+onTick('stale-calls', 60_000, () => closeStaleCalls())
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */
 socket(STREAM_PATH, (ws) => void relay(ws).catch((e) => console.error('[voice] relay', e)))
