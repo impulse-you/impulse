@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { route, json } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
-import { allow, windows } from '../safety/limits.ts'
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { me, open } from './chat.ts'
 
 /** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
@@ -77,7 +77,8 @@ route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
   if (kept && age < TILE_FRESH_MS) return void res.writeHead(200, headers).end(Buffer.from(kept.data))
   const serveKept = () => void res.writeHead(200, headers).end(Buffer.from(kept!.data))
   // New squares are rationed per person and overall: a map that is moved about needs many, a scraper needs more.
-  if (!(await allow(`tiles:${u.id}`, 2000, windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
+  // The overall 20,000 is OpenStreetMap's fair-use rule for its free tile server, the one total across everyone kept on purpose.
+  if (!(await allow(`tiles:${u.id}`, ceilings.tilesPerPersonPerDay(), windows.DAY)) || !(await allow('tiles:all', 20_000, windows.DAY))) {
     if (kept) return serveKept()
     throw new AuthError('Too many maps today.', 429)
   }
@@ -121,7 +122,6 @@ function spaced(ms: number): () => Promise<boolean> {
  * type. As with tiles, our server asks and keeps the answer; the phone never contacts the provider, and who
  * asked is never sent. When Photon is slow, refuses or is gone, the list is simply empty.
  */
-export const PLACES_PER_DAY = 300
 const photonTurn = spaced(1000)
 const photonBase = () => (process.env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/+$/, '')
 export interface NamedPlace { lat: number; lon: number; label: string; address: string; kind: string; metres?: number }
@@ -165,7 +165,7 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
     return json(res, 200, { places: list.map((p) => ({ ...p, metres: metresBetween(p, near) })) })
   }
   const none = () => json(res, 200, { places: [] })
-  if (!(await allow(`places:${u.id}`, PLACES_PER_DAY, windows.DAY))) return none()
+  if (!(await allow(`places:${u.id}`, ceilings.placesPerPersonPerDay(), windows.DAY))) return none()
   // One request at a time, a second apart, from each copy of the server (see spaced): being fair to a free service.
   if (!(await photonTurn())) return none()
   const url = words
@@ -198,7 +198,7 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
   const kept = await getObject(key).catch(() => undefined)
   if (kept) return json(res, 200, JSON.parse(Buffer.from(kept.data).toString('utf8')))
   const none = { label: '', address: '' }
-  if (!(await allow(`place:${u.id}`, 200, windows.DAY))) return json(res, 200, none)
+  if (!(await allow(`place:${u.id}`, ceilings.placeNamesPerPersonPerDay(), windows.DAY))) return json(res, 200, none)
   if (!(await nominatimTurn())) return json(res, 200, none)
   const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, signal: AbortSignal.timeout(6000) }).catch(() => undefined)
   if (!r?.ok) return json(res, 200, none)

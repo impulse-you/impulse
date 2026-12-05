@@ -29,7 +29,7 @@ import { fit } from '../web/src/lib/image.ts'
 import { mapApps, metres, tilesFor, worldPoint } from '../web/src/lib/map.ts'
 import { MAX_ZOOM, clampPan, fromThumb, loose, settle, zoomAbout } from '../web/src/lib/viewer.ts'
 import { BARS, level, toBars } from '../web/src/lib/waveform.ts'
-import { PLACES_PER_DAY } from '../src/web/maps.ts'
+import { ceilings } from '../src/safety/limits.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -632,7 +632,7 @@ test('places around a point and a search near it come from the geocoder once, ar
     // Past the day's allowance for one person: nothing more is asked for them.
     down = false
     process.env.IMPULSE_LIMITS = '1'
-    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, PLACES_PER_DAY])
+    await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, $2, now() + interval '1 day') ON CONFLICT (key) DO UPDATE SET count = $2`, [`places:${u.id}`, ceilings.placesPerPersonPerDay()])
     const before = asked.length
     assert.deepEqual((await api(`/api/chat/places?lat=${lat + 0.02}&lon=${lon}`, cookie)).data.places, [])
     assert.equal(asked.length, before)

@@ -686,7 +686,7 @@ route('POST', '/api/chat/forward', async (_req, res, ctx) => {
   const m = await ownMessage(u.id, b.id)
   const to = Array.isArray(b.to) ? [...new Set(b.to)].slice(0, 5) : []
   if (!m || !to.length) throw new AuthError('Not found.', 404)
-  if (!(await allow(`forward:${u.id}`, 200, windows.DAY))) throw new AuthError('Too many forwards today.', 429)
+  if (!(await allow(`forward:${u.id}`, ceilings.forwardsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many forwards today.', 429)
   const meta = (m.meta ?? {}) as Record<string, unknown>
   await ensureAppIdentity(u.id)
   let sent = 0
@@ -716,7 +716,7 @@ route('POST', '/api/chat/groups', async (_req, res, ctx) => {
   const b = JSON.parse(ctx.raw || '{}') as { name?: unknown }
   const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
   if (!name) throw new AuthError('Give the group a name.')
-  if (!(await allow(`groups:${u.id}`, 20, windows.DAY))) throw new AuthError('Too many new groups today.', 429)
+  if (!(await allow(`groups:${u.id}`, ceilings.newGroupsPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many new groups today.', 429)
   if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to start another.', 409)
   const g = await createGroup(u, name)
   json(res, 200, { id: g.id, invite: inviteLink(g.externalId) })
@@ -725,7 +725,7 @@ route('POST', '/api/chat/groups', async (_req, res, ctx) => {
 route('POST', '/api/chat/join', async (_req, res, ctx) => {
   const u = open(ctx)
   const b = JSON.parse(ctx.raw || '{}') as { code?: unknown }
-  if (!(await allow(`join:${u.id}`, 50, windows.DAY))) throw new AuthError('Too many tries today.', 429)
+  if (!(await allow(`join:${u.id}`, ceilings.joinTriesPerPersonPerDay(), windows.DAY))) throw new AuthError('Too many tries today.', 429)
   const g = typeof b.code === 'string' ? await joinGroup(u, b.code) : undefined
   if (!g) throw new AuthError('This invite link is not valid.', 404)
   await ensureAppIdentity(u.id)

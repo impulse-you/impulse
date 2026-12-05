@@ -24,7 +24,7 @@ import { mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
 import { linkCard } from './cards.ts'
-import { allow, windows } from '../safety/limits.ts'
+import { allow, ceilings, windows } from '../safety/limits.ts'
 import { firstLink, type Preview } from './chat.ts'
 
 /** Whether an address is one a fetch must never reach: private, local, link-local, shared or reserved. */
@@ -335,7 +335,7 @@ route('POST', '/api/chat/card', async (_req, res, ctx) => {
   const b = JSON.parse(ctx.raw || '{}') as { url?: unknown }
   const link = typeof b.url === 'string' ? firstLink(b.url.slice(0, 2000)) : undefined
   if (!link) throw new AuthError('Bad request.')
-  if (!(await allow(`preview:${u.id}`, 200, windows.DAY))) return json(res, 200, { preview: null })
+  if (!(await allow(`preview:${u.id}`, ceilings.linkCardsPerPersonPerDay(), windows.DAY))) return json(res, 200, { preview: null })
   const p = await cardFor(link, u.id)
   json(res, 200, { preview: p ? shownPreview(p) : null })
 })
@@ -358,7 +358,7 @@ route('POST', '/api/chat/preview', async (_req, res, ctx) => {
   if (meta.preview) return json(res, 200, { preview: meta.preview === 'none' ? null : shownPreview(meta.preview as Preview) })
   const link = firstLink(m.body ?? '')
   if (!link) return json(res, 200, { preview: null })
-  if (!(await allow(`preview:${u.id}`, 200, windows.DAY))) return json(res, 200, { preview: null })
+  if (!(await allow(`preview:${u.id}`, ceilings.linkCardsPerPersonPerDay(), windows.DAY))) return json(res, 200, { preview: null })
   const p = await cardFor(link, u.id)
   await orm().update(t.messages).set({ meta: { ...meta, preview: p ?? 'none' } }).where(and(eq(t.messages.id, m.id), m.groupId ? eq(t.messages.groupId, m.groupId) : isNull(t.messages.groupId)))
   json(res, 200, { preview: p ? shownPreview(p) : null })

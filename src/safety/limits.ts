@@ -143,6 +143,20 @@ export const ceilings = {
   groupsPerPerson: () => num('IMPULSE_GROUPS_PER_PERSON', 200),
   /** Devices one person may have notifications on. Each message is sent to every one of them. */
   pushDevicesPerPerson: () => num('IMPULSE_PUSH_DEVICES_PER_PERSON', 10),
+  /** Forwards one person may make in a day. Each can go to five chats. */
+  forwardsPerPersonPerDay: () => num('IMPULSE_FORWARDS_PER_PERSON_PER_DAY', 200),
+  /** Groups one person may start in a day. */
+  newGroupsPerPersonPerDay: () => num('IMPULSE_NEW_GROUPS_PER_PERSON_PER_DAY', 20),
+  /** Invite codes one person may try in a day, good or not. A person follows a few links, a script guesses codes. */
+  joinTriesPerPersonPerDay: () => num('IMPULSE_JOIN_TRIES_PER_PERSON_PER_DAY', 50),
+  /** Map squares one person may have fetched from OpenStreetMap in a day. A map moved about needs many, a scraper more. */
+  tilesPerPersonPerDay: () => num('IMPULSE_TILES_PER_PERSON_PER_DAY', 2000),
+  /** Place lists (what is near a point, or matches a search) one person may have asked of Photon in a day. */
+  placesPerPersonPerDay: () => num('IMPULSE_PLACES_PER_PERSON_PER_DAY', 300),
+  /** Names of points picked on the map one person may have asked of Nominatim in a day. */
+  placeNamesPerPersonPerDay: () => num('IMPULSE_PLACE_NAMES_PER_PERSON_PER_DAY', 200),
+  /** Link cards one person may have made in a day, while typing and under messages together. Each fetches another site's page. */
+  linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
 }
 
 /**
