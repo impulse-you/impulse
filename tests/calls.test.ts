@@ -58,6 +58,10 @@ class FakeModel {
   addEventListener(type: string, f: (e: any) => void) {
     ;(this.on[type] ??= []).push(f)
   }
+  /** Whether the code is listening for the connection to open, so that `ready()` reaches it. */
+  get listening() {
+    return !!this.on.open?.length
+  }
   send(data: string) {
     this.sent.push(JSON.parse(data))
   }
@@ -100,6 +104,18 @@ class FakePhone {
   }
 }
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms))
+/**
+ * Waits for what the relay does once a call names itself. That starts with reading the database, which on a
+ * busy machine (files running side by side) takes longer than any fixed pause, so the tests wait for the
+ * outcome itself. Five seconds is far past any real wait, and a test that gets there fails saying so.
+ */
+async function until(done: () => unknown, what: string) {
+  const by = Date.now() + 5000
+  while (!done()) {
+    if (Date.now() > by) throw new Error(`waited five seconds for ${what}`)
+    await tick(5)
+  }
+}
 
 /** The provider opens the audio stream for a call and names it; returns both ends. */
 async function stream(id: string, params: Record<string, string> = {}) {
@@ -108,7 +124,7 @@ async function stream(id: string, params: Record<string, string> = {}) {
   const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket)
   phone.say({ event: 'connected' })
   phone.say({ event: 'start', start: { streamSid: 'MZ1', customParameters: { ...(id ? { call: id } : {}), ...params } } })
-  await tick()
+  await until(() => FakeModel.open.length > before || phone.closed, 'the stream to be put through to the voice model or refused')
   const model = FakeModel.open.length > before ? FakeModel.open.at(-1)! : undefined
   model?.ready()
   return { phone, model, over }
@@ -303,10 +319,11 @@ test('sound that arrives before the voice model is connected is not sent to it',
   await person('+12025550119')
   const id = callId((await ring('+12025550119')).xml)
   const phone = new FakePhone()
+  const before = FakeModel.open.length
   void relay(phone, (url) => new FakeModel(url) as unknown as WebSocket)
   phone.say({ event: 'start', start: { streamSid: 'MZ2', customParameters: { call: id } } })
   phone.say({ event: 'media', media: { payload: 'EARLY' } })
-  await tick()
+  await until(() => FakeModel.open.length > before, 'the voice model to be called')
   const model = FakeModel.open.at(-1) as FakeModel
   phone.say({ event: 'media', media: { payload: 'EARLY2' } })
   assert.equal(model.sent.length, 0, 'nothing reaches the voice model before it is ready')
@@ -500,7 +517,7 @@ test('on Gemini Live a call speaks Indian English, hears the caller, runs its to
   let gemini: FakeModel | undefined
   const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
   phone.say({ event: 'start', start: { streamSid: 'MZ9', customParameters: { call: id } } })
-  await tick()
+  await until(() => gemini?.listening, 'Gemini Live to be called')
   gemini!.ready()
   const setup = gemini!.sent[0].setup
   assert.equal(setup.model, 'projects/impulse-test/locations/us-central1/publishers/google/models/gemini-3.8-live')
@@ -551,7 +568,7 @@ test('if Gemini Live cannot start, the call goes on with the OpenAI voice instea
   const before = FakeModel.open.length
   const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => { throw new Error('no Google credentials') })
   phone.say({ event: 'start', start: { streamSid: 'MZ8', customParameters: { call: id } } })
-  await tick()
+  await until(() => FakeModel.open.slice(before).some((m) => m.url.includes('api.openai.com')), 'the OpenAI voice to be called')
   const openai = FakeModel.open.slice(before).find((m) => m.url.includes('api.openai.com'))
   assert.ok(openai, 'the OpenAI voice took the call')
   openai!.ready()
