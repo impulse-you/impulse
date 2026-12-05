@@ -15,6 +15,7 @@ import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
 import { endedJob, holding, JobLost, lostJob } from './held.ts'
+import { runPass } from './passes.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -411,22 +412,54 @@ async function busyNotice(userId: string) {
  */
 export const DEFAULT_WORKERS = 64
 
+/** A pass the leading copy runs every `everyMs`: the worker's own, and those other modules add (ticks.ts). */
+export type Pass = { name: string; everyMs: number; last: number; run: () => Promise<unknown> }
+
+/**
+ * Starts each pass whose time has come, on the leading copy only, in the background so this copy keeps taking
+ * work while it runs. A pass still running (here, or on a copy that led a moment ago) is not started again:
+ * runPass skips it, and it runs at its next turn after it has finished.
+ */
+export async function runDue(passes: Pass[], now = Date.now(), leads: () => Promise<boolean> = () => leading().catch(() => false)): Promise<string[]> {
+  const due = passes.filter((p) => now - p.last >= p.everyMs)
+  if (!due.length) return []
+  for (const p of due) p.last = now
+  if (!(await leads())) return []
+  for (const p of due) void runPass(p.name, p.run).catch((e) => console.error(`[${p.name}]`, e))
+  return due.map((p) => p.name)
+}
+
 export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS) || DEFAULT_WORKERS) {
   const running = new Set<Promise<void>>()
   const taskSlots = Math.max(1, Math.floor(concurrency * (Number(process.env.IMPULSE_TASK_SHARE) || 0.5)))
   let tasksRunning = 0
-  let lastTick = 0
-  let lastInitiative = 0
-  let periodic = false
-  let initiating = false
-  let lastSweep = 0
   let lastBeat = 0
-  let lastScale = 0
   let lastScaleLog = 0
   const { scaleOnce, scalingOn } = await import('./autoscaler.ts')
   const { beat, leave, sweepReplicas } = await import('./replicas.ts')
   const { liveCalls } = await import('./voice/calls.ts')
   const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
+  // Work that must happen once, however many copies of the app are running: only the leading copy does it,
+  // and it asks whether it still leads each time (see leader.ts).
+  const pass = (name: string, everyMs: number, run: () => Promise<unknown>): Pass => ({ name, everyMs, last: 0, run })
+  const own: Pass[] = [
+    pass('schedules', 15_000, () => fireSchedules()),
+    pass('nudges', 15_000, () => sendNudges()),
+    pass('let-go', 15_000, () => letGo()),
+    pass('orphans', 15_000, () => reportOrphans()),
+    ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', 10 * 60_000, () => initiative()), pass('evening', 10 * 60_000, () => evening())] : []),
+    pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
+    pass('zones', 6 * 3600_000, () => reportUnknownZones()),
+    pass('replicas', 6 * 3600_000, () => sweepReplicas()),
+    ...(scalingOn() ? [pass('scale', 30_000, async () => {
+      const did = await scaleOnce()
+      // Changes are always logged; the steady state once every ten minutes.
+      if (did.includes('->') || did.includes('refused') || did.includes('waiting for them') || Date.now() - lastScaleLog > 10 * 60_000) {
+        lastScaleLog = Date.now()
+        console.log(`[scale] ${did}`)
+      }
+    })] : []),
+  ]
   /** One pass of the loop. True when a job was taken, so the next pass follows at once. */
   const turn = async (): Promise<boolean> => {
     const now = Date.now()
@@ -434,49 +467,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       lastBeat = now
       void say()
     }
-    // Work that must happen once, however many copies of the app are running: only the leading copy does it,
-    // and it asks whether it still leads each time (see leader.ts).
-    if (now - lastTick > 15_000) {
-      lastTick = now
-      // In the background, so this copy keeps taking work and saying it is alive while it runs; and never two
-      // passes at once.
-      if (!periodic && (await leading().catch(() => false))) {
-        periodic = true
-        void Promise.allSettled([fireSchedules(), sendNudges(), letGo(), reportOrphans()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[periodic]', x.reason))).finally(() => (periodic = false))
-      }
-    }
-    for (const t of ticks) {
-      if (now - t.last < t.everyMs) continue
-      t.last = now
-      if (await leading().catch(() => false)) void t.run().catch((e) => console.error(`[${t.name}]`, e))
-    }
-    if (now - lastSweep > 6 * 3600_000) {
-      lastSweep = now
-      if (await leading().catch(() => false)) {
-        void import('./safety/limits.ts').then((m) => m.sweepLimits()).catch((e) => console.error('[limits]', e))
-        void reportUnknownZones().catch((e) => console.error('[zones]', e))
-        void sweepReplicas().catch((e) => console.error('[replica]', e))
-      }
-    }
-    if (now - lastScale > 30_000 && scalingOn()) {
-      lastScale = now
-      if (await leading().catch(() => false)) {
-        void scaleOnce().then((did) => {
-          // Changes are always logged; the steady state once every ten minutes.
-          if (did.includes('->') || did.includes('refused') || did.includes('waiting for them') || now - lastScaleLog > 10 * 60_000) {
-            lastScaleLog = now
-            console.log(`[scale] ${did}`)
-          }
-        }).catch((e) => console.error('[scale]', String(e).slice(0, 200)))
-      }
-    }
-    if (now - lastInitiative > 10 * 60_000 && process.env.IMPULSE_INITIATIVE !== '0') {
-      lastInitiative = now
-      if (!initiating && (await leading().catch(() => false))) {
-        initiating = true
-        void Promise.allSettled([initiative(), evening()]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error('[initiative]', x.reason))).finally(() => (initiating = false))
-      }
-    }
+    await runDue([...own, ...ticks], now)
     if (running.size < concurrency) {
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
