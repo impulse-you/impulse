@@ -158,6 +158,9 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R8.3 | One correction sticks | live | live: `scripts/live-turn.ts` ("I eat fish now" replaced the diet note in place) |
 | R8.4 | Works toward long-running goals over days and weeks | built | `remember` kind goal; schedules and follow-ups carry long work (code only, untested live) |
 | R8.5 | Learns habits from what actually happens (past trips and rides, orders, bookings), reading back through a year of the person's own data on connecting; keeps each pattern with its evidence | live | live: `scripts/habit-check.ts` (from three trips: leaves 2h45m before domestic flights by Uber Premier) |
+| R8.6 | Finds what it remembers from what a voice note says (its transcript, not its "[voice note]" stand-in, however long it runs before the point), and from a file's name when it comes with no words | built | `tests/recall.test.ts` |
+| R8.7 | What it knows about the person (preferences, facts, the people in their life, learned habits) is in front of the main agent and every task on every request, whatever words the request uses ("I'm vegetarian" reaches "book dinner Friday"), each kind with its own room and what the request is about first; observations are picked by subject (dinner finds a Swiggy order), not only by shared words; tasks can recall, only their own person's memory | built | `tests/recall.test.ts` |
+| R8.8 | Keeps what the person says about themselves or the people in their life from one mention ("my wife Priya is allergic to peanuts"), as one note however often it is said, without the agent having to save it; a message with nothing personal asks no model; only their own words, within their daily allowance | built | `tests/learn.test.ts` |
 
 ## R9. Proactive and scheduled work (designed in from Phase 1)
 
