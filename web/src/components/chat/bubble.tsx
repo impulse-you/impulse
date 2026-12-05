@@ -638,7 +638,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
   const Icon = missed ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming
   return (
     // The same spacing as any message: 4px within one sender's run, 12px where it changes.
-    <div data-run={first ? 'start' : 'on'} className={cn(habits() === 'ios' ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
+    <div data-run={first ? 'start' : 'on'} className={cn(habits() === 'ios' ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : habits() === 'web' ? 'gap-2 px-3 sm:px-4 lg:px-[60px]' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
       {mine || !group ? null : <span className="w-[28px] shrink-0" aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of

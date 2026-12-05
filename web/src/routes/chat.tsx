@@ -880,8 +880,8 @@ export function Conversation({ thread }: { thread: string }) {
         {chat.busy ? (
           // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
-          // message arriving takes its place at once.
-          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? 'pl-[48px] sm:pl-[52px]' : 'pl-3 sm:pl-4')} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
+          // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? cn('pl-[48px] sm:pl-[52px]', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-[60px]'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
             <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
               <Tail mine={false} foot={ios} corner={15.5} />
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
