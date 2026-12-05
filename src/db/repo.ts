@@ -18,6 +18,11 @@ import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
  */
 const BACKGROUND = new Set(['nudge', 'let_go', 'initiative'])
 /**
+ * The priority of Impulse's own work that has a moment to keep: check-ins, the evening note, and the wakes they
+ * lead to. Claimed after replies (0), and counted by the autoscaler, so it never misses its hour for want of copies.
+ */
+export const TIMELY = 1
+/**
  * The priority of bulk background jobs (habits, reading mail and calendars): claimed after replies (0) and after
  * the check-ins that have a moment to keep (1), so a backlog of them never makes an evening note miss its hour.
  */
@@ -407,10 +412,12 @@ export const jobs = {
       return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
     }),
 
-  /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
-  async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
-    // Only what people are waiting on: Impulse's own follow-ups and check-ins can wait, and must not add copies.
-    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority = 0`, ['-', tasksAtOnce])
+  /**
+   * How much work is waiting that a free worker could take now, of priority `upTo` or more pressing, and how long
+   * the oldest of it has waited. By default only what people are waiting on.
+   */
+  async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), upTo = 0): Promise<{ count: number; oldestMs: number }> {
+    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority <= $3`, ['-', tasksAtOnce, upTo])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
@@ -861,7 +868,7 @@ export const events = {
    */
   async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
     const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
-    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
+    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0)
     return r!.id
   },
   /**
@@ -1073,7 +1080,7 @@ export async function eveningUsers(now = new Date(), limit = 500) {
 
 /** The evening claim, queueing an `evening` job for each person to look at. */
 export async function queueEvening(now: Date, limit: number) {
-  return claimPeople(EVENING, [now, limit], { kind: 'evening', at: now, priority: 1 })
+  return claimPeople(EVENING, [now, limit], { kind: 'evening', at: now, priority: TIMELY })
 }
 
 /**
@@ -1110,7 +1117,7 @@ export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
 
 /** The check-in claim, queueing an `initiative` job for each person to consider. */
 export async function queueQuiet(before: Date, now: Date, limit: number) {
-  return claimPeople(QUIET, [before, now, limit], { kind: 'initiative', at: now, priority: 1 })
+  return claimPeople(QUIET, [before, now, limit], { kind: 'initiative', at: now, priority: TIMELY })
 }
 
 /**
