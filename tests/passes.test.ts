@@ -438,3 +438,21 @@ test('bulk background jobs wait behind the check-ins that have a moment to keep'
   assert.deepEqual(order.map((o) => o.kind), ['initiative', 'habits'])
   assert.deepEqual((await q<{ p: number }>(`SELECT DISTINCT priority AS p FROM jobs WHERE kind IN ('habits', 'observe')`)).map((r) => r.p), [2])
 })
+
+test('notes beside a waiting task are closed a batch at a time, and only recent notes are read', opts, async () => {
+  const { loops, tasks } = await import('../src/db/repo.ts')
+  const ids = await people(700)
+  const now = new Date()
+  // 700 people each asked for an address in a task, with a note of the same wait made a minute later.
+  for (const id of ids) {
+    const t = await tasks.create(id, 'Order tea', null, 'whatsapp', 'Order it')
+    await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'an address' })
+  }
+  await q(`INSERT INTO open_loops (id, user_id, about, need, opened_at) SELECT gen_random_uuid()::text, id, 'tea', 'an address', now() + interval '1 minute' FROM unnest($1::text[]) id`, [ids])
+  // And a note about something else, made long after: it stays open.
+  await loops.open(ids[0]!, 'the dentist', 'a time', { at: new Date(now.getTime() + 30 * 60_000) })
+  assert.equal(await loops.closeBesideTasks(new Date(now.getTime() + 2 * 60_000), 500), 500, 'one batch')
+  assert.equal(await loops.closeBesideTasks(new Date(now.getTime() + 2 * 60_000), 500), 200, 'then the rest')
+  assert.equal(await loops.closeBesideTasks(new Date(now.getTime() + 2 * 60_000), 500), 0)
+  assert.deepEqual((await loops.waiting(ids[0]!)).map((l) => l.about), ['the dentist'])
+})

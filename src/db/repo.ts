@@ -552,14 +552,23 @@ export const loops = {
        ORDER BY l.opened_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
   /**
    * A note beside a task that waits on the same person is the same wait said twice: the task is followed up,
-   * and the note is closed. All at once, in one statement.
+   * and the note is closed. A batch at a time, taken with SKIP LOCKED like every pass.
+   *
+   * Only notes opened in the last hour are read. A note and a task are beside each other when the task last
+   * changed within five minutes of the note opening, and a task's last change only ever moves to now, so a note
+   * can only come to be beside a task within five minutes of being opened. A pass every 15 s sees each such note
+   * long before it is an hour old, and reading the older ones too (every open note, on every pass) would find
+   * nothing more.
    */
-  closeBesideTasks: async (now = new Date()) =>
+  closeBesideTasks: async (now = new Date(), limit = BATCH) =>
     // Only a note made in the same exchange as the task's question (within five minutes of it) is the same wait;
     // a note about something else stays open and is followed up on its own.
-    (await q<{ id: string }>(`UPDATE open_loops l SET closed_at = $1, outcome = 'replaced'
-       WHERE l.closed_at IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = l.user_id AND t.status = 'waiting_on_user'
-         AND t.updated_at BETWEEN l.opened_at - interval '5 minutes' AND l.opened_at + interval '5 minutes') RETURNING l.id`, [now])).length,
+    (await q<{ id: string }>(`UPDATE open_loops l SET closed_at = $1, outcome = 'replaced' WHERE l.id IN (
+         SELECT o.id FROM open_loops o WHERE o.closed_at IS NULL AND o.opened_at >= $1::timestamp - interval '1 hour'
+           AND EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = o.user_id AND t.status = 'waiting_on_user'
+             AND t.updated_at BETWEEN o.opened_at - interval '5 minutes' AND o.opened_at + interval '5 minutes')
+         ORDER BY o.opened_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       RETURNING l.id`, [now, limit])).length,
   /** Marks it reminded. True for exactly one caller. */
   async claimNudge(id: string, now = new Date()): Promise<boolean> {
     return (await orm().update(t.openLoops).set({ nudgedAt: now }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.nudgedAt), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0
