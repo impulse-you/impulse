@@ -12,7 +12,7 @@ import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
 import { failedStatuses, parseWhatsApp, type LateFailure } from './gateway/adapters/whatsapp.ts'
 import { parseTelegram } from './gateway/adapters/telegram.ts'
-import { parseTwilio, twilioFailure } from './gateway/adapters/twilio.ts'
+import { parseTwilio, smsWebhookUrl, twilioFailure } from './gateway/adapters/twilio.ts'
 import { linqFailure, parseLinq } from './gateway/adapters/linq.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
 import { handleInbound } from './gateway/inbound.ts'
@@ -30,6 +30,7 @@ import { verifyMedia } from './storage/media.ts'
 import { chatLink, numbers } from './gateway/numbers.ts'
 import { createLink, findLink } from './agent/links.ts'
 import { one, q } from './db/pool.ts'
+import { metricsAccess, render as renderMetrics, webhooks, webhookSource, webhookUnreadable } from './metrics.ts'
 
 export type Handler = (req: IncomingMessage, res: ServerResponse, ctx: Ctx) => Promise<void>
 export interface Ctx {
@@ -125,6 +126,7 @@ function readable<T>(path: string, f: () => T, empty: T): T {
   try {
     return f()
   } catch (err) {
+    webhookUnreadable.inc({ source: webhookSource(path) })
     console.warn(`[webhook] ${path}: a signed body that could not be read was dropped`, String(err).slice(0, 160))
     return empty
   }
@@ -156,9 +158,9 @@ route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
 
 route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
-  const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/sms`
+  const publicUrl = smsWebhookUrl(config.publicUrl)
   if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
-  const { items, calls } = readable('twilio', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
+  const { items, calls } = readable('twilio/sms', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
   await take(items, () => send(res, 200, '<Response/>', 'text/xml'), calls)
 })
 
@@ -476,6 +478,14 @@ route('GET', '/health', async (req, res) => {
   json(res, 200, { ok: true, edge: fromEdge(req.headers), replica: REPLICA.slice(0, 8), up: Math.round((Date.now() - STARTED_AT) / 1000) })
 })
 
+// What this copy has counted, in Prometheus's text format, for a scraper with the token (metrics.ts).
+route('GET', '/metrics', async (req, res) => {
+  const access = metricsAccess(req.headers.authorization)
+  if (access === 'off') return send(res, 404, 'Not found', 'text/plain')
+  if (access === 'refused') return send(res, 401, 'Unauthorized', 'text/plain')
+  send(res, 200, await renderMetrics(), 'text/plain; version=0.0.4; charset=utf-8')
+})
+
 // ---- The workspace (static single-page app) ------------------------------
 
 const MIME: Record<string, string> = {
@@ -709,7 +719,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   })
   // Once the edge is the only door (IMPULSE_EDGE_ONLY=1), anything that came round it is refused before any
   // work is done. The host's own health check comes from inside and is let through.
-  if (!fromEdge(req.headers) && url.pathname !== '/health') {
+  // /metrics is let through too, behind its own token, so a scraper on the private network can read each copy.
+  if (!fromEdge(req.headers) && url.pathname !== '/health' && url.pathname !== '/metrics') {
     roundTheEdge(url.pathname)
     if (edgeOnly()) return send(res, 403, 'Forbidden', 'text/plain')
   }
@@ -717,7 +728,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
     const method = req.method ?? 'GET'
     // The files and invite hosts answer their own kind of link and nothing else (see web/hosts.ts).
     const host = hostOf(req)
-    if (host !== 'app' && url.pathname !== '/health') return await otherHost(host, method, url, res)
+    if (host !== 'app' && url.pathname !== '/health' && url.pathname !== '/metrics') return await otherHost(host, method, url, res)
     if (url.pathname.startsWith('/api/webhooks/')) {
       // A network that keeps sending forged provider messages is refused before its body is read.
       const from = clientAddress(req.headers, req.socket.remoteAddress)
@@ -726,6 +737,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
         return send(res, 429, 'Too many requests', 'text/plain')
       }
       res.once('finish', () => { if (res.statusCode === 401) noteForged(from) })
+      res.once('finish', () => webhooks.inc({ source: webhookSource(url.pathname), status: String(res.statusCode) }))
     }
     // A generous check by network address first, before a byte of the body is read or the database is asked who
     // this is: a flood of large bodies or made-up cookies must not reach either. Then the real allowance, below.

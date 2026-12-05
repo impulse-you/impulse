@@ -6,7 +6,15 @@
 // few minutes the leading copy reads each gauge below, keeps the reading (table `capacity`, shown on the
 // dashboard), and tells the people who run Impulse when one passes 70% and again at 90%: what it is, how full,
 // and what raises it. A gauge that cannot be read says so; it never counts as fine.
+//
+// Some figures are about how Impulse is doing now rather than a ceiling: how long replies take, how often the model
+// or a channel fails, webhooks not taken, queries waiting for a connection. Each copy counts its own in memory
+// (metrics.ts), so every copy checks its own every five minutes (copyGauges, watchCopy), over what it counted since
+// it last looked. These alert when they reach their threshold itself, at most once an hour, and are not kept in the
+// table, where copies would overwrite each other's reading. Whichever copy sees it first tells the owner, once.
 import { q } from './db/pool.ts'
+import { jobSeconds, modelCalls, modelFailed, poolNow, sends, sizes, TURNS, webhooks, webhookUnreadable, type Counter, type Labels } from './metrics.ts'
+import { REPLICA } from './replica.ts'
 import { config } from './config.ts'
 import { knobs as scaleKnobs } from './autoscaler.ts'
 import { fetchWith } from './http.ts'
@@ -21,13 +29,46 @@ export interface Reading {
   note?: string
 }
 
+/** What a copy gauge reads over: what was counted since its last check. */
+export interface Window { since: number; now: number }
+
 export interface Gauge {
   name: string
-  read(): Promise<Reading | undefined>
+  /** `w` is what a copy gauge reads over; a ceiling reads what is there now and needs none. */
+  read(w?: Window): Promise<Reading | undefined>
+  /** A figure about now, not a ceiling: alert only once it reaches its limit (the threshold), at most once an hour. */
+  over?: boolean
 }
 
 const WARN = 0.7
 const CRITICAL = 0.9
+
+/** Where each figure about now alerts, from the environment, with defaults that mean people are already feeling it. */
+export function thresholds() {
+  const n = (name: string, d: number) => {
+    const v = Number(process.env[name])
+    return Number.isFinite(v) && v > 0 ? v : d
+  }
+  return {
+    /** Seconds within which 95% of replies on a copy are written. */
+    turnP95S: n('IMPULSE_ALERT_TURN_P95_S', 120),
+    /** Percent of model calls that failed (our own rate limit aside). */
+    modelErrorPct: n('IMPULSE_ALERT_MODEL_ERROR_PCT', 10),
+    /** Percent of one channel's sends its provider refused. */
+    sendErrorPct: n('IMPULSE_ALERT_SEND_ERROR_PCT', 10),
+    /** Webhooks a copy could not take (answered 5xx, or unreadable) between two checks. */
+    webhookFailures: n('IMPULSE_ALERT_WEBHOOK_FAILURES', 5),
+    /** Seconds queries waited for a database connection without a break. */
+    poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
+    /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
+    dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
+    tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
+  }
+}
+/** The fewest calls or sends in a window that a failure rate is judged on: two failures of three say nothing yet. */
+export const MIN_SAMPLE = 20
+/** The fewest replies a p95 is judged on: on a quiet copy one long task-like turn would otherwise be the p95. */
+export const MIN_REPLIES = 10
 
 // ---- What the model API says about our limits ----------------------------------------
 
@@ -183,6 +224,109 @@ export const gauges: Gauge[] = [
       return { used: r!.n, limit: lines * 25, unit: 'new iMessage people in 24 h', raise: 'More lines from Linq: only through the Linq account manager (support@linqapp.com); there is no API for it.', note: `${lines} line(s)` }
     },
   },
+  {
+    // Read from Postgres itself, so it holds without a Railway token too. The volume gauge above says how full the
+    // disk is; this says the data has grown to a size worth acting on.
+    name: 'Database size',
+    async read() {
+      const { dbBytes } = await sizes()
+      return { used: Math.round(dbBytes / MB), limit: thresholds().dbMb, unit: 'MB', raise: 'Check the retention rules are keeping up (db/retention.ts) and which table grows (the largest table gauge). Then grow the volume and raise IMPULSE_ALERT_DB_MB.' }
+    },
+  },
+  {
+    name: 'Largest table',
+    async read() {
+      const top = (await sizes()).tables[0]
+      if (!top) return undefined
+      return { used: Math.round(top.bytes / MB), limit: thresholds().tableMb, unit: 'MB', raise: 'Give the table a retention rule or a partition plan, or shorten the one it has. Raise IMPULSE_ALERT_TABLE_MB once its size is expected.', note: top.name }
+    },
+  },
+]
+
+const MB = 1024 * 1024
+
+// ---- Figures about now, each copy its own ---------------------------------------------------------
+
+/** What each counter stood at when a copy gauge last asked, by the gauge that asked. */
+const before = new Map<string, number>()
+/** How much each series of `c` grew since the gauge `tag` last asked. */
+function grown(tag: string, c: Counter): Array<{ labels: Labels; value: number }> {
+  return c.all().map((s) => {
+    const key = `${tag} ${JSON.stringify(s.labels)}`
+    const grew = s.value - (before.get(key) ?? 0)
+    before.set(key, s.value)
+    return { labels: s.labels, value: grew }
+  })
+}
+/** Forgets what the counters stood at (tests, with resetMetrics). */
+export function forgetCounts() {
+  before.clear()
+}
+const minutes = (w: Window) => `${Math.max(1, Math.round((w.now - w.since) / 60_000))} min`
+const share = (part: number, whole: number) => Math.round((part / whole) * 1000) / 10
+
+export const copyGauges: Gauge[] = [
+  {
+    name: 'Reply time (p95)',
+    over: true,
+    async read(w = { since: 0, now: Date.now() }) {
+      const p = jobSeconds.quantile(0.95, w.since, (l) => TURNS.has(l.kind ?? ''))
+      if (!p || p.count < MIN_REPLIES) return undefined
+      return { used: Math.round(p.value), limit: thresholds().turnP95S, unit: 'seconds for 95% of replies', raise: 'Look at what replies wait on: the model (model errors, the Claude rate limits), the queue (work waiting) and slow tools in the log. More copies help only when work is waiting.', note: `${p.count} replies on copy ${REPLICA.slice(0, 8)} in ${minutes(w)}` }
+    },
+  },
+  {
+    name: 'Model errors',
+    over: true,
+    async read(w = { since: 0, now: Date.now() }) {
+      const all = grown('model', modelCalls)
+      const total = all.reduce((n, s) => n + s.value, 0)
+      if (total < MIN_SAMPLE) return undefined
+      const failed = all.filter((s) => modelFailed(s.labels.status ?? '') && s.value > 0).sort((a, b) => b.value - a.value)
+      const n = failed.reduce((x, s) => x + s.value, 0)
+      return { used: share(n, total), limit: thresholds().modelErrorPct, unit: '% of model calls failed', raise: 'Check status.anthropic.com and the [worker] errors in the log. A 400 is our own request, and 5xx and timeouts are the API.', note: `${n} of ${total} on copy ${REPLICA.slice(0, 8)} in ${minutes(w)}${failed.length ? ` (${failed.map((s) => `${s.labels.status} x${s.value}`).join(', ')})` : ''}` }
+    },
+  },
+  {
+    // One reading for every channel: the worst of those with enough sends to judge, named in the note.
+    name: 'Channel send errors',
+    over: true,
+    async read(w = { since: 0, now: Date.now() }) {
+      const by = new Map<string, { total: number; codes: Map<string, number> }>()
+      for (const s of grown('sends', sends)) {
+        const ch = s.labels.channel ?? 'unknown'
+        const c = by.get(ch) ?? { total: 0, codes: new Map<string, number>() }
+        c.total += s.value
+        if (s.labels.result !== 'ok' && s.value > 0) c.codes.set(s.labels.result ?? 'unknown', s.value)
+        by.set(ch, c)
+      }
+      const rated = [...by].filter(([, c]) => c.total >= MIN_SAMPLE).map(([ch, c]) => ({ ch, c, failed: [...c.codes.values()].reduce((a, b) => a + b, 0) }))
+      const worst = rated.sort((a, b) => b.failed / b.c.total - a.failed / a.c.total)[0]
+      if (!worst) return undefined
+      const codes = [...worst.c.codes].sort((a, b) => b[1] - a[1]).map(([code, k]) => `${code} x${k}`).join(', ')
+      return { used: share(worst.failed, worst.c.total), limit: thresholds().sendErrorPct, unit: '% of sends refused', raise: "Look the codes up in the provider's documentation. A WhatsApp 131047 is a closed 24-hour window, 131056 is pacing, and a 401 or 403 is a token or a number that needs attention.", note: `${worst.ch}, ${worst.failed} of ${worst.c.total} on copy ${REPLICA.slice(0, 8)} in ${minutes(w)}${codes ? ` (${codes})` : ''}` }
+    },
+  },
+  {
+    name: 'Webhooks not taken',
+    over: true,
+    async read(w = { since: 0, now: Date.now() }) {
+      const failed = grown('webhooks', webhooks).filter((s) => Number(s.labels.status) >= 500).map((s) => [`${s.labels.source} ${s.labels.status}`, s.value] as const)
+      const unreadable = grown('unreadable', webhookUnreadable).map((s) => [`${s.labels.source} unreadable`, s.value] as const)
+      const all = [...failed, ...unreadable].filter(([, v]) => v > 0)
+      const n = all.reduce((x, [, v]) => x + v, 0)
+      return { used: n, limit: thresholds().webhookFailures, unit: `webhooks not taken in ${minutes(w)}`, raise: 'Look for [webhook] and [server] errors in the log. Most providers send a 5xx again (Twilio only with a fallback URL, scripts/twilio-fallback.ts), and an unreadable body is lost.', ...(all.length ? { note: `${all.map(([what, v]) => `${what} x${v}`).join(', ')} on copy ${REPLICA.slice(0, 8)}` } : {}) }
+    },
+  },
+  {
+    name: 'Database pool waiting',
+    over: true,
+    async read() {
+      const p = poolNow({ take: true })
+      if (!p) return undefined
+      return { used: p.longestWaitS, limit: thresholds().poolWaitS, unit: 'seconds queries waited for a connection without a break', raise: "Something holds connections (a slow query, a long transaction) or the pool is too small for the work. IMPULSE_DB_POOL sets it per copy, within the database's max_connections.", note: `${p.inUse} of ${p.total} connections in use on copy ${REPLICA.slice(0, 8)}` }
+    },
+  },
 ]
 
 // ---- One pass -------------------------------------------------------------------------
@@ -194,23 +338,28 @@ export interface Status {
   error?: string
 }
 
-/** Reads every gauge, keeps the readings, and alerts on any that are filling up. Returns what it saw. */
-export async function watch(alert: (key: string, text: string) => Promise<void> = defaultAlert): Promise<Status[]> {
+export type Alert = (key: string, text: string, every?: number) => Promise<void>
+
+/** How full a reading is: a ceiling warns at 70% and again at 90%, a figure about now only once it reaches its limit. */
+export function levelOf(g: Pick<Gauge, 'over'>, r: Reading): Status['level'] {
+  const part = r.limit > 0 ? r.used / r.limit : 0
+  if (g.over) return part >= 1 ? 'critical' : 'ok'
+  return part >= CRITICAL ? 'critical' : part >= WARN ? 'warn' : 'ok'
+}
+
+/** Reads each gauge in `list` over `w`, keeps the readings when `keep`, and alerts on any that are filling up. */
+async function check(list: Gauge[], w: Window, alert: Alert, keep: boolean): Promise<Status[]> {
   const out: Status[] = []
-  for (const g of gauges) {
+  for (const g of list) {
     let s: Status
     try {
-      const r = await g.read()
-      if (!r) s = { name: g.name, level: 'unknown' }
-      else {
-        const share = r.limit > 0 ? r.used / r.limit : 0
-        s = { name: g.name, reading: r, level: share >= CRITICAL ? 'critical' : share >= WARN ? 'warn' : 'ok' }
-      }
+      const r = await g.read(w)
+      s = r ? { name: g.name, reading: r, level: levelOf(g, r) } : { name: g.name, level: 'unknown' }
     } catch (err) {
       s = { name: g.name, level: 'unknown', error: String(err instanceof Error ? err.message : err).slice(0, 200) }
     }
     out.push(s)
-    await q(
+    if (keep) await q(
       `INSERT INTO capacity (name, level, used, "limit", unit, note, read_at) VALUES ($1, $2, $3, $4, $5, $6, now())
        ON CONFLICT (name) DO UPDATE SET level = $2, used = $3, "limit" = $4, unit = $5, note = $6, read_at = now()`,
       [s.name, s.level, s.reading?.used ?? null, s.reading?.limit ?? null, s.reading?.unit ?? null, s.error ?? s.reading?.note ?? null],
@@ -218,17 +367,37 @@ export async function watch(alert: (key: string, text: string) => Promise<void> 
     if ((s.level === 'warn' || s.level === 'critical') && s.reading) {
       const r = s.reading
       const pct = Math.round((r.used / r.limit) * 100)
-      await alert(`capacity:${s.name}:${s.level}`, `${s.name} is at ${pct}% (${r.used} of ${r.limit} ${r.unit})${r.note ? `, ${r.note}` : ''}. ${s.level === 'critical' ? 'Act now: ' : 'To raise it: '}${r.raise}`)
+      const text = `${s.name} is at ${pct}% (${r.used} of ${r.limit} ${r.unit})${r.note ? `, ${r.note}` : ''}. ${s.level === 'critical' ? 'Act now: ' : 'To raise it: '}${r.raise}`
+      // A figure about now is said again within the hour if it lasts; a ceiling once a day per level.
+      if (g.over) await alert(`health:${s.name}`, text, 3600_000)
+      else await alert(`capacity:${s.name}:${s.level}`, text)
     }
   }
   return out
 }
 
-async function defaultAlert(key: string, text: string) {
+/** Reads every ceiling, keeps the readings, and alerts on any that are filling up (the leading copy). Returns what it saw. */
+export async function watch(alert: Alert = defaultAlert, now = Date.now()): Promise<Status[]> {
+  return check(gauges, { since: now, now }, alert, true)
+}
+
+/** When this copy last checked its own figures: each check reads what was counted since. */
+let lastCopyCheck = Date.now()
+
+/** Checks this copy's own figures about now (copyGauges) since its last check, and alerts on any past its threshold. */
+export async function watchCopy(alert: Alert = defaultAlert, now = Date.now()): Promise<Status[]> {
+  const w = { since: lastCopyCheck, now }
+  lastCopyCheck = now
+  return check(copyGauges, w, alert, false)
+}
+
+async function defaultAlert(key: string, text: string, every?: number) {
   const { alertOwner } = await import('./safety/alerts.ts')
-  await alertOwner(key, text)
+  await alertOwner(key, text, every)
 }
 
 // The leading copy reads everything every five minutes (worker.ts runs registered ticks on the leader only).
-const { onTick } = await import('./ticks.ts')
+const { onCopyTick, onTick } = await import('./ticks.ts')
 onTick('capacity', 5 * 60_000, () => watch())
+// Every copy checks what it alone has counted, every five minutes.
+onCopyTick('health', 5 * 60_000, () => watchCopy())

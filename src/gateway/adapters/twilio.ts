@@ -4,6 +4,12 @@
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
 import { timed, timeoutOf, type TimedFetch } from '../../http.ts'
 
+/**
+ * The address Twilio sends a text to, and signs its requests over: the route's signature check and the fallback
+ * script (scripts/twilio-fallback.ts) both use it, so the fallback is signed for the address that checks it.
+ */
+export const smsWebhookUrl = (publicUrl: string) => `${publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/sms`
+
 export function parseTwilio(form: Record<string, string>): Inbound[] {
   const from = form.From ?? ''
   const base = { id: form.MessageSid ?? form.SmsSid ?? '', channel: 'sms' as const, from, to: form.To ?? '', threadId: from, at: new Date() }

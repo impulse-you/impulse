@@ -16,6 +16,7 @@ import { spend } from '../db/repo.ts'
 import { noteClaudeHeaders } from '../capacity.ts'
 import { everyoneSince } from './spent.ts'
 import { fetchWith, timeoutOf } from '../http.ts'
+import { modelCall } from '../metrics.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
@@ -228,7 +229,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       fallbacks: 'default',
       cache_control: { type: 'ephemeral' },
     }
-    last = (await anthropic().beta.messages.create(params as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming)) as Anthropic.Beta.BetaMessage
+    last = (await modelCall(anthropic().beta.messages.create(params as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming))) as Anthropic.Beta.BetaMessage
     const cost = costOf(last.model ?? model, last.usage)
     usd += cost
     await spend.add({
@@ -346,13 +347,13 @@ export async function decide<T>(o: { userId?: string | null; purpose: string; sy
   // it was retried. So an answer that runs out of room is asked for again with four times as much.
   let r!: Anthropic.Message
   for (const max of [2000, 8000]) {
-    r = (await anthropic().messages.create({
+    r = (await modelCall(anthropic().messages.create({
       model,
       max_tokens: max,
       system: o.system,
       messages: [{ role: 'user', content: o.input }],
       output_config: { format: { type: 'json_schema', schema: o.schema } },
-    } as unknown as Anthropic.MessageCreateParamsNonStreaming)) as Anthropic.Message
+    } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
     const cost = costOf(model, r.usage)
     await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
     if (r.stop_reason !== 'max_tokens') break

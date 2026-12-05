@@ -3,6 +3,7 @@
 // rather than vanish.
 import type { Attachment, Capabilities, Channel, Outbound } from './types.ts'
 import { stillHeld } from '../held.ts'
+import { sendOk, sendRefused } from '../metrics.ts'
 
 export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): Outbound {
   const c = channel.capabilities
@@ -119,10 +120,10 @@ async function sendPart(channel: Channel, threadId: string, part: Outbound): Pro
     // A job that another worker has taken over sends nothing more: that worker sends it (held.ts).
     await stillHeld()
     try {
-      return await channel.send(threadId, part)
+      return sendOk(channel.kind, await channel.send(threadId, part))
     } catch (err) {
       const text = String(err instanceof Error ? err.message : err)
-      if (!tooFast(err) || i >= pacing.waitsMs.length) throw err
+      if (!tooFast(err) || i >= pacing.waitsMs.length) throw sendRefused(channel.kind, errorCode(text), err)
       const said = Number(text.match(/retry after (\d+)/i)?.[1])
       await new Promise((r) => setTimeout(r, Number.isFinite(said) && said > 0 ? Math.min(said * 1000, 30_000) : pacing.waitsMs[i]))
     }

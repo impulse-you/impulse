@@ -525,6 +525,24 @@ export const jobs = {
   },
   pending: async (userId: string, kind: string) =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
+  /**
+   * The queue at a glance, for /metrics (metrics.ts): what a free worker could take now by kind and priority, by the
+   * same rule the claim uses, what is running, and what was closed undone in the last hour. The first two read only
+   * open jobs (jobs_open_run_at), the last a range of done_at (jobs_done_at_run_at_idx).
+   */
+  async gauges(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)) {
+    const [waiting, running, dead] = await Promise.all([
+      q<{ kind: string; priority: number; count: string; oldest: string }>(`SELECT j.kind, j.priority, count(*) AS count, extract(epoch FROM now() - min(j.run_at)) AS oldest
+         FROM jobs j WHERE ${CLAIMABLE} GROUP BY 1, 2 ORDER BY 1, 2`, ['-', tasksAtOnce]),
+      q<{ kind: string; count: string }>(`SELECT kind, count(*) AS count FROM jobs WHERE done_at IS NULL AND locked_at IS NOT NULL AND heartbeat_at >= now() - interval '2 minutes' GROUP BY 1 ORDER BY 1`),
+      q<{ kind: string; count: string }>(`SELECT kind, count(*) AS count FROM jobs j WHERE done_at > now() - interval '1 hour' AND error IS NOT NULL AND attempts >= ${TRIES_OF('j')} GROUP BY 1 ORDER BY 1`),
+    ])
+    return {
+      waiting: waiting.map((w) => ({ kind: w.kind, priority: Number(w.priority), count: Number(w.count), oldestS: Math.max(0, Math.round(Number(w.oldest))) })),
+      running: running.map((r) => ({ kind: r.kind, count: Number(r.count) })),
+      dead: dead.map((r) => ({ kind: r.kind, count: Number(r.count) })),
+    }
+  },
 }
 
 // ---- Tasks -----------------------------------------------------------------
