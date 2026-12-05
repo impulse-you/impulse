@@ -93,3 +93,36 @@ test('the schedule tool refuses a repeating time that never comes, saying why, a
   const schedule = mainTools(user, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'schedule')!
   await assert.rejects(schedule.run({ kind: 'cron', title: 'Rent', instructions: 'Remind them', cron: '0 9 31 2 *' }), /never comes/)
 })
+
+test('a time of day in the hour that repeats when clocks go back fires once, in every zone', () => {
+  assert.deepEqual(runs('30 1 * * *', 'America/New_York', '2026-10-31T12:00Z', '2026-11-02T12:00Z'), ['2026-11-01T05:30', '2026-11-02T06:30'])
+  assert.deepEqual(runs('30 1 * * *', 'Europe/London', '2026-10-24T12:00Z', '2026-10-26T12:00Z'), ['2026-10-25T00:30', '2026-10-26T01:30'])
+  assert.deepEqual(runs('30 2 * * *', 'Australia/Sydney', '2026-04-04T00:00Z', '2026-04-05T23:00Z'), ['2026-04-04T15:30', '2026-04-05T16:30'])
+  // Lord Howe moves its clocks by half an hour.
+  assert.deepEqual(runs('45 1 * * *', 'Australia/Lord_Howe', '2026-04-04T00:00Z', '2026-04-05T23:00Z'), ['2026-04-04T14:45', '2026-04-05T15:15'])
+  // Santiago and Cairo go back at midnight, so it is the evening before that comes twice.
+  assert.deepEqual(runs('30 23 * * *', 'America/Santiago', '2026-04-04T12:00Z', '2026-04-06T12:00Z'), ['2026-04-05T02:30', '2026-04-06T03:30'])
+  assert.deepEqual(runs('30 23 * * *', 'Africa/Cairo', '2026-10-29T00:00Z', '2026-10-31T00:00Z'), ['2026-10-29T20:30', '2026-10-30T21:30'])
+  // A copy that fires it late, still inside the repeated hour, is not handed the second one.
+  assert.equal(nextRun('30 1 * * *', 'America/New_York', new Date('2026-11-01T05:50:00Z'))!.toISOString(), '2026-11-02T06:30:00.000Z')
+})
+
+test('a time of day that the clocks skip when they go forward fires once, just after the change', () => {
+  assert.deepEqual(runs('30 2 * * *', 'America/New_York', '2026-03-07T12:00Z', '2026-03-09T12:00Z'), ['2026-03-08T07:30', '2026-03-09T06:30'])
+  assert.deepEqual(runs('30 1 * * *', 'Europe/London', '2026-03-28T12:00Z', '2026-03-30T12:00Z'), ['2026-03-29T01:30', '2026-03-30T00:30'])
+  assert.deepEqual(runs('30 2 * * *', 'Australia/Sydney', '2026-10-02T12:00Z', '2026-10-04T12:00Z'), ['2026-10-02T16:30', '2026-10-03T16:30'])
+  assert.deepEqual(runs('15 2 * * *', 'Australia/Lord_Howe', '2026-10-02T12:00Z', '2026-10-04T12:00Z'), ['2026-10-02T15:45', '2026-10-03T15:45'])
+  // Santiago and Cairo skip midnight itself.
+  assert.deepEqual(runs('0 0 * * *', 'America/Santiago', '2026-09-05T00:00Z', '2026-09-07T12:00Z'), ['2026-09-05T04:00', '2026-09-06T04:00', '2026-09-07T03:00'])
+  assert.deepEqual(runs('0 0 * * *', 'Africa/Cairo', '2026-04-22T12:00Z', '2026-04-24T23:00Z'), ['2026-04-22T22:00', '2026-04-23T22:00', '2026-04-24T21:00'])
+  // India keeps one time all year.
+  assert.deepEqual(runs('30 2 * * *', 'Asia/Kolkata', '2026-03-07T12:00Z', '2026-03-09T12:00Z'), ['2026-03-07T21:00', '2026-03-08T21:00'])
+})
+
+test('something that runs every hour or more often keeps to real time through both changes', () => {
+  // Clocks go back: the repeated hour has its runs too, so a watch is never an hour and a quarter apart.
+  assert.deepEqual(runs('0 * * * *', 'America/New_York', '2026-11-01T04:30Z', '2026-11-01T08:30Z'), ['2026-11-01T05:00', '2026-11-01T06:00', '2026-11-01T07:00', '2026-11-01T08:00'])
+  assert.deepEqual(runs('*/30 * * * *', 'Europe/London', '2026-10-25T00:10Z', '2026-10-25T02:10Z'), ['2026-10-25T00:30', '2026-10-25T01:00', '2026-10-25T01:30', '2026-10-25T02:00'])
+  // Clocks go forward: the skipped hour does not fire twice at the change.
+  assert.deepEqual(runs('0 * * * *', 'America/New_York', '2026-03-08T05:30Z', '2026-03-08T08:30Z'), ['2026-03-08T06:00', '2026-03-08T07:00', '2026-03-08T08:00'])
+})
