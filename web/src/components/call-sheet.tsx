@@ -6,7 +6,7 @@ import { useCheekProof } from '@/lib/cheek'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Ear, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
+import { ChevronDown, Ear, Hand, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { RATE, WORKLET, decode, encode, fromBase64, mediaMessage, socketUrl, startMessage, toBase64 } from '@/lib/call'
 import { clock } from '@/lib/chat'
@@ -34,7 +34,17 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   const [outputs, setOutputs] = useState<{ ear: string; speaker: string }>()
   const [loud, setLoud] = useState(false)
   const earpiece = !!outputs && !loud
-  // At the ear the screen stays on and its buttons answer only a fingertip's quick tap, not the cheek (lib/cheek.ts).
+  // On the earpiece the phone is at the ear: a web page cannot read the proximity sensor that turns WhatsApp's screen
+  // off, so a few seconds into the call the screen goes dark, and a long press anywhere brings it back (the owner,
+  // 2026-12-05, who asked for the words in big type). Until it is dark, and once it is back, its buttons answer only a
+  // fingertip's quick tap, not the cheek (lib/cheek.ts).
+  const [asleep, setAsleep] = useState(false)
+  const [nudge, setNudge] = useState(0)
+  useEffect(() => {
+    if (!earpiece || phase !== 'connected') return void setAsleep(false)
+    const t = window.setTimeout(() => setAsleep(true), 4000)
+    return () => window.clearTimeout(t)
+  }, [earpiece, phase, nudge])
   const sheet = useRef<HTMLDivElement>(null)
   useCheekProof(sheet, earpiece && phase === 'connected', diag)
   /*
@@ -231,7 +241,8 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-    <div ref={sheet} role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
+    {asleep ? <Asleep onWake={() => (setAsleep(false), setNudge((n) => n + 1))} log={diag} /> : null}
+    <div ref={sheet} onPointerDown={() => setNudge((n) => n + 1)} role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />
@@ -276,5 +287,74 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
       </div>
     </div>
     </>
+  )
+}
+
+/**
+ * The call's screen gone dark while the phone is at the ear. A finger held still on it for a moment brings the
+ * controls back; a cheek does not, as its touch is wide or it moves.
+ *
+ * On an iPhone the hold never woke it (the owner, 2026-12-05): the phone's own long-press (it selects the words on
+ * the screen) took the touch back at about half a second, before the hold was done, and a fingertip pressed flat
+ * reads wider than the 22 points once allowed. Its own gestures are now turned off here (no selecting, no callout,
+ * the touch's default stopped), a fingertip may read up to 40, and each try is logged for the owner's phone.
+ */
+function Asleep({ onWake, log }: { onWake: () => void; log: (body: object) => void }) {
+  const shade = useRef<HTMLDivElement>(null)
+  const wake = useRef(onWake)
+  wake.current = onWake
+  const say = useRef(log)
+  say.current = log
+  useEffect(() => {
+    const el = shade.current
+    if (!el) return
+    let hold: number | undefined
+    let from: { x: number; y: number } | undefined
+    const stop = () => (window.clearTimeout(hold), (hold = undefined))
+    // Native, as React's own touch listeners are passive and cannot stop the phone's long-press.
+    const start = (e: TouchEvent) => {
+      e.preventDefault()
+      stop()
+      const t = e.touches[0] as (Touch & { radiusX?: number; radiusY?: number }) | undefined
+      const wide = Math.max(t?.radiusX || 0, t?.radiusY || 0)
+      say.current({ call: 'wake-try', fingers: e.touches.length, radius: Math.round(wide * 10) / 10 })
+      if (!t || e.touches.length > 1 || wide > 40) return
+      from = { x: t.clientX, y: t.clientY }
+      hold = window.setTimeout(() => (say.current({ call: 'woken' }), wake.current()), 600)
+    }
+    const move = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (t && from && hold !== undefined && Math.hypot(t.clientX - from.x, t.clientY - from.y) > 16) stop()
+    }
+    const cancel = () => (hold !== undefined && say.current({ call: 'wake-cancelled' }), stop())
+    el.addEventListener('touchstart', start, { passive: false })
+    el.addEventListener('touchmove', move, { passive: true })
+    el.addEventListener('touchend', stop)
+    el.addEventListener('touchcancel', cancel)
+    return () => {
+      stop()
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', stop)
+      el.removeEventListener('touchcancel', cancel)
+    }
+  }, [])
+  const mouse = useRef<number | undefined>(undefined)
+  return (
+    <div
+      ref={shade}
+      role="button"
+      tabIndex={0}
+      aria-label="Screen off at the ear. Long press anywhere to bring the screen back."
+      className="fixed inset-0 z-[80] flex select-none flex-col items-center justify-center gap-4 bg-black px-10 text-center text-white/45 [-webkit-touch-callout:none] [-webkit-user-select:none] [touch-action:none]"
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onWake()}
+      onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={() => (window.clearTimeout(mouse.current), (mouse.current = window.setTimeout(onWake, 600)))}
+      onMouseUp={() => window.clearTimeout(mouse.current)}
+    >
+      {/* Big enough to read at a glance on lowering the phone (the owner, 2026-12-05), and dim, so the screen stays dark. */}
+      <Hand className="size-10" strokeWidth={1.5} aria-hidden />
+      <p className="text-[24px] font-medium leading-snug">Long press anywhere to bring the screen back</p>
+    </div>
   )
 }
