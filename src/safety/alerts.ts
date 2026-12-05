@@ -7,10 +7,10 @@ import { allow, windows } from './limits.ts'
 
 const admins = () => (process.env.IMPULSE_ADMIN_PHONES ?? '').split(',').map((p) => p.replace(/[^\d+]/g, '')).filter(Boolean)
 
-/** Sends `text` to each admin, at most once a day per `key`. Failing to alert never fails the caller. */
-export async function alertOwner(key: string, text: string): Promise<void> {
+/** Sends `text` to each admin, at most once per `key` in `every` (a day). Failing to alert never fails the caller. */
+export async function alertOwner(key: string, text: string, every = windows.DAY): Promise<void> {
   try {
-    if (!(await allow(`alert:${key}`, 1, windows.DAY))) return
+    if (!(await allow(`alert:${key}`, 1, every))) return
     console.error(`[alert] ${text}`)
     // By email first: it does not depend on a chat window being open (WhatsApp only lets a business write
     // within a day of the person's last message). IMPULSE_ALERT_EMAIL names who gets it.
@@ -22,7 +22,7 @@ export async function alertOwner(key: string, text: string): Promise<void> {
     const { sendToUser } = await import('../agent/outbox.ts')
     for (const phone of admins()) {
       const u = await users.byPhone(phone)
-      if (u) await sendToUser(u, { kind: 'text', text: `Impulse alert: ${text}` }, { origin: 'reply' }).catch((e) => console.error('[alert] not delivered:', String(e).slice(0, 160)))
+      if (u) await sendToUser(u, { kind: 'text', text: `Impulse alert: ${text}` }, { origin: 'reply', notice: 'alert' }).catch((e) => console.error('[alert] not delivered:', String(e).slice(0, 160)))
     }
   } catch (e) {
     console.error('[alert] failed:', String(e).slice(0, 200))

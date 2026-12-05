@@ -10,6 +10,7 @@ import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.t
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
 import { appReachable } from '../gateway/adapters/app.ts'
+import { windows } from '../safety/limits.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
@@ -178,13 +179,20 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
         messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
       }
     } catch (err) {
-      // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear
-      // about the kind that needs them (WhatsApp's test number only reaches numbers registered with Meta).
+      // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear of it.
       const why = String(err instanceof Error ? err.message : err).slice(0, 300)
       console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)
-      if (kind === 'whatsapp' && /131030|allowed list|not in allowed/i.test(why)) {
+      const code = errorCode(why)
+      // Once an hour for each code on each channel: one account problem (a WhatsApp billing error) refuses every
+      // message, and is news once, not once per person. The alert names the channel and code, never what was
+      // sent. WhatsApp's test number is the exception: each person it refuses is a separate fix in Meta's
+      // dashboard. An alert that could not be sent is not alerted about, or a broken channel would loop on itself.
+      if (o.notice !== 'alert' && !tooFast(err)) {
         const { alertOwner } = await import('../safety/alerts.ts')
-        await alertOwner(`whatsapp-recipient:${user.id}`, `Impulse alert: Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`).catch(() => {})
+        const test = kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
+        await alertOwner(test ? `whatsapp-recipient:${user.id}` : `refused:${kind}:${code}`, test
+          ? `Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
+          : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
       }
       // "Too fast" is not a refusal: the job that sent it tries again later, on the same channel (busyFor in
       // worker.ts). A reaction belongs to its message, which is on this channel only.
@@ -192,7 +200,6 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       // Never silent: what this channel refused goes by the next way that reaches them, from the part it stopped
       // at. A billing problem once stopped every WhatsApp text from Instinct for days while people waited.
       const rest: Outbound = n === 0 ? message : { kind: 'text', text: parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n') }
-      const code = errorCode(why)
       const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
       if (r?.sent) return { ...r, refused: { channel: kind, code } }
       throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })

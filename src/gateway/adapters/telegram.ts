@@ -58,7 +58,7 @@ export class TelegramChannel implements Channel {
   async call(method: string, body: Json): Promise<Json> {
     const r = await this.f(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const data = (await r.json()) as Json
-    if (!data.ok) throw new Error(`Telegram ${method}: ${data.description}`)
+    if (!data.ok) throw new Error(`Telegram ${method}${data.error_code ? ` ${data.error_code}` : ''}: ${data.description}`)
     return data.result
   }
 

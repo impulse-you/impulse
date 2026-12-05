@@ -118,7 +118,9 @@ export class WhatsAppChannel implements Channel {
       body: JSON.stringify(body),
     })
     const data = (await r.json()) as Json
-    if (!r.ok) throw new Error(`WhatsApp ${path} ${r.status}: ${data.error?.message ?? JSON.stringify(data)}`)
+    // Meta's code is usually in its words ("(#131030) ..."), not always: it is added when they leave it out.
+    const code = data.error?.code && !String(data.error.message).includes(`(#${data.error.code})`) ? ` (#${data.error.code})` : ''
+    if (!r.ok) throw new Error(`WhatsApp ${path} ${r.status}: ${data.error?.message ?? JSON.stringify(data)}${code}`)
     return data
   }
 

@@ -19,7 +19,7 @@ const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 /** A channel whose provider refuses every message with `error`, as Meta did during Instinct's billing outage. */
 class Refusing extends FakeChannel {
   tries = 0
-  readonly error: string
+  error: string
   constructor(kind: ChannelKind, error: string) {
     super(kind)
     this.error = error
@@ -119,4 +119,74 @@ test('a reaction is never moved to another app: its target means nothing there',
   const u = await person(['telegram'])
   await assert.rejects(sendToUser(u, { kind: 'reaction', emoji: '👍', target: 'wamid.q1' }, { origin: 'reply', channel: 'whatsapp' }))
   assert.equal(tg.sent.length, 0)
+})
+
+// ---- The people who run Impulse hear of it ----------------------------------------------------------------------
+
+/** An admin who gets alerts on Telegram, with the limiter on (it is what holds an alert to once an hour). */
+async function admin() {
+  const a = await users.create('+919800000499', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'quiet9@mail.impulse.you' })
+  await identities.upsert(a.id, 'telegram', 'tg-admin')
+  process.env.IMPULSE_ADMIN_PHONES = '+919800000499'
+  delete process.env.IMPULSE_ALERT_EMAIL
+  process.env.IMPULSE_LIMITS = '1'
+  return a
+}
+const alerts = () => tg.transcript('tg-admin')
+
+test('the owner hears of a refusal once an hour for each code on each channel, never with the words that were sent', opts, async () => {
+  const refusing = new Refusing('whatsapp', BILLING)
+  use(refusing)
+  await admin()
+  try {
+    const u = await person()
+    for (const words of ['Your dentist is at 4 on Friday.', 'And the cleaning is extra.']) await sendToUser(u, { kind: 'text', text: words }, { origin: 'reply', channel: 'whatsapp' }).catch(() => {})
+    assert.equal(refusing.tries, 2)
+    assert.equal(alerts().length, 1, 'one alert for the same code in the same hour')
+    assert.match(alerts()[0]!, /whatsapp/i)
+    assert.match(alerts()[0]!, /131042/)
+    assert.doesNotMatch(alerts()[0]!, /dentist|cleaning/, 'never the words that were sent')
+    // Another code on the same channel is news of its own.
+    refusing.error = 'WhatsApp 123/messages 400: (#131026) Message undeliverable'
+    await sendToUser(u, { kind: 'text', text: 'Hello?' }, { origin: 'reply', channel: 'whatsapp' }).catch(() => {})
+    assert.equal(alerts().length, 2)
+    assert.match(alerts()[1]!, /131026/)
+    // An hour on, the first code is told again if it is still happening.
+    await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key LIKE 'alert:%'`)
+    refusing.error = BILLING
+    await sendToUser(u, { kind: 'text', text: 'Still there?' }, { origin: 'reply', channel: 'whatsapp' }).catch(() => {})
+    assert.equal(alerts().length, 3)
+  } finally {
+    process.env.IMPULSE_LIMITS = '0'
+    delete process.env.IMPULSE_ADMIN_PHONES
+  }
+})
+
+test("every channel's refusals carry a code: Telegram's and Twilio's own, Meta's even when its words leave it out", async () => {
+  const { errorCode } = await import('../src/gateway/deliver.ts')
+  const { TelegramChannel } = await import('../src/gateway/adapters/telegram.ts')
+  const { TwilioChannel } = await import('../src/gateway/adapters/twilio.ts')
+  const { WhatsAppChannel } = await import('../src/gateway/adapters/whatsapp.ts')
+  const answer = (body: unknown, status: number) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+  const why = async (p: Promise<unknown>) => errorCode(String(await p.then(() => '', (e: Error) => e.message)))
+  assert.equal(await why(new TelegramChannel('t', answer({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 403)).send('1', { kind: 'text', text: 'hi' })), '403')
+  assert.equal(await why(new TwilioChannel({ sid: 's', token: 't', from: '+1', fetch: answer({ code: 21610, message: 'Attempt to send to unsubscribed recipient' }, 400) } as never).sms('+15550001111', 'hi')), '21610')
+  assert.equal(await why(new WhatsAppChannel({ token: 't', phoneNumberId: '1', fetch: answer({ error: { message: 'Business eligibility payment issue', code: 131042 } }, 400) }).send('+15550001111', { kind: 'text', text: 'hi' })), '131042')
+})
+
+test('an alert that cannot be delivered is not itself alerted about', opts, async () => {
+  const refusing = new Refusing('whatsapp', BILLING)
+  use(refusing)
+  const a = await admin()
+  await q(`DELETE FROM identities WHERE user_id = $1`, [a.id])
+  await identities.upsert(a.id, 'whatsapp', '+919800000499')
+  await users.touch(a.id, 'user') // they wrote lately, so WhatsApp's 24 hours are open and the alert is tried there
+  process.env.IMPULSE_LIMITS = '0'
+  try {
+    const u = await person()
+    await sendToUser(u, { kind: 'text', text: 'Hi' }, { origin: 'reply', channel: 'whatsapp' }).catch(() => {})
+    assert.equal(refusing.tries, 2, "the person's message, then the one alert, and no alert about the alert")
+  } finally {
+    delete process.env.IMPULSE_ADMIN_PHONES
+  }
 })

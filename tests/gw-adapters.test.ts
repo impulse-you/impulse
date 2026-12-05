@@ -336,7 +336,7 @@ test('Telegram: refusals are errors with Telegram\'s words; typing never throws;
     if (s.url.endsWith('/setWebhook')) return Response.json({ ok: true, result: true })
     return Response.json({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' })
   })
-  await assert.rejects(ch.send('1111111', { kind: 'text', text: 'hi' }), { message: 'Telegram sendMessage: Forbidden: bot was blocked by the user' })
+  await assert.rejects(ch.send('1111111', { kind: 'text', text: 'hi' }), { message: 'Telegram sendMessage 403: Forbidden: bot was blocked by the user' })
   await ch.typing('1111111')
   assert.deepEqual(calls.at(-1)!.body, { chat_id: '1111111', action: 'typing' })
   const got = await ch.media('tg-file:AwAD')
@@ -400,7 +400,7 @@ test('Twilio: sends with the account\'s credentials; reactions and voice notes g
 
 test('Twilio: a refusal carries Twilio\'s words; media and number setup use the account\'s credentials', async () => {
   const { ch } = twOut(() => Response.json({ code: 21610, message: 'Attempt to send to unsubscribed recipient', status: 400 }, { status: 400 }))
-  await assert.rejects(ch.sms('+15550001111', 'hi'), { message: 'Twilio 400: Attempt to send to unsubscribed recipient' })
+  await assert.rejects(ch.sms('+15550001111', 'hi'), { message: 'Twilio 400: Attempt to send to unsubscribed recipient (#21610)' })
   const { ch: ok, calls } = twOut((s) => (s.url.includes('/Media/') ? new Response(new Uint8Array([7]), { headers: { 'content-type': 'image/png' } }) : Response.json({ sid: 'PN1' })))
   const got = await ok.media('https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/MM1/Media/ME1')
   assert.deepEqual([Array.from(got.data), got.mime, calls[0]!.headers.get('authorization')], [[7], 'image/png', 'Basic ' + Buffer.from('ACtest:tw-token').toString('base64')])

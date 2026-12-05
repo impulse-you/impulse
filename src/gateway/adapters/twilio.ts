@@ -42,7 +42,7 @@ export class TwilioChannel implements Channel {
       body: form,
     })
     const data = (await r.json()) as Record<string, any>
-    if (!r.ok) throw new Error(`Twilio ${r.status}: ${data.message}`)
+    if (!r.ok) throw new Error(`Twilio ${r.status}: ${data.message}${data.code ? ` (#${data.code})` : ''}`)
     return data.sid
   }
 
