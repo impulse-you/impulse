@@ -100,6 +100,8 @@ Impulse is built for millions of people. Every change holds these:
 
 - **Copy shown to people has no colons, semicolons or em dashes.** Use full stops and plain joining words.
 - **Write complete, plain sentences.** A line must never read as clipped.
+- **Impulse is global.** Examples in copy shown to everyone are global (a store's own wallet, a gift card balance), never
+  regional brands. Amounts follow the person's own currency.
 - **Comments say why, in plain sentences,** not what the next line does.
 
 ## Git
