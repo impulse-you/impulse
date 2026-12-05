@@ -52,6 +52,13 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
       },
     })
   }, [list.length, index])
+  // The ones beside the one in view stay drawn for the swipe: a video left playing there is stopped, or it plays on
+  // out of sight with no controls to stop it.
+  useEffect(() => {
+    const track = stage.current?.firstElementChild
+    if (!track) return
+    Array.from(track.children).forEach((c, n) => n !== index && c.querySelectorAll('video').forEach((v) => v.pause()))
+  }, [index])
   if (!f) return null
   const send = () => {
     if (!big.length) onSend(caption.trim(), list, !!asDocument)
