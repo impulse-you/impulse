@@ -1,8 +1,11 @@
 // Account changes and deletion (R14.4, R14.5). Deleting an account erases
 // what Impulse holds about the person: messages, memory, vault, connections,
 // pages, files and the browser profile; the row stays only as a tombstone so
-// the phone number can sign up again.
-import { and, eq, notInArray, sql } from 'drizzle-orm'
+// the phone number can sign up again. What they shared with a trusted contact
+// (the connection both ways, what their assistants said, files sent either
+// way) goes too; what the contact's own assistant was told stays the
+// contact's, with the person named only as a deleted account.
+import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
@@ -29,6 +32,7 @@ export async function deleteAccount(userId: string) {
   const alive = hasMachines() ? await e2b().destroyAll(userId, known).catch((err) => (console.error('[delete] sandboxes', err), known)) : []
   for (const id of alive) await registry.remember(id, userId)
   const db = orm()
+  await forgetBetween(userId)
   await db.delete(t.messages).where(eq(t.messages.userId, userId))
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
@@ -45,10 +49,55 @@ export async function deleteAccount(userId: string) {
   await db.delete(t.pages).where(eq(t.pages.userId, userId))
   await db.delete(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
   await db.delete(t.connectors).where(eq(t.connectors.userId, userId))
+  // Ways in that would still answer for the tombstone: passkeys, a connect link, an invite link.
+  await db.delete(t.passkeys).where(eq(t.passkeys.userId, userId))
+  await db.delete(t.passkeyChallenges).where(eq(t.passkeyChallenges.userId, userId))
+  await db.delete(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, userId))
+  await db.delete(t.connectLinks).where(eq(t.connectLinks.userId, userId))
+  await db.delete(t.invites).where(eq(t.invites.ownerId, userId))
+  // The rest kept per person. The tombstone is updated, not deleted, so the tables that cascade from it do not.
+  await db.delete(t.calls).where(eq(t.calls.userId, userId))
+  await db.delete(t.usage).where(eq(t.usage.userId, userId))
+  await db.delete(t.featureAccess).where(eq(t.featureAccess.userId, userId))
+  await db.delete(t.cvvHolders).where(eq(t.cvvHolders.userId, userId))
+  await db.delete(t.browserLeases).where(eq(t.browserLeases.userId, userId))
+  await db.delete(t.chatState).where(eq(t.chatState.userId, userId))
+  await db.delete(t.messageState).where(eq(t.messageState.userId, userId))
+  await db.delete(t.groupMembers).where(eq(t.groupMembers.userId, userId))
   await db
     .update(t.users)
     .set({ status: 'deleted', phone: sql`'deleted:' || ${t.users.id}`, name: null, email: null, birthDate: null, gender: null, agentEmail: null })
     .where(eq(t.users.id, userId))
+}
+
+/** How someone who deleted their account is named in what other people keep. */
+const GONE = 'Deleted account'
+
+/**
+ * Trusted people (R10). A connection and a message between two assistants are shared rows, so both directions
+ * go: the other person's row would otherwise point at a number that is free to sign up again, and a pending
+ * request would reach whoever takes it. A file sent either way is sealed for the pair, so it goes as well.
+ * What the other person's assistant was told is their own record and stays, without this person's id or number.
+ */
+async function forgetBetween(userId: string) {
+  const db = orm()
+  const said = or(eq(t.agentMessages.fromUserId, userId), eq(t.agentMessages.toUserId, userId))
+  const linked = or(eq(t.connections.fromUserId, userId), eq(t.connections.toUserId, userId))
+  const messages = await db.select({ from: t.agentMessages.fromUserId, to: t.agentMessages.toUserId, fileKey: t.agentMessages.fileKey }).from(t.agentMessages).where(said)
+  const connections = await db.select({ id: t.connections.id, from: t.connections.fromUserId, to: t.connections.toUserId }).from(t.connections).where(linked)
+  for (const m of messages) if (m.fileKey) await deleteObject(m.fileKey).catch((err) => console.error('[delete] shared file', err))
+  const others = [...new Set([...messages, ...connections].flatMap((r) => [r.from, r.to]))].filter((id): id is string => !!id && id !== userId)
+  if (others.length) {
+    const theirs = inArray(t.events.userId, others)
+    const p = t.events.payload
+    const requests = connections.length ? and(eq(t.events.kind, 'connection_request'), inArray(sql`${p}->>'connectionId'`, connections.map((c) => c.id))) : sql`false`
+    await db.update(t.events).set({ payload: sql`(${p} - 'fromUserId' - 'fromPhone') || ${JSON.stringify({ fromName: GONE })}::jsonb` }).where(and(theirs, or(sql`${p}->>'fromUserId' = ${userId}`, requests)))
+    await db.update(t.events).set({ payload: sql`(${p} - 'byUserId') || ${JSON.stringify({ byName: GONE })}::jsonb` }).where(and(theirs, sql`${p}->>'byUserId' = ${userId}`))
+    // A request they never answered no longer exists, so it is not put to them.
+    await db.update(t.events).set({ consumedAt: new Date() }).where(and(theirs, isNull(t.events.consumedAt), requests))
+  }
+  await db.delete(t.agentMessages).where(said)
+  await db.delete(t.connections).where(linked)
 }
 
 export async function updateAccount(userId: string, f: { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }) {

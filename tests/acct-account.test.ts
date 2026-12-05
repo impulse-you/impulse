@@ -74,19 +74,48 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
 
-test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', { ...opts, todo: 'deleteAccount (src/web/account.ts:18-50) never deletes connections, connect_links, agent_messages or passkeys, though its header says connections are erased: the other person keeps what this person’s Impulse told theirs, and the old connect link still answers (see acct-people)' }, async () => {
+test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   const b = await person({ name: 'Vikram Rao' })
+  const c = await person({ name: 'Meera Iyer' })
   await accept(b.u, (await requestConnection(a.u, b.u.phone)).connectionId!)
+  await requestConnection(a.u, c.u.phone)
   await messageAgent(a.u, b.u, 'Asha is free on Saturday after 6')
+  const sent = `shared/${a.u.id}/${b.u.id}/f1`
+  const got = `shared/${b.u.id}/${a.u.id}/f2`
+  for (const key of [sent, got]) r2.set(key, { data: new Uint8Array([1]), type: 'application/octet-stream', meta: {} })
+  await messageAgent(a.u, b.u, 'The booking', { fileKey: sent })
+  await messageAgent(b.u, a.u, 'The menu', { fileKey: got })
   await connectLink(a.u.id)
   await q(`INSERT INTO passkeys (id, user_id, public_key, counter) VALUES ('pk-a', $1, '\\x00', 0)`, [a.u.id])
+  // Everything else kept per person, one row each.
+  const session = (await q<{ id: string }>(`SELECT id FROM sessions WHERE user_id = $1`, [a.u.id]))[0]!.id
+  const inGroup = await messages.add({ userId: null, groupId: 'g-1', channel: 'app', direction: 'in', providerId: null, replyTo: null, kind: 'text', body: 'hi all', meta: null, taskId: null })
+  await q(`INSERT INTO usage (user_id, day, units) VALUES ($1, '2026-12-05', 1)`, [a.u.id])
+  await q(`INSERT INTO calls (id, user_id, medium, direction, peer) VALUES (gen_random_uuid(), $1, 'phone', 'out', '+12025550100')`, [a.u.id])
+  await q(`INSERT INTO chat_state (user_id, thread) VALUES ($1, 'impulse')`, [a.u.id])
+  await q(`INSERT INTO message_state (user_id, message_id, hidden) VALUES ($1, $2, true)`, [a.u.id, inGroup])
+  await q(`INSERT INTO feature_access (user_id, feature) VALUES ($1, 'computer')`, [a.u.id])
+  await q(`INSERT INTO cvv_holders (user_id, card_id, replica, until) VALUES ($1, 'card-1', 'r1', now() + interval '1 minute')`, [a.u.id])
+  await q(`INSERT INTO browser_leases (user_id, holder) VALUES ($1, 'r1')`, [a.u.id])
+  await q(`INSERT INTO passkey_challenges (key, challenge, user_id, expires_at) VALUES ('ch-a', 'x', $1, now() + interval '5 minutes')`, [a.u.id])
+  await q(`INSERT INTO group_members (group_id, external_id, user_id) VALUES ('g-1', $1, $1)`, [a.u.id])
+  await q(`INSERT INTO invites (code, owner_id) VALUES ('inv-a', $1)`, [a.u.id])
+  await q(`INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth) VALUES (gen_random_uuid(), $1, $2, 'https://push.example/a', 'k', 'a')`, [a.u.id, session])
   await deleteAccount(a.u.id)
   // Every table with a column naming a person, other than the tombstone itself.
   const columns = await q<{ table_name: string; column_name: string }>(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('user_id', 'from_user_id', 'to_user_id', 'owner_id')`)
   const left: string[] = []
   for (const c of columns) if ((await rows(c.table_name, a.u.id, c.column_name)) > 0) left.push(`${c.table_name}.${c.column_name}`)
   assert.deepEqual(left.sort(), [])
+  assert.ok(!r2.has(sent) && !r2.has(got), 'files sent either way are gone')
+  // What b’s and c’s assistants were told stays theirs, naming a only as a deleted account.
+  const told = await q<{ kind: string; payload: Record<string, unknown>; consumed_at: Date | null }>(`SELECT kind, payload, consumed_at FROM events WHERE user_id = ANY($1) ORDER BY created_at`, [[b.u.id, c.u.id]])
+  assert.deepEqual(told.filter((e) => e.kind === 'agent_message').map((e) => [e.payload.fromName, e.payload.body]), [['Deleted account', 'Asha is free on Saturday after 6'], ['Deleted account', 'The booking']])
+  assert.ok(told.every((e) => !JSON.stringify(e.payload).includes(a.u.id) && !JSON.stringify(e.payload).includes(a.u.phone) && !/"(from|by)Name":"Asha/.test(JSON.stringify(e.payload))), 'nothing there points at a')
+  const asked = told.filter((e) => e.kind === 'connection_request')
+  assert.deepEqual(asked.map((e) => [e.payload.fromName, e.consumed_at !== null]), [['Deleted account', true], ['Deleted account', true]], 'a request c never answered is not put to them')
+  assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
 
 test('deleting imported data removes what was read from connected accounts and the accounts themselves, and keeps what the person said', opts, async () => {
