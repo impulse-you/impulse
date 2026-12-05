@@ -150,7 +150,8 @@ test('WhatsApp: a signed message delivered again (Meta retries, or someone repla
   const sentinel = waBody([waText('wamid.R2', 'and a coffee')])
   await post('/api/webhooks/whatsapp', sentinel, { 'x-hub-signature-256': metaSig(sentinel) })
   await until(async () => (await rows('wamid.R2')).length === 1, 'the later message')
-  await new Promise((r) => setTimeout(r, 50))
+  // The rest of what was handed in finishes first, however slow the machine (50 ms was not always enough).
+  await settleInline()
   assert.equal((await rows('wamid.R1')).length, 1)
   assert.deepEqual((await events.pending(u.id)).map((e) => (e.payload as { text: string }).text), ['book the usual', 'and a coffee'])
 })
@@ -298,7 +299,8 @@ test('Linq: a signed event inside the five minutes, delivered twice, is handled 
   const sentinel = linqBody('lq_after', 'later')
   await post('/api/webhooks/linq', sentinel, standard(sentinel, LINQ_KEY))
   await until(async () => (await rows('lq_after')).length === 1, 'the later event')
-  await new Promise((r) => setTimeout(r, 50))
+  // The rest of what was handed in finishes first, however slow the machine (50 ms was not always enough).
+  await settleInline()
   assert.equal((await rows('lq_dup')).length, 1)
   assert.equal((await events.pending(u.id)).length, 2)
 })
@@ -528,7 +530,8 @@ test('a network that sends forged messages to any provider\'s webhook is refused
   const fine = waBody([waText('wamid.FINE', 'all good')])
   assert.equal((await post('/api/webhooks/whatsapp', fine, { 'x-hub-signature-256': metaSig(fine) }, freshNet())).status, 200)
   await until(async () => (await rows('wamid.FINE')).length === 1, 'the other network\'s message')
-  await new Promise((r) => setTimeout(r, 50))
+  // The rest of what was handed in finishes first, however slow the machine (50 ms was not always enough).
+  await settleInline()
   assert.equal((await rows('wamid.BLOCKED')).length, 0, 'the refused message was never handled')
   assert.equal((await events.pending(u.id)).length, 1)
 })

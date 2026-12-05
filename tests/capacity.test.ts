@@ -168,24 +168,26 @@ test('the database and its largest table are ceilings the leading copy reads, pa
 })
 
 test('every copy runs its own ticks when due, never two of one at once, and a failure is only logged', async () => {
-  let release!: () => void
+  let release: (() => void) | undefined
   let runs = 0
-  const t0 = Date.now()
   const start = copyTicks.length
   onCopyTick('test-slow', 1000, () => (runs++, new Promise<void>((r) => (release = r))))
   onCopyTick('test-broken', 1000, async () => { throw new Error('broken') })
+  // A tick counts from when it was added, so the clock here is read after both are: read before, a loaded machine
+  // put a few milliseconds between the two, the first one was not yet due at "a second later", and the test failed.
+  const t0 = Date.now()
   try {
     assert.deepEqual(runCopyTicks(t0 + 10), [], 'not before its interval has passed since the copy started')
     assert.deepEqual(runCopyTicks(t0 + 1000), ['test-slow', 'test-broken'])
     await new Promise((r) => setTimeout(r, 0))
     assert.deepEqual(runCopyTicks(t0 + 2500), ['test-broken'], 'the slow one is still running')
-    release()
+    release!()
     await new Promise((r) => setTimeout(r, 0))
     assert.deepEqual(runCopyTicks(t0 + 4000), ['test-slow', 'test-broken'])
     assert.equal(runs, 2)
     assert.ok(copyTicks.some((t) => t.name === 'health'), 'the copy health check is one of them')
   } finally {
-    release()
+    release?.()
     copyTicks.splice(start)
   }
 })
