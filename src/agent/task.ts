@@ -152,8 +152,9 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
 export const PAY_BUTTON = new RegExp(
   [
     String.raw`\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b`,
-    // A doctor's or any other appointment is booked by a button that names it.
-    String.raw`\b(confirm|schedule|request|book) (an |the |your |this )?(appointment|visit)\b`,
+    // Confirming an appointment books it, wherever the button is. "Book" or "Schedule an appointment" is also
+    // the link into a clinic's booking pages, so those count only on the last step (COMMIT_WORD).
+    String.raw`\bconfirm (an |the |your |this )?(appointment|visit)\b`,
     String.raw`\b(payment|order( place)?|booking|payment confirm|order confirm|booking confirm) (kar(ein|en|o|e|iye)|kijiye|kijie)\b`,
     String.raw`\babhi (kh(a|aa)r(i|ee)d(ein|en|o|e|iye)|book kar(ein|en|o|e|iye)|pay kar(ein|en|o|e|iye))\b`,
     '(भुगतान|पेमेंट|पे|ऑर्डर) (करें|करे|कीजिए|करो|दें)',
@@ -169,7 +170,7 @@ export const PAY_BUTTON = new RegExp(
  * through: Booking.com's "I'll reserve" only leads to the guest details. Said on the last step, they book or pay.
  */
 const COMMIT_WORD = new RegExp(
-  [String.raw`\b(reserve|book|buy|kh(a|aa)r(i|ee)d(ein|en|o|e|iye))\b`, 'खरीदें', 'बुक करें', 'आरक्षित करें', 'रिज़र्व करें', 'रिजर्व करें'].join('|').normalize('NFC'),
+  [String.raw`\b(reserve|book|buy|schedule|request (an |the |your |this )?(appointment|visit)|kh(a|aa)r(i|ee)d(ein|en|o|e|iye))\b`, 'खरीदें', 'बुक करें', 'आरक्षित करें', 'रिज़र्व करें', 'रिजर्व करें'].join('|').normalize('NFC'),
   'i',
 )
 

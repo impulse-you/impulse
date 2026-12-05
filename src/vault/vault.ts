@@ -81,7 +81,9 @@ function hintFor(section: Section, f: Record<string, string>, sites: string[]): 
   const first = (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
   if (section === 'travel') {
     const programmes = Object.keys(f).filter((k) => k.startsWith(LOYALTY)).map((k) => k.slice(LOYALTY.length))
-    const parts = [f.seat && `${f.seat.replace(/\s*seats?$/i, '')} seat`, f.meal && `${f.meal.replace(/\s*meals?$/i, '')} meal`, f.airlines && `flies ${f.airlines}`, f.hotel_areas && `stays ${f.hotel_areas}`, programmes.length && `member of ${programmes.join(', ')}`]
+    // "No preference" is an answer too: kept, so a booking does not ask again.
+    const any = (v: string | undefined, what: string) => v && (/^(any|no preference|none|don'?t mind|either)$/i.test(v.trim()) ? `any ${what}` : `${v.replace(new RegExp(`\\s*${what}s?$`, 'i'), '')} ${what}`)
+    const parts = [any(f.seat, 'seat'), any(f.meal, 'meal'), f.airlines && `flies ${f.airlines}`, f.hotel_areas && `stays ${f.hotel_areas}`, programmes.length && `member of ${programmes.join(', ')}`]
     return parts.filter(Boolean).map((p) => first(String(p))).join(' · ').slice(0, 300) || null
   }
   if (section === 'insurance') return [f.provider, f.plan].filter(Boolean).join(' · ').slice(0, 300) || null

@@ -88,7 +88,8 @@ export function VaultForm({ kind, site, who, onSave, submitLabel = 'Save' }: { k
           <div className="grid grid-cols-2 gap-3">
             <Field label="Seat">
               <Select className="w-full" {...bind('seat')}>
-                <option value="">No preference</option>
+                <option value="">Not set</option>
+                <option value="any">No preference</option>
                 <option value="window">Window</option>
                 <option value="aisle">Aisle</option>
               </Select>

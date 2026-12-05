@@ -13,7 +13,7 @@ import { saveTokens } from '../src/connect/oauth.ts'
 import { bookingTool, eventIdOf, followThrough } from '../src/agent/booked.ts'
 import { describeEvent } from '../src/agent/context.ts'
 import { fireDue } from '../src/worker.ts'
-import { PAY_BUTTON, taskInput, taskTools } from '../src/agent/task.ts'
+import { PAY_BUTTON, commits, taskInput, taskTools } from '../src/agent/task.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { anticipate } from '../src/memory/patterns.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
@@ -60,7 +60,7 @@ test('a confirmed booking goes into the calendar without asking, once, with its 
   assert.match(post!.url, /\?sendUpdates=none$/, 'no one hears of it from Impulse')
   const e = JSON.parse(post!.body)
   assert.deepEqual({ id: e.id, summary: e.summary, start: e.start, end: e.end, location: e.location, attendees: e.attendees }, {
-    id: eventIdOf(u.id, table as never),
+    id: eventIdOf(u.id, table as never, new Date('2026-12-18T19:00:00Z')),
     summary: 'Dinner at Septime',
     start: { dateTime: '2026-12-18T19:00:00.000Z', timeZone: 'Europe/Paris' },
     end: { dateTime: '2026-12-18T21:00:00.000Z', timeZone: 'Europe/Paris' },
@@ -69,8 +69,10 @@ test('a confirmed booking goes into the calendar without asking, once, with its 
   })
   assert.match(e.id, /^[a-v0-9]{5,1024}$/, 'an id Google accepts')
   assert.equal(e.description, 'Booking reference SEP-4471\n\nTable for 2. Free to cancel until the day before.\n\nAdded by Impulse when it was booked.')
-  // The same booking again (a task resumed, a retry): Google refuses the id, and nothing is added twice.
-  assert.match(String(await bookingTool(u).run(table)), /^It is already in their Google Calendar\./)
+  // The same booking again (a task resumed, a retry), its time written another way: Google refuses the id, and
+  // nothing is added twice.
+  assert.match(String(await bookingTool(u).run({ ...table, start: '2026-12-18T19:00:00Z' })), /^It is already in their Google Calendar\./)
+  assert.notEqual(eventIdOf(u.id, table as never, new Date('2026-12-21T19:00:00Z')), e.id, 'the return leg on the same reference is its own event')
   assert.equal(made.size, 1)
   assert.deepEqual((await memory.observations(u.id, 10)).map((o) => o.text), ['Booked restaurant Dinner at Septime, 18 Dec 2026, 20:00, reference SEP-4471'], 'kept once among what is coming up')
   // For someone else, the event says so; a stay is a span of days.
@@ -148,6 +150,9 @@ test('a delay found on the day is told at once with an offer to rebook, and a ca
   assert.match(shown, /offer to rebook \(the airline's free change or the next good flight\) and ask for their yes/)
   assert.match(shown, /leaves within 3 hours, call them \(call_person\)/)
   assert.match(shown, /Never rebook or pay without their yes\./)
+  // A look in the night may still tell them: a delay at 01:40 for a 07:40 flight cannot wait for the morning.
+  const { originOf } = await import('../src/agent/turn.ts')
+  assert.deepEqual(originOf([due!]), { origin: 'reminder', userScheduled: true })
 })
 
 test('tasks and the agent both have the tool, so a booking made by phone is followed through too', opts, async () => {
@@ -163,9 +168,21 @@ test('tasks and the agent both have the tool, so a booking made by phone is foll
 const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
 const browserOpts = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : exe ? false : 'no local Chromium' }
 
-test('a button that books an appointment needs a recorded yes, like one that pays', () => {
-  for (const b of ['Confirm appointment', 'Schedule an appointment', 'Request appointment', 'Book this visit', 'Confirm your visit']) assert.ok(PAY_BUTTON.test(b), b)
-  for (const b of ['Find an appointment', 'Appointment details', 'See available visits']) assert.ok(!PAY_BUTTON.test(b), b)
+test('a button that books an appointment needs a recorded yes, but the link into the booking pages does not', browserOpts, async () => {
+  for (const b of ['Confirm appointment', 'Confirm your visit', 'Confirm the appointment']) assert.ok(PAY_BUTTON.test(b), b)
+  for (const b of ['Book an appointment', 'Schedule an appointment', 'Request appointment', 'Find an appointment', 'Appointment details']) assert.ok(!PAY_BUTTON.test(b), b)
+  const browser = await chromium.launch({ executablePath: exe!, headless: true })
+  try {
+    const page = await browser.newPage()
+    // A clinic's home page: the way in to its booking pages, with no form to commit.
+    await page.setContent('<a href="#book" id="in">Book an appointment</a> <button id="sched">Schedule an appointment</button> <a id="req">Request appointment</a>')
+    for (const id of ['#in', '#sched', '#req']) assert.equal(await commits((await page.locator(id).innerText()).trim(), page.locator(id)), false, id)
+    // The last step: the patient's contact details are asked, so the same words book.
+    await page.setContent('<form><input type="email" name="email"><button id="sched">Schedule an appointment</button><button id="req">Request appointment</button><button id="book">Book this visit</button></form>')
+    for (const id of ['#sched', '#req', '#book']) assert.equal(await commits((await page.locator(id).innerText()).trim(), page.locator(id)), true, id)
+  } finally {
+    await browser.close()
+  }
 })
 
 test("a doctor's visit for Mum uses her details and insurance from the vault, asks before booking, and goes in the calendar", browserOpts, async () => {

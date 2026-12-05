@@ -148,6 +148,8 @@ test('saving to a profile adds to the item of that name, and a guess never overw
   assert.equal((await vault.get(u.id, id))!.hint, 'Window seat · Vegan meal · Flies KLM · Member of Flying Blue')
   await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'aisle' })
   assert.match((await vault.get(u.id, id))!.hint!, /^Aisle seat/, 'what they say now replaces what they said before')
+  await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'no preference', meal: 'any' })
+  assert.match((await vault.get(u.id, id))!.hint!, /^Any seat · Any meal/, 'not minding is an answer too, kept so it is not asked again')
   const mum = (await vault.saveProfile(u.id, 'travel', 'Mum', { seat: 'aisle' }))!
   assert.notEqual(mum, id, 'each traveller has their own')
   assert.deepEqual((await vault.list(u.id)).map((i) => i.label), ['Me', 'Mum'])

@@ -59,11 +59,13 @@ function when(s: string, timeZone: string): Date {
 
 /**
  * The calendar event's own id, made from the booking, so adding it twice is refused by Google (409) instead of
- * making two. Google takes ids of the letters a to v and digits, which a hex digest already is.
+ * making two. The time is taken as the moment it names, so the same booking written another way is the same
+ * event, and a return flight on the same reference is another. Google takes ids of the letters a to v and
+ * digits, which a hex digest already is.
  */
-export function eventIdOf(userId: string, b: Pick<Booking, 'kind' | 'title' | 'start' | 'reference'>): string {
-  const what = b.reference?.trim() ? `ref:${b.reference.trim().toUpperCase()}:${b.start}` : `${b.kind}:${b.title.trim().toLowerCase()}:${b.start}`
-  return 'imp' + createHash('sha256').update(`${userId}\n${what}`).digest('hex').slice(0, 40)
+export function eventIdOf(userId: string, b: Pick<Booking, 'kind' | 'title' | 'reference'>, start: Date): string {
+  const what = b.reference?.trim() ? `ref:${b.reference.trim().toUpperCase()}` : `${b.kind}:${b.title.trim().toLowerCase()}`
+  return 'imp' + createHash('sha256').update(`${userId}\n${what}\n${start.toISOString()}`).digest('hex').slice(0, 40)
 }
 
 /** A stable slug for a planned follow-up, so the same booking never plans it twice. */
@@ -88,7 +90,7 @@ async function addToCalendar(user: User, b: Booking, start: Date, end: Date): Pr
     // No invitations: the event is theirs alone, and no one else hears of it from Impulse.
     await gapi(user.id, `${CAL}/calendars/primary/events?sendUpdates=none`, {
       method: 'POST',
-      json: { id: eventIdOf(user.id, b), summary, start: at(start, b.start), end: at(end, b.end), ...(b.location ? { location: b.location } : {}), description },
+      json: { id: eventIdOf(user.id, b, start), summary, start: at(start, b.start), end: at(end, b.end), ...(b.location ? { location: b.location } : {}), description },
     })
     return 'Added to their Google Calendar, with the reference and the place.'
   } catch (e) {

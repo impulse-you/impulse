@@ -8,7 +8,7 @@ import { vault } from './vault.ts'
 export function travelTool(user: User): Tool {
   return {
     name: 'save_travel_profile',
-    description: 'Save a travel preference the person told you into their travel profile in the vault, which every booking reads: seat (window or aisle), meal, the airlines they prefer, where they like to stay. for is whose profile, when it is not their own (Mum). Never put a number here (loyalty, passport, known traveller): send a secure link (request_secure_link travel) for those.',
+    description: 'Save a travel preference the person told you into their travel profile in the vault, which every booking reads: seat (window, aisle, or any when they do not mind, so you never ask again), meal (any when they do not mind), the airlines they prefer, where they like to stay. for is whose profile, when it is not their own (Mum). Never put a number here (loyalty, passport, known traveller): send a secure link (request_secure_link travel) for those.',
     input_schema: {
       type: 'object',
       properties: { seat: { type: 'string' }, meal: { type: 'string' }, airlines: { type: 'string' }, hotel_areas: { type: 'string' }, for: { type: 'string' } },
