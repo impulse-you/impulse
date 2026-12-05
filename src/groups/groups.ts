@@ -131,7 +131,9 @@ export async function dueInGroup(groupId: string, due: GroupDue, c?: Querier) {
   if (await allow(key, ceilings.groupTurnsPerDay(), windows.DAY)) return void (await jobs.add('group_turn', null, { groupId, due }, undefined, 0, c))
   const at = (await reopensAt(key)) ?? new Date(Date.now() + 3600_000)
   console.warn(`[groups] ${groupId.slice(0, 8)}: "${due.title}" came past the group's turns for the day; it waits until ${at.toISOString()}`)
-  await jobs.add('group_turn', null, { groupId, due, waits: true }, at, 0, c)
+  // A job of its own kind, not a group turn: a pending turn reads as the group's Impulse typing, and as a look back
+  // already planned (see ask_member_impulse).
+  await jobs.add('group_due_wait', null, { groupId, due }, at, 0, c)
 }
 
 export function groupTools(g: Group, state: { ended: boolean; sent: number }): Tool[] {

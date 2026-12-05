@@ -255,26 +255,28 @@ test('a group time is not kept when nobody in it uses Impulse, and its turn coun
     const { fireSchedules } = await import('../src/worker.ts')
     await fireSchedules(new Date('2030-01-05T00:00:00Z'))
     // Past the group's ceiling the time is not dropped: its turn waits for the group's day to reopen.
-    const waiting = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))
-    assert.equal(waiting.length, 1, 'one turn, waiting')
+    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))).length, 0, 'no turn now, so the group does not show its Impulse typing')
+    const waiting = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_due_wait'))
+    assert.equal(waiting.length, 1, 'it waits')
     assert.ok(waiting[0]!.runAt.getTime() > Date.now() + 23 * 3600_000, 'not before the ceiling allows it')
-    const w = waiting[0]!.payload as { groupId: string; waits?: boolean; due?: { title: string; dueAt?: string } }
-    assert.deepEqual([w.groupId, w.waits, w.due?.title, w.due?.dueAt], [g.id, true, 'Friday', '2030-01-04T10:00:00.000Z'])
+    const w = waiting[0]!.payload as { groupId: string; due?: { title: string; dueAt?: string } }
+    assert.deepEqual([w.groupId, w.due?.title, w.due?.dueAt], [g.id, 'Friday', '2030-01-04T10:00:00.000Z'])
     assert.deepEqual(await events.take(u.id), [])
     const { dueInGroup, groupContext } = await import('../src/groups/groups.ts')
     // Still over the ceiling when it comes round (the group used its turns again): it waits again.
     await orm().delete(t.jobs)
     await dueInGroup(g.id, w.due as never)
-    assert.deepEqual((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))).map((j) => (j.payload as { waits?: boolean }).waits), [true])
+    assert.deepEqual((await orm().select().from(t.jobs)).map((j) => j.kind), ['group_due_wait'])
     // Once the day reopens it is the group's turn, counted in the new day, and told it comes late.
     await orm().delete(t.jobs)
     await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [`group:${g.id}`])
     await dueInGroup(g.id, w.due as never)
     const turn = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))
-    assert.deepEqual(turn.map((j) => [(j.payload as { waits?: boolean }).waits, (j.payload as { due?: { title: string } }).due?.title]), [[undefined, 'Friday']])
+    assert.deepEqual(turn.map((j) => (j.payload as { due?: { title: string } }).due?.title), ['Friday'])
+    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_due_wait'))).length, 0)
     assert.equal(await used(`group:${g.id}`), 1)
     const hoursAgo = (h: number) => ({ ...w.due, dueAt: new Date(Date.now() - h * 3600_000).toISOString() }) as never
-    assert.match(await groupContext(g, hoursAgo(3)), /## Due now\n[\s\S]*Friday[\s\S]*This comes late: it was due 3 hours ago\. Say so/)
+    assert.match(await groupContext(g, hoursAgo(3)), /## Due now\n[\s\S]*Friday[\s\S]*This comes late: it was due 3 hours ago\. If you tell them about it, say so/)
     assert.doesNotMatch(await groupContext(g, hoursAgo(0.05)), /late/, 'a few minutes behind is on time')
   } finally {
     for (const [k, v] of [['IMPULSE_LIMITS', saved.limits], ['IMPULSE_GROUP_TURNS_PER_DAY', saved.turns]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)

@@ -8,10 +8,14 @@ import { answerGroup, declineGroup, dueInGroup, groupsOf, groupTurn, setGroupTru
 import { noticeGrantUse } from '../people/people.ts'
 
 onJob('group_turn', async (job) => {
-  const p = job.payload as { groupId: string; due?: GroupDue; waits?: boolean }
-  // A set time that waited for the group's day to reopen asks for its turn again, within the new day's turns.
-  if (p.waits && p.due) return dueInGroup(String(p.groupId), p.due)
+  const p = job.payload as { groupId: string; due?: GroupDue }
   await groupTurn(String(p.groupId), p.due)
+})
+
+// A set time that waited for the group's day to reopen asks for its turn again, within the new day's turns.
+onJob('group_due_wait', async (job) => {
+  const p = job.payload as { groupId: string; due: GroupDue }
+  await dueInGroup(String(p.groupId), p.due)
 })
 
 addMainTools((user) => [
