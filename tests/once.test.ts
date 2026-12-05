@@ -68,6 +68,22 @@ test('a wake put back because the model was busy, after its reply went out, is s
   assert.deepEqual(wa.transcript(PHONE), ['Booked: a table for two at 8.'], 'and it went once')
 })
 
+test('a new wake that takes up the events of one put back for later is shown what that one already sent', opts, async () => {
+  const u = await person()
+  await handleInbound(text('book a table for two at 8'), deps)
+  const m = new ScriptedModel([{ calls: [say('Booked: a table for two at 8.')] }, busy, { calls: [say('And I asked for a window seat.'), end] }]).install()
+  await wake()
+  // The first wake waits out the busy model. Meanwhile they write again, and a new wake runs now.
+  await handleInbound(text('by the window please'), deps)
+  const job = await jobs.claim('copy-a')
+  assert.ok(job && job.payload && !(job.payload as { again?: boolean }).again)
+  await runJob(job!)
+  m.done()
+  assert.match(m.shown(2), /You already sent them this[^]*Booked: a table for two at 8\./)
+  assert.deepEqual(wa.transcript(PHONE), ['Booked: a table for two at 8.', 'And I asked for a window seat.'])
+  assert.ok(u)
+})
+
 test('a first try of a wake is not called a retry, even when another wake replied after its message came', opts, async () => {
   const u = await person()
   await handleInbound(text('hi'), deps)

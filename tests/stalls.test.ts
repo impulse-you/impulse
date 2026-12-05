@@ -134,3 +134,39 @@ test('/health itself says 503 with the reason, and 200 when the copy is well', o
     await new Promise((r) => server.close(r))
   }
 })
+
+test('a pass that hangs every time it runs is still reported by /health after its deadline lets it go', opts, async () => {
+  const { runPass, closePassLocks } = await import('../src/passes.ts')
+  const live = await import('../src/liveness.ts')
+  live.resetLiveness()
+  try {
+    const t = Date.now()
+    live.loopTurned(t)
+    live.leads(true, [{ name: 'always-hangs', everyMs: 5_000 }], t - 3 * 60_000)
+    assert.equal(await runPass('always-hangs', () => new Promise(() => {}), 50), true)
+    live.loopTurned(t + 60_000)
+    assert.match(live.unwell(t + 60_000) ?? '', /always-hangs pass/, 'letting it go is not an end')
+  } finally {
+    live.resetLiveness()
+    await closePassLocks()
+  }
+})
+
+test('a reply wake whose one-at-a-time check cannot be made is handed back at once, not left claimed', opts, async () => {
+  const { jobs, users } = await import('../src/db/repo.ts')
+  const { TURN_LOCKS } = await import('../src/db/locks.ts')
+  const u = await users.create('+12025550061', { status: 'active', agentEmail: 'stall61@mail.impulse.you' })
+  const id = await jobs.add('agent_turn', u.id, {})
+  // Another connection holds the person's lock past the lock limit.
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await other.connect()
+  try {
+    await other.query('SELECT pg_advisory_lock($1, hashtext($2))', [TURN_LOCKS, u.id])
+    await assert.rejects(jobs.claim('copy-a'), /lock timeout/)
+  } finally {
+    await other.end()
+  }
+  const [row] = await q<{ locked: boolean; attempts: number }>(`SELECT locked_at IS NOT NULL AS locked, attempts FROM jobs WHERE id = $1`, [id])
+  assert.deepEqual(row, { locked: false, attempts: 0 }, 'free for the next claim, its try handed back')
+  assert.equal((await jobs.claim('copy-a'))?.id, id)
+})

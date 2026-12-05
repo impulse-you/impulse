@@ -224,15 +224,17 @@ export const messages = {
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
   /** When the person last wrote on a channel. */
   /**
-   * What the job `job` has sent this person since `since`, oldest first: what a wake run again has already said
-   * (turn.ts). Its sends carry its id (outbox.ts recorded), so another wake's reply sent meanwhile is not taken for
-   * its own. Notices (a capacity line, the line saying a turn failed) are not replies. Served by
-   * messages_user_id_created_at_idx.
+   * What this person's reply wakes still open have sent them since `since`, oldest first: what a wake run again,
+   * or a new wake that took over the events of one put back for later, has already said (turn.ts). Each send
+   * carries the job that made it (outbox.ts recorded); a wake that has finished is not counted, so another wake's
+   * reply sent meanwhile is not taken for an answer to these events. Notices (a capacity line, the line saying a
+   * turn failed) are not replies. Served by messages_user_id_created_at_idx and jobs_open_user.
    */
-  sentBy: async (userId: string, job: string, since: Date, limit = 10) =>
+  sentByOpenWakes: async (userId: string, since: Date, limit = 10) =>
     (await q<{ body: string | null; kind: string; createdAt: Date }>(`SELECT body, kind, created_at AS "createdAt" FROM messages
-       WHERE user_id = $1 AND created_at >= $2 AND direction = 'out' AND meta->>'job' = $3 AND meta->>'notice' IS NULL
-       ORDER BY created_at LIMIT $4`, [userId, since, job, limit])),
+       WHERE user_id = $1 AND created_at >= $2 AND direction = 'out' AND meta->>'notice' IS NULL
+         AND meta->>'job' IN (SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL)
+       ORDER BY created_at LIMIT $3`, [userId, since, limit])),
   async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
   },
@@ -425,7 +427,15 @@ export const jobs = {
       return false
     }
     // In the caller's transaction when given one (the lock is then held until it commits), else in one of its own.
-    return (await (c ? alone(c) : tx(alone))) ? job : undefined
+    if (c) return (await alone(c)) ? job : undefined
+    try {
+      return (await tx(alone)) ? job : undefined
+    } catch (err) {
+      // The check could not be made (the database blinked): the job is handed back at once rather than left
+      // claimed by nobody until its heartbeat goes stale.
+      await jobs.later(job.id, String(err), 0, job.holder).catch(() => {})
+      throw err
+    }
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under

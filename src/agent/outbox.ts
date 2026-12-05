@@ -110,17 +110,19 @@ async function byEmail(user: User, message: Outbound, o: SendOptions, tried: str
   if (await emailRefused(user.id, [to])) return undefined
   // An email carries no files of ours: their links go in the words.
   const words = plain(message.kind === 'voice_note' ? message.transcript : [message.text, ...(message.attachments ?? []).map((a) => a.url)].filter(Boolean).join('\n\n'))
+  let messageId: string
   try {
-    const { messageId } = await deliver(ch, to, { kind: 'text', text: `Subject: A message from your Impulse\n${words}` })
-    await messages.add({ userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { ...recorded(o, tried) }, taskId: o.taskId ?? null })
-    await users.touch(user.id, 'agent')
-    return { sent: true, messageId, channel: 'email' }
+    messageId = (await deliver(ch, to, { kind: 'text', text: `Subject: A message from your Impulse\n${words}` })).messageId
   } catch (err) {
     const why = String(err instanceof Error ? err.message : err).slice(0, 300)
     console.error(`[outbox] could not email ${user.id} (${o.origin}):`, why)
     await alertRefused(user, 'email', why, err, o)
     return undefined
   }
+  // Kept apart from the delivery, as for every channel (see record): a failed record is not a refusal.
+  await record(user, 'email', { userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { ...recorded(o, tried) }, taskId: o.taskId ?? null })
+  await users.touch(user.id, 'agent')
+  return { sent: true, messageId, channel: 'email' }
 }
 
 /**
