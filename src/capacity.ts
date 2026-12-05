@@ -91,6 +91,15 @@ export const gauges: Gauge[] = [
     },
   },
   {
+    // Chat's changes go to every copy through Postgres NOTIFY (db/changes.ts). The queue fills only if a copy stops
+    // reading while it still listens; full, every write that tells the screens would fail.
+    name: 'Chat live queue',
+    async read() {
+      const [r] = await q<{ used: number }>(`SELECT pg_notification_queue_usage() * 100 AS used`)
+      return { used: Math.round(Number(r!.used) * 100) / 100, limit: 100, unit: '% of the queue', raise: 'Restart the copy whose listening connection is stuck (the oldest LISTEN in pg_stat_activity), or move live updates off NOTIFY.' }
+    },
+  },
+  {
     name: 'Database connections',
     async read() {
       const [r] = await q<{ used: number; max: number }>(`SELECT (SELECT count(*)::int FROM pg_stat_activity) used, current_setting('max_connections')::int max`)
