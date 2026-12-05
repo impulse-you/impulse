@@ -270,7 +270,7 @@ test('make_guide makes a public guide with no name on it, notes its options, and
   const owner = (await users.byId(u.id))!
   const { task, tools } = await toolsOf(owner)
   const out = String(await tools.make_guide!.run(sent({ priority: 'cost' })))
-  const id = /\/p\/([A-Za-z0-9_-]{8})\b/.exec(out)![1]!
+  const id = /\/p\/([A-Za-z0-9_-]{8})/.exec(out)![1]!
   made.add(`pages/${id}.json`)
   const row = (await pages.byId(id))!
   assert.equal(row.kind, 'guide')
@@ -411,7 +411,7 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   listed.options = [{ ...listed.options[0]!, listing: ids[0] }, { ...listed.options[1]!, listing: ids[1] }, listed.options[2]!] as typeof listed.options
   await assert.rejects((await toolsOf((await users.byId(other.id))!)).tools.make_guide!.run(listed), /no listing .* was captured/, 'another person’s listing cannot be used')
   const out = String(await (await toolsOf(owner)).tools.make_guide!.run(listed))
-  const id = /\/p\/([A-Za-z0-9_-]{8})\b/.exec(out)![1]!
+  const id = /\/p\/([A-Za-z0-9_-]{8})/.exec(out)![1]!
   made.add(`pages/${id}.json`)
   const row = (await pages.byId(id))!
   const g = (await pages.guide(row))!
@@ -442,10 +442,16 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   assert.doesNotMatch(printed, /<img src="[^"]*\/m\/pages\//, 'none fetched while printing')
   assert.doesNotMatch(printed, /class="book"/, 'a printed guide has no Book buttons')
 
-  // Replaced without one of them: its copy goes. The account's deletion takes the rest.
+  // Replaced from a resumed run's notes, with no listing ids: each stay it had keeps its picture.
+  await pages.saveGuide(owner, readGuide(sent({ title: 'Udaipur stays for 3 nights' })), { id })
+  const kept = (await pages.guide((await pages.byId(id))!))!
+  assert.equal(kept.options.find((o) => o.name === 'Jagat Niwas')!.photo, byName('Jagat Niwas').photo)
+  assert.equal(kept.options.find((o) => o.name === 'Lakend')!.photo, byName('Lakend').photo)
+  assert.deepEqual(await photos(), [byName('Lakend').photo!, byName('Jagat Niwas').photo!].sort())
+  // Replaced without one of the stays: its copy goes. The account's deletion takes the rest.
   const fewer = sent()
-  fewer.options = [{ ...fewer.options[0]!, listing: ids[0] }, fewer.options[1]!, fewer.options[2]!] as typeof fewer.options
-  await pages.saveGuide(owner, readGuide(fewer), { id, listings: [await listingOf(u.id, ids[0]!), undefined, undefined] })
+  fewer.options = [fewer.options[0]!, { ...fewer.options[1]!, name: 'Udai Kothi', link: 'https://www.makemytrip.com/hotels/udai' }, fewer.options[2]!] as typeof fewer.options
+  await pages.saveGuide(owner, readGuide(fewer), { id })
   assert.deepEqual(await photos(), [`pages/${id}/listing-${ids[0]}.jpg`])
   await deleteAccount(u.id)
   assert.deepEqual(await listKeys(`pages/${id}/`), [], 'erased with the account')

@@ -394,6 +394,8 @@ export const pages = {
     const id = before?.id ?? randomBytes(6).toString('base64url')
     const times = stamp(d.options, old, now)
     // Each listing's picture is copied under the guide (pages/<id>/), where it is erased with the guide's owner.
+    // A stay the guide it replaces already had (the same listing) keeps its picture: a run resumed from its notes
+    // has no listing ids to give again.
     const placed = await Promise.all(d.options.map(async ({ listing: _l, ...x }, k) => {
       const l = o.listings?.[k]
       let photo: string | undefined
@@ -401,6 +403,7 @@ export const pages = {
         const got = await getObject(l.photo).catch(() => undefined)
         if (got) await putObject((photo = `pages/${id}/${l.photo.split('/').pop()}`), got.data, 'image/jpeg')
       }
+      photo ??= old?.options.find((b) => b.link === x.link && b.photo)?.photo
       return { ...x, checkedAt: times[k]!, ...(photo ? { photo } : {}), ...(l?.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}) }
     }))
     const located = await locate(user.id, d, placed, old)
