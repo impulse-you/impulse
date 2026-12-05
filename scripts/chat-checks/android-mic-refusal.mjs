@@ -22,10 +22,13 @@ for (const [name, message, expect] of [['NotAllowedError', 'Permission denied by
   await p.goto(CHAT_BASE + '/chat', { waitUntil: 'load' }); await p.waitForTimeout(2000)
   await p.getByRole('button', { name: /voice|record|mic/i }).last().tap(); await p.waitForTimeout(600)
   await p.getByRole('button', { name: 'Continue' }).click(); await p.waitForTimeout(600)
-  const title = await p.getByRole('dialog').locator('h2').first().textContent().catch(() => null)
-  const body = await p.getByRole('dialog').textContent().catch(() => '')
+  // The "could not start" line is read at once: it clears after 4.5 s, and a wait for a dialog that is not there
+  // would outlast it.
+  const line = (await p.getByText(/could not be started/).count()) > 0
+  const title = await p.getByRole('dialog').locator('h2').first().textContent({ timeout: 1000 }).catch(() => null)
+  const body = await p.getByRole('dialog').textContent({ timeout: 1000 }).catch(() => '')
   if (expect) console.log(`${message}: "${expect}"`, title === expect, expect === 'The microphone is blocked' ? body.includes(new URL(CHAT_BASE).host) && !body.includes('App info') : body.includes('Apps › Chrome'))
-  else console.log(`${message}: no "blocked" dialog, a line saying it could not start:`, title === null, await p.getByText(/could not be started/).count() > 0)
+  else console.log(`${message}: no "blocked" dialog, a line saying it could not start:`, title === null, line)
   await ctx.close()
 }
 await b.close()

@@ -23,7 +23,8 @@ for (const f of all) {
   const out = (r.stdout ?? '') + (r.stderr ?? '')
   const lines = out.split('\n').filter((l) => l.trim() && !/^\s+at /.test(l))
   console.log(lines.slice(0, 30).join('\n'))
-  if (r.status !== 0 || lines.some((l) => /:\s*false\b|\| false\b|Error/.test(l))) faults.push(f)
+  // A line ending in false is a fault, however many trues come before it ("…: true false").
+  if (r.status !== 0 || lines.some((l) => /:\s*false\b|\| false\b|\sfalse\s*$|Error/.test(l))) faults.push(f)
 }
 console.log(faults.length ? `\n${faults.length} check(s) with a fault: ${faults.join(', ')}` : `\nAll ${all.length} checks passed.`)
 process.exit(faults.length ? 1 : 0)
