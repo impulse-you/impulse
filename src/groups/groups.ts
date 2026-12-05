@@ -6,7 +6,7 @@
 // which checks with its owner first, and only for members who trust this
 // group. Someone joining resets those yeses (R11.6).
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { events, identities, jobs, messages, seenEvents, users, type User } from '../db/repo.ts'
@@ -349,6 +349,8 @@ export async function groupContext(g: Group, due?: GroupDue): Promise<string> {
   // What members' Impulses were asked in the last day and have not answered yet.
   const asked = await orm().select({ userId: t.events.userId, payload: t.events.payload, at: t.events.createdAt }).from(t.events)
     .where(and(eq(t.events.kind, 'group_request'), sql`${t.events.payload}->>'groupId' = ${g.id}`, sql`${t.events.createdAt} > now() - interval '1 day'`))
+    // In the order they were asked: without it the list came in whatever order the rows lay in the table.
+    .orderBy(asc(t.events.createdAt))
   const waiting: string[] = []
   for (const a of asked) {
     const m = members.find((x) => x.userId === a.userId)
