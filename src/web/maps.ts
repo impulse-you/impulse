@@ -175,9 +175,12 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
     : `${photonBase()}/reverse?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=0.3&limit=20&lang=en`
   const r = await fetch(url, { headers: { 'user-agent': OSM_AGENT }, signal: AbortSignal.timeout(5000) }).catch(() => undefined)
   if (!r?.ok) return none()
-  const d = (await r.json().catch(() => ({}))) as { features?: PhotonFeature[] }
+  // An answer that cannot be read is no answer: nothing is kept, so the spot is asked again next time rather than
+  // listing nothing for a week. A readable answer with no places is kept like any other.
+  const d = (await r.json().catch(() => undefined)) as { features?: unknown } | null | undefined
+  if (!d || typeof d !== 'object' || !Array.isArray(d.features)) return none()
   const seen = new Set<string>()
-  const list = (d.features ?? [])
+  const list = (d.features as PhotonFeature[])
     .map((f) => namedPlace(f, near))
     .filter((p): p is NamedPlace => !!p && !seen.has(p.label.toLowerCase()) && !!seen.add(p.label.toLowerCase()))
     .sort((a, b) => (words ? 0 : (a.metres ?? 0) - (b.metres ?? 0)))

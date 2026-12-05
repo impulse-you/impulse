@@ -465,7 +465,7 @@ test('when Photon fails, the list is empty and nothing is kept; past the day\'s 
   assert.equal(asked.length, before, 'nothing more was asked')
 })
 
-test('a Photon answer that cannot be read is not kept as an empty list', { ...withR2, todo: 'src/web/chat.ts:833-840 keeps [] for a week when Photon answers 200 with something that is not JSON, so that spot lists nothing for a week' }, async () => {
+test('a Photon answer that cannot be read is not kept as an empty list', withR2, async () => {
   const { cookie } = await person()
   const at = somewhere()
   const key = nearKey(at)
