@@ -1,7 +1,7 @@
 // Sends a message to a user on the right channel, through the policy, and
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
-import { identities, messages, users, type Identity, type User } from '../db/repo.ts'
+import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver, errorCode, tooFast } from '../gateway/deliver.ts'
@@ -62,6 +62,8 @@ export interface SendResult {
   blocked?: PolicyResult
   /** The channel that refused it, and the provider's code, when it went another way instead. */
   refused?: { channel: ChannelKind; code: string }
+  /** Not sent, but kept for them until they next write (see sendToUser). */
+  held?: boolean
 }
 
 /**
@@ -165,7 +167,26 @@ export function splitReference(text: string, channel: string): string[] {
 const lastSent = new Map<string, number>()
 
 export async function sendToUser(user: User, message: Outbound, o: SendOptions = { origin: 'reply' }): Promise<SendResult> {
-  return sendVia(user, message, o, [])
+  const r = await sendVia(user, message, o, [])
+  if (!r.sent && r.blocked?.ok === false && r.blocked.reason === 'whatsapp_window' && keepable(message, o)) {
+    await keep(user, message, o)
+    return { ...r, held: true }
+  }
+  return r
+}
+
+/** Only what Impulse started may be kept: never a reply (it answers what they said then), an alert or a reaction. */
+const keepable = (message: Outbound, o: SendOptions) => o.origin !== 'reply' && o.notice !== 'alert' && (message.kind === 'text' || message.kind === 'voice_note')
+
+/**
+ * Keeps what nothing could carry (WhatsApp's 24 hours had passed and no other way reaches them), rather than
+ * losing it, as the first news after connecting an account is kept. It wakes nobody; it waits until they next
+ * write, and that wake lists it so the reply can mention it if it still matters (turn.ts). A week on, it is dropped.
+ */
+async function keep(user: User, message: Outbound, o: SendOptions): Promise<void> {
+  const text = message.kind === 'voice_note' ? message.transcript : message.kind === 'text' ? message.text : ''
+  const files = message.kind === 'text' ? (message.attachments ?? []).map((a) => a.url) : []
+  await events.keep(user.id, 'held', { text, origin: o.origin, ...(files.length ? { files } : {}), ...(o.taskId ? { taskId: o.taskId } : {}) })
 }
 
 /** sendToUser, with the channels already tried for this message (each refused it, or could not carry it). */

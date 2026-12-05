@@ -715,6 +715,10 @@ export const events = {
     await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
     return r!.id
   },
+  /** Records something kept for the person without waking their agent: it waits, unconsumed, for a wake that shows it (turn.ts). */
+  async keep(userId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
+    await orm().insert(t.events).values({ userId, kind, payload })
+  },
   /** Records an event that needs no wake (already handled), e.g. an initiative check that found nothing. */
   async note(userId: string, kind: string, payload: Record<string, unknown>, at = new Date()) {
     await orm().insert(t.events).values({ userId, kind, payload, createdAt: at, consumedAt: at })

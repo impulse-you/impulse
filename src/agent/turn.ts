@@ -182,7 +182,7 @@ const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REP
 // Lives with the allowance it belongs to; still offered from here, where the slowing happens.
 export { slowReplyMs }
 
-/** How long what a new connection showed waits for the person's first message before it is dropped as stale. */
+/** How long what is held for the person (a new connection's news, a follow-up nothing could carry) waits for them to write before it is dropped as stale. */
 const HOLD_NEWS_MS = 7 * 86400_000
 
 /** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
@@ -221,9 +221,13 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // its reply tells them (context.ts). A week on it is dropped unseen: stale news is worse than none. A chat being
   // linked (inbound.ts) is not held: it comes with their own message.
   const news = (e: AgentEvent) => e.kind === 'connection' && !!(e.payload as { provider?: string }).provider
-  const stale = all.filter((e) => news(e) && now.getTime() - e.createdAt.getTime() > HOLD_NEWS_MS)
+  // A follow-up nothing could carry (outbox.ts) is held the same way, until a wake for a message they wrote after
+  // it; that wake lists it, and its reply mentions it if it still matters.
+  const kept = (e: AgentEvent) => e.kind === 'held'
+  const stale = all.filter((e) => (news(e) || kept(e)) && now.getTime() - e.createdAt.getTime() > HOLD_NEWS_MS)
   await events.consume(stale.map((e) => e.id))
-  const held = user.lastUserMsgAt ? [] : all.filter((e) => news(e) && !stale.includes(e))
+  const wroteAfter = (e: AgentEvent) => all.some((m) => m.kind === 'message' && m.createdAt >= e.createdAt)
+  const held = all.filter((e) => !stale.includes(e) && ((news(e) && !user.lastUserMsgAt) || (kept(e) && !wroteAfter(e))))
   const evs = all.filter((e) => !stale.includes(e) && !held.includes(e))
   if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: held.length ? 'held' : 'no events' }
   const consume = () => events.consume(evs.map((e) => e.id))

@@ -55,6 +55,7 @@ const WRITTEN: Record<string, string> = {
 
 function sentText(r: SendResult): string {
   if (r.sent) return `Sent (message id ${r.messageId || 'n/a'} on ${r.channel}).${r.refused ? ` ${r.refused.channel} refused it (error ${r.refused.code}), so it reached them on ${r.channel} instead.` : ''}`
+  if (r.held) return `Not sent: ${r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel'}. It is kept for them, and you will be shown it when they next write, so do not send it again.`
   return `Not sent: ${r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel'}. ${r.blocked && !r.blocked.ok && r.blocked.reason === 'quiet_hours' ? 'It is night for them; schedule it for the morning if it still matters.' : ''}`
 }
 

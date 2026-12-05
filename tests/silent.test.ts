@@ -338,3 +338,62 @@ test('a reply that no way can carry ends with the one line, by email', opts, asy
   const sent = mail.sent[0]!.message
   assert.ok(sent.kind === 'text' && sent.text.endsWith(GAVE_UP))
 })
+
+// ---- What WhatsApp's 24 hours kept from them waits for their next message ---------------------------------------
+
+/** The person writes on WhatsApp, which opens its 24 hours again, and their agent is woken. */
+async function writes(userId: string, text: string, id: string) {
+  await messages.add({ userId, groupId: null, channel: 'whatsapp', direction: 'in', providerId: id, replyTo: null, kind: 'text', body: text, meta: {}, taskId: null })
+  await users.touch(userId, 'user')
+  await events.add(userId, 'message', { text, channel: 'whatsapp', providerId: id })
+}
+const keptFor = async (userId: string) => (await q<{ payload: { text: string }; consumed: boolean }>(`SELECT payload, consumed_at IS NOT NULL AS consumed FROM events WHERE user_id = $1 AND kind = 'held' ORDER BY created_at`, [userId]))
+
+test("a follow-up WhatsApp's 24 hours refuse, with no other way to reach them, is kept, not lost, and wakes nobody", opts, async () => {
+  const u = await quietOnWhatsApp([])
+  const out = String(await mainTools(u, { ended: false, sent: 0, origin: 'nudge' }).find((t) => t.name === 'send_message')!.run({ text: "Whenever you're ready, send the delivery address." }))
+  assert.match(out, /kept/i, 'the agent learns it is kept, so it does not try again')
+  assert.equal(wa.sent.length + mail.sent.length, 0)
+  assert.deepEqual((await keptFor(u.id)).map((k) => [k.payload.text, k.consumed]), [["Whenever you're ready, send the delivery address.", false]])
+  assert.equal((await q(`SELECT 1 FROM jobs WHERE user_id = $1`, [u.id])).length, 0, 'it wakes nobody')
+})
+
+test('what was kept is listed in the wake for their next message, and only that wake, then let go', opts, async () => {
+  const u = await quietOnWhatsApp([])
+  await sendToUser(u, { kind: 'text', text: 'Your passport renewal form is ready to sign.' }, { origin: 'checkin' })
+  // A wake that is not their message (Impulse's own check-in) neither shows it nor lets it go.
+  await events.add(u.id, 'initiative', { reason: 'their flight is tomorrow' })
+  const m1 = new ScriptedModel([{ calls: [{ name: 'end_turn' }] }]).install()
+  await agentTurn(u.id)
+  assert.match(m1.shown(), /passport renewal form/, 'shown among what was already raised, so it is not raised again')
+  assert.doesNotMatch(m1.shown(), /kept until they wrote/)
+  assert.equal((await keptFor(u.id))[0]!.consumed, false)
+  // They write.
+  await writes(u.id, 'Hi, anything new?', 'wamid.q9')
+  const m2 = new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'Your passport form is ready to sign.' } }, { name: 'end_turn' }] }]).install()
+  await agentTurn(u.id)
+  assert.match(m2.shown(), /kept until they wrote[\s\S]*passport renewal form is ready to sign/)
+  assert.equal((await keptFor(u.id))[0]!.consumed, true, 'told once, then let go')
+})
+
+test('anything kept more than 7 days is dropped unseen', opts, async () => {
+  const u = await quietOnWhatsApp([])
+  await sendToUser(u, { kind: 'text', text: 'Your passport renewal form is ready to sign.' }, { origin: 'checkin' })
+  await q(`UPDATE events SET created_at = now() - interval '8 days' WHERE kind = 'held'`)
+  await writes(u.id, 'Hi', 'wamid.q9')
+  const m = new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'Hi Asha.' } }, { name: 'end_turn' }] }]).install()
+  await agentTurn(u.id)
+  assert.doesNotMatch(m.shown(), /passport/)
+  assert.equal((await keptFor(u.id))[0]!.consumed, true)
+})
+
+test('nothing is kept when another app carries it, and a reply is never kept', opts, async () => {
+  const u = await quietOnWhatsApp([])
+  await identities.upsert(u.id, 'telegram', 'tg-401')
+  const r = await sendToUser(u, { kind: 'text', text: 'Your passport renewal form is ready to sign.' }, { origin: 'checkin' })
+  assert.equal(r.channel, 'telegram')
+  await q(`DELETE FROM identities WHERE channel = 'telegram'`)
+  const reply = await sendToUser(u, { kind: 'text', text: 'Here you go.' }, { origin: 'reply' })
+  assert.equal(reply.sent, false)
+  assert.equal((await keptFor(u.id)).length, 0)
+})
