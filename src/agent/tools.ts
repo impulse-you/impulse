@@ -25,6 +25,7 @@ import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
+import { AHEAD, aheadTool } from './ahead.ts'
 
 export interface TurnState {
   ended: boolean
@@ -51,6 +52,7 @@ const WRITTEN: Record<string, string> = {
   purchase: 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).',
   email: 'Sending an email in their name needs their yes in words, or 👍 on the email you showed them.',
   mail_cleanup: 'An inbox clean-up needs their yes in words, or 👍 on the plan you showed them.',
+  [AHEAD]: 'A yes ahead of time to buy something later needs their yes in words, or 👍 on what you showed them.',
 }
 
 function sentText(r: SendResult): string {
@@ -255,6 +257,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (r.resumed) return 'Recorded; the task resumed.'
         if (i.yes && qn.kind === 'email') return `Recorded. Now send it with gmail_send (or outlook_send, for Outlook) and approval_id ${qn.id}.`
         if (i.yes && qn.kind === 'mail_cleanup') return `Recorded. Now run it with gmail_cleanup action run and approval_id ${qn.id}.`
+        if (i.yes && qn.kind === AHEAD) return `Recorded. Now set up the watch or schedule that buys it, with approval id ${qn.id} in its instructions, so the task it starts gives it to request_purchase_approval as advance_approval_id.`
         return 'Recorded.'
       },
     },
@@ -377,6 +380,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
     },
     recallTool(user.id),
+    // A yes in advance to buy something later, recorded the way a purchase's yes is (ahead.ts).
+    aheadTool(user, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }),
     {
       name: 'schedule',
       description: 'Schedule something. kind: reminder (tell them something), cron (a recurring job), watch (check something repeatedly, e.g. a price or a table, and tell them when it changes), follow_up (chase someone until they answer), brief (morning brief / evening recap). Give either `at` (local time "YYYY-MM-DD HH:MM", one-off) or `cron` (5-field, in their time zone, e.g. "15 19 * * 1-5"). instructions say what to do each time.',

@@ -1,0 +1,99 @@
+// A yes given in advance: "buy it when it's back", "book it when the presale opens, don't check with me". The
+// person says yes once, now, to exactly what will be bought: the item, the seller, the most it may cost in all,
+// how it is paid and until when. A task that finds it can be bought uses that yes once, and only for that:
+// the page's total is still checked against the most they allowed (task.ts place_order). Anything else, a yes
+// used, past its end date, or a purchase that differs from it, is asked about as any purchase is.
+import type { Tool } from './claude.ts'
+import type { User } from '../db/repo.ts'
+import { askYes, yesFor, type Where } from '../connect/consent.ts'
+import { currencyOfCountry, priceOf } from '../money.ts'
+
+/** The kind of question a yes in advance is. */
+export const AHEAD = 'purchase_ahead'
+/** The longest a yes in advance may last. */
+const LONGEST_MS = 365 * 86400_000
+
+export const PAYMENTS = ['saved_at_merchant', 'merchant_wallet', 'vault_card', 'cash_on_delivery', 'pay_at_property'] as const
+
+/** How it will be paid, as a line of the ask. */
+function payingLine(payment: string, seller: string, savedCard?: string): string {
+  if (payment === 'merchant_wallet') return `Paying from your wallet balance on ${seller}`
+  if (payment === 'vault_card') return "Paying with your saved card. I'll send you a link for its CVV then"
+  if (payment === 'cash_on_delivery') return 'Paying cash on delivery'
+  if (payment === 'pay_at_property') return 'Nothing is charged now, you pay at the hotel'
+  return savedCard ? `Paying with your ${savedCard} saved on ${seller}` : 'Paying with the card saved in your account there'
+}
+
+/** The message that asks for a yes in advance, one thing a line and no colons. */
+export function aheadAsk(a: { item: string; seller: string; max: string; payment: string; savedCard?: string; until: Date; timeZone: string }): string {
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: a.timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(a.until)
+  const card = a.payment === 'saved_at_merchant' || a.payment === 'vault_card'
+  return [
+    'Buy it later without asking',
+    a.item.replace(/\.$/, ''),
+    `From ${a.seller}`,
+    `Up to ${a.max} in total`,
+    payingLine(a.payment, a.seller, a.savedCard),
+    `Until ${day}`,
+    '',
+    `I'll buy it once, as soon as it can be bought, and tell you when it's done. If it costs more, I'll ask you first.${card ? ' Your bank may still ask you for a code then, especially in India, so keep your phone near.' : ''} Reply 👍 to say yes now.`,
+  ].join('\n')
+}
+
+/** The main agent's tool that asks for a yes in advance. */
+export function aheadTool(user: User, at: Where): Tool {
+  return {
+    name: 'request_advance_purchase_approval',
+    description: 'Only when the person explicitly says to buy or book something later without checking in with them again (a presale, a restock, "book it when it opens, don\'t ask me"): show them exactly what they are saying yes to ahead of time, and record their yes. Nothing is bought now. Once they say yes (👍 on it, or in words, which you record with record_answer), put the approval id in the instructions of the watch or schedule that buys it, and in the task it starts, which gives it to request_purchase_approval as advance_approval_id. It is used once.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item: { type: 'string', description: 'What will be bought, with size and quantity, e.g. "Nike Pegasus 41, UK 9, 1 pair".' },
+        seller: { type: 'string' },
+        max_total: { type: 'string', description: 'The most it may cost in all, with its currency, e.g. "₹12,000" or "$150".' },
+        payment: { type: 'string', enum: [...PAYMENTS] },
+        saved_card: { type: 'string', description: 'For saved_at_merchant, the card saved at the shop, as the site names it ("Visa ending 4242"), when known.' },
+        until: { type: 'string', description: 'The last day it may be bought, in their time ("YYYY-MM-DD", or "YYYY-MM-DD HH:MM").' },
+      },
+      required: ['item', 'seller', 'max_total', 'payment', 'until'],
+      additionalProperties: false,
+    },
+    async run(i) {
+      const max = String(i.max_total).trim()
+      if (!priceOf(max, currencyOfCountry(user.country))) return 'Not asked. Give max_total with its currency (₹12,000, $150, €95).'
+      if (!PAYMENTS.includes(String(i.payment) as (typeof PAYMENTS)[number])) return 'Not asked. payment must be one of ' + PAYMENTS.join(', ')
+      const { localToDate } = await import('./tools.ts')
+      const raw = String(i.until).trim()
+      // A day alone lasts to its end.
+      const until = localToDate(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw} 23:59` : raw, user.timeZone)
+      if (!Number.isFinite(until.getTime()) || until.getTime() <= Date.now()) return 'Not asked. until must be a day still to come.'
+      if (until.getTime() - Date.now() > LONGEST_MS) return 'Not asked. A yes in advance lasts at most a year: give an earlier until.'
+      const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
+      const item = String(i.item).trim()
+      const seller = String(i.seller).trim()
+      const text = aheadAsk({ item, seller, max, payment: String(i.payment), ...(savedCard ? { savedCard } : {}), until, timeZone: user.timeZone })
+      const r = await askYes(user.id, { text, kind: AHEAD, summary: `buying ${item} from ${seller} later, up to ${max}`, meta: { item, seller, max, payment: i.payment, ...(savedCard ? { saved_card: savedCard } : {}), until: until.toISOString() } }, at)
+      if ('blocked' in r) return `Not shown to them (${r.blocked}), so there is no yes.`
+      return `Shown to them for a yes ahead of time (approval ${r.id}). Nothing is bought. Once they say yes, set up the watch or schedule with approval id ${r.id} in its instructions. End your turn now.`
+    },
+  }
+}
+
+const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
+
+/**
+ * Whether a yes in advance covers this purchase: theirs, given, unused, not past its end, from the same seller,
+ * paid the same way, and costing no more than they allowed. Returns what it covers, or why not, in words for
+ * the person.
+ */
+export async function aheadCovers(userId: string, id: string, p: { seller: unknown; payment: unknown; total: unknown }, own: string | undefined, now = Date.now()): Promise<{ id: string; max: string } | { not: string }> {
+  const y = await yesFor(userId, id, AHEAD, 'buying this ahead of time')
+  if ('refused' in y) return { not: /already used/.test(y.refused) ? 'You said yes to this ahead of time, and that yes was used already, so I\'m checking with you.' : 'I\'m checking with you before I buy it.' }
+  const m = y.meta
+  if (Date.parse(String(m.until)) < now) return { not: 'Your yes ahead of time has run out, so I\'m checking with you.' }
+  if (!same(m.seller, p.seller) || !same(m.payment, p.payment)) return { not: 'This is not quite what you said yes to ahead of time, so I\'m checking with you.' }
+  const max = priceOf(String(m.max), own)
+  const total = priceOf(String(p.total), own)
+  if (!max || !total || total.currency !== max.currency || total.amount > max.amount + 1) return { not: `This costs more than the ${m.max} you said yes to ahead of time, so I'm checking with you.` }
+  return { id: y.id, max: String(m.max) }
+}

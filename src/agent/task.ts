@@ -33,6 +33,7 @@ import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
+import { aheadCovers } from './ahead.ts'
 import { currencyOfCountry, formatMoney, limitCurrency, moneyIn, priceOf } from '../money.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
@@ -519,6 +520,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           was: { type: 'string', description: 'For a stay booked from a guide whose total has changed: the total the guide showed, e.g. "₹29,400".' },
           card_item_id: { type: 'string', description: 'Vault card id, when payment is vault_card.' },
           saved_card: { type: 'string', description: 'When payment is saved_at_merchant: which of the cards saved at the shop, as the site names it (e.g. "Visa ending 4242"). The one the site has selected, unless the person named another.' },
+          advance_approval_id: { type: 'string', description: 'When your instructions carry a yes they gave ahead of time (an advance approval id): it. If it covers this purchase it is used and they are not asked; if not, they are asked as usual.' },
         },
         required: ['item', 'seller', 'total', 'payment'],
         additionalProperties: false,
@@ -530,6 +532,18 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
         // From here on the task is about money: when it resumes, it runs on the careful model.
         if (!task.careful) await tasks.update(task.id, { careful: true })
+        // A yes they gave ahead of time ("buy it when it's back") covers this purchase once, if it is the same
+        // purchase at no more than they allowed. Otherwise they are asked, saying why.
+        const ahead = typeof i.advance_approval_id === 'string' && i.advance_approval_id.trim() ? await aheadCovers(user.id, i.advance_approval_id.trim(), { seller: i.seller, payment: i.payment, total: i.total }, currencyOfCountry(user.country)) : undefined
+        if (ahead && 'not' in ahead) return ask(i, { lead: ahead.not })
+        // A card from the vault still needs its CVV, which only the confirmation link takes.
+        if (ahead && i.payment === 'vault_card') return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its CVV.' })
+        if (ahead) {
+          const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, advance: ahead.id, max: ahead.max } })
+          await questions.answer(qid, true)
+          await sendToUser(user, { kind: 'text', text: `Buying ${String(i.item).replace(/\.$/, '')} from ${i.seller} for ${i.total}, as you said yes to ahead of time.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+          return `Approved ahead of time: they said yes to this before, up to ${ahead.max}. Approval id ${qid}. Complete it with place_order now.`
+        }
         // Spend without asking (as Instinct's Link balance): only from a prepaid balance the
         // person tops up, only within the per-purchase limit they set. Cards always ask.
         // ...and never in a task Impulse began by itself: nobody asked for it, so the person is asked.
@@ -572,7 +586,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         if (meta.noAsk && !(await paysFromBalance(page))) throw new Error('Not placed. Paying without asking holds only while the page has their wallet or balance chosen as the way to pay, and it does not now. Choose the wallet or balance again, or ask them with request_purchase_approval.')
         // The total is read off the page at the moment of paying. One higher than they said yes to is asked again,
         // and one that cannot be read is not paid: a total nobody checked is a total nobody approved.
-        const approved = priceOf(String(meta.total), currencyOfCountry(user.country))
+        // A yes given ahead of time is checked against the most they allowed.
+        const approved = priceOf(String(meta.max ?? meta.total), currencyOfCountry(user.country))
         const totals = approved ? [...totalsIn(await outline(page, session.secrets, 60_000), approved.currency), ...moneyIn(await controlLabel(el, false), approved.currency).filter((m) => m.currency === approved.currency).map((m) => m.amount)] : []
         if (!approved || !totals.length) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
         const now = Math.max(...totals)
@@ -582,6 +597,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           await questions.merge(a.id, { replaced: `the total went up from ${was} to ${moneyText(now, approved.currency)}` })
           return ask({ ...asked, total: moneyText(now, approved.currency) }, { upFrom: was })
         }
+        if (typeof meta.advance === 'string' && !(await questions.useApproval(meta.advance))) throw new Error('Not placed. Their yes ahead of time was already used for another purchase. Ask them with request_purchase_approval.')
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         if (typeof i.option === 'string' && i.option) await el.selectOption({ label: i.option }, { timeout: 20_000 })
         else await el.click({ timeout: 20_000 })

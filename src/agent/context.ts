@@ -9,6 +9,7 @@ import { callNumber } from '../gateway/numbers.ts'
 import { lateLine } from '../schedule/late.ts'
 import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
+import { AHEAD } from './ahead.ts'
 import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
@@ -41,7 +42,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return s
     }
     case 'answer':
-      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId} (message id ${p.providerId}).${p.taskResumed ? ' The waiting task was resumed automatically; a short acknowledgement (or a 👍 reaction) is enough.' : p.yes && p.kind === 'email' ? ` That is their yes to the email you showed them: send it now with gmail_send (or outlook_send, for Outlook) and approval_id ${p.questionId}.` : p.yes && p.kind === 'mail_cleanup' ? ` That is their yes to the inbox clean-up you showed them: run it now with gmail_cleanup action run and approval_id ${p.questionId}.` : ''}`
+      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId} (message id ${p.providerId}).${p.taskResumed ? ' The waiting task was resumed automatically; a short acknowledgement (or a 👍 reaction) is enough.' : p.yes && p.kind === 'email' ? ` That is their yes to the email you showed them: send it now with gmail_send (or outlook_send, for Outlook) and approval_id ${p.questionId}.` : p.yes && p.kind === 'mail_cleanup' ? ` That is their yes to the inbox clean-up you showed them: run it now with gmail_cleanup action run and approval_id ${p.questionId}.` : p.yes && p.kind === AHEAD ? ` That is their yes ahead of time to buy it later: set up the watch or schedule that buys it now, with approval id ${p.questionId} in its instructions, so the task it starts gives it to request_purchase_approval as advance_approval_id.` : ''}`
     case 'reset':
       return `[${at}] The person sent /new: start fresh. Ignore the earlier conversation for this reply (memory stays). Greet them briefly and ask what's next.`
     case 'task_done':
