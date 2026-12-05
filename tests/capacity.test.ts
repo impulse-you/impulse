@@ -83,8 +83,8 @@ test('each copy checks what it counted since its last look, and tells the owner 
   const t0 = Date.now()
   await watchCopy(alert, t0)
   const window = 5 * 60_000
-  // Replies: p95 of 80 s against 60 s.
-  for (let i = 1; i <= 20; i++) jobSeconds.observe({ kind: i % 2 ? 'agent_turn' : 'group_turn' }, i * 4, t0 + 1)
+  // Replies: p95 of 152 s against 120 s.
+  for (let i = 1; i <= 20; i++) jobSeconds.observe({ kind: i % 2 ? 'agent_turn' : 'group_turn' }, i * 8, t0 + 1)
   jobSeconds.observe({ kind: 'task_run' }, 900, t0 + 1)
   // The model: 6 of 30 failed (20%), our own 429s aside.
   modelCalls.inc({ status: '200' }, 20)
@@ -109,12 +109,12 @@ test('each copy checks what it counted since its last look, and tells the owner 
   samplePool(t0 + 13_000)
   const seen = await watchCopy(alert, t0 + window)
   assert.deepEqual(seen.map((s) => [s.name, s.level, s.reading?.used]), [
-    ['Reply time (p95)', 'critical', 76], ['Model errors', 'critical', 20], ['Channel send errors', 'critical', 10],
+    ['Reply time (p95)', 'critical', 152], ['Model errors', 'critical', 20], ['Channel send errors', 'critical', 10],
     ['Webhooks not taken', 'critical', 5], ['Database pool waiting', 'critical', 12],
   ])
   const copy = REPLICA.slice(0, 8)
   assert.deepEqual(told.map(([k, , every]) => [k, every]), seen.map((s) => [`health:${s.name}`, 3600_000]))
-  assert.equal(told[0]![1], `Reply time (p95) is at 127% (76 of 60 seconds for 95% of replies), 20 replies on copy ${copy} in 5 min. Act now: Look at what replies wait on: the model (model errors, the Claude rate limits), the queue (work waiting) and slow tools in the log. More copies help only when work is waiting.`)
+  assert.equal(told[0]![1], `Reply time (p95) is at 127% (152 of 120 seconds for 95% of replies), 20 replies on copy ${copy} in 5 min. Act now: Look at what replies wait on: the model (model errors, the Claude rate limits), the queue (work waiting) and slow tools in the log. More copies help only when work is waiting.`)
   assert.match(told[1]![1], new RegExp(`^Model errors is at 200% \\(20 of 10 % of model calls failed\\), 6 of 30 on copy ${copy} in 5 min \\(529 x4, timeout x2\\)\\. Act now: `))
   assert.match(told[2]![1], /, whatsapp, 3 of 30 on copy .* in 5 min \(131047 x3\)\./)
   assert.match(told[3]![1], /\(5 of 5 webhooks not taken in 5 min\), whatsapp 500 x4, telegram unreadable x1 on copy /)
@@ -123,6 +123,8 @@ test('each copy checks what it counted since its last look, and tells the owner 
   told.length = 0
   pool.waitingCount = 0
   samplePool(t0 + window + 1000)
+  // A quiet copy: nine long replies are too few to call a p95.
+  for (let i = 0; i < 9; i++) jobSeconds.observe({ kind: 'agent_turn' }, 500, t0 + window + 1)
   const quiet = await watchCopy(alert, t0 + 2 * window)
   assert.deepEqual(quiet.map((s) => [s.name, s.level]), [['Reply time (p95)', 'unknown'], ['Model errors', 'unknown'], ['Channel send errors', 'unknown'], ['Webhooks not taken', 'ok'], ['Database pool waiting', 'ok']])
   assert.deepEqual(told, [])

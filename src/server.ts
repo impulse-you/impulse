@@ -160,7 +160,7 @@ route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
   const publicUrl = smsWebhookUrl(config.publicUrl)
   if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
-  const { items, calls } = readable('twilio', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
+  const { items, calls } = readable('twilio/sms', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
   await take(items, () => send(res, 200, '<Response/>', 'text/xml'), calls)
 })
 

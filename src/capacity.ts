@@ -51,7 +51,7 @@ export function thresholds() {
   }
   return {
     /** Seconds within which 95% of replies on a copy are written. */
-    turnP95S: n('IMPULSE_ALERT_TURN_P95_S', 60),
+    turnP95S: n('IMPULSE_ALERT_TURN_P95_S', 120),
     /** Percent of model calls that failed (our own rate limit aside). */
     modelErrorPct: n('IMPULSE_ALERT_MODEL_ERROR_PCT', 10),
     /** Percent of one channel's sends its provider refused. */
@@ -67,6 +67,8 @@ export function thresholds() {
 }
 /** The fewest calls or sends in a window that a failure rate is judged on: two failures of three say nothing yet. */
 export const MIN_SAMPLE = 20
+/** The fewest replies a p95 is judged on: on a quiet copy one long task-like turn would otherwise be the p95. */
+export const MIN_REPLIES = 10
 
 // ---- What the model API says about our limits ----------------------------------------
 
@@ -269,7 +271,7 @@ export const copyGauges: Gauge[] = [
     over: true,
     async read(w = { since: 0, now: Date.now() }) {
       const p = jobSeconds.quantile(0.95, w.since, (l) => TURNS.has(l.kind ?? ''))
-      if (!p) return undefined
+      if (!p || p.count < MIN_REPLIES) return undefined
       return { used: Math.round(p.value), limit: thresholds().turnP95S, unit: 'seconds for 95% of replies', raise: 'Look at what replies wait on: the model (model errors, the Claude rate limits), the queue (work waiting) and slow tools in the log. More copies help only when work is waiting.', note: `${p.count} replies on copy ${REPLICA.slice(0, 8)} in ${minutes(w)}` }
     },
   },

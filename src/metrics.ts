@@ -72,10 +72,13 @@ export class Histogram extends Metric {
   private recent: Array<{ at: number; key: string; v: number }> = []
   readonly bounds: number[]
   readonly keep: number
-  constructor(name: string, help: string, bounds = SECONDS, keep = 5_000) {
+  /** Which label sets are kept for quantile(); the rest are only counted in buckets. */
+  readonly remember: (l: Labels) => boolean
+  constructor(name: string, help: string, o: { bounds?: number[]; keep?: number; remember?: (l: Labels) => boolean } = {}) {
     super(name, help, 'histogram')
-    this.bounds = bounds
-    this.keep = keep
+    this.bounds = o.bounds ?? SECONDS
+    this.keep = o.keep ?? 5_000
+    this.remember = o.remember ?? (() => true)
   }
   observe(labels: Labels, v: number, now = Date.now()) {
     const k = this.key(labels)
@@ -84,7 +87,7 @@ export class Histogram extends Metric {
     for (let i = 0; i < this.bounds.length; i++) if (v <= this.bounds[i]!) b.counts[i]!++
     b.sum += v
     b.count++
-    this.recent.push({ at: now, key: k, v })
+    if (this.remember(labels)) this.recent.push({ at: now, key: k, v })
     if (this.recent.length > this.keep) this.recent.splice(0, this.recent.length - this.keep)
   }
   /** The `q` quantile (0.95 for p95) of what was observed since `since`, for label sets `which` accepts; undefined when nothing was. */
@@ -117,11 +120,15 @@ const fmt = (l: Labels) => `{${Object.entries({ replica: REPLICA, ...l }).map(([
 
 // ---- What is counted --------------------------------------------------------------------------------------------
 
-/** Jobs by kind: agent_turn and group_turn are replies being written, the turn a person waits on. */
-export const jobSeconds = new Histogram('impulse_job_seconds', 'How long one job ran, by kind. agent_turn and group_turn are replies.')
 /** The job kinds that are a reply someone is waiting on. */
 export const TURNS = new Set(['agent_turn', 'group_turn'])
-export const claimSeconds = new Histogram('impulse_job_claim_seconds', 'How long asking the queue for the next job took.')
+/**
+ * Jobs by kind: agent_turn and group_turn are replies being written, the turn a person waits on. Only replies are
+ * kept for the recent quantiles, 20,000 of them: over half an hour at the busiest a copy has been measured to run.
+ */
+export const jobSeconds = new Histogram('impulse_job_seconds', 'How long one job ran, by kind. agent_turn and group_turn are replies.', { keep: 20_000, remember: (l) => TURNS.has(l.kind ?? '') })
+/** How long the claim statement took (not how long a job waited to be claimed: impulse_queue_oldest_seconds says that). */
+export const claimSeconds = new Histogram('impulse_job_claim_seconds', 'How long asking the queue for the next job took, the statement itself.')
 export const modelCalls = new Counter('impulse_model_calls_total', 'Model calls by result: the HTTP status, or timeout or network when there was none.')
 export const sends = new Counter('impulse_sends_total', 'Messages handed to a channel provider, by channel and result: ok, or the code the provider refused it with.')
 export const webhooks = new Counter('impulse_webhooks_total', 'Webhook requests answered, by source and HTTP status. A 5xx was not stored, and the provider sends it again.')

@@ -66,7 +66,7 @@ test('counters and histograms are written as Prometheus reads them, every series
   const c = new Counter('test_things_total', 'Things.')
   c.inc({ what: 'a "quoted"\nname\\' })
   c.inc({ what: 'a "quoted"\nname\\' }, 2)
-  const h = new Histogram('test_seconds', 'Seconds.', [0.1, 1])
+  const h = new Histogram('test_seconds', 'Seconds.', { bounds: [0.1, 1] })
   h.observe({ kind: 'x' }, 0.05)
   h.observe({ kind: 'x' }, 0.5)
   h.observe({ kind: 'x' }, 5)
@@ -91,6 +91,10 @@ test('a recent quantile is read over a window, from what was observed in it', ()
   const h = new Histogram('test_turns', 'Turns.')
   for (let i = 1; i <= 100; i++) h.observe({ kind: 'agent_turn' }, i, 1000 + i)
   h.observe({ kind: 'inbound' }, 999, 1200)
+  const only = new Histogram('test_only', 'Only turns kept.', { remember: (l) => l.kind === 'agent_turn' })
+  only.observe({ kind: 'inbound' }, 1)
+  assert.equal(only.quantile(0.5, 0), undefined, 'counted in its buckets but not kept for quantiles')
+  assert.equal(only.lines().at(-1), `test_only_count{replica="${REPLICA}",kind="inbound"} 1`)
   const turns = (l: Record<string, string>) => l.kind === 'agent_turn'
   assert.deepEqual(h.quantile(0.95, 0, turns), { value: 95, count: 100 })
   assert.deepEqual(h.quantile(0.5, 0, turns), { value: 50, count: 100 })
@@ -176,7 +180,7 @@ test('every job is timed by kind, a reply included, and so is a claim', opts, as
   assert.equal(value(text, 'impulse_job_seconds_count', { kind: 'metrics_fails' }), 1, 'a job that fails is timed too')
   await assert.rejects(timed(claimSeconds, {}, Promise.reject(new Error('claim failed'))))
   assert.equal(claimSeconds.lines().find((l) => l.startsWith('impulse_job_claim_seconds_count')), `impulse_job_claim_seconds_count{replica="${REPLICA}"} 1`)
-  assert.equal(jobSeconds.quantile(0.5, 0, (l) => l.kind === 'metrics_test')!.count, 1)
+  assert.equal(jobSeconds.quantile(0.5, 0), undefined, 'only replies are kept for the recent quantiles')
 })
 
 test('model calls are counted by their result, and only real failures count against the model', opts, async () => {
