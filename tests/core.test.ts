@@ -118,10 +118,10 @@ test('initiative: quiet daytime users are checked at most every 4 hours; only "w
   assert.equal(await initiative(noon, async () => (checks++, { worth: true, reason: 'x' })), 0, 'checked recently')
   assert.equal(checks, 1)
   // Five hours on: they may be considered again. (When someone was last considered is kept on the person.)
-  await q(`UPDATE users SET initiative_at = $1::timestamptz - interval '5 hours', next_initiative_at = NULL`, [noon])
+  await q(`UPDATE users SET initiative_at = $1::timestamptz - interval '5 hours', next_initiative_at = 'epoch'`, [noon])
   assert.equal(await initiative(noon, async () => ({ worth: true, reason: 'weekend dinner?' })), 1)
   const night = new Date('2026-11-26T18:30:00Z') // 00:00 in India
-  await q(`UPDATE users SET initiative_at = $1::timestamptz - interval '5 hours', next_initiative_at = NULL`, [night])
+  await q(`UPDATE users SET initiative_at = $1::timestamptz - interval '5 hours', next_initiative_at = 'epoch'`, [night])
   assert.equal(await initiative(night, async () => ({ worth: true, reason: 'x' })), 0, 'never at night')
 })
 

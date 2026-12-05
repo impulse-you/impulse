@@ -143,22 +143,31 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
 export const MAIL_WAITS_PASS_MS = 60_000
 export const MAIL_WAITS_BATCH = 5_000
 
-async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
-  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
+/** Takes up to `limit` waits due a look and queues their people's looks. `taken` counts waits, `people` people. */
+async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number; queued: number; people: number }> {
+  const [r] = await q<{ taken: number; queued: number; people: number }>(`WITH taken AS (
       UPDATE schedules s SET next_check_at = $1::timestamp + $3 * interval '1 millisecond' WHERE s.id IN (
-        SELECT id FROM schedules WHERE kind = 'mail' AND active AND (next_check_at IS NULL OR next_check_at <= $1)
-        ORDER BY next_check_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+        SELECT id FROM schedules WHERE kind = 'mail' AND active AND next_check_at <= $1
+        ORDER BY next_check_at LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING s.user_id),
     who AS (SELECT DISTINCT user_id FROM taken t WHERE NOT EXISTS (
       -- A look that failed five times never runs again, so it does not hold up the next.
       SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'mail_wait' AND j.done_at IS NULL AND j.attempts < $4)),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, 'mail_wait', user_id, '{}', 1 FROM who RETURNING 1)
-    SELECT (SELECT count(DISTINCT user_id) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
-  return r ?? { taken: 0, queued: 0 }
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued,
+      (SELECT count(DISTINCT user_id) FROM taken)::int AS people`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
+  return r ?? { taken: 0, queued: 0, people: 0 }
 }
 
 /** Queues a look for each person with a wait due. Returns how many people it took. */
 export async function queueMailWaits(now = new Date(), batch = MAIL_WAITS_BATCH): Promise<number> {
-  return (await drain('mail-waits', (limit) => claimMailWaits(now, limit), batch)).taken
+  // Batches are counted in waits, so a full one means more may be due; the answer is in people.
+  let people = 0
+  await drain('mail-waits', async (limit) => {
+    const r = await claimMailWaits(now, limit)
+    people += r.people
+    return r
+  }, batch)
+  return people
 }

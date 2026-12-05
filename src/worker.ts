@@ -345,11 +345,20 @@ async function personJob(job: Job, stillDue: (timeZone: string, now: Date) => bo
   const u = job.userId ? await users.byId(job.userId) : undefined
   if (!u || u.status !== 'active') return
   const at = new Date(Number((job.payload as { at?: number }).at) || 0)
-  const now = new Date()
-  if (!stillDue(u.timeZone, now)) return
+  const now = clock.now()
+  if (!stillDue(u.timeZone, now)) {
+    // Dropped, not failed: said in the log, and to the owner once a day, since it means the workers are behind.
+    console.warn(`[${job.kind}] ${u.id.slice(0, 8)}: ran ${Math.round((now.getTime() - at.getTime()) / 60_000)} min after it was queued, past its moment; dropped`)
+    const { alertOwner } = await import('./safety/alerts.ts')
+    await alertOwner(`late:${job.kind}`, `${job.kind} jobs are running too late to matter and are being dropped: the workers are behind.`)
+    return
+  }
   if (job.attempts > 1 && ((await events.lastInitiative(u.id)) ?? new Date(0)) >= at) return
   await run(u.id, now)
 }
+
+/** The time the person jobs judge their moment by. Tests set it, so a run that crosses an hour is not a failure. */
+export const clock = { now: () => new Date() }
 
 /** The evening look for one person: at most one light check-in, if they want them. True when it woke them. */
 export async function considerEvening(u: { id: string; timeZone: string }, now: Date, check: Check = eveningCheck): Promise<boolean> {

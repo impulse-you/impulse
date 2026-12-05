@@ -17,6 +17,11 @@ import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
  * check-ins. Their wakes are claimed after everyone else's, so a busy spell delays them, not replies.
  */
 const BACKGROUND = new Set(['nudge', 'let_go', 'initiative'])
+/**
+ * The priority of bulk background jobs (habits, reading mail and calendars): claimed after replies (0) and after
+ * the check-ins that have a moment to keep (1), so a backlog of them never makes an evening note miss its hour.
+ */
+export const BULK = 2
 /** How many rows a background pass takes at once. The next pass, seconds later, takes the next ones. */
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
@@ -60,7 +65,7 @@ export const users = {
     }
     // Their next check-in and evening were worked out on their old clock (or while they were not active): the
     // passes look again at once and work them out afresh.
-    const again = fields.timeZone !== undefined || fields.status !== undefined ? { nextInitiativeAt: null, nextEveningAt: null } : {}
+    const again = fields.timeZone !== undefined || fields.status !== undefined ? { nextInitiativeAt: sql`'epoch'`, nextEveningAt: sql`'epoch'` } : {}
     await orm().update(t.users).set({ ...fields, ...again }).where(eq(t.users.id, id))
   },
   /**
@@ -1056,8 +1061,8 @@ const EVENING = `due AS (
       SELECT u.id, ${ZONE} AS zone,
         extract(hour from ($1::timestamptz at time zone ${ZONE})) = 20
           AND u.last_user_msg_at IS NOT NULL AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
-      FROM users u WHERE u.status = 'active' AND (u.next_evening_at IS NULL OR u.next_evening_at <= $1)
-      ORDER BY u.next_evening_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED),
+      FROM users u WHERE u.status = 'active' AND u.next_evening_at <= $1
+      ORDER BY u.next_evening_at LIMIT $2 FOR UPDATE SKIP LOCKED),
     taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END, next_evening_at = ${nextLocal('$1', 'd.zone', 20)}
       FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
 
@@ -1084,8 +1089,8 @@ const QUIET = `due AS (
         extract(hour from ($2::timestamptz at time zone ${ZONE})) between 9 and 20 AS day,
         u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
           AND (u.initiative_at IS NULL OR u.initiative_at < $1) AS quiet
-      FROM users u WHERE u.status = 'active' AND (u.next_initiative_at IS NULL OR u.next_initiative_at <= $2)
-      ORDER BY u.next_initiative_at NULLS FIRST LIMIT $3 FOR UPDATE SKIP LOCKED),
+      FROM users u WHERE u.status = 'active' AND u.next_initiative_at <= $2
+      ORDER BY u.next_initiative_at LIMIT $3 FOR UPDATE SKIP LOCKED),
     taken AS (UPDATE users u SET
         initiative_at = CASE WHEN d.day AND d.quiet THEN $2 ELSE u.initiative_at END,
         next_initiative_at = CASE
@@ -1114,7 +1119,7 @@ export async function queueQuiet(before: Date, now: Date, limit: number) {
  */
 export async function queueHabits(now: Date, limit: number, everyMs: number) {
   return claimPeople(`taken AS (UPDATE users u SET next_habits_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
-      SELECT id FROM users WHERE status = 'active' AND (next_habits_at IS NULL OR next_habits_at <= $1)
-      ORDER BY next_habits_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
-    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: 1 })
+      SELECT id FROM users WHERE status = 'active' AND next_habits_at <= $1
+      ORDER BY next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
 }

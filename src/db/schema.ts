@@ -174,15 +174,15 @@ export const users = pgTable("users", {
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),
 	/**
 	 * The earliest the check-in pass could find them due (quiet, not considered lately, in their daytime): it
-	 * looks only at people whose moment has come, never at everyone. Null is "look now". A hint, not the rule:
-	 * the pass checks the rule itself when it takes them, and anything that makes them due later (writing to
-	 * Impulse) only makes it early.
+	 * looks only at people whose moment has come, never at everyone. A hint, not the rule: the pass checks the
+	 * rule itself when it takes them, and anything that makes them due later (writing to Impulse) only makes it
+	 * early. Never null, so the pass reads it as a plain range of the index. 'epoch' (1970) is "look now".
 	 */
-	nextInitiativeAt: timestamp("next_initiative_at", { precision: 3, mode: 'date' }),
-	/** Their next 20:00, when the evening pass looks at them. Null is "look now" (it is then set). */
-	nextEveningAt: timestamp("next_evening_at", { precision: 3, mode: 'date' }),
-	/** When the habits pass next looks at them (learning habits daily, planning offers every 6 hours). Null is "look now". */
-	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }),
+	nextInitiativeAt: timestamp("next_initiative_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
+	/** When the evening pass next looks at them: their next 20:00, once it has looked once. */
+	nextEveningAt: timestamp("next_evening_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
+	/** When the habits pass next looks at them (learning habits daily, planning offers every 6 hours). */
+	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
 }, (table) => [
@@ -225,8 +225,9 @@ export const connectors = pgTable("connectors", {
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
 	uniqueIndex("connectors_user_provider_account_key").on(table.userId, table.provider, table.account),
-	// The observations pass takes Google accounts in the order they were last read.
-	index("connectors_google_indexed").on(table.indexedAt).where(sql`provider = 'google'`),
+	// The observations pass takes Google accounts in the order they were last read, never-read first: one range
+	// of this index, so a pass that finds nothing due reads nothing.
+	index("connectors_google_read").on(sql`coalesce(${table.indexedAt}, '-infinity'::timestamp)`).where(sql`provider = 'google'`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -389,7 +390,7 @@ export const schedules = pgTable("schedules", {
 	 */
 	queuedAt: timestamp("queued_at", { precision: 3, mode: 'date' }),
 	/** For a mail wait (kind "mail"): when its thread or sender is next looked at (connect/mailwait.ts). */
-	nextCheckAt: timestamp("next_check_at", { precision: 3, mode: 'date' }),
+	nextCheckAt: timestamp("next_check_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 }, (table) => [
 	// Serves the schedules pass: what is due, soonest first.
 	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),

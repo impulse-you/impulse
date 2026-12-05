@@ -59,7 +59,7 @@ export interface Drained {
 
 /**
  * Claims batch after batch with `claim` (one bounded statement that marks what it took and queues its jobs)
- * until one comes back short or the budget is spent. A falling-behind pass says so in the log and to the owner,
+ * until one comes back short or the budget is spent. A budget of 0 takes one batch. A falling-behind pass says so in the log and to the owner,
  * once a day, so a backlog is seen before people notice it.
  */
 export async function drain(name: string, claim: (limit: number) => Promise<{ taken: number; queued: number }>, batch: number, budgetMs = BUDGET_MS): Promise<Drained> {

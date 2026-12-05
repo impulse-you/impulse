@@ -161,8 +161,8 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
 
 /**
  * The habits pass. Everyone active is looked at every 6 hours: at a million people that is about 46 a second.
- * The leader takes 5,000 at a time every minute (one batch alone is 83 a second), more while batches come back
- * full, marking each and queueing a job for them in one statement. Each job is one person: their habits
+ * The leader takes one batch of 5,000 every minute, 83 a second, marking each and queueing a job for them in one
+ * statement. Each job is one person: their habits
  * relearned once a day and their offers planned (a main-model call each, made only when they have enough
  * history, or something dated coming up). Those jobs wait behind replies and run on every copy's workers.
  */
@@ -172,7 +172,8 @@ export const HABITS_BATCH = 5_000
 /** Queues a habits job for each person due one. Returns how many. */
 export async function queueHabitJobs(now = new Date(), batch = HABITS_BATCH) {
   const { drain } = await import('../passes.ts')
-  return (await drain('habits', (limit) => queueHabits(now, limit, HABITS_EVERY_MS), batch)).queued
+  // One batch a pass: everyone is due the day this ships, and their jobs must not bury the ones with a moment to keep.
+  return (await drain('habits', (limit) => queueHabits(now, limit, HABITS_EVERY_MS), batch, 0)).queued
 }
 
 /**
@@ -181,8 +182,12 @@ export async function queueHabitJobs(now = new Date(), batch = HABITS_BATCH) {
  */
 export async function habitsFor(userId: string, now = new Date()) {
   const last = async (kind: string) => (await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), inArray(t.events.kind, [kind]))))[0]?.at ?? null
+  // Each is tried whether or not the other failed, as before; then the job fails if either did, to be tried again.
+  const failures: unknown[] = []
+  const attempt = (f: () => Promise<unknown>) => f().then(() => {}, (e: unknown) => void failures.push(e))
   const learned = await last('patterns_learned')
-  if (!learned || now.getTime() - learned.getTime() > DAY) await learnPatterns(userId)
+  if (!learned || now.getTime() - learned.getTime() > DAY) await attempt(() => learnPatterns(userId))
   const planned = await last('anticipated')
-  if (!planned || now.getTime() - planned.getTime() > HABITS_EVERY_MS) await anticipate(userId, now)
+  if (!planned || now.getTime() - planned.getTime() > HABITS_EVERY_MS) await attempt(() => anticipate(userId, now))
+  if (failures.length) throw failures[0]
 }
