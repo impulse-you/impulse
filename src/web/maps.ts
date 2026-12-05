@@ -190,10 +190,13 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
 })
 /** Nominatim's rule is one request a second, and a tenth more is left between them. */
 const nominatimTurn = spaced(1100)
+/** A kept name is asked again after a week, as places around a point are: a shop closes, a street is renamed. */
+const NAME_FRESH_MS = 7 * 86_400_000
 /**
  * The name and address of a point on the map, for a place the person picked to send. Asked of OpenStreetMap's
- * Nominatim by our server (never by the phone), kept by position to about ten metres so the same spot is asked
- * once, and held to its rule of one request a second. Only a person's own pick asks; nothing is looked up in bulk.
+ * Nominatim by our server (never by the phone), kept by position to about ten metres so the same spot is asked at
+ * most once a week, and held to its rule of one request a second. Only a person's own pick asks; nothing is looked
+ * up in bulk.
  */
 route('GET', '/api/chat/place', async (_req, res, ctx) => {
   const u = open(ctx)
@@ -201,13 +204,19 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new AuthError('Bad request.')
   const key = `places/${lat.toFixed(4)}_${lon.toFixed(4)}.json`
   const kept = await getObject(key).catch(() => undefined)
-  if (kept) return json(res, 200, JSON.parse(Buffer.from(kept.data).toString('utf8')))
-  const none = { label: '', address: '' }
-  if (!(await allow(`place:${u.id}`, ceilings.placeNamesPerPersonPerDay(), windows.DAY))) return json(res, 200, none)
-  if (!(await nominatimTurn())) return json(res, 200, none)
+  const keptName = kept ? (JSON.parse(Buffer.from(kept.data).toString('utf8')) as { label: string; address: string }) : undefined
+  // A name kept within the week is served as it is. An older one, or one kept with no note of when, is asked again,
+  // and is still served whenever a new answer cannot be had, as a kept map tile is.
+  if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < NAME_FRESH_MS) return json(res, 200, keptName)
+  const none = () => json(res, 200, keptName ?? { label: '', address: '' })
+  if (!(await allow(`place:${u.id}`, ceilings.placeNamesPerPersonPerDay(), windows.DAY))) return none()
+  if (!(await nominatimTurn())) return none()
   const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, signal: AbortSignal.timeout(6000) }).catch(() => undefined)
-  if (!r?.ok) return json(res, 200, none)
-  const d = (await r.json().catch(() => ({}))) as { name?: string; display_name?: string; address?: Record<string, string> }
+  if (!r?.ok) return none()
+  // An answer that cannot be read is no answer: nothing is kept, so the point is named when it is next picked. A
+  // readable answer with no name (a point in the sea) is kept like any other.
+  const d = (await r.json().catch(() => undefined)) as { name?: string; display_name?: string; address?: Record<string, string> } | null | undefined
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return none()
   const a = d.address ?? {}
   const street = [a.house_number, a.road ?? a.pedestrian ?? a.neighbourhood].filter(Boolean).join(' ')
   const town = a.city ?? a.town ?? a.village ?? a.suburb ?? a.county ?? ''
@@ -216,6 +225,6 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
   // The name is not said twice: an address that begins with it carries on from after it.
   const rest = address.startsWith(`${label}, `) ? address.slice(label.length + 2) : address === label ? '' : address
   const out = { label, address: rest }
-  await putObject(key, JSON.stringify(out), 'application/json').catch(() => {})
+  await putObject(key, JSON.stringify(out), 'application/json', { fetched: String(Date.now()) }).catch(() => {})
   json(res, 200, out)
 })

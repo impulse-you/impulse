@@ -569,7 +569,31 @@ test('when Nominatim fails nothing is kept, and past the allowance nothing is as
   assert.equal(asked.length, before)
 })
 
-test('a Nominatim answer that cannot be read is not kept as a point with no name', { ...withR2, todo: 'src/web/chat.ts:863-872 keeps {label:"",address:""} when Nominatim answers 200 with something that is not JSON; that key never expires, so the point is never named' }, async () => {
+test("a point's kept name is asked again after a week, and served as it is when no new one can be had", withR2, async () => {
+  const { cookie } = await person()
+  // A week and a day old: asked again, and the new name is kept with the time it was asked.
+  const stale = somewhere()
+  await putObject(placeKey(stale), JSON.stringify({ label: 'Closed Shop', address: 'Old Town' }), 'application/json', { fetched: String(Date.now() - 8 * DAY) })
+  answer(() => named({ name: 'New Shop', address: { town: 'Old Town' } }))
+  assert.deepEqual((await pick(stale, cookie)).data, { label: 'New Shop', address: 'Old Town' })
+  const kept = (await getObject(placeKey(stale)))!
+  assert.deepEqual(JSON.parse(Buffer.from(kept.data).toString()), { label: 'New Shop', address: 'Old Town' })
+  assert.ok(Date.now() - Number(kept.meta.fetched) < 60_000, 'kept with when it was asked')
+  // Six days old: served as it is, without asking.
+  const fresh = somewhere()
+  await putObject(placeKey(fresh), JSON.stringify({ label: 'Corner Cafe', address: 'Old Town' }), 'application/json', { fetched: String(Date.now() - 6 * DAY) })
+  assert.deepEqual((await pick(fresh, cookie)).data, { label: 'Corner Cafe', address: 'Old Town' })
+  assert.equal(asked.length, 1)
+  // Old, and Nominatim cannot answer: the kept name is better than none, and is not replaced.
+  const old = somewhere()
+  await putObject(placeKey(old), JSON.stringify({ label: 'Old Mill', address: 'Riverside' }), 'application/json', { fetched: String(Date.now() - 8 * DAY) })
+  answer(() => new Response('no', { status: 503 }))
+  assert.deepEqual((await pick(old, cookie)).data, { label: 'Old Mill', address: 'Riverside' })
+  assert.equal(asked.length, 2)
+  assert.deepEqual(JSON.parse(Buffer.from((await getObject(placeKey(old)))!.data).toString()), { label: 'Old Mill', address: 'Riverside' })
+})
+
+test('a Nominatim answer that cannot be read is not kept as a point with no name', withR2, async () => {
   const { cookie } = await person()
   const at = somewhere()
   const key = placeKey(at)
