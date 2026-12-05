@@ -568,6 +568,15 @@ test('when Nominatim fails nothing is kept, and past the allowance nothing is as
   assert.equal(asked.length, before)
 })
 
+test('a Nominatim answer that cannot be read is not kept as a point with no name', { ...withR2, todo: 'src/web/chat.ts:863-872 keeps {label:"",address:""} when Nominatim answers 200 with something that is not JSON; that key never expires, so the point is never named' }, async () => {
+  const { cookie } = await person()
+  const at = somewhere()
+  const key = placeKey(at)
+  answer(() => new Response('<html>busy</html>', { status: 200, headers: { 'content-type': 'text/html' } }))
+  assert.deepEqual((await pick(at, cookie)).data, { label: '', address: '' })
+  assert.equal(await getObject(key), undefined, 'a broken answer is not an answer to keep')
+})
+
 test('more than four seconds of queued Nominatim requests: the rest are told none at once, without asking', withR2, async () => {
   const { cookie } = await person()
   await sleep(1200)
