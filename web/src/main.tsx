@@ -90,12 +90,19 @@ const workspace = createRoute({
  * list is drawn first and the chat opened over it a frame later.
  */
 let launchTo: string | undefined
+/*
+ * Android opens straight on the chat, with no list drawn first (owner, 2026-12-05: the list showing for a moment
+ * at every start). Its Back has no picture to take, and is answered by our own watcher (lib/back.ts
+ * watchAndroidBack), which goes to the list when none is under the chat. Where that watcher cannot be made (a
+ * Chrome before CloseWatcher), the list is still put beneath, or Back would close the app.
+ */
+const backToListByItself = () => habits() === 'android' && 'CloseWatcher' in window
 const index = createRoute({
   getParentRoute: () => root,
   path: '/',
   beforeLoad: () => {
     const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-    if (app && matchMedia('(max-width: 639px)').matches) {
+    if (app && matchMedia('(max-width: 639px)').matches && !backToListByItself()) {
       launchTo = '/chat'
       throw redirect({ to: '/chats', replace: true })
     }
@@ -144,7 +151,7 @@ function Broken({ reset }: { reset: () => void }) {
  */
 try {
   const p = location.pathname
-  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !sessionStorage.getItem('impulse:list-beneath')) {
+  if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
     sessionStorage.setItem('impulse:list-beneath', '1')
     launchTo = p + location.search + location.hash
     history.replaceState(null, '', '/chats')
