@@ -200,6 +200,10 @@ async function sayGaveUp(user: User, channel: string | undefined): Promise<void>
  * wake, as before. Only when they wrote: a failed check-in has nothing to send again.
  */
 export async function gaveUp(userId: string, began: Date): Promise<void> {
+  // Whether or not they wrote, a wake that failed every try is something broken: the owner hears, once an hour.
+  console.error(`[turn] ${userId.slice(0, 8)}: a wake failed on its last try`)
+  const { alertOwner } = await import('../safety/alerts.ts')
+  await alertOwner('gave-up', 'A reply wake failed on every try and was given up on. The error is on its agent_turn job.', 3600_000)
   const said = (await events.pending(userId)).filter((e) => e.kind === 'message' && e.createdAt <= began)
   const user = await users.byId(userId)
   if (!user || user.status !== 'active' || !said.length) return

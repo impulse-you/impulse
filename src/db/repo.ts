@@ -421,6 +421,14 @@ export const jobs = {
     const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority <= $3`, ['-', tasksAtOnce, upTo])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
+  /**
+   * How long the oldest job a free worker could take now has waited, in ms (0 when none waits). Read from the
+   * start of jobs_done_at_run_at_idx, open jobs oldest first, so it costs a few rows however long the queue is.
+   */
+  async oldestWaitingMs(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<number> {
+    const r = await one<{ ms: string }>(`SELECT extract(epoch FROM now() - j.run_at) * 1000 AS ms FROM jobs j WHERE j.done_at IS NULL AND ${CLAIMABLE} ORDER BY j.run_at LIMIT 1`, ['-', tasksAtOnce])
+    return Math.max(0, Number(r?.ms ?? 0))
+  },
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
   async heartbeat(id: string, holder?: string): Promise<boolean> {
     return (await q(`UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
