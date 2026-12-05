@@ -32,7 +32,9 @@ const fresh = await users.create(PHONES[0]!, { country: 'US', timeZone: 'America
 // Signed up earlier, with Google connected (the sealed tokens are never opened by the step, only the row is read).
 const linked = await users.create(PHONES[1]!, { country: 'US', timeZone: 'America/New_York', status: 'active', agentEmail: 'step.google.preview@mail.impulse.you' })
 await q(`UPDATE users SET name = 'Ana Gomez', email = 'ana@example.com' WHERE id = $1`, [linked.id])
-await q(`INSERT INTO connectors (id, user_id, provider, account, scopes, sealed) VALUES ($1, $2, 'google', 'ana@example.com', ARRAY['openid']::text[], '\\x00')`, [randomUUID(), linked.id])
+// The parts they allowed on Google's screen: Gmail, Calendar and Contacts, with Drive left unticked.
+const G = 'https://www.googleapis.com/auth/'
+await q(`INSERT INTO connectors (id, user_id, provider, account, scopes, sealed) VALUES ($1, $2, 'google', 'ana@example.com', $3::text[], '\\x00')`, [randomUUID(), linked.id, ['openid', `${G}gmail.modify`, `${G}calendar.events`, `${G}contacts.readonly`]])
 console.log(`STEP_NEW=${await session(fresh.id)}`)
 console.log(`STEP_GOOGLE=${await session(linked.id)}`)
 await closeDb()

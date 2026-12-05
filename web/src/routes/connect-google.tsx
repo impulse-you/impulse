@@ -6,12 +6,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Calendar, Check, Contact, HardDrive, Mail } from 'lucide-react'
+import { Calendar, Contact, HardDrive, Mail } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/misc'
-import { BrandIcon } from '@/components/brand'
 import { AuthSkeleton, signedOut, useMe } from '@/components/shell'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useTitle } from '@/lib/page'
@@ -20,10 +19,10 @@ import { afterStep, stepNext, stepPath } from '@/lib/first-run'
 
 /** What Impulse does with each part, said as what it does for them. The icons are the ones Settings shows. */
 const PARTS = [
-  { name: 'Gmail', icon: Mail, does: 'Points out the emails that need you' },
-  { name: 'Calendar', icon: Calendar, does: "Gets you ready for what's coming up" },
-  { name: 'Contacts', icon: Contact, does: "Knows who you're talking about" },
-  { name: 'Drive', icon: HardDrive, does: 'Finds, writes and shares your docs' },
+  { key: 'mail', name: 'Gmail', icon: Mail, does: 'Points out the emails that need you' },
+  { key: 'calendar', name: 'Calendar', icon: Calendar, does: "Gets you ready for what's coming up" },
+  { key: 'contacts', name: 'Contacts', icon: Contact, does: "Knows who you're talking about" },
+  { key: 'drive', name: 'Drive', icon: HardDrive, does: 'Finds, writes and shares your docs' },
 ] as const
 
 /** Google's answer, said kindly. The address's own words are never shown. */
@@ -33,22 +32,23 @@ function whatHappened(error: string): string {
   return "Google couldn't connect just now. Please try again."
 }
 
-/** Impulse beside Google: its own "im" and Google's mark in ink, as Connectors draws it. A check once connected. */
-function Mark({ done }: { done: boolean }) {
+/**
+ * Impulse's own "im" with the four parts of Google around it, quietly, in the icons Settings uses. Google's own
+ * mark stays off the page while its verification review is open: beside "Continue with Google", which is not
+ * Google's branded button, it is not worth the risk. Once connected, each part the person allowed (they can untick
+ * any on Google's screen) turns green, as Settings shows them.
+ */
+function Mark({ done, allowed }: { done: boolean; allowed: Set<string> }) {
+  const tile = (p: (typeof PARTS)[number]) => (
+    <span key={p.key} className={`grid size-9 place-items-center rounded-full bg-surface shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)] [&_svg]:size-[17px] ${done && allowed.has(p.key) ? 'text-good' : 'text-ink-soft'}`}>
+      <p.icon />
+    </span>
+  )
   return (
-    <div className="flex items-center justify-center gap-2.5" aria-hidden>
-      <ImpulseAvatar className="size-12 rounded-full" />
-      <span className="flex gap-1">
-        {[0, 1, 2].map((i) => <span key={i} className={done ? 'size-1 rounded-full bg-good' : 'size-1 rounded-full bg-field'} />)}
-      </span>
-      <span className="relative grid size-12 place-items-center rounded-full bg-surface text-ink shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)] [&_svg]:size-[22px]">
-        <BrandIcon id="google" />
-        {done ? (
-          <span className="absolute -bottom-1 -right-1.5 grid size-5 place-items-center rounded-full bg-good text-paper ring-2 ring-paper">
-            <Check className="!size-3" strokeWidth={3} />
-          </span>
-        ) : null}
-      </span>
+    <div className="flex items-center justify-center gap-2" aria-hidden>
+      {PARTS.slice(0, 2).map(tile)}
+      <ImpulseAvatar className="mx-1 size-12 rounded-full" />
+      {PARTS.slice(2).map(tile)}
     </div>
   )
 }
@@ -63,7 +63,7 @@ export function ConnectGoogle() {
   const u = me.data?.user
   const out = signedOut(me.error)
   const needsProfile = !!u && (!u.name || !u.email)
-  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Array<{ id: string; connected: boolean; available: boolean }> }>('/connectors'), enabled: !!u && !needsProfile })
+  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Array<{ id: string; connected: boolean; available: boolean; access?: Record<string, string[]> }> }>('/connectors'), enabled: !!u && !needsProfile })
   const google = connectors.data?.connectors.find((c) => c.id === 'google')
   // Connected already (or Google not offered here): nothing to ask. Just back from connecting, the moment shows first.
   const skip = !done && !!google && (google.connected || !google.available)
@@ -104,7 +104,7 @@ export function ConnectGoogle() {
   return (
     <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top),min(12vh,calc(100dvh-39rem)))]">
       <main id="main" className="w-full max-w-sm">
-        <Mark done={done} />
+        <Mark done={done} allowed={new Set(Object.values(google?.access ?? {}).flat())} />
         <h1 className="mt-5 text-balance text-center font-serif text-3xl leading-tight">{done ? 'Google is connected' : 'Make Impulse yours'}</h1>
         <p role="status" className="mt-2 text-balance text-center leading-relaxed text-ink-soft">
           {done ? 'Impulse is getting to know your day.' : error ? whatHappened(error) : 'Connect Google so Impulse can speak up, on WhatsApp or wherever you message it.'}
