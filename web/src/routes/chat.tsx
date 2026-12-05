@@ -215,7 +215,8 @@ export function Conversation({ thread }: { thread: string }) {
     'shift+M': () => (rowOf()?.muted ? setChatState({ mute: false }, 'Notifications on') : setChatState({ mute: true }, 'Muted')),
     'shift+P': () => (rowOf()?.pinned ? setChatState({ pin: false }, 'Unpinned') : setChatState({ pin: true }, 'Pinned')),
     'shift+E': () => (thread === 'impulse' ? undefined : rowOf()?.archived ? setChatState({ archive: false }, 'Unarchived') : setChatState({ archive: true }, 'Archived')),
-    'shift+F': () => setFind(''),
+    // Search takes the place of a panel docked on the right (only one docks at a time), as Search in Contact info does.
+    'shift+F': () => (setPanel(undefined), setFind('')),
     E: () => composer.current?.emoji(),
   })
   const [flash, setFlash] = useState<string>()
@@ -744,7 +745,7 @@ export function Conversation({ thread }: { thread: string }) {
                 <Phone className="size-[21px]" strokeWidth={1.75} />
               </button>
             )}
-            <button type="button" onClick={() => setFind('')} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
+            <button type="button" onClick={() => (setPanel(undefined), setFind(''))} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
               <Search className="size-[22px]" />
             </button>
             <MenuRoot>
@@ -753,7 +754,7 @@ export function Conversation({ thread }: { thread: string }) {
               </MenuTrigger>
               <MenuContent>
                 <MenuItem onSelect={() => setPanel({ kind: 'media' })}>Media, links and docs</MenuItem>
-                <MenuItem onSelect={() => setFind('')}>Search</MenuItem>
+                <MenuItem onSelect={() => (setPanel(undefined), setFind(''))}>Search</MenuItem>
                 {isGroup && chat.info?.invite ? <MenuItem onSelect={() => void navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied'))}>Copy invite link</MenuItem> : null}
                 <MenuItem onSelect={() => void navigate({ to: '/settings' })}>Settings</MenuItem>
                 <MenuItem onSelect={() => void navigate({ to: '/vault' })}>Vault</MenuItem>
