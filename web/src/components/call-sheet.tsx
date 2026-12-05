@@ -237,7 +237,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-    {asleep ? <Asleep onWake={() => (setAsleep(false), setNudge((n) => n + 1))} /> : null}
+    {asleep ? <Asleep onWake={() => (setAsleep(false), setNudge((n) => n + 1))} log={diag} /> : null}
     <div onPointerDown={() => setNudge((n) => n + 1)} role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
@@ -288,35 +288,65 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
 
 /**
  * The call's screen gone dark while the phone is at the ear. A finger held still on it for a moment brings the
- * controls back; a cheek does not, as its touch is wide (a fingertip's is a few points across) or it moves.
+ * controls back; a cheek does not, as its touch is wide or it moves.
+ *
+ * On an iPhone the hold never woke it (the owner, 2026-12-05): the phone's own long-press (it selects the words on
+ * the screen) took the touch back at about half a second, before the hold was done, and a fingertip pressed flat
+ * reads wider than the 22 points once allowed. Its own gestures are now turned off here (no selecting, no callout,
+ * the touch's default stopped), a fingertip may read up to 40, and each try is logged for the owner's phone.
  */
-function Asleep({ onWake }: { onWake: () => void }) {
-  const hold = useRef<number | undefined>(undefined)
-  const from = useRef<{ x: number; y: number } | undefined>(undefined)
-  const stop = () => (window.clearTimeout(hold.current), (hold.current = undefined))
+function Asleep({ onWake, log }: { onWake: () => void; log: (body: object) => void }) {
+  const shade = useRef<HTMLDivElement>(null)
+  const wake = useRef(onWake)
+  wake.current = onWake
+  const say = useRef(log)
+  say.current = log
+  useEffect(() => {
+    const el = shade.current
+    if (!el) return
+    let hold: number | undefined
+    let from: { x: number; y: number } | undefined
+    const stop = () => (window.clearTimeout(hold), (hold = undefined))
+    // Native, as React's own touch listeners are passive and cannot stop the phone's long-press.
+    const start = (e: TouchEvent) => {
+      e.preventDefault()
+      stop()
+      const t = e.touches[0] as (Touch & { radiusX?: number; radiusY?: number }) | undefined
+      const wide = Math.max(t?.radiusX || 0, t?.radiusY || 0)
+      say.current({ call: 'wake-try', fingers: e.touches.length, radius: Math.round(wide * 10) / 10 })
+      if (!t || e.touches.length > 1 || wide > 40) return
+      from = { x: t.clientX, y: t.clientY }
+      hold = window.setTimeout(() => (say.current({ call: 'woken' }), wake.current()), 600)
+    }
+    const move = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (t && from && hold !== undefined && Math.hypot(t.clientX - from.x, t.clientY - from.y) > 16) stop()
+    }
+    const cancel = () => (hold !== undefined && say.current({ call: 'wake-cancelled' }), stop())
+    el.addEventListener('touchstart', start, { passive: false })
+    el.addEventListener('touchmove', move, { passive: true })
+    el.addEventListener('touchend', stop)
+    el.addEventListener('touchcancel', cancel)
+    return () => {
+      stop()
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', stop)
+      el.removeEventListener('touchcancel', cancel)
+    }
+  }, [])
+  const mouse = useRef<number | undefined>(undefined)
   return (
     <div
+      ref={shade}
       role="button"
       tabIndex={0}
       aria-label="Screen off for the earpiece. Hold a finger on it to show the controls."
-      className="fixed inset-0 z-[80] flex items-end justify-center bg-black pb-[max(2rem,env(safe-area-inset-bottom))] text-xs text-white/25 [touch-action:none]"
+      className="fixed inset-0 z-[80] flex select-none items-end justify-center bg-black pb-[max(2rem,env(safe-area-inset-bottom))] text-xs text-white/25 [-webkit-touch-callout:none] [-webkit-user-select:none] [touch-action:none]"
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onWake()}
-      onTouchStart={(e) => {
-        const t = e.touches[0]
-        stop()
-        const r = t as unknown as { radiusX?: number; radiusY?: number }
-        if (!t || e.touches.length > 1 || (r.radiusX || 0) > 22 || (r.radiusY || 0) > 22) return
-        from.current = { x: t.clientX, y: t.clientY }
-        hold.current = window.setTimeout(onWake, 700)
-      }}
-      onTouchMove={(e) => {
-        const t = e.touches[0]
-        if (t && from.current && Math.hypot(t.clientX - from.current.x, t.clientY - from.current.y) > 12) stop()
-      }}
-      onTouchEnd={stop}
-      onTouchCancel={stop}
-      onMouseDown={() => (stop(), (hold.current = window.setTimeout(onWake, 700)))}
-      onMouseUp={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={() => (window.clearTimeout(mouse.current), (mouse.current = window.setTimeout(onWake, 600)))}
+      onMouseUp={() => window.clearTimeout(mouse.current)}
     >
       Hold to show the controls
     </div>
