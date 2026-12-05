@@ -168,7 +168,7 @@ test('only emoji, three or fewer, are drawn large', () => {
   for (const small of ['😂😂😂😂', '', '   ', '#', '7', '**', 'ok', '👍.', '👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧']) assert.equal(bigEmoji(small), false, small)
 })
 
-test('without Intl.Segmenter (Firefox before 125) two emoji are still drawn large', { todo: 'chat.ts:165 counts UTF-16 code units when Intl.Segmenter is missing, so "😂😂" (4 units) is not big' }, (t) => {
+test('without Intl.Segmenter (Firefox before 125) two emoji are still drawn large', (t) => {
   t.after(put({ Intl: {} }))
   assert.equal(bigEmoji('👍'), true)
   assert.equal(bigEmoji('😂😂'), true)

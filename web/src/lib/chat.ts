@@ -160,12 +160,19 @@ export function styled(text: string): Styled[] {
   return out
 }
 
+/**
+ * One emoji as a person counts it, where Intl.Segmenter is missing (Firefox before 125): a flag's two letters, and a
+ * skin tone, variation selector, keycap, tag or anything after a zero-width joiner, go with the emoji before them.
+ */
+const EMOJI = /\p{Regional_Indicator}{2}|.(?:[\p{Emoji_Modifier}\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]|\u200D.)*/gsu
+
 /** Only emoji, three or fewer: drawn large without a bubble, as WhatsApp does. */
 export function bigEmoji(text: string): boolean {
   const t = text.trim()
   if (!t || t.length > 24) return false
   if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(t)) return false
-  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t.replace(/\s/g, ''))].length : t.replace(/\s/g, '').length
+  const bare = t.replace(/\s/g, '')
+  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(bare)].length : (bare.match(EMOJI)?.length ?? 0)
   return seg <= 3 && !/^[0-9#*]+$/.test(t)
 }
 
