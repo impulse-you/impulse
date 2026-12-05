@@ -83,8 +83,13 @@ body {
 :where(button, select, input, [role=button], [role=menuitem], [role=option], [role=switch]):is(:disabled, [aria-disabled=true]) {
   cursor: default;
 }
-/* A heading given focus when the page changes (so a screen reader starts there) shows no ring. */
-h1[tabindex="-1"]:focus { outline: none; }
+/*
+ * A heading given focus when the page changes (so a screen reader starts there) shows no ring, and nor does the
+ * page itself (main), which the skip link and a click on the page's background give focus. Neither can be
+ * reached by Tab, so the ring tells a keyboard user nothing; the rule above outranks their own outline-none, and
+ * any key pressed after a click (Super included) drew the page's two edges (owner's recording, 2026-12-05).
+ */
+:is(main, h1)[tabindex="-1"]:focus { outline: none; }
 
 /* The link a keyboard user meets first: past the menu, straight to the page. Out of sight until focused. */
 .skip-link {
