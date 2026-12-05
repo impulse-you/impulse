@@ -15,6 +15,11 @@ function resumeLine(kind: string, id: string, text: string, yes: boolean): strin
       ? `The person APPROVED sending ${text}. Send it now with gmail_send (or outlook_send, for Outlook) and approval_id ${id}. It sends exactly what they saw.`
       : `The person said NO to sending ${text}. Do not send it; finish and say so, or ask what they want changed.`
   }
+  if (kind === 'mail_cleanup') {
+    return yes
+      ? `The person APPROVED ${text}. Run it now with gmail_cleanup action run and approval_id ${id}.`
+      : `The person said NO to ${text}. Change nothing; finish and say so, or ask what they want instead.`
+  }
   return `The person answered ${yes ? 'yes' : 'no'} to: ${text}`
 }
 

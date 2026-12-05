@@ -119,6 +119,9 @@ export const ceilings = {
   emailsOutPerDay: () => total('IMPULSE_EMAILS_OUT_PER_DAY'),
   /** Emails Impulse may send in a day from one person's own Gmail or Outlook, each with their yes. A person writes a handful; a loop asking for yes after yes would write hundreds. */
   ownMailPerPersonPerDay: () => num('IMPULSE_OWN_MAIL_PER_PERSON_PER_DAY', 100),
+  /** Inbox clean-ups one person may run in a day, and senders they may unsubscribe from (each is a request to a sender's server, or an email). */
+  mailCleanupsPerPersonPerDay: () => num('IMPULSE_MAIL_CLEANUPS_PER_PERSON_PER_DAY', 20),
+  unsubscribesPerPersonPerDay: () => num('IMPULSE_UNSUBSCRIBES_PER_PERSON_PER_DAY', 300),
   /** Commands one person's tasks may run on their cloud computer in a day. */
   commandsPerPersonPerDay: () => num('IMPULSE_COMMANDS_PER_PERSON_PER_DAY', 400),
   /** Tasks one person may start in a day. */

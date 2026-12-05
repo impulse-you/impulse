@@ -6,6 +6,7 @@ import { connectedProviders, connectLink, providers } from './oauth.ts'
 import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
 import { emailApprovalTool } from './approval.ts'
+import { cleanupTool } from './cleanup.ts'
 import type { Where } from './consent.ts'
 import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
@@ -30,6 +31,7 @@ async function accountTools(userId: string, at: Where): Promise<Tool[]> {
   return [
     ...(have.has('google') ? googleTools(userId) : []),
     ...(mail.length ? [emailApprovalTool(userId, at, [...mail])] : []),
+    ...(have.has('google') ? [cleanupTool(userId, at)] : []),
     ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? []),
   ]
 }

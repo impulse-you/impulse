@@ -48,10 +48,10 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
   })
 }
 
-const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
+export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
 
-function header(m: Json, name: string): string {
+export function header(m: Json, name: string): string {
   return (m.payload?.headers ?? []).find((h: Json) => h.name.toLowerCase() === name.toLowerCase())?.value ?? ''
 }
 
@@ -125,6 +125,13 @@ export async function draftEmail(userId: string, draftId: string, account: strin
   const m = (d.message ?? {}) as Json
   const files = attachmentsOf(m.payload).map((f) => `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`)
   return emailOf({ via: 'gmail', account, to: header(m, 'To'), cc: header(m, 'Cc'), bcc: header(m, 'Bcc'), subject: header(m, 'Subject'), body: bodyText(m.payload), thread: m.threadId ?? '', inReplyTo: header(m, 'In-Reply-To'), files, draft: draftId })
+}
+
+/** The id of the person's Gmail label with this name, made if it does not exist yet. */
+export async function labelId(userId: string, name: string): Promise<string> {
+  const labels = ((await gapi(userId, `${GMAIL}/labels`)).labels ?? []) as Json[]
+  const found = labels.find((l) => String(l.name).toLowerCase() === name.toLowerCase())
+  return String(found ? found.id : (await gapi(userId, `${GMAIL}/labels`, { method: 'POST', json: { name } })).id)
 }
 
 /** Sends an email from the person's Gmail, from the account it names. Only ever called with an approved email. */
@@ -403,12 +410,7 @@ function googleToolsFor(userId: string): Tool[] {
         for (const [k, f] of [['from', 'from'], ['to', 'to'], ['subject', 'subject'], ['has_words', 'query']] as const) if (i[k]) criteria[f] = String(i[k])
         if (!Object.keys(criteria).length) return 'Say which mail it is for (from, to, subject or words).'
         const add: string[] = [], remove: string[] = []
-        if (i.label) {
-          const name = String(i.label)
-          const labels = ((await gapi(userId, `${GMAIL}/labels`)).labels ?? []) as Json[]
-          const found = labels.find((l) => String(l.name).toLowerCase() === name.toLowerCase())
-          add.push(found ? found.id : (await gapi(userId, `${GMAIL}/labels`, { method: 'POST', json: { name } })).id)
-        }
+        if (i.label) add.push(await labelId(userId, String(i.label)))
         if (i.star) add.push('STARRED')
         if (i.archive) remove.push('INBOX')
         if (i.mark_read) remove.push('UNREAD')

@@ -45,6 +45,7 @@ const str = (v: unknown) => (v === undefined || v === null ? undefined : String(
 const WRITTEN: Record<string, string> = {
   purchase: 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).',
   email: 'Sending an email in their name needs their yes in words, or 👍 on the email you showed them.',
+  mail_cleanup: 'An inbox clean-up needs their yes in words, or 👍 on the plan you showed them.',
 }
 
 function sentText(r: SendResult): string {
@@ -244,6 +245,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const r = await applyAnswer(qn.id, !!i.yes)
         if (r.resumed) return 'Recorded; the task resumed.'
         if (i.yes && qn.kind === 'email') return `Recorded. Now send it with gmail_send (or outlook_send, for Outlook) and approval_id ${qn.id}.`
+        if (i.yes && qn.kind === 'mail_cleanup') return `Recorded. Now run it with gmail_cleanup action run and approval_id ${qn.id}.`
         return 'Recorded.'
       },
     },

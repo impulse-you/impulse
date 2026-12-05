@@ -12,7 +12,7 @@ import { config } from '../config.ts'
  */
 export const WATCHED = new Set([
   'place_order', 'request_email_approval', 'agent_email_send', 'slack_send', 'github_open_pr', 'message_contact', 'reply_to_contact', 'send_file_to_contact',
-  'calendar_create', 'calendar_update', 'drive_share', 'gmail_filter', 'call_business', 'call_person', 'answer_group_request', 'set_access', 'create_account_password',
+  'calendar_create', 'calendar_update', 'drive_share', 'gmail_filter', 'gmail_cleanup', 'call_business', 'call_person', 'answer_group_request', 'set_access', 'create_account_password',
 ])
 
 export interface MonitorContext {
