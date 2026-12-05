@@ -64,9 +64,34 @@ if (hasDb && process.env.TEST_POOLER_URL) {
   process.env.DATABASE_URL = u.toString()
 }
 
+/**
+ * Empties every table, between tests. Work the last test started may still be running (a reply finishing after its
+ * answer was sent, a pass), and TRUNCATE takes each table's lock in turn: a transaction of that work holding one
+ * table and then asking for another the TRUNCATE already held was a deadlock, and a loaded run failed at random in
+ * this function (40P01). So the app's transactions still under way are waited for first (for a few seconds at most,
+ * so a client a test keeps checked out cannot stall every test after it). Then the TRUNCATE waits only briefly for a
+ * lock, less than Postgres's one second before it looks for deadlocks, so against a transaction from anywhere else
+ * it gives up its locks before it could be part of one, and is tried again once that transaction has moved on.
+ */
 export async function wipe() {
-  const { q } = await import('../../src/db/pool.ts')
+  const { db, q, tx } = await import('../../src/db/pool.ts')
+  const pool = db()
+  for (const until = Date.now() + 5_000; (pool.totalCount - pool.idleCount > 0 || pool.waitingCount > 0) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 10))
   const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)
-  await q(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`)
+  const all = `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`
+  for (let tries = 1; ; tries++) {
+    try {
+      await tx(async (c) => {
+        await c.query(`SET LOCAL lock_timeout = '300ms'`)
+        await c.query(all)
+      })
+      break
+    } catch (err) {
+      const code = (err as { code?: string }).code
+      // 55P03 is the lock not given in time, 40P01 a deadlock all the same.
+      if ((code !== '55P03' && code !== '40P01') || tries >= 20) throw err
+      await new Promise((r) => setTimeout(r, 50 * tries))
+    }
+  }
   ;(await import('../../src/agent/spent.ts')).forgetSpent() // what was kept of the spend table is gone with it
 }
