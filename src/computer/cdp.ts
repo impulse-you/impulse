@@ -30,21 +30,29 @@ export function publicWsEndpoint(reported: string, host: string): string {
   return `wss://${host}${path}`
 }
 
-/** Asks Chrome for its browser endpoint and returns it as reachable from here. */
+/** How long to wait for Chrome's DevTools by default, all tries together. */
+export const CDP_WAIT_MS = 90_000
+
+/**
+ * Asks Chrome for its browser endpoint and returns it as reachable from here. It keeps asking while Chrome is
+ * starting, for `withinMs` in all: a count of tries was no bound, since each one may wait `timeoutMs` for an
+ * answer, and sixty of them kept a task silent for ten minutes.
+ */
 export async function resolveCdp(
   host: string,
   token: string | undefined,
-  opts: { fetch?: typeof fetch; timeoutMs?: number; attempts?: number } = {},
+  opts: { fetch?: typeof fetch; timeoutMs?: number; withinMs?: number } = {},
 ): Promise<CdpEndpoint> {
   const doFetch = opts.fetch ?? fetch
   const headers = trafficHeaders(token)
-  const attempts = opts.attempts ?? 20
+  const until = Date.now() + (opts.withinMs ?? CDP_WAIT_MS)
   let last: unknown
-  for (let i = 0; i < attempts; i++) {
+  for (;;) {
     try {
       const res = await doFetch(`https://${host}/json/version`, {
         headers,
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+        // No try waits past the deadline.
+        signal: AbortSignal.timeout(Math.max(1, Math.min(opts.timeoutMs ?? 10_000, until - Date.now()))),
       })
       if (res.ok) {
         const body = (await res.json()) as { webSocketDebuggerUrl?: string }
@@ -57,6 +65,7 @@ export async function resolveCdp(
     } catch (err) {
       last = err
     }
+    if (until - Date.now() <= 250) break
     await new Promise((r) => setTimeout(r, 250))
   }
   throw new Error(`Chrome DevTools at ${host} is not reachable: ${last instanceof Error ? last.message : String(last)}`)

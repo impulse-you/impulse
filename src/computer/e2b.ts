@@ -20,7 +20,7 @@ import { countryOfNetwork } from './egress.ts'
 import { REPLICA } from '../replica.ts'
 import { createHash } from 'node:crypto'
 import { Sandbox } from 'e2b'
-import { type CdpEndpoint, resolveCdp } from './cdp.ts'
+import { CDP_WAIT_MS, type CdpEndpoint, resolveCdp } from './cdp.ts'
 import { chromium } from 'playwright-core'
 
 export const DEVTOOLS_PORT = 9222
@@ -595,7 +595,8 @@ export class E2BMachines {
     try {
       try {
         const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 10 })
+        // A nicety on the way to pausing: not worth the full wait.
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { withinMs: 30_000 })
         const live = await this.cookies.read(cdp)
         await sbx.files.write(COOKIE_FILE, JSON.stringify(live))
       } catch (err) {
@@ -638,7 +639,7 @@ export class E2BMachines {
       try {
         const raw = new TextDecoder().decode(await sbx.files.read(COOKIE_FILE, { format: 'bytes' }))
         const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+        const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
         await this.cookies.write(cdp, JSON.parse(raw))
       } catch (err) {
         this.warn('could not put saved cookies back into Chrome', err)
@@ -721,11 +722,13 @@ export class E2BMachines {
     const cookies = await within(this.cookies.read(cdp), 20_000, 'reading the cookies').catch((err) => (this.warn('could not carry cookies across a browser restart', err), undefined))
     await sbx.commands.run(`${first}; ${RESTART_CHROME}`, { user: 'root', timeoutMs: 30_000 })
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-    // The old Chrome takes a moment to go: wait for a DevTools address that is not the old one.
+    // The old Chrome takes a moment to go: wait for a DevTools address that is not the old one. One deadline for
+    // the whole wait, as for a single lookup; the count only ends it where no time passes (tests).
+    const until = Date.now() + CDP_WAIT_MS
     let next = cdp
-    for (let i = 0; i < 60; i++) {
-      next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
-      if (next.wsEndpoint !== cdp.wsEndpoint) break
+    for (let i = 0; i < CDP_WAIT_MS / 500; i++) {
+      next = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { withinMs: Math.max(1_000, until - Date.now()) })
+      if (next.wsEndpoint !== cdp.wsEndpoint || Date.now() >= until) break
       await this.sleep(500)
     }
     if (cookies?.length) await within(this.cookies.write(next, cookies), 20_000, 'restoring the cookies').catch((err) => this.warn('could not put cookies back after a browser restart', err))
@@ -759,7 +762,7 @@ export class E2BMachines {
 
   private async lease(sbx: SandboxLike, primary: boolean, userId: string, end: () => Promise<void>, stillHere?: () => Promise<void>): Promise<BrowserLease> {
     const token = sbx.trafficAccessToken ?? (await this.registry.token(sbx.sandboxId))
-    const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+    const cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
     // The sandbox's timeout is a deadline, not an idle timer: a task longer
     // than idleMs would be paused under the agent. Push it back while held.
     const keepAlive = setInterval(() => {
@@ -780,7 +783,7 @@ export class E2BMachines {
         return (this.moves.get(sbx.sandboxId) ?? 0) > before
       },
       refresh: async () => {
-        lease.cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token, { attempts: 60 })
+        lease.cdp = await this.resolve(sbx.getHost(DEVTOOLS_PORT), token)
       },
       release: async () => {
         if (released) return
