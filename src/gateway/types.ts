@@ -63,6 +63,11 @@ export interface Capabilities {
   voiceNotes: boolean
   attachments: boolean
   groups: boolean
+  /** The most characters one message's text may have, and the words sent with a file. None given: no limit. */
+  maxText?: number
+  maxCaption?: number
+  /** An audio file goes without words: WhatsApp's audio message has no caption. */
+  captionlessAudio?: boolean
 }
 
 export interface Channel {
@@ -72,11 +77,13 @@ export interface Channel {
   send(threadId: string, message: Outbound): Promise<{ messageId: string }>
 }
 
+// The limits are each provider's documented ones: Linq's text part, WhatsApp's text body and media caption,
+// Twilio's message Body (with or without a file), Telegram's sendMessage text and sendPhoto/sendDocument caption.
 export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
-  imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true },
-  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
-  sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false },
-  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false },
+  imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true, maxText: 10_000, maxCaption: 10_000 },
+  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, captionlessAudio: true },
+  sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false, maxText: 1600, maxCaption: 1600 },
+  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024 },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
   app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true },
 }

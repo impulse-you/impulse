@@ -18,7 +18,7 @@ import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './ga
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
 import { handleInbound, keepAttachments } from './gateway/inbound.ts'
 import type { Inbound } from './gateway/types.ts'
-import { events, identities, messages, users, type User } from './db/repo.ts'
+import { events, identities, messages, seenEvents, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, render } from './pages/pages.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
@@ -165,6 +165,9 @@ export async function receiveEmail(id: string) {
       await handleInbound(emailToInbound(mail, addr))
       continue
     }
+    // Resend delivers a webhook again when it is unsure it landed: the same mail is kept and woken on once,
+    // as on the other channels. Once for each person it was sent to, since one mail can reach several.
+    if (!(await seenEvents.firstTime(`email:${mail.id}:${owner.id}`))) continue
     // Anyone can write to this address, and each wake costs model time, so mail from others is rationed.
     // Past the ceiling it is still kept (the agent can read it from its inbox) but doesn't wake the agent.
     const wake = (await allow(`mail:from:${owner.id}:${sender}`, ceilings.mailWakesPerSenderPerDay(), windows.DAY)) && (await allow(`mail:to:${owner.id}`, ceilings.mailWakesPerDay(), windows.DAY))

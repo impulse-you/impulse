@@ -1,6 +1,7 @@
 // Chat in the Impulse app (issue #172): the app as a channel, the whole conversation, notifications, files,
 // reactions, groups, link cards and calls, through the server as the screen uses it.
 import { hasDb, wipe } from './helpers/testdb.ts'
+import './helpers/no-numbers.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
