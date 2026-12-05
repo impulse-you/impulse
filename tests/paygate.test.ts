@@ -320,3 +320,27 @@ test('a pay button in a payment provider\'s frame from another site is refused b
   assert.equal(await gw.title(), '')
   await ctx.close()
 })
+
+/** A pay form whose dropdown submits it when changed, and a sort menu that does the same on a results page. */
+const SUBMITS_ON_CHANGE = `<html><body>
+  <form id="pf" onsubmit="event.preventDefault(); document.title='PAID'"><select id="plan" onchange="this.form.requestSubmit()"><option>Choose</option><option>UPI</option></select>
+    <select id="when"><option>Pay now</option><option>Pay at property</option></select><button>Pay ₹412</button></form>
+  <form id="sort" onsubmit="event.preventDefault(); document.title='SORTED'"><select id="by" onchange="setTimeout(() => this.form.requestSubmit(), 50)"><option>Relevance</option><option>Price</option></select><button>Go</button></form>
+</body></html>`
+
+test('a dropdown is judged by what it causes: a change that submits a paying form is held back, other choices go through', opts, async () => {
+  const t = await tools()
+  await page.setContent(SUBMITS_ON_CHANGE)
+  await assert.rejects(t.browser_select!.run({ target: '#plan', option: 'UPI' }), /request_purchase_approval/)
+  await page.waitForTimeout(100)
+  assert.equal(await page.title(), '', 'the pay form was not submitted')
+  // Choosing when to pay, in the same form, pays nothing.
+  assert.match(String(await t.browser_select!.run({ target: '#when', option: 'Pay at property' })), /Selected/)
+  // The hold is gone once the call ends: the form's own button still submits it.
+  await page.click('#pf button')
+  assert.equal(await page.title(), 'PAID')
+  // A sort menu that submits its form a moment later is no payment.
+  await page.setContent(SUBMITS_ON_CHANGE)
+  await t.browser_select!.run({ target: '#by', option: 'Price' })
+  await page.waitForFunction(() => document.title === 'SORTED', undefined, { timeout: 2000 })
+})

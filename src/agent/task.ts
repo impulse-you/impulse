@@ -60,9 +60,10 @@ export function addTaskTools(f: TaskToolFactory) {
 
 /**
  * How a control is pressed. A click and Enter press buttons and links, and Enter in a field also submits its
- * form. Space presses only a button. Any other key presses nothing.
+ * form. Space presses only a button. Any other key presses nothing. 'form' is the control's form being
+ * submitted, judged by its submit buttons alone.
  */
-type Press = 'click' | 'enter' | 'space'
+type Press = 'click' | 'enter' | 'space' | 'form'
 
 /**
  * What pressing a control would say yes to, as a person sees it: its text, value, aria-label and title, and for
@@ -77,15 +78,55 @@ function pressLabel(n: Element, how: Press): string {
   const target = (named && named !== n ? named : null) ?? n.closest('button, a, [role=button], input[type=submit], input[type=button], input[type=image]') ?? n
   if (how === 'enter' && (target instanceof HTMLTextAreaElement || (target as HTMLElement).isContentEditable)) return ''
   if (how === 'space' && !target.matches('button, [role=button], input[type=submit], input[type=button], input[type=image]')) return ''
-  let s = say(target)
+  let s = how === 'form' ? '' : say(target)
   const form = (target as HTMLInputElement).form ?? target.closest('form')
-  if (how === 'enter' && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
+  if ((how === 'enter' || how === 'form') && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
   return s
 }
 
 /** What a control says when clicked, or, with `viaSubmit`, when Enter is pressed in it. */
-export async function controlLabel(el: Locator, viaSubmit: boolean): Promise<string> {
-  return el.evaluate(pressLabel, (viaSubmit ? 'enter' : 'click') as Press, { timeout: 5000 }).catch(() => '')
+export async function controlLabel(el: Locator, viaSubmit: boolean | 'form'): Promise<string> {
+  const how: Press = viaSubmit === 'form' ? 'form' : viaSubmit ? 'enter' : 'click'
+  return el.evaluate(pressLabel, how, { timeout: 5000 }).catch(() => '')
+}
+
+/**
+ * Holds back, while `act` runs, any submit of the form a control is in. Choosing an option never submits by
+ * itself, but a page may submit its form when a dropdown changes. Returns whether a submit was held back.
+ * A page that navigates by script on change, or calls form.submit(), which fires no submit event, is not
+ * caught here.
+ */
+export async function holdingSubmit(el: Locator, act: () => Promise<void>): Promise<boolean> {
+  const key = `__impulseHold${Math.random().toString(36).slice(2)}`
+  await el.evaluate((n, key) => {
+    const form = (n as HTMLSelectElement).form ?? n.closest('form')
+    const w = n.ownerDocument.defaultView as unknown as Record<string, unknown> & Window
+    const hold = { held: false, on: (e: Event) => {
+      if (e.target !== form) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      hold.held = true
+    } }
+    w.addEventListener('submit', hold.on, true)
+    w[key] = hold
+  }, key, { timeout: 5000 })
+  let held = true
+  try {
+    await act()
+    // A page may submit a moment after the change, from a timer or a promise.
+    await el.page().waitForTimeout(400)
+  } finally {
+    // The listener must not outlive the call: place_order presses this same form once the person says yes.
+    held = await el.evaluate((n, key) => {
+      const w = n.ownerDocument.defaultView as unknown as Record<string, { held: boolean; on: EventListener } | undefined> & Window
+      const hold = w[key]
+      if (!hold) return true
+      w.removeEventListener('submit', hold.on, true)
+      delete w[key]
+      return hold.held
+    }, key, { timeout: 5000 }).catch(() => true)
+  }
+  return held
 }
 
 /** The amount in a total like "₹412 incl. delivery" or "$28.40", if it is in the person's own currency. */
@@ -312,11 +353,27 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       if (await pressCommits(await session.page(), { key: String(i.key) })) refuse()
     },
   }
+  // A dropdown is judged by what it causes, not by its options: choosing "Pay now" or a card's expiry month
+  // pays nothing, but a page that submits a paying form when the choice changes would. That submit is held back.
+  const around: Record<string, (i: Record<string, unknown>, run: Tool['run']) => ReturnType<Tool['run']>> = {
+    async browser_select(i, run) {
+      const page = await session.page()
+      const el = locate(page, String(i.target))
+      if (!(await commits(await controlLabel(el, 'form'), el))) return run(i)
+      let out: Awaited<ReturnType<Tool['run']>> = ''
+      const held = await holdingSubmit(el, async () => {
+        out = await run(i)
+      })
+      if (held) refuse()
+      return out
+    },
+  }
   const ACTS = new Set(['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault'])
   const LOOKS = new Set(['browser_read', 'browser_find', 'browser_screenshot'])
   const guarded = base.map((t): Tool => {
     const g = guard[t.name]
-    const run = g ? async (i: Record<string, unknown>) => (await g(i), t.run(i)) : t.run
+    const a = around[t.name]
+    const run = g ? async (i: Record<string, unknown>) => (await g(i), t.run(i)) : a ? (i: Record<string, unknown>) => a(i, t.run) : t.run
     return {
       ...t,
       run: async (i) => {
@@ -398,8 +455,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'place_order',
-      description: 'Click the final pay / place-order button, after the person approved. Needs the approval id you were resumed with.',
-      input_schema: { type: 'object', properties: { approval_id: { type: 'string' }, target: { type: 'string' } }, required: ['approval_id', 'target'], additionalProperties: false },
+      description: 'Click the final pay / place-order button, after the person approved. Needs the approval id you were resumed with. When the last step is a dropdown whose choice submits the order, give option to choose it there instead of clicking.',
+      input_schema: { type: 'object', properties: { approval_id: { type: 'string' }, target: { type: 'string' }, option: { type: 'string', description: 'The visible label of the dropdown option to choose, when target is that dropdown.' } }, required: ['approval_id', 'target'], additionalProperties: false },
       async run(i) {
         const a = await questions.byId(String(i.approval_id))
         if (!a || a.taskId !== task.id || a.kind !== 'purchase') throw new Error('No such approval for this task.')
@@ -412,7 +469,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         }
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         const page = await session.page()
-        await locate(page, String(i.target)).click({ timeout: 20_000 })
+        const el = locate(page, String(i.target))
+        if (typeof i.option === 'string' && i.option) await el.selectOption({ label: i.option }, { timeout: 20_000 })
+        else await el.click({ timeout: 20_000 })
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
         await page.waitForTimeout(2500)
         s.ordered = true

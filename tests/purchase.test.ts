@@ -102,6 +102,20 @@ test('nothing is bought until the person says yes; a yes works once, for its own
   assert.equal(await page.title(), 'ORDERED 1')
 })
 
+test('a dropdown whose choice submits the order is held back without a yes, and chosen through place_order with one', opts, async () => {
+  const { tools, state } = await setup()
+  await page.setContent(`<html><head><title>Checkout</title></head><body><form onsubmit="event.preventDefault(); document.title='ORDERED'">
+    <select id="pay-with" onchange="this.form.requestSubmit()"><option>Choose how to pay</option><option>Wallet</option></select><button>Place order</button></form></body></html>`)
+  await assert.rejects(tools.browser_select!.run({ target: '#pay-with', option: 'Wallet' }), /request_purchase_approval/)
+  await page.waitForTimeout(100)
+  assert.equal(await page.title(), 'Checkout', 'nothing was ordered')
+  const yes = approvalId(await tools.request_purchase_approval!.run(order))
+  await questions.answer(yes, true)
+  await tools.place_order!.run({ approval_id: yes, target: '#pay-with', option: 'Wallet' })
+  assert.equal(await page.title(), 'ORDERED')
+  assert.equal(state.ordered, true)
+})
+
 test('paying with a card from the vault asks through a private link, and no card detail appears in chat', opts, async () => {
   const { tools } = await setup()
   await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: 'card-123' })
