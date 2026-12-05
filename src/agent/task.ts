@@ -704,10 +704,19 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'finish',
-      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why. success is true when you bring back something they can use, even if part is missing or unchecked (say which part); false only when you come back with nothing they asked for, or the thing they wanted done did not happen.',
-      input_schema: { type: 'object', properties: { result: { type: 'string' }, success: { type: 'boolean' } }, required: ['result', 'success'], additionalProperties: false },
+      description: 'Finish the task with a short result for the person: what was done, key details (times, prices, confirmation numbers), links or screenshot ids worth sending. Also when it cannot be done: say what you found and why. success is true when you bring back something they can use, even if part is missing or unchecked (say which part); false only when you come back with nothing they asked for, or the thing they wanted done did not happen. checked names every site you looked at for it (one, or up to three when you compared prices), so the person hears where the prices came from.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          result: { type: 'string' },
+          success: { type: 'boolean' },
+          checked: { type: 'array', items: { type: 'string' }, description: 'The sites you looked at, by name, e.g. ["MakeMyTrip", "Cleartrip", "IndiGo\'s own site"]. Leave it empty when no site was used.' },
+        },
+        required: ['result', 'success', 'checked'],
+        additionalProperties: false,
+      },
       async run(i) {
-        const result = String(i.result)
+        const result = withChecked(String(i.result), i.checked)
         // Report only what the page shows: after a change, look before saying what happened.
         if (s.unverified && !s.verifyAsked && i.success) {
           s.verifyAsked = true
@@ -737,6 +746,19 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
   ]
   return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task, { stop: () => { s.stop = true } })))).flat()]
+}
+
+/**
+ * A result with the sites it came from at its end ("Checked MakeMyTrip, Cleartrip and IndiGo's own site."). Added in
+ * code rather than left to the wording, so the assistant can always say where a price came from: a person who is
+ * not told that only one seller was searched cannot know a better price was missed.
+ */
+function withChecked(result: string, checked: unknown): string {
+  const seen = new Set<string>()
+  const sites = (Array.isArray(checked) ? checked : []).map((c) => String(c).trim()).filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
+  if (!sites.length) return result
+  const list = sites.length === 1 ? sites[0] : `${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`
+  return `${result.trimEnd()}\n\nChecked ${list}.`
 }
 
 /** "https://www.Blinkit.com/cart" → "blinkit.com" */
