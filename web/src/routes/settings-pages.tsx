@@ -23,6 +23,7 @@ import { NotificationsRow, notificationsOffered } from '@/components/chat/push-c
 import { DownloadRow, Knows, Reminders } from '@/components/your-data'
 import { usageNote } from '@/lib/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
+import { VoiceSection } from '@/components/voice-picker'
 
 /**
  * The way back to Settings. Opened from its row, Settings is the step beneath, so the arrow is Back itself and
@@ -170,7 +171,8 @@ export function GeneralPage() {
         </Row>
       </Section>
 
-      {/* The voice of Impulse's voice notes goes here (feat/voice-per-person): its VoiceSection, as it is. */}
+      {/* The voice and accent of Impulse's voice notes, with a sample of each voice (components/voice-picker.tsx). */}
+      <VoiceSection />
 
       <Section title="Appearance">
         <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>

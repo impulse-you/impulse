@@ -4,6 +4,7 @@
 // schedules, and the new events that woke it.
 import { callText, recentCalls } from '../voice/history.ts'
 import { selfLine } from '../voice/persona.ts'
+import { voiceLine } from '../voice/voices.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
@@ -163,6 +164,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // Today's usage, so "how much have I used?" is answered from the real count, with the calls allowance when calls are on.
   const calls = callNumber() ? await (await import('../voice/calls.ts')).callTime(user, now) : undefined
   lines.push(usageLine(await usage(user, now), tz, now, calls))
+  lines.push(voiceLine(user))
   // Where they are, so talk about places makes sense ("headed there?" is wrong for someone who lives there).
   const home = await memory.home(user.id)
   const seen = await messages.lastLocation(user.id)

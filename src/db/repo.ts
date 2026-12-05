@@ -57,6 +57,17 @@ export const users = {
     }
     await orm().update(t.users).set(fields).where(eq(t.users.id, id))
   },
+  /**
+   * Changes some of the person's preferences (the `proactive` JSON, which holds the pace they set and the voice
+   * they chose) and keeps the rest, in one statement, so saving one never loses another. A key given as null is
+   * removed, and preferences left empty are stored as nothing.
+   */
+  async setPrefs(id: string, patch: Record<string, unknown>) {
+    const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null && v !== undefined))
+    let kept = sql`coalesce(${t.users.proactive}, '{}'::jsonb)`
+    for (const k of Object.keys(patch).filter((k) => !(k in set))) kept = sql`(${kept} - ${k}::text)`
+    await orm().update(t.users).set({ proactive: sql`nullif(${kept} || ${JSON.stringify(set)}::jsonb, '{}'::jsonb)` }).where(eq(t.users.id, id))
+  },
   touch: (id: string, who: 'user' | 'agent') =>
     orm().update(t.users).set(who === 'user' ? { lastUserMsgAt: new Date() } : { lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)),
   active: async () => (await orm().select().from(t.users).where(eq(t.users.status, 'active'))) as User[],

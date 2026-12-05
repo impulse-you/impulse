@@ -44,7 +44,7 @@ export const persona = (): Gender | undefined => forced() ?? genderOf(voiceEngin
  */
 export const openaiVoice = () => process.env.IMPULSE_VOICE ?? (persona() === 'male' ? 'cedar' : 'marin')
 
-/** The voice that reads a voice note. */
+/** The voice that reads a voice note to someone who has not chosen one (voices.ts). */
 export const noteVoice = () => process.env.IMPULSE_NOTE_VOICE ?? (persona() === 'male' ? 'ash' : 'alloy')
 
 const SAY: Record<Gender, string> = {
