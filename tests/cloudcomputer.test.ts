@@ -10,6 +10,9 @@ import { LocalKek, setKek } from '../src/vault/kms.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { PgSandboxRegistry, users } from '../src/db/repo.ts'
 import { E2BMachines, type ListedSandbox, type SandboxApi } from '../src/computer/e2b.ts'
+import { setMachines } from '../src/computer/machines.ts'
+import { ticks } from '../src/ticks.ts'
+import { config } from '../src/config.ts'
 
 // Nothing here may reach real storage either: where a test stands in for it, a mistake fails instead.
 for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) delete process.env[k]
@@ -151,7 +154,8 @@ test('the sweep kills orphaned sandboxes, and never a live person\'s own, one in
     sbx('a-browser', alive, 'browser'),
     sbx('a-computer', alive, 'computer'),
     sbx('a-fork', alive, 'browser'), // a fork whose task died with its copy of the app
-    sbx('a-twin', alive, 'computer'), // a second computer, from a race
+    sbx('a-twin', alive, 'computer'), // a second computer, from a race: its files have no other copy
+    sbx('a-browser-twin', alive, 'browser'), // a second browser, from a race: it comes back from the saved profile
     sbx('a-fork-running', alive, 'browser', 'running'), // may be in a task's hands right now
     sbx('a-fork-new', alive, 'browser', 'paused', 10 * 60_000),
     sbx('g-browser', gone, 'browser'), // the account was deleted and the kill failed then
@@ -162,11 +166,35 @@ test('the sweep kills orphaned sandboxes, and never a live person\'s own, one in
   ])
   const machines = new E2BMachines({ apiKey: 'not-a-key', api: e.api, now: () => NOW, warn: () => {} })
   const swept = await machines.sweep(registry)
-  assert.deepEqual([...e.killed].sort(), ['a-fork', 'a-twin', 'g-browser'])
-  assert.deepEqual(swept.killed.map((k) => k.sandboxId).sort(), ['a-fork', 'a-twin', 'g-browser'])
+  assert.deepEqual([...e.killed].sort(), ['a-browser-twin', 'a-fork', 'g-browser'])
+  assert.deepEqual(swept.killed.map((k) => k.sandboxId).sort(), ['a-browser-twin', 'a-fork', 'g-browser'])
+  assert.deepEqual(swept.spares, [{ sandboxId: 'a-twin', userId: alive }], 'a spare computer is told of, and kept')
   assert.equal(swept.unknown, 2, 'sandboxes of people this database does not know are counted, and left')
   // What was killed is forgotten; the rest keep their rows.
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM sandboxes ORDER BY id`)).map((r) => r.id), ['a-browser', 'a-computer', 'b-browser'])
+})
+
+test('the sweep runs only where it is switched on', async () => {
+  const tick = ticks.find((t) => t.name === 'sandboxes')!
+  let swept = 0
+  setMachines({ sweep: async () => (swept++, { killed: [], spares: [], unknown: 0 }) } as never)
+  const key = config.e2bKey
+  config.e2bKey = 'not-a-key'
+  try {
+    for (const off of [undefined, '', '0', 'true', 'yes']) {
+      if (off === undefined) delete process.env.IMPULSE_SANDBOX_SWEEP
+      else process.env.IMPULSE_SANDBOX_SWEEP = off
+      await tick.run()
+    }
+    assert.equal(swept, 0, 'a preview, a developer\'s machine or a copied database never sweeps')
+    process.env.IMPULSE_SANDBOX_SWEEP = '1'
+    await tick.run()
+    assert.equal(swept, 1)
+  } finally {
+    process.env.IMPULSE_SANDBOX_SWEEP = '0'
+    config.e2bKey = key
+    setMachines(undefined)
+  }
 })
 
 test('the sweep kills nothing when the listing or what it knows of people cannot be had, and a failed kill keeps its row', db, async () => {

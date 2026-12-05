@@ -30,11 +30,13 @@ export function setMachines(m: E2BMachines | undefined) {
 /** Whether there are machines to reach: E2B is configured, or something stands in for it (tests). */
 export const hasMachines = () => !!machines || !!config.e2bKey
 
-// Orphaned sandboxes (E2BMachines.sweep) are killed by the leading copy every quarter of an hour. Tests turn this
-// off (tests/helpers/testdb.ts): it lists the E2B account the key belongs to, and the worker's loop runs in tests.
+// Orphaned sandboxes (E2BMachines.sweep) are killed by the leading copy every quarter of an hour, only where
+// IMPULSE_SANDBOX_SWEEP is 1: production. Any other copy with the key (a preview, a developer's machine, a database
+// copied from production with old pins) would judge production's sandboxes by a database that is not theirs.
 onTick('sandboxes', 15 * 60_000, async () => {
-  if (!config.e2bKey || process.env.IMPULSE_SANDBOX_SWEEP === '0') return
-  const { killed, unknown } = await e2b().sweep(new PgSandboxRegistry())
+  if (!config.e2bKey || process.env.IMPULSE_SANDBOX_SWEEP !== '1') return
+  const { killed, spares, unknown } = await e2b().sweep(new PgSandboxRegistry())
   for (const k of killed) console.log(`[sandboxes] killed ${k.sandboxId} of ${k.userId}: ${k.why}`)
+  for (const s of spares) console.log(`[sandboxes] ${s.userId} has a spare computer ${s.sandboxId}, kept for its files: not their pinned one`)
   if (unknown) console.log(`[sandboxes] left ${unknown} sandboxes of people this database does not know`)
 })

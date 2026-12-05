@@ -634,8 +634,8 @@ export class E2BMachines {
 
   /**
    * Kills sandboxes nobody will use again: a fork whose task died with its copy of the app (it pauses, and stays
-   * paused, signed in as the person, for ever), a deleted account's whose kill failed, a second one a race made.
-   * A sandbox is killed only when all of these hold, and anything in doubt is left:
+   * paused, signed in as the person, for ever), a deleted account's whose kill failed, a second browser a race
+   * made. A sandbox is killed only when all of these hold, and anything in doubt is left:
    * - It is paused. A running one may be in a task's hands: a fork's lease is kept in its own process only, and
    *   only a holder's keep-alive keeps a sandbox running past its idle timeout.
    * - It started over `olderThanMs` ago.
@@ -644,13 +644,17 @@ export class E2BMachines {
    * - Their browser is not leased right now.
    * - It is not the pinned primary of a live account, and that person has a primary of its kind pinned: if not,
    *   there is no telling which of their sandboxes is the one to keep.
-   * A listing or a lookup that fails throws, and nothing is killed. Returns what was killed and why, and how many
-   * sandboxes belonged to people this database does not know.
+   * - For a live account, it is a browser. A browser comes back from the saved profile, but a computer's files
+   *   have no other copy: a spare computer (a race, or a pinned one wrongly taken for gone) is only told of, for a
+   *   person to look at. A deleted account's sandboxes of every kind are killed.
+   * A listing or a lookup that fails throws, and nothing is killed. Returns what was killed and why, the spare
+   * computers kept, and how many sandboxes belonged to people this database does not know.
    */
-  async sweep(facts: SweepFacts, olderThanMs = 60 * 60_000): Promise<{ killed: Array<{ sandboxId: string; userId: string; why: string }>; unknown: number }> {
+  async sweep(facts: SweepFacts, olderThanMs = 60 * 60_000): Promise<{ killed: Array<{ sandboxId: string; userId: string; why: string }>; spares: Array<{ sandboxId: string; userId: string }>; unknown: number }> {
     const listed = await this.api.list({ app: 'impulse' })
     const people = await facts.people([...new Set(listed.map((s) => s.metadata.userId).filter((u): u is string => !!u))])
     const doomed: Array<{ sandboxId: string; userId: string; why: string }> = []
+    const spares: Array<{ sandboxId: string; userId: string }> = []
     let unknown = 0
     for (const s of listed) {
       const userId = s.metadata.userId ?? ''
@@ -658,7 +662,10 @@ export class E2BMachines {
       if (!p) unknown++
       if (!p || p.leased || s.state !== 'paused' || this.now() - s.startedAt.getTime() < olderThanMs) continue
       if (!p.live) doomed.push({ sandboxId: s.sandboxId, userId, why: 'the account is deleted' })
-      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) doomed.push({ sandboxId: s.sandboxId, userId, why: `not their pinned ${s.metadata.kind}` })
+      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) {
+        if (s.metadata.kind === 'browser') doomed.push({ sandboxId: s.sandboxId, userId, why: 'not their pinned browser' })
+        else spares.push({ sandboxId: s.sandboxId, userId })
+      }
     }
     const killed: typeof doomed = []
     for (const d of doomed) {
@@ -671,7 +678,7 @@ export class E2BMachines {
         this.warn(`could not kill sandbox ${d.sandboxId} of ${d.userId}`, err)
       }
     }
-    return { killed, unknown }
+    return { killed, spares, unknown }
   }
 
   /** Runs a command in the user's computer (see `run`). */
