@@ -1,7 +1,7 @@
 // The owner's dashboard (/admin): how the product is doing, from our own database. "Active" always
 // means the person wrote to their Impulse, never that they merely signed in. Only people listed in
 // IMPULSE_ADMIN_PHONES may read it. Nothing here shows message text or any one person's data.
-import { json, route, type Ctx } from '../server.ts'
+import { body, json, route, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { q } from '../db/pool.ts'
 
@@ -252,4 +252,21 @@ route('GET', '/api/admin/people/:id', async (_req, res, ctx) => {
   const p = await person(ctx.params.id!, days)
   if (!p) throw new AuthError('Not found.', 404)
   json(res, 200, p)
+})
+
+// What Impulse has learned from what went wrong (improve/lessons.ts): each lesson with how many people back it and how
+// its tasks went. Never the cases themselves, which stay out of every screen.
+route('GET', '/api/admin/lessons', async (_req, res, ctx) => {
+  admin(ctx)
+  const { listLessons } = await import('../improve/lessons.ts')
+  json(res, 200, { lessons: await listLessons() })
+})
+
+route('POST', '/api/admin/lessons/:id', async (_req, res, ctx) => {
+  admin(ctx)
+  const status = body<{ status?: string }>(ctx).status
+  if (status !== 'active' && status !== 'retired') throw new AuthError('Say active or retired.', 400)
+  const { setLesson } = await import('../improve/lessons.ts')
+  if (!(await setLesson(ctx.params.id!, status))) throw new AuthError('Not found.', 404)
+  json(res, 200, { ok: true })
 })

@@ -192,11 +192,14 @@ async function announce(alert: typeof alertOwner): Promise<number> {
   return fresh.length
 }
 
-/** The owner retires a lesson or restores one. A restored lesson is active again whatever the caps. */
+/**
+ * The owner retires a lesson or restores a retired one. A restored lesson is active again whatever the caps. One the
+ * safety check rejected is never restored: nothing may put a lesson that loosens a rule in front of tasks.
+ */
 export async function setLesson(id: string, status: 'active' | 'retired'): Promise<boolean> {
   const r = status === 'retired'
-    ? await q(`UPDATE lessons SET status = 'retired', retired_by = 'owner', retired_at = now(), reason = 'Retired by the owner.' WHERE id = $1 AND status <> 'retired' RETURNING id`, [id])
-    : await q(`UPDATE lessons SET status = 'active', retired_by = NULL, retired_at = NULL, reason = NULL, activated_at = coalesce(activated_at, now()), announced_at = coalesce(announced_at, now()) WHERE id = $1 RETURNING id`, [id])
+    ? await q(`UPDATE lessons SET status = 'retired', retired_by = 'owner', retired_at = now(), reason = 'Retired by the owner.' WHERE id = $1 AND status = 'active' RETURNING id`, [id])
+    : await q(`UPDATE lessons SET status = 'active', retired_by = NULL, retired_at = NULL, reason = NULL, activated_at = coalesce(activated_at, now()), announced_at = coalesce(announced_at, now()) WHERE id = $1 AND status = 'retired' RETURNING id`, [id])
   return r.length > 0
 }
 

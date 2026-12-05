@@ -378,6 +378,30 @@ test('the dashboard answers only the people listed as admins, and as if it were 
   assert.equal((await meData(other.u)).admin, undefined)
 })
 
+test('the owner sees what Impulse learned and can retire or restore a lesson, and nobody else can', opts, async () => {
+  const admin = await person({ phone: '+12025550991' })
+  const other = await person()
+  process.env.IMPULSE_ADMIN_PHONES = '+1 202 555 0991'
+  const [l] = await q<{ id: string }>(`INSERT INTO lessons (id, site, text, status, support, activated_at, seen_tasks, seen_failed) VALUES ('lesson-1', 'blinkit.com', 'Check the delivery slot first.', 'active', 4, now(), 12, 2) RETURNING id`)
+  await q(`INSERT INTO learning_cases (id, person, kind, summary, outcome) VALUES ('case-1', 'p', 'task_failed', 'Went wrong: a private detail of a case', 'failed')`)
+  for (const [path, o] of [['/api/admin/lessons', {}], [`/api/admin/lessons/${l!.id}`, { body: { status: 'retired' } }]] as const) {
+    assert.equal((await api(path, o)).status, 401, path)
+    assert.equal((await api(path, { ...o, cookie: other.cookie })).status, 404, path)
+  }
+  const list = await api('/api/admin/lessons', { cookie: admin.cookie })
+  assert.deepEqual(list.data.lessons.map((x: Record<string, unknown>) => [x.site, x.text, x.status, x.support, x.seenTasks, x.seenFailed]), [['blinkit.com', 'Check the delivery slot first.', 'active', 4, 12, 2]])
+  assert.ok(!JSON.stringify(list.data).includes('private detail'), 'never a case')
+  assert.equal((await api(`/api/admin/lessons/${l!.id}`, { cookie: admin.cookie, body: { status: 'retired' } })).status, 200)
+  assert.deepEqual(await q(`SELECT status, retired_by FROM lessons`), [{ status: 'retired', retired_by: 'owner' }])
+  assert.equal((await api(`/api/admin/lessons/${l!.id}`, { cookie: admin.cookie, body: { status: 'active' } })).status, 200)
+  assert.deepEqual(await q(`SELECT status, retired_by FROM lessons`), [{ status: 'active', retired_by: null }])
+  assert.equal((await api(`/api/admin/lessons/${l!.id}`, { cookie: admin.cookie, body: { status: 'deleted' } })).status, 400)
+  assert.equal((await api('/api/admin/lessons/nope', { cookie: admin.cookie, body: { status: 'retired' } })).status, 404)
+  await q(`UPDATE lessons SET status = 'rejected', retired_by = 'safety'`)
+  assert.equal((await api(`/api/admin/lessons/${l!.id}`, { cookie: admin.cookie, body: { status: 'active' } })).status, 404, 'a lesson the safety check rejected is never restored')
+  assert.deepEqual(await q(`SELECT status FROM lessons`), [{ status: 'rejected' }])
+})
+
 test('what /api/me says is the signed-in person’s, without the app’s own chat address', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   await identities.upsert(a.u.id, 'whatsapp', a.u.phone)
