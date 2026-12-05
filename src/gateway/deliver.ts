@@ -1,7 +1,7 @@
 // Fits a reply to what the channel can carry. The agent writes one reply;
 // SMS cannot show a reaction or play a voice note, so those degrade to text
 // rather than vanish.
-import type { Capabilities, Channel, Outbound } from './types.ts'
+import type { Attachment, Capabilities, Channel, Outbound } from './types.ts'
 
 export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): Outbound {
   const c = channel.capabilities
@@ -26,6 +26,19 @@ export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): 
 }
 
 /**
+ * Whether a voice note's sound plays on a channel as a voice note: in the format the channel takes (voiceFormat) and
+ * within its size. A note made for one channel can end up on another (that one refused it, or the person's 24
+ * hours there ran out); an OGG note is no voice memo on iMessage. A channel that plays no voice notes takes the
+ * words (fit), and a sound Impulse did not make, in a format it does not name, is left as it is.
+ */
+export function fitsVoice(audio: Attachment, c: Capabilities): boolean {
+  if (!c.voiceNotes) return true
+  const format = /ogg|opus/i.test(audio.mime) ? 'ogg' : /mpeg|mp3/i.test(audio.mime) ? 'mp3' : undefined
+  if (format && c.voiceFormat && format !== c.voiceFormat) return false
+  return !(c.maxVoiceBytes && audio.size && audio.size > c.maxVoiceBytes)
+}
+
+/**
  * Cuts a text too long for one message into parts of at most `max` characters, in order. It cuts between
  * paragraphs where it can, else between sentences, taking the last such place that still fills at least half a
  * part, else at the last space. Only a run with no space in it (a long link) is cut where the limit falls.
@@ -42,7 +55,9 @@ export function splitText(text: string, max: number): string[] {
       for (const m of head.matchAll(re)) if (end(m) <= max) at = end(m)
       return at >= least ? at : 0
     }
-    let at = last(/\n[ \t]*\n/g, (m) => m.index!, max / 2) || last(/[.!?…]["'”’)\]]*(?=\s)/g, (m) => m.index! + m[0].length, max / 2) || last(/\s/g, (m) => m.index!, 1) || max
+    // A sentence ends at a full stop, question or exclamation mark, the Devanagari danda (।), or a Chinese or
+    // Japanese full stop, which needs no space after it.
+    let at = last(/\n[ \t]*\n/g, (m) => m.index!, max / 2) || last(/[.!?…।]["'”’)\]]*(?=\s)|[。！？]["'”’」』)\]]*/g, (m) => m.index! + m[0].length, max / 2) || last(/\s/g, (m) => m.index!, 1) || max
     // A hard cut never falls between the two halves of an emoji or another character outside the basic set.
     if (at === max && /[\uD800-\uDBFF]/.test(rest[at - 1]!)) at--
     parts.push(rest.slice(0, at).trimEnd())

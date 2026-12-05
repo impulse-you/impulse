@@ -19,6 +19,10 @@ import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
 import { pageLink } from './hosts.ts'
+import { ACCENT_NAMES, accentNameFor } from '../voice/accent.ts'
+import { engine } from '../voice/tts.ts'
+import { accentOf, chooseVoice, findVoice, voiceChoice, voices } from '../voice/voices.ts'
+import { voiceSample } from '../voice/notes.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -125,6 +129,34 @@ route('POST', '/api/me/connect-channel', async (_req, res, ctx) => {
   if (!b.otherNumber) return json(res, 200, { link: to + encodeURIComponent('Hey Impulse!') })
   const token = (await createLink(u.id, 'connect_channel', { channel }, { ttlMs: 30 * 60_000 })).token
   json(res, 200, { link: to + encodeURIComponent(`Hey Impulse! Connect me ${token}`) })
+})
+
+// Voice notes (voice/voices.ts): the voices there are, the person's choice of voice and accent, and a short sample
+// of each voice to play before choosing.
+route('GET', '/api/voices', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const c = voiceChoice(u)
+  json(res, 200, { voices: voices(), chosen: c.voice ?? engine().defaultVoice(), default: engine().defaultVoice(), accent: c.accent ?? null, accents: ACCENT_NAMES, localAccent: accentNameFor(u.country, u.phone) ?? null })
+})
+
+route('POST', '/api/voices', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = body<{ voice?: unknown; accent?: unknown }>(ctx)
+  const r = await chooseVoice(u.id, { voice: b.voice, accent: b.accent })
+  if (!r.ok) return json(res, 400, { error: r.message })
+  json(res, 200, { ok: true })
+})
+
+/**
+ * A sample in the accent their notes are spoken in, so they hear what they will get. It answers with a redirect to
+ * the stored file, so the page can set this address on an audio element and play it within the tap: a phone may
+ * refuse to play once the tap is seconds old, and the first time a sample is asked for it takes a few seconds to make.
+ */
+route('GET', '/api/voices/:voice/sample', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const v = findVoice(decodeURIComponent(ctx.params.voice!))
+  if (!v) return json(res, 400, { error: 'There is no such voice.' })
+  res.writeHead(302, { location: await voiceSample(v.id, accentOf(u)), 'cache-control': 'no-store' }).end()
 })
 
 route('GET', '/api/usage', async (_req, res, ctx) => {

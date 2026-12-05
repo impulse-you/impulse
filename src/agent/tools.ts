@@ -2,9 +2,10 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { noteVoice } from '../voice/persona.ts'
 import { progressOf } from './context.ts'
-import { voiceNoteStyle } from '../voice/accent.ts'
+import { ACCENT_NAMES } from '../voice/accent.ts'
+import { chooseVoice, voices } from '../voice/voices.ts'
+import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
@@ -13,7 +14,6 @@ import { SWITCHES, paceLine, prefsOf } from './pace.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { scheduleView } from '../schedule/list.ts'
 import { applyAnswer } from './answers.ts'
-import { speak } from '../voice/speech.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
@@ -471,17 +471,31 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_voice_note',
-      description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
+      description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
-        // Unless a style is given, a voice note sounds the way people around them speak.
-        // Where it is going decides its format: an iPhone may not play OGG in a page, so the app gets MP3.
-        const to = (await route(user, state.channel))?.channel
-        const mp3 = to === 'app'
-        const audio = await speak(String(i.text), str(i.style) ?? voiceNoteStyle(user.country, user.phone), noteVoice(), mp3 ? 'mp3' : 'opus')
-        const key = `voice/${user.id}/${randomUUID()}.${mp3 ? 'mp3' : 'ogg'}`
-        await putObject(key, audio, mp3 ? 'audio/mpeg' : 'audio/ogg')
-        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
+        // Unless a style is given, a voice note is read in the voice and accent they chose, else the way people around them speak.
+        const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, asked: state.asked })
+        if (r.sent) state.sent++
+        if (r.declined) return `Not sent: ${r.declined}. Send it as text, or a shorter note.`
+        if (r.parts && !r.made) return 'Not sent: the voice could not be made just now (each try failed). Send the words as text instead.'
+        if (!r.sent) return sentText(r)
+        if (r.stopped) return `Sent ${r.notes} of ${r.total} voice notes; the rest could not go (${r.stopped}). Do not send the note again. Tell them it stopped part way, and offer the rest as text.`
+        const many = r.notes > 1 ? ` as ${r.notes} voice notes in a row (each as long as the channel shows as a voice note)` : ''
+        const part = r.failed ? ` Only the first ${r.made} of ${r.parts} parts could be made, so the note stops there; they were told in a short text that the rest did not come through. If the rest matters, offer it as text.` : ''
+        return `${sentText(r)}${many}${part}`
+      },
+    },
+    {
+      name: 'set_voice',
+      description: `Choose the voice your voice notes to the person are read in, when they ask for one ("use a deeper voice", "a female British voice", "go back to your usual voice"). It is used for every voice note to them, not for calls. voice is one of: ${voices().map((v) => `${v.id} (${v.gender === 'male' ? "a man's" : "a woman's"}, ${v.sound})`).join(', ')}; "default" goes back to the usual one. accent sets how English is spoken in their notes: ${ACCENT_NAMES.join(', ')}; "default" goes back to the accent where they live. Leave out what they did not ask to change. They can also pick a voice, with a sample of each, in Settings.`,
+      input_schema: { type: 'object', properties: { voice: { type: 'string' }, accent: { type: 'string' } }, additionalProperties: false },
+      async run(i) {
+        if (i.voice === undefined && i.accent === undefined) return 'Nothing to change: give a voice, an accent, or both.'
+        const r = await chooseVoice(user.id, { voice: i.voice, accent: i.accent })
+        if (!r.ok) return `Not changed. ${r.message} Tell them kindly, and offer the nearest that there is.`
+        const { voice, accent } = r.choice
+        return `Saved. Their voice notes are now read in ${voice ?? 'the default voice'}${accent ? ` with ${/^[AEIOU]/.test(accent) ? 'an' : 'a'} ${accent} accent` : ', in the accent where they live'}. Confirm it to them in a line.`
       },
     },
     {
@@ -534,7 +548,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         for (const k of Array.isArray(i.turn_on) ? i.turn_on.map(String) : []) off.delete(k)
         const pace = (['more', 'normal', 'less', 'urgent'] as const).find((p) => p === i.pace) ?? now.pace ?? 'normal'
         const next = { ...(pace !== 'normal' ? { pace } : {}), ...(off.size ? { off: [...off] } : {}) }
-        await users.update(user.id, { proactive: Object.keys(next).length ? next : null })
+        // Only the pace and what is turned off: the voice they chose sits in the same preferences and stays.
+        await users.setPrefs(user.id, { pace: next.pace ?? null, off: next.off ?? null })
         return `Saved. ${paceLine(next)} Confirm it to them in a line.`
       },
     },

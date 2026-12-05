@@ -1,6 +1,7 @@
-// Voice notes (R2.5, R2.6): speech to text in any language, and text to
-// speech in the person's language and chosen accent. OpenAI's speech models;
-// WhatsApp and Telegram voice notes are OGG/Opus, which both ends speak.
+// Voice notes (R2.5, R2.6): speech to text in any language, with OpenAI's
+// transcription model, and OpenAI's text to speech. Voice notes Impulse sends
+// are read by the engine in tts.ts (Google's Gemini TTS); OpenAI's, here, is
+// the other engine it can use until that model shuts down.
 import { config, need } from '../config.ts'
 
 const API = 'https://api.openai.com/v1'

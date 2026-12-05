@@ -162,7 +162,9 @@ export class WhatsAppChannel implements Channel {
         body = { ...base, type: 'reaction', reaction: { message_id: m.target, emoji: m.emoji } }
         break
       case 'voice_note':
-        body = { ...base, type: 'audio', audio: { link: m.audio.url } }
+        // OGG/Opus goes as a voice message, not a plain audio file, so it shows with a microphone and a play button.
+        // WhatsApp takes no other format as one.
+        body = { ...base, type: 'audio', audio: { link: m.audio.url, ...(/ogg/i.test(m.audio.mime) ? { voice: true } : {}) } }
         break
       case 'contact_card':
         return { messageId: '' }

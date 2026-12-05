@@ -24,10 +24,21 @@ export function accentFor(country: string | null | undefined, phone?: string): s
   return name ? `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}` : undefined
 }
 
+/** The accents a person can choose for their voice notes, by name: "British", "North Indian". */
+export const ACCENT_NAMES: string[] = [...new Set(Object.values(ACCENTS))]
+
+/** The name of the accent English is spoken in where someone lives ("North Indian"), or undefined. */
+export const accentNameFor = (country: string | null | undefined, phone?: string): string | undefined => ACCENTS[countryOf(country, phone) ?? '']
+
+/** How a voice note sounds in a named accent: English in that accent, any other language as its own. */
+export function accentStyle(name: string, place = 'there'): string {
+  return `If the words are English, speak them with ${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name} accent, as a well-spoken person ${place} does. Otherwise speak the language as its own speakers do.`
+}
+
 /** How a voice note should sound when no style was asked for: English in their accent, any other language as its own. */
 export function voiceNoteStyle(country: string | null | undefined, phone?: string): string | undefined {
-  const accent = accentFor(country, phone)
-  return accent ? `If the words are English, speak them with ${accent} accent, as a well-spoken person ${accentPlace(country, phone)} does. Otherwise speak the language as its own speakers do.` : undefined
+  const name = accentNameFor(country, phone)
+  return name ? accentStyle(name, accentPlace(country, phone)) : undefined
 }
 
 /**
