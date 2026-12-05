@@ -13,6 +13,9 @@ export const SCHEDULE_KINDS: Record<string, string> = {
   brief: 'Brief',
   place: 'Place',
   anticipate: 'Offer',
+  // Kept under a member but the group's own (groups.ts): never in their list, only in their export.
+  group: 'Group chat time',
+  mail: 'Waiting for an email',
 }
 
 export interface ScheduleView {
@@ -42,11 +45,13 @@ export function dayAndTime(d: Date, timeZone: string): string {
 type Row = Pick<Schedule, 'id' | 'kind' | 'title' | 'cron' | 'nextRunAt' | 'payload'>
 
 export function scheduleView(s: Row, timeZone: string): ScheduleView {
-  const p = (s.payload ?? {}) as { on?: string }
+  const p = (s.payload ?? {}) as { on?: string; mail?: { until?: number } }
   const next = s.nextRunAt ? dayAndTime(s.nextRunAt, timeZone) : undefined
   let detail: string
   // A place has no time: it goes off when a shared location crosses it.
   if (s.kind === 'place') detail = `Each time you ${p.on === 'leave' ? 'leave' : 'arrive'}, from the locations you share.`
+  // A wait for an email has no time either: Gmail is looked at for it every hour until it runs out (mailwait.ts).
+  else if (s.kind === 'mail') detail = `Impulse looks for it in your Gmail every hour${p.mail?.until ? ` until ${dayAndTime(new Date(p.mail.until), timeZone)}` : ''}.`
   else if (s.cron) detail = `${describeCron(s.cron) ?? 'Repeats on a set schedule'}.${next ? ` Next ${next}.` : ''}`
   else detail = next ? `Once, ${next}.` : 'Not timed.'
   if (s.kind === 'anticipate') detail += ' Impulse planned this from your habits.'

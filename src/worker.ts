@@ -83,12 +83,18 @@ export async function runJob(job: Job): Promise<void> {
   }
 }
 
-/** Fires due schedules as timer events on the owner's agent. */
+/** Fires due schedules as timer events on the owner's agent, and a group's as a turn in that group. */
 export async function fireSchedules(now = new Date()) {
   const due = await schedules.due(now)
   for (const s of due) {
     // Only the caller that moves it on fires it: another copy that saw it due at the same moment does not.
     if (!s.nextRunAt || !(await claimSchedule(s.id, s.nextRunAt, s.cron, s.timeZone, now))) continue
+    // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
+    // kept under.
+    if (s.kind === 'group') {
+      await (await import('./groups/groups.ts')).groupDue(s)
+      continue
+    }
     await events.add(s.userId, 'timer', { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions })
   }
   return due.length

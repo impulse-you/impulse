@@ -213,7 +213,8 @@ test('Gmail: search, read, attachments, drafts, sending and sign-in codes, with 
   const sent = fakeGoogle()
   const g = toolsOf(googleTools(u.id))
   const found = await run(g.gmail_search!, { query: 'from:blinkit', max: 100 })
-  assert.match(found, /^<email id="m1" from="Blinkit <no-reply@blinkit\.com>" subject="Your sign-in code" date="[^"]+">\nYour code is 482913\n<\/email>/)
+  // Each carries its thread, which wait_for_email takes to wait on a reply there.
+  assert.match(found, /^<email id="m1" thread="t1" from="Blinkit <no-reply@blinkit\.com>" subject="Your sign-in code" date="[^"]+">\nYour code is 482913\n<\/email>/)
   assert.match(found, /from="News 'Daily' <n@x\.com>"/, 'quotes in a header cannot break out of the wrapper')
   assert.match(sent[0]!.path, /maxResults=25$/, 'at most 25')
   assert.match(await run(g.gmail_read!, { id: 'm1' }), /^<email id="m1" [^\n]+>\nYour code is 482913\. It expires in 10 minutes\.\n<\/email>$/)

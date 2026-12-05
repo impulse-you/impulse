@@ -257,6 +257,31 @@ test('Linq: a signed event is handled under either header name; a stale, tampere
   assert.equal((await rows('lq_3')).length, 0)
 })
 
+test('Linq: a location share is read only in the chat the person already writes to Impulse in, never in a group', opts, async () => {
+  const u = await person('+15550008201', 'imessage')
+  await identities.upsert(u.id, 'imessage', '+15550008201', { agentAddr: 'chat_w1' })
+  const { LinqChannel } = await import('../src/gateway/adapters/linq.ts')
+  const reads: string[] = []
+  const linq = new LinqChannel('lq-key', (async (url: string) => {
+    reads.push(String(url).replace('https://api.linqapp.com/api/partner/v3', ''))
+    return Response.json({ success: true, data: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [77.5946, 12.9716] }, properties: { handle: '+15550008201' } }] } })
+  }) as typeof fetch)
+  setChannels({ get: (k) => ch[k], linq })
+  const share = (id: string, chat: string) => JSON.stringify({ event_type: 'location.sharing.started', event_id: id, created_at: new Date().toISOString(), data: { shared_by: '+15550008201', shared_with: '+12052611117', began_at: new Date().toISOString(), ends_at: null, chat_id: chat } })
+  // Shared into a group chat: not read, and the group does not become their line to Impulse.
+  const group = share('evt_share_g', 'grp_9')
+  assert.equal((await post('/api/webhooks/linq', group, standard(group, LINQ_KEY))).status, 200)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(reads, [])
+  assert.equal((await identities.find('imessage', '+15550008201'))!.agentAddr, 'chat_w1')
+  // Shared in their own chat with Impulse: read once, and kept as where they are.
+  const direct = share('evt_share_d', 'chat_w1')
+  assert.equal((await post('/api/webhooks/linq', direct, standard(direct, LINQ_KEY))).status, 200)
+  await until(async () => (await rows('evt_share_d')).length === 1, 'the shared place')
+  assert.deepEqual(reads, ['/chats/chat_w1/location'])
+  assert.deepEqual([(await rows('evt_share_d'))[0]!.kind, (await rows('evt_share_d'))[0]!.meta.lat], ['location', 12.9716])
+})
+
 test('Linq: a signed event inside the five minutes, delivered twice, is handled once; one with nothing to act on is answered', opts, async () => {
   const u = await person('+15550008201', 'imessage')
   const body = linqBody('lq_dup', 'once only')

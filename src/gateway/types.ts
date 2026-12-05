@@ -41,8 +41,12 @@ export type Inbound =
   | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[] })
   | (InboundBase & { kind: 'reaction'; emoji: string; target: string })
   | (InboundBase & { kind: 'voice_note'; audio: Attachment; replyTo?: string })
-  /** A place, with its name and address when the person picked it on a map (the Impulse app). */
-  | (InboundBase & { kind: 'location'; lat: number; lon: number; label?: string; address?: string })
+  /**
+   * A place, with its name and address when the person picked it on a map (the Impulse app). auto: sent by the
+   * phone on its own rather than by the person (an iPhone arrive or leave automation, a live location moving on).
+   * It is kept and checked against place watches, and wakes no one by itself.
+   */
+  | (InboundBase & { kind: 'location'; lat: number; lon: number; label?: string; address?: string; auto?: 'arrive' | 'leave' | 'update' })
   | (InboundBase & { kind: 'member_joined'; member: string })
   /** WhatsApp: the user changed number, so their BSUID changed too. */
   | (InboundBase & { kind: 'identity_changed'; previousBsuid?: string; newFrom?: string })

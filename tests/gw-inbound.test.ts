@@ -458,6 +458,37 @@ test('a location is stored as a point and told to the agent; /new starts over; a
   assert.deepEqual(await events.pending(u.id), [])
 })
 
+test('an iPhone arrive or leave automation over iMessage reaches the place watches on its own, and wakes no one unless one fires (R9.7)', opts, async () => {
+  const u = await person('+15550007731', 'active', 'imessage', { agentAddr: 'chat_loc' })
+  const { placeTools } = await import('../src/place/places.ts')
+  const tools = Object.fromEntries(placeTools(u).map((x) => [x.name, x]))
+  await tools.watch_place!.run({ name: 'Office', lat: 18.5362, lon: 73.8939, radius_m: 150, on: 'arrive', instructions: 'remind me to call Raj' })
+  await tools.watch_place!.run({ name: 'Home', lat: 18.6, lon: 73.75, radius_m: 150, on: 'leave', instructions: 'remind me to lock the door' })
+  const typed: string[] = []
+  ch.imessage!.typing = async (id: string) => void typed.push(id)
+  const { parseLinq } = await import('../src/gateway/adapters/linq.ts')
+  const sent = (id: string, words: string) => parseLinq({ event_type: 'message.received', event_id: `ev_${id}`, data: { id, direction: 'inbound', chat: { id: 'chat_loc', is_group: false }, sender_handle: { handle: '+15550007731' }, parts: [{ type: 'text', value: words }] } })[0]!
+  // One message is enough: the phone says it has arrived, so nothing earlier is needed to tell it moved. The
+  // iPhone's own circle is often wider than the watch's, so a reading 300 metres out is still that place.
+  assert.equal((await handleInbound(sent('lq-arr', 'Arrived 18.5389,73.8939'), deps())).action, 'noted')
+  const fired = await events.take(u.id)
+  assert.deepEqual(fired.map((e) => [e.kind, (e.payload as { instructions?: string }).instructions]), [['timer', 'remind me to call Raj']])
+  // Leaving the office, where only arriving is watched, wakes no one.
+  await handleInbound(sent('lq-left-office', 'Left 18.5363,73.8940'), deps())
+  assert.deepEqual(await events.take(u.id), [])
+  // Leaving home fires though the last reading was far from home: the phone itself said it left. The next
+  // arrival at the office fires again, as each day's would.
+  await handleInbound(sent('lq-left-home', 'Left 18.6005,73.7505'), deps())
+  await handleInbound(sent('lq-arr2', 'Arrived 18.5363,73.8940'), deps())
+  assert.deepEqual((await events.take(u.id)).map((e) => (e.payload as { instructions?: string }).instructions), ['remind me to lock the door', 'remind me to call Raj'])
+  assert.deepEqual(typed, [], 'nobody is typing a reply to a message the phone sent')
+  // Each is kept, so "where did I park?" has its answer.
+  assert.equal((await rowOf('lq-arr'))!.meta.label, 'Arrived')
+  assert.match(String(await tools.location_history!.run({ limit: 2 })), /Left https:\/\/maps\.google\.com\/\?q=18\.6005,73\.7505/)
+  // A place the person sends themselves still wakes their Impulse, as before.
+  assert.equal((await handleInbound(sent('lq-pin', 'https://maps.apple.com/?ll=12.9716,77.5946'), deps())).action, 'woke')
+})
+
 test('the typing indicator goes on WhatsApp\'s message and on other channels\' chat', opts, async () => {
   await person('+15550007721')
   await person('+15550007722', 'active', 'imessage', { agentAddr: 'chat_t' })

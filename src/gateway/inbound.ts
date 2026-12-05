@@ -24,7 +24,7 @@ import { findLink, useLink } from '../agent/links.ts'
 
 export interface InboundResult {
   userId?: string
-  action: 'woke' | 'answered' | 'reset' | 'ignored' | 'stranger' | 'linked' | 'group' | 'call'
+  action: 'woke' | 'answered' | 'reset' | 'ignored' | 'stranger' | 'linked' | 'group' | 'call' | 'noted'
 }
 
 export interface InboundDeps {
@@ -314,6 +314,13 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
       const put = async (emoji: string) => { await to.send(threadId, { kind: 'reaction', emoji, target: providerId }); await messages.ack(user!.id, providerId, emoji) }
       await put(g.reaction).catch((err) => { if (!g.plain || g.plain === g.reaction) throw err; return put(g.plain) })
     }).catch((err) => console.warn('[inbound] glance', String(err).slice(0, 160)))
+  }
+  // A place the phone sent on its own (an arrive or leave automation, a live location moving on) is kept and
+  // checked against their place watches, and that is all. It is not the person writing, so it neither counts as
+  // their last word nor wakes their Impulse to answer it: a watch that fires wakes it.
+  if (e.kind === 'location' && e.auto) {
+    await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon }, e.auto)
+    return { userId: user.id, action: 'noted' }
   }
   await users.touch(user.id, 'user')
   if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
