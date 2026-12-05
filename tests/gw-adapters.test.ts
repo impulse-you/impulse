@@ -161,7 +161,7 @@ test('WhatsApp: sends text with link previews, files by link with their caption 
   assert.deepEqual(calls[1]!.body.context, { message_id: 'wamid.IN' })
   assert.deepEqual([calls[2]!.body.type, calls[2]!.body.image], ['image', { link: 'https://files.impulse.you/p.jpg', caption: 'Here' }])
   assert.deepEqual([calls[3]!.body.type, calls[3]!.body.video], ['video', { link: 'https://files.impulse.you/v.mp4' }], 'no empty caption')
-  assert.deepEqual([calls[4]!.body.type, calls[4]!.body.audio], ['audio', { link: 'https://files.impulse.you/n.ogg' }])
+  assert.deepEqual([calls[4]!.body.type, calls[4]!.body.audio], ['audio', { link: 'https://files.impulse.you/n.ogg', voice: true }], 'a voice message, not a plain audio file')
 })
 
 test('WhatsApp: a text sent with an audio file keeps its words', async () => {

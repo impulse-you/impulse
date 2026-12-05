@@ -471,11 +471,19 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_voice_note',
-      description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. style sets language, accent and tone, e.g. "Hindi", "Indian English accent, warm".',
+      description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
         // Unless a style is given, a voice note is read in the voice and accent they chose, else the way people around them speak.
-        return sentText(await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, asked: state.asked }).then((r) => (r.sent && state.sent++, r)))
+        const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, asked: state.asked })
+        if (r.sent) state.sent++
+        if (r.declined) return `Not sent: ${r.declined}. Send it as text, or a shorter note.`
+        if (r.parts && !r.made) return 'Not sent: the voice could not be made just now (each try failed). Send the words as text instead.'
+        if (!r.sent) return sentText(r)
+        if (r.stopped) return `Sent ${r.notes} of ${r.total} voice notes; the rest could not go (${r.stopped}). Do not send the note again. Tell them it stopped part way, and offer the rest as text.`
+        const many = r.notes > 1 ? ` as ${r.notes} voice notes in a row (each as long as the channel shows as a voice note)` : ''
+        const part = r.failed ? ` Only the first ${r.made} of ${r.parts} parts could be made, so the note stops there; they were told in a short text that the rest did not come through. If the rest matters, offer it as text.` : ''
+        return `${sentText(r)}${many}${part}`
       },
     },
     {

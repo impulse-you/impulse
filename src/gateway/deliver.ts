@@ -42,7 +42,9 @@ export function splitText(text: string, max: number): string[] {
       for (const m of head.matchAll(re)) if (end(m) <= max) at = end(m)
       return at >= least ? at : 0
     }
-    let at = last(/\n[ \t]*\n/g, (m) => m.index!, max / 2) || last(/[.!?…]["'”’)\]]*(?=\s)/g, (m) => m.index! + m[0].length, max / 2) || last(/\s/g, (m) => m.index!, 1) || max
+    // A sentence ends at a full stop, question or exclamation mark, the Devanagari danda (।), or a Chinese or
+    // Japanese full stop, which needs no space after it.
+    let at = last(/\n[ \t]*\n/g, (m) => m.index!, max / 2) || last(/[.!?…।]["'”’)\]]*(?=\s)|[。！？]["'”’」』)\]]*/g, (m) => m.index! + m[0].length, max / 2) || last(/\s/g, (m) => m.index!, 1) || max
     // A hard cut never falls between the two halves of an emoji or another character outside the basic set.
     if (at === max && /[\uD800-\uDBFF]/.test(rest[at - 1]!)) at--
     parts.push(rest.slice(0, at).trimEnd())

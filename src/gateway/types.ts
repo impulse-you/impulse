@@ -10,6 +10,8 @@ export interface Attachment {
   url: string
   mime: string
   name?: string
+  /** A voice note's length in seconds, when it is known. */
+  seconds?: number
 }
 
 interface InboundBase {
@@ -72,6 +74,9 @@ export interface Capabilities {
   maxCaption?: number
   /** An audio file goes without words: WhatsApp's audio message has no caption. */
   captionlessAudio?: boolean
+  /** The audio a voice note must be, and the largest file that still arrives as a voice note, in bytes. */
+  voiceFormat?: 'ogg' | 'mp3'
+  maxVoiceBytes?: number
 }
 
 export interface Channel {
@@ -83,11 +88,18 @@ export interface Channel {
 
 // The limits are each provider's documented ones: Linq's text part, WhatsApp's text body and media caption,
 // Twilio's message Body (with or without a file), Telegram's sendMessage text and sendPhoto/sendDocument caption.
+// Voice notes, as each provider documents them for a file given by its link, as ours are:
+// - WhatsApp: OGG/Opus sent as a voice message, up to 16 MB (its limit for audio). Up to 512 KB (about a minute)
+//   it shows a play button; past that, a download button first (developers.facebook.com, "Audio messages").
+// - Telegram: OGG/Opus, kept as a voice note up to 1 MB; from 1 to 20 MB it arrives as a file (Bot API, "Sending
+//   files").
+// - iMessage through Linq: MP3, which Linq turns into a real voice memo, up to 10 MB. Linq does not take OGG.
+// - The app: MP3, which an iPhone plays in a page, with no limit of a provider.
 export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
-  imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true, maxText: 10_000, maxCaption: 10_000 },
-  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, captionlessAudio: true },
+  imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true, maxText: 10_000, maxCaption: 10_000, voiceFormat: 'mp3', maxVoiceBytes: 10 * 1024 * 1024 },
+  whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, captionlessAudio: true, voiceFormat: 'ogg', maxVoiceBytes: 16 * 1024 * 1024 },
   sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false, maxText: 1600, maxCaption: 1600 },
-  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024 },
+  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, voiceFormat: 'ogg', maxVoiceBytes: 1024 * 1024 },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
-  app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true },
+  app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true, voiceFormat: 'mp3' },
 }

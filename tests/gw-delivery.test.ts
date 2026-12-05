@@ -104,6 +104,8 @@ test('splitText: a text too long for one message is cut between paragraphs, then
   assert.deepEqual(splitText(para, 30), [`${'a'.repeat(12)}. ${'b'.repeat(10)}`, 'c'.repeat(20)], 'at the paragraph')
   assert.deepEqual(splitText('One two three. Four five six seven.', 20), ['One two three.', 'Four five six seven.'], 'at the sentence')
   assert.deepEqual(splitText('one two three four five six', 10), ['one two', 'three four', 'five six'], 'at a word')
+  assert.deepEqual(splitText('आज बैंक जाना है। कल डॉक्टर से मिलना है।', 24), ['आज बैंक जाना है।', 'कल डॉक्टर से मिलना है।'], 'at a Devanagari full stop')
+  assert.deepEqual(splitText('今日は銀行に行きます。明日は医者に会います。', 12), ['今日は銀行に行きます。', '明日は医者に会います。'], 'at a Japanese full stop, which has no space after it')
   // A break that would leave a part less than half full is passed over for a later, smaller kind of break.
   assert.deepEqual(splitText('Hi.\n\nthis is a longer paragraph', 20), ['Hi.\n\nthis is a', 'longer paragraph'])
   const link = 'https://example.com/' + 'x'.repeat(40)

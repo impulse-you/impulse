@@ -16,6 +16,7 @@ import { mainTools } from '../src/agent/tools.ts'
 import { noteVoice } from '../src/voice/persona.ts'
 import { VOICES, voiceChoice, voiceLine } from '../src/voice/voices.ts'
 import { voiceIO, voiceSample } from '../src/voice/notes.ts'
+import { writeOgg } from '../src/voice/audio.ts'
 import { handle } from '../src/server.ts'
 import { hashToken, newToken } from '../src/web/tokens.ts'
 import '../src/routes.ts'
@@ -28,6 +29,13 @@ const spoken: Array<{ text: string; style?: string | undefined; voice: string; f
 /** Storage, in memory. */
 const stored = new Map<string, Uint8Array>()
 let server: Server
+/** A short sound in the format asked for: one Opus packet in an Ogg file, or one MP3 frame. */
+function sound(format: 'opus' | 'mp3'): Uint8Array {
+  if (format === 'mp3') return Object.assign(new Uint8Array(384), { 0: 0xff, 1: 0xf3, 2: 0xc4, 3: 0xc4 })
+  const head = Object.assign(new Uint8Array(19), { 8: 1, 9: 1, 10: 0x38, 11: 1 })
+  head.set(new TextEncoder().encode('OpusHead'))
+  return writeOgg([{ kind: 'ogg', head, packets: [Uint8Array.of(0xf8, 0, 0)], trim: 0 }]).data
+}
 let base = ''
 
 before(async () => {
@@ -44,7 +52,7 @@ beforeEach(async () => {
   wa.sent.length = 0
   voiceIO.speak = async (text, style, voice = 'alloy', format = 'opus') => {
     spoken.push({ text, style, voice, format })
-    return new Uint8Array([1, 2, 3])
+    return sound(format)
   }
   voiceIO.put = async (key, data) => void stored.set(key, typeof data === 'string' ? new TextEncoder().encode(data) : data)
   voiceIO.has = async (key) => stored.has(key)

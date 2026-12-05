@@ -1,5 +1,12 @@
 // Voice notes Impulse sends: the words read in the voice and accent the person chose (voices.ts), stored, and
 // sent where they are. Settings also plays a short sample of each voice, made once and kept.
+//
+// A note can be long: Instinct's run to a 29-minute podcast. The speech model takes a few thousand characters
+// a call, so a long text is read in parts, split between paragraphs or sentences, a few at a time for one
+// person, and the parts are joined into one file in the format the channel plays (audio.ts). A file too big for
+// the channel to show as a voice note goes as several notes, in order. A part that fails is tried once more; if it
+// fails again, what was made before it is sent, with a short text saying the rest did not come through, rather
+// than a note that jumps over a missing middle. Characters read count toward a daily allowance per person.
 import { randomUUID } from 'node:crypto'
 import { speak, TTS_MODEL } from './speech.ts'
 import { headObject, putObject } from '../storage/r2.ts'
@@ -7,7 +14,12 @@ import { mediaUrl } from '../storage/media.ts'
 import { users, type User } from '../db/repo.ts'
 import { route, sendToUser, type SendResult } from '../agent/outbox.ts'
 import type { Origin } from '../agent/policy.ts'
+import { channels } from '../gateway/channels.ts'
+import { splitText } from '../gateway/deliver.ts'
+import { CAPABILITIES, type Capabilities, type ChannelKind } from '../gateway/types.ts'
+import { allow, ceilings, used, windows } from '../safety/limits.ts'
 import { accentStyle } from './accent.ts'
+import { clipSeconds, cutClip, readClip, writeClips, type AudioFormat, type Clip } from './audio.ts'
 import { findAccent, findVoice, noteStyleFor, noteVoiceFor } from './voices.ts'
 
 /** The speech model and storage. Tests put stand-ins here: no test reaches the real ones. */
@@ -15,6 +27,128 @@ export const voiceIO = {
   speak: (text: string, style?: string, voice?: string, format?: 'opus' | 'mp3'): Promise<Uint8Array> => speak(text, style, voice, format),
   put: (key: string, data: Uint8Array | string, type?: string): Promise<void> => putObject(key, data, type),
   has: async (key: string): Promise<boolean> => !!(await headObject(key)),
+}
+
+/** The wait before a failed part is tried again. Tests shorten it. */
+export const noteTiming = { retryMs: 1500 }
+
+/** Parts read at the same time for one person, across all their notes. */
+const AT_ONCE = 3
+
+/**
+ * The speech model takes up to 4,096 characters and 2,000 tokens a call (OpenAI's documentation). Parts stay well
+ * inside both: tried by hand, 4,000 English and 3,000 Hindi characters were read whole.
+ */
+const MOST_CHARS = 1500
+/**
+ * The most bytes one character of speech was seen to take: Opus at 72 kbps and Hindi at about 11 characters a
+ * second (860), MP3 at 128 kbps (about 1,450). Rounded up.
+ */
+const BYTES_PER_CHAR: Record<AudioFormat, number> = { ogg: 900, mp3: 1500 }
+
+/**
+ * How long one part may be on a channel: within what the model takes, and short enough that one part's sound fits
+ * the channel's limit with room to spare, so a part is rarely cut (see cutClip).
+ */
+export function partChars(c: Capabilities): number {
+  const fits = c.maxVoiceBytes ? Math.floor((c.maxVoiceBytes * 0.8) / BYTES_PER_CHAR[c.voiceFormat ?? 'ogg']) : MOST_CHARS
+  return Math.max(300, Math.min(MOST_CHARS, fits))
+}
+
+/** Parts being read for each person: how many, and who is waiting for a turn. Kept in memory, per copy of the server. */
+const reading = new Map<string, { held: number; waiting: Array<() => void> }>()
+async function inTurn<T>(who: string, fn: () => Promise<T>): Promise<T> {
+  let s = reading.get(who)
+  if (!s) reading.set(who, (s = { held: 0, waiting: [] }))
+  const mine = s
+  // A turn given back is handed straight to the next in line, so the count only falls when nobody waits.
+  if (mine.held < AT_ONCE) mine.held++
+  else await new Promise<void>((r) => mine.waiting.push(r))
+  try {
+    return await fn()
+  } finally {
+    const next = mine.waiting.shift()
+    if (next) next()
+    else if (--mine.held === 0) reading.delete(who)
+  }
+}
+
+/**
+ * Speech runs at 11 to 18 characters a second (English and Hindi, tried by hand). The model sometimes stops early and
+ * still answers as if all was well: 1,500 characters came back as 22 seconds. Sound that short for its words is a
+ * part cut short, and is treated as a failed one.
+ */
+const MOST_CHARS_A_SECOND = 30
+
+/** The sound of one part, checked: an error if it is not audio of the format asked for, or is cut short. */
+export function heard(words: string, audio: Uint8Array, format: AudioFormat): Clip {
+  const clip = readClip(audio, format)
+  const seconds = clipSeconds(clip)
+  if (words.length >= 200 && words.length / Math.max(seconds, 0.01) > MOST_CHARS_A_SECOND) throw new Error(`cut short: ${seconds.toFixed(1)} s of sound for ${words.length} characters`)
+  return clip
+}
+
+/** Reads the parts in order, a few at a time. Returns the sound of every part up to the first that failed twice. */
+async function readParts<T>(who: string, parts: string[], say: (text: string) => Promise<T>): Promise<{ made: T[]; failedAt?: number }> {
+  const made: T[] = []
+  let failedAt: number | undefined
+  let next = 0
+  const twice = async (i: number) => {
+    try {
+      return await say(parts[i]!)
+    } catch (err) {
+      console.warn(`[voice] part ${i + 1} of ${parts.length} failed, trying it again:`, String(err).slice(0, 200))
+      await new Promise((r) => setTimeout(r, noteTiming.retryMs))
+      try {
+        return await say(parts[i]!)
+      } catch (again) {
+        console.error(`[voice] part ${i + 1} of ${parts.length} failed twice:`, String(again).slice(0, 200))
+        return undefined
+      }
+    }
+  }
+  // Once a part has failed for good, nothing after it is started: it could not be sent anyway.
+  const worker = async () => {
+    while (next < parts.length && (failedAt === undefined || next < failedAt)) {
+      const i = next++
+      const got = await inTurn(who, () => twice(i))
+      if (got) made[i] = got
+      else failedAt = Math.min(failedAt ?? Infinity, i)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, parts.length) }, worker))
+  return { made: made.slice(0, failedAt ?? parts.length), ...(failedAt !== undefined ? { failedAt } : {}) }
+}
+
+interface Piece {
+  clip: Clip
+  words: string
+}
+
+/** The parts as notes the channel shows as voice notes: as few as fit within `max` bytes, in order. */
+function notesOf(pieces: Piece[], max: number | undefined): Array<{ data: Uint8Array; seconds: number; words: string }> {
+  const say = (g: Piece[]) => g.map((p) => p.words).filter(Boolean).join(' ')
+  if (!max) return [{ ...writeClips(pieces.map((p) => p.clip)), words: say(pieces) }]
+  // A part too big on its own is cut; its words go with the first piece.
+  const fitting = pieces.flatMap((p) => (writeClips([p.clip]).data.length <= max ? [p] : cutClip(p.clip, max).map((clip, i) => ({ clip, words: i ? '' : p.words }))))
+  const out: Array<{ data: Uint8Array; seconds: number; words: string }> = []
+  let group: Piece[] = []
+  let written: { data: Uint8Array; seconds: number } = { data: new Uint8Array(), seconds: 0 }
+  for (const p of fitting) {
+    if (group.length) {
+      const tried = writeClips([...group, p].map((x) => x.clip))
+      if (tried.data.length <= max) {
+        group.push(p)
+        written = tried
+        continue
+      }
+      out.push({ ...written, words: say(group) })
+    }
+    group = [p]
+    written = writeClips([p.clip])
+  }
+  if (group.length) out.push({ ...written, words: say(group) })
+  return out
 }
 
 export interface NoteOptions {
@@ -28,19 +162,74 @@ export interface NoteOptions {
   asked?: boolean | undefined
 }
 
+export interface NoteResult extends SendResult {
+  /** Voice notes sent, the parts the text was read in, and how many of those were made. */
+  notes: number
+  parts: number
+  made: number
+  /** Some parts could not be made: what was made went, with a text saying the rest did not. */
+  failed?: boolean
+  /** Why nothing was read, for the agent. */
+  declined?: string
+  /** The notes the text came to, and why the ones after `notes` did not go. */
+  total?: number
+  stopped?: string
+}
+
+/** What the person is told when only part of a note could be made. */
+export const REST_FAILED = "Sorry, the rest of that voice note didn't come through. Ask and I'll send it as text."
+
 /**
  * Reads `text` in the person's voice and sends it. The person is read afresh: a voice chosen earlier in the same
  * turn ("use a deeper voice and say that again") must already be the one used.
  */
-export async function sendVoiceNote(person: User, text: string, o: NoteOptions): Promise<SendResult> {
+export async function sendVoiceNote(person: User, text: string, o: NoteOptions): Promise<NoteResult> {
   const user = (await users.byId(person.id)) ?? person
-  // Where it is going decides its format: an iPhone may not play OGG in a page, so the app gets MP3.
-  const to = (await route(user, o.channel))?.channel
-  const mp3 = to === 'app'
-  const audio = await voiceIO.speak(text, noteStyleFor(user, o.style), noteVoiceFor(user), mp3 ? 'mp3' : 'opus')
-  const key = `voice/${user.id}/${randomUUID()}.${mp3 ? 'mp3' : 'ogg'}`
-  await voiceIO.put(key, audio, mp3 ? 'audio/mpeg' : 'audio/ogg')
-  return sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: text }, { origin: o.origin, ...(to ? { channel: to } : {}), ...(o.userScheduled ? { userScheduled: true } : {}), ...(o.asked ? { asked: true } : {}) })
+  const send = { origin: o.origin, ...(o.userScheduled ? { userScheduled: true } : {}), ...(o.asked ? { asked: true } : {}) }
+  const to = (await route(user, o.channel))?.channel as ChannelKind | undefined
+  const caps = to ? (channels().get(to)?.capabilities ?? CAPABILITIES[to]) : undefined
+  // A channel that cannot play one (SMS, email) gets the words, and nothing is read aloud for nobody to hear.
+  if (!to || !caps?.voiceNotes) return { ...(await sendToUser(user, { kind: 'text', text }, { ...send, ...(to ? { channel: to } : {}) })), notes: 0, parts: 0, made: 0 }
+  const format = caps.voiceFormat ?? 'ogg'
+  // The allowance is checked before anything is read, and only what was read is counted.
+  const key = `voice:chars:${user.id}`
+  if (process.env.IMPULSE_LIMITS !== '0') {
+    const left = Math.max(0, ceilings.voiceNoteCharsPerPersonPerDay() - (await used(key)))
+    if (text.length > left) return { sent: false, notes: 0, parts: 0, made: 0, declined: `today's voice notes allowance has ${left.toLocaleString('en-US')} characters left and this note has ${text.length.toLocaleString('en-US')}; it renews a day after their first note today` }
+  }
+  const parts = splitText(text.trim(), partChars(caps))
+  const style = noteStyleFor(user, o.style)
+  const voice = noteVoiceFor(user)
+  const { made, failedAt } = await readParts(user.id, parts, async (t) => heard(t, await voiceIO.speak(t, style, voice, format === 'mp3' ? 'mp3' : 'opus'), format))
+  await allow(key, Number.MAX_SAFE_INTEGER, windows.DAY, parts.slice(0, made.length).reduce((n, p) => n + p.length, 0))
+  const counts = { parts: parts.length, made: made.length, ...(failedAt !== undefined ? { failed: true } : {}) }
+  if (!made.length) return { sent: false, notes: 0, ...counts }
+  const notes = notesOf(made.map((clip, i) => ({ clip, words: parts[i]! })), caps.maxVoiceBytes)
+  const mime = format === 'mp3' ? 'audio/mpeg' : 'audio/ogg'
+  let last: SendResult = { sent: false }
+  let sent = 0
+  let stopped: string | undefined
+  for (const n of notes) {
+    const file = `voice/${user.id}/${randomUUID()}.${format}`
+    try {
+      await voiceIO.put(file, n.data, mime)
+      last = await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(file), mime, seconds: Math.round(n.seconds) }, transcript: n.words }, { ...send, channel: to })
+    } catch (err) {
+      // Nothing went yet: the error is the agent's to see, as any failed send is. Some went: say how many, so the
+      // whole note is not sent again.
+      if (!sent) throw err
+      stopped = String(err instanceof Error ? err.message : err).slice(0, 200)
+      break
+    }
+    // A note that could not go (the channel closed, it is night for them) stops the rest: they would come out of order.
+    if (!last.sent) {
+      stopped = last.blocked && !last.blocked.ok ? last.blocked.reason : 'not delivered'
+      break
+    }
+    sent++
+  }
+  if (sent && !stopped && failedAt !== undefined) await sendToUser(user, { kind: 'text', text: REST_FAILED }, { ...send, channel: to }).catch((err) => console.error('[voice] could not say the rest failed:', String(err).slice(0, 200)))
+  return { ...last, sent: sent > 0, notes: sent, total: notes.length, ...(stopped ? { stopped } : {}), ...counts }
 }
 
 /** What a sample says. The same words for every voice, so they can be compared. */

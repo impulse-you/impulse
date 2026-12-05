@@ -110,6 +110,8 @@ export const ceilings = {
   callsInPerPersonPerDay: () => num('IMPULSE_CALLS_IN_PER_PERSON_PER_DAY', 20),
   /** Minutes of calls one person may have in a day, in and out together. Like the chat allowance, it resets at their midnight. */
   callMinutesPerDay: () => num('IMPULSE_CALL_MINUTES_PER_DAY', 10),
+  /** Characters one person's voice notes may have read aloud in a day. A 29-minute note is about 25,000; each costs a speech call. */
+  voiceNoteCharsPerPersonPerDay: () => num('IMPULSE_VOICE_NOTE_CHARS_PER_PERSON_PER_DAY', 60_000),
   /** Longest a phone call may run, in minutes (calls are billed by the minute). */
   callMinutes: () => num('IMPULSE_CALL_MINUTES', 15),
   /** Emails one person's Impulse address may send in a day, and to how many different addresses: an assistant writes to a few businesses, a spammer to hundreds. */
