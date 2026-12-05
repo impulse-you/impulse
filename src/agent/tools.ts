@@ -363,8 +363,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Correct a memory (one correction sticks) or remove it (forget=true).',
       input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        if (i.forget) await memory.remove(user.id, String(i.id))
-        else await memory.update(user.id, String(i.id), String(i.text ?? ''))
+        if (i.forget) return (await memory.forget(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
+        await memory.update(user.id, String(i.id), String(i.text ?? ''))
         return 'Done.'
       },
     },

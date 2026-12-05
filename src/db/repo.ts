@@ -595,6 +595,17 @@ export const memory = {
   },
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
   remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
+  /**
+   * Forgets one of the person's notes, asked in chat or from Settings; undefined when it is not theirs. A habit
+   * is also recorded as forgotten: the daily pass reads the same history every day and would write it back.
+   * Only its key and its one sentence are kept for that, never the evidence it was learned from, and the
+   * export lists them, so what is kept is no more than what keeps it forgotten.
+   */
+  async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
+    const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
+    if (gone?.kind === 'pattern') await events.note(userId, 'pattern_forgotten', { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') })
+    return gone
+  },
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),
   /**
    * Notes on what the query is about, best first: each of its words a note has counts twice, and being on the

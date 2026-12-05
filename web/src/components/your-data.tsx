@@ -1,9 +1,10 @@
-// What Impulse keeps about the person, in Settings: every reminder and routine it has scheduled. Each one
-// can be deleted here, the same as asking in chat. The words for each come from the server (src/schedule/list.ts),
-// so this list and what Impulse says in chat never disagree.
+// What Impulse keeps about the person, in Settings: every reminder and routine it has scheduled, and what it
+// remembers about them and the house rules it follows. Each one can be deleted here, the same as asking in
+// chat. The words for a schedule come from the server (src/schedule/list.ts), so this list and what Impulse
+// says in chat never disagree.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CalendarClock, Eye, MapPin, Newspaper, Repeat, Send, Sparkles, Trash2 } from 'lucide-react'
+import { Bell, CalendarClock, ChevronDown, Eye, MapPin, Newspaper, Repeat, Send, Sparkles, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section, Tag } from '@/components/ui/card'
@@ -11,6 +12,7 @@ import { Confirm } from '@/components/ui/dialog'
 import { LoadError } from '@/components/ui/misc'
 import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
+import { groupNotes, noteView, type Note } from '@/lib/your-data'
 
 export interface Scheduled {
   id: string
@@ -62,6 +64,81 @@ export function RemindersSection() {
         action="Delete"
         onConfirm={async () => {
           if (removing && (await attempt(() => api(`/schedules/${removing.id}`, undefined, 'DELETE'), 'Deleted'))) await qc.invalidateQueries({ queryKey: ['schedules'] })
+        }}
+      />
+    </>
+  )
+}
+
+/** How many notes of a kind show before the rest fold away, so one long group does not bury the others. */
+const SHOWN = 5
+
+/** "What Impulse knows": what it remembers about them and the rules it follows, by kind. */
+export function KnowsSection() {
+  const qc = useQueryClient()
+  const list = useQuery({ queryKey: ['memories'], queryFn: () => api<{ notes: Note[]; observed: number }>('/memories') })
+  const [removing, setRemoving] = useState<Note>()
+  const row = (n: Note) => {
+    const v = noteView(n)
+    return (
+      <li key={n.id}>
+        <Row title={v.title} detail={v.detail}>
+          <Button size="icon" variant="ghost" className="size-10" aria-label={`Delete ${v.title}`} onClick={() => setRemoving(n)}>
+            <Trash2 aria-hidden />
+          </Button>
+        </Row>
+      </li>
+    )
+  }
+  return (
+    <>
+      <Section title="What Impulse knows" description="What Impulse remembers about you and the rules it follows. Delete anything you'd rather it forgot.">
+        {list.data ? (
+          <>
+            {list.data.notes.length ? (
+              groupNotes(list.data.notes).map((g) => (
+                <div key={g.kind} role="group" aria-label={g.title}>
+                  <h3 className="px-4 pb-0.5 pt-3.5 text-[13px] font-medium text-ink-soft">{g.title}</h3>
+                  <ul className="divide-y divide-line/70">{g.notes.slice(0, SHOWN).map(row)}</ul>
+                  {g.notes.length > SHOWN ? (
+                    <details className="group/more border-t border-line/70">
+                      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm text-ink-soft [&::-webkit-details-marker]:hidden">
+                        Show {g.notes.length - SHOWN} more
+                        <ChevronDown className="size-4 transition-transform group-open/more:rotate-180" aria-hidden />
+                      </summary>
+                      <ul className="divide-y divide-line/70 border-t border-line/70">{g.notes.slice(SHOWN).map(row)}</ul>
+                    </details>
+                  ) : null}
+                </div>
+              ))
+            ) : (
+              <Empty>Nothing yet. Tell Impulse something to remember, like the seat you prefer or a rule to always follow.</Empty>
+            )}
+            {/* What it noticed in connected accounts is raw and plentiful: counted here, cleared all at once below. */}
+            {list.data.observed ? (
+              <Empty>Impulse also keeps {list.data.observed} {list.data.observed === 1 ? 'note' : 'notes'} from what it read in your connected accounts. Delete imported data, under Account management, removes them.</Empty>
+            ) : null}
+          </>
+        ) : list.isError ? (
+          <div className="p-3"><LoadError what="what Impulse knows" retry={() => void list.refetch()} busy={list.isFetching} /></div>
+        ) : (
+          <RowsSkeleton rows={3} bare />
+        )}
+      </Section>
+      <Confirm
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(undefined)}
+        title={removing?.kind === 'rule' ? 'Delete this house rule?' : 'Delete this note?'}
+        description={
+          removing?.kind === 'rule'
+            ? "Impulse stops following it from now on. This can't be undone."
+            : removing?.kind === 'pattern'
+              ? "Impulse forgets this habit and won't pick it up again. This can't be undone."
+              : "Impulse forgets it from now on. This can't be undone."
+        }
+        action="Delete"
+        onConfirm={async () => {
+          if (removing && (await attempt(() => api(`/memories/${removing.id}`, undefined, 'DELETE'), 'Deleted'))) await qc.invalidateQueries({ queryKey: ['memories'] })
         }}
       />
     </>

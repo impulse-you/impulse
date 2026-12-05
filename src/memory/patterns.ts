@@ -34,6 +34,10 @@ export async function learnPatterns(userId: string): Promise<Pattern[]> {
   const done = await orm().select({ title: t.tasks.title, result: t.tasks.result, at: t.tasks.createdAt }).from(t.tasks).where(and(eq(t.tasks.userId, userId), eq(t.tasks.status, 'done'))).orderBy(desc(t.tasks.createdAt)).limit(60)
   const said = await orm().select({ dir: t.messages.direction, body: t.messages.body, at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), gte(t.messages.createdAt, new Date(Date.now() - 365 * DAY)))).orderBy(desc(t.messages.createdAt)).limit(400)
   if (notes.length + done.length + said.length < 5) return []
+  // Habits they asked to have forgotten stay forgotten: this pass reads the same history every day and would
+  // otherwise find them again and write them back.
+  const forgotten = (await orm().select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, 'pattern_forgotten')))).map((e) => e.payload as { key?: string | null; text?: string })
+  const gone = new Set(forgotten.map((f) => f.key).filter(Boolean))
   const fmt = (d: Date) => d.toLocaleString('en-GB', { timeZone: u.timeZone, dateStyle: 'medium', timeStyle: 'short' })
   const out = await decide<{ patterns: Pattern[] }>({
     userId,
@@ -45,6 +49,7 @@ export async function learnPatterns(userId: string): Promise<Pattern[]> {
       `\nWhat is remembered and observed:\n${notes.map((n) => `- [${n.kind}${n.subject ? `: ${n.subject}` : ''}] ${n.text}`).join('\n')}`,
       `\nFinished tasks:\n${done.map((d) => `- ${fmt(d.at)}: ${d.title}${d.result ? ` → ${d.result.slice(0, 200)}` : ''}`).join('\n') || '(none)'}`,
       `\nRecent messages (newest first):\n${said.map((m) => `- ${fmt(m.at)} ${m.dir === 'in' ? 'Them' : 'Assistant'}: ${(m.body ?? '').slice(0, 160)}`).join('\n') || '(none)'}`,
+      forgotten.length ? `\nHabits they asked you to forget. Never write these again, under any key:\n${forgotten.map((f) => `- ${f.key ? `${f.key}: ` : ''}${String(f.text ?? '').slice(0, 300)}`).join('\n')}` : '',
     ].join('\n'),
     schema: {
       type: 'object',
@@ -53,7 +58,7 @@ export async function learnPatterns(userId: string): Promise<Pattern[]> {
       additionalProperties: false,
     },
   })
-  const kept = out.patterns.filter((p) => p.confidence !== 'low')
+  const kept = out.patterns.filter((p) => p.confidence !== 'low' && !gone.has(p.key))
   for (const p of kept) {
     const text = `${p.pattern} (evidence: ${p.evidence}; confidence ${p.confidence})`
     const [existing] = await orm().select({ id: t.memoryNotes.id }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'pattern'), eq(t.memoryNotes.subject, p.key)))
