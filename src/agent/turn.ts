@@ -197,17 +197,17 @@ async function sayGaveUp(user: User, channel: string | undefined): Promise<void>
 
 /**
  * A wake that failed on its last try (the worker's TRIES) would leave someone who wrote waiting for ever. They are
- * told in one plain line, and what that wake held (what arrived before its last try began) is let go: they were
- * asked to send it again, and one message that breaks every wake must not break the next ones too. Only when they
- * wrote: a check-in or a finding that failed is nobody's loss, and keeps waiting as before.
+ * told in one plain line, and their messages in that wake (those that arrived before its last try began) are let
+ * go: they were asked to send them again, and one message that breaks every wake must not break the next ones too.
+ * Everything else it held (a task's result, a reminder they set, an answer to a question) still waits for the next
+ * wake, as before. Only when they wrote: a failed check-in has nothing to send again.
  */
 export async function gaveUp(userId: string, began: Date): Promise<void> {
-  const evs = (await events.pending(userId)).filter((e) => e.createdAt <= began)
+  const said = (await events.pending(userId)).filter((e) => e.kind === 'message' && e.createdAt <= began)
   const user = await users.byId(userId)
-  if (!user || user.status !== 'active' || originOf(evs).origin !== 'reply') return
-  const said = [...evs].reverse().find((e) => e.kind === 'message' || e.kind === 'answer')?.payload as { channel?: string } | undefined
-  await sayGaveUp(user, said?.channel)
-  await events.consume(evs.map((e) => e.id))
+  if (!user || user.status !== 'active' || !said.length) return
+  await sayGaveUp(user, (said.at(-1)!.payload as { channel?: string }).channel)
+  await events.consume(said.map((e) => e.id))
 }
 
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {

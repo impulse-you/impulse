@@ -283,6 +283,25 @@ test('a turn that keeps failing tells the person once, on its last try, and lets
   assert.deepEqual(wa.transcript(PHONE), [GAVE_UP, 'Friday at 4.'])
 })
 
+test('giving up lets go of their message only: a task result or a reminder in the same wake still waits for the next', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'message', { text: 'What time is my dentist on Friday?', channel: 'whatsapp', providerId: 'wamid.q1' })
+  await events.add(u.id, 'task_done', { taskId: 'x', title: 'Book the dentist', result: 'Booked for Friday at 4.' })
+  await events.add(u.id, 'answer', { questionId: 'q', answer: true })
+  await q(`UPDATE jobs SET attempts = 4`)
+  await runJob((await jobs.claim('copy-a'))!)
+  assert.deepEqual(wa.transcript(PHONE), [GAVE_UP])
+  assert.deepEqual((await events.pending(u.id)).map((e) => e.kind).sort(), ['answer', 'task_done'])
+})
+
+test('an answer alone (a 👍 on a question) is not asked for again', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'answer', { questionId: 'q', answer: true })
+  await q(`UPDATE jobs SET attempts = 4`)
+  await runJob((await jobs.claim('copy-a'))!)
+  assert.equal(wa.sent.length, 0)
+})
+
 test('a wake held up by a busy model for over half an hour also says so on its last counted try', opts, async () => {
   const { setModelClient } = await import('../src/agent/claude.ts')
   const busy = async () => {
