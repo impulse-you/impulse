@@ -68,8 +68,11 @@ export async function runPass(name: string, fn: () => Promise<unknown>, deadline
     let timer: NodeJS.Timeout | undefined
     const stuck = new Promise<'stuck'>((r) => (timer = setTimeout(() => r('stuck'), deadlineMs)))
     const work = fn()
+    let ended = true
     try {
       if ((await Promise.race([work, stuck])) === 'stuck') {
+        // Not an end: /health goes on reporting a pass that hangs every time it runs (liveness.ts).
+        ended = false
         // What it does when it does end is logged, never thrown at no one.
         work.catch((e) => console.error(`[pass] ${name} ended in error after its deadline:`, String(e).slice(0, 160)))
         console.error(`[pass] ${name} has run for ${Math.round(deadlineMs / 1000)} s without ending; letting it go so the next one runs`)
@@ -78,7 +81,7 @@ export async function runPass(name: string, fn: () => Promise<unknown>, deadline
       }
     } finally {
       clearTimeout(timer)
-      passEnded.set(name, Date.now())
+      if (ended) passEnded.set(name, Date.now())
       await c.query('SELECT pg_advisory_unlock($1, hashtext($2))', [PASS_LOCKS, name]).catch((e) => console.error(`[pass] ${name}: lock not let go:`, String(e).slice(0, 160)))
     }
     return true
