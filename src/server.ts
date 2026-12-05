@@ -20,8 +20,8 @@ import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gatewa
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { openToAll, pages, reachOf, render, type PageRow } from './pages/pages.ts'
-import { DATA_PATH, enteredFor } from './pages/store.ts'
+import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
+import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
@@ -847,6 +847,8 @@ export async function start(port = config.port) {
     // Screens holding a live stream here are let go first, so they reconnect to a copy that is staying.
     const { hub } = await import('./web/live.ts')
     hub.drain()
+    const { pageHub } = await import('./web/pagelive.ts')
+    pageHub.drain()
     const { stopWorker, runningJobs } = await import('./worker.ts')
     const { inlineRunning } = await import('./gateway/intake.ts')
     console.log(`[shutdown] ${signal} received by ${REPLICA.slice(0, 8)}; ${runningJobs() + inlineRunning()} job(s) running, finishing them`)

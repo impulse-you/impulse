@@ -315,6 +315,10 @@ export async function render(now = Date.now()): Promise<string> {
     const { hub } = await import('./web/live.ts')
     out.push(...family('impulse_live_streams', 'Chat live streams this copy holds open.', [[{}, hub.size()]]))
   } catch { /* the live hub is not part of this process */ }
+  try {
+    const { pageHub } = await import('./web/pagelive.ts')
+    out.push(...family('impulse_page_streams', 'Streams of pages people fill in that this copy holds open.', [[{}, pageHub.size()]]))
+  } catch { /* the page hub is not part of this process */ }
   const { listener } = await import('./db/listen.ts')
   // Only while something wants to hear (workers, or a live stream): a copy with neither has no reason to listen.
   if (listener.wanted()) out.push(...family('impulse_listening', 'Whether this copy hears NOTIFY now: wakes for its workers and Chat changes. While 0, its workers ask for work every quarter second.', [[{}, listener.up() ? 1 : 0]]))

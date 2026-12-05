@@ -20,7 +20,7 @@ import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, mapOf, readStart, ren
 import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
 import { drawMap, type TileSource } from './staticmap.ts'
-import { DATA_LIMITS, helperScript, type Entered } from './store.ts'
+import { DATA_LIMITS, helperScript, pageChanged, type Entered } from './store.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -393,6 +393,8 @@ export const pages = {
       })
       .where(and(eq(table.id, id), eq(table.userId, userId)))
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
+    // Who may open it or change what is entered on it changed: its open streams hear at once.
+    if (f.isPublic !== undefined || f.dataLocked !== undefined) pageChanged(id)
     return { url: pageLink({ id, title: f.title ?? page.title }) }
   },
   /**
@@ -474,9 +476,6 @@ export const pages = {
     return o ? new TextDecoder().decode(o.data) : undefined
   },
 }
-
-/** Whether anyone with the link may open a page: a public one, and for a guide only until its check-in day. */
-export const openToAll = (page: PageRow, now = new Date()) => page.isPublic && !(page.kind === 'guide' && page.publicUntil && now >= page.publicUntil)
 
 /**
  * A guide's Book button on Telegram starts the bot with "/start g<id>_<n>", since Telegram types nothing for

@@ -11,10 +11,9 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { pages } from '../src/pages/pages.ts'
-import { DATA_LIMITS, helperScript, ownerToken, pageDataTool } from '../src/pages/store.ts'
+import { DATA_LIMITS, ownerToken, pageDataTool } from '../src/pages/store.ts'
 import { pagePdf } from '../src/pages/pdf.ts'
 import { setMachines } from '../src/computer/machines.ts'
-import { runInNewContext } from 'node:vm'
 import { hashToken } from '../src/web/tokens.ts'
 import { eraseAccount } from '../src/web/account.ts'
 
@@ -299,38 +298,6 @@ test('what was entered goes with its page and with the account', opts, async () 
   assert.deepEqual((await q<{ page_id: string }>(`SELECT page_id FROM page_data`)).map((r) => r.page_id), [p2.id])
   await eraseAccount(u.id)
   assert.equal((await q(`SELECT 1 FROM page_data`)).length, 0)
-})
-
-test('a page asks whether anything is new only once its script uses what is entered', () => {
-  const run = () => {
-    const timers: number[] = []
-    const listening: string[] = []
-    const asked: string[] = []
-    const win: Record<string, unknown> = {
-      setInterval: (_f: unknown, ms: number) => timers.push(ms),
-      setTimeout: () => 0,
-      clearTimeout: () => undefined,
-      addEventListener: (e: string) => listening.push(e),
-      document: { hidden: false, addEventListener: (e: string) => listening.push(e) },
-      fetch: (u: string) => (asked.push(u), new Promise(() => {})),
-      Promise,
-    }
-    win.window = win
-    const js = /<script>([\s\S]*)<\/script>/.exec(helperScript('pg1', { v: 3, data: { a: 1 } }, { canEdit: true }))![1]!
-    runInNewContext(js, win)
-    return { win: win as { impulse: { watch(f: (d: unknown) => void): void; load(): Promise<unknown> } }, timers, listening, asked }
-  }
-  // A plan or an itinerary, whose script never asks for what is entered, never asks the server either.
-  const plain = run()
-  assert.deepEqual([plain.timers, plain.listening, plain.asked], [[], [], []])
-  // A checklist starts asking once it watches, and only once however often it watches.
-  const list = run()
-  let seen: unknown
-  list.win.impulse.watch((d) => (seen = d))
-  list.win.impulse.watch(() => {})
-  assert.deepEqual(JSON.parse(JSON.stringify(seen)), { a: 1 }, 'it is handed what came in the page at once')
-  assert.deepEqual(list.timers, [10_000])
-  assert.deepEqual(list.listening.sort(), ['focus', 'online', 'visibilitychange'])
 })
 
 test('a page printed as a PDF shows what was entered, and can change nothing', opts, async () => {

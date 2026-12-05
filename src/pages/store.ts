@@ -13,10 +13,10 @@
 // only when it was opened by them, signed in. A locked page is read by anyone who may open it and changed only by
 // its owner.
 //
-// Others' changes reach an open page by asking every ten seconds while it is on screen, and at once when it comes
-// back into view. The chat's live stream (web/live.ts) is kept per signed-in person and session, which a page
-// opened by someone without an account does not have; a slow ask that usually finds nothing, at one indexed read,
-// is enough for a list people tick by hand.
+// Others' changes reach an open page over one stream of its own (web/pagelive.ts), which needs no session: each save
+// sends a NOTIFY naming the page, every copy hears it on its one listening connection, and passes the page as it now
+// is to the streams it holds for that page. Nothing asks on a timer. A page that comes back into view asks once and
+// opens its stream again.
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config } from '../config.ts'
 import { eq, sql } from 'drizzle-orm'
@@ -34,8 +34,8 @@ export const DATA_LIMITS = {
   keysPerWrite: 100,
   keyLength: 64,
 }
-/** How often an open page asks whether others changed it. */
-export const REFRESH_MS = 10_000
+/** The one channel every page's changes are told on, with the page's id as the payload. */
+export const PAGE_CHANNEL = 'page_data'
 /** How long the owner's token on a page they opened lasts. A page left open longer is reloaded to keep editing. */
 const OWNER_TOKEN_MS = 7 * 24 * 3600_000
 
@@ -96,6 +96,29 @@ export async function pageAndData(id: string, since = -1): Promise<{ page: PageR
   return { page: r.page, v: r.v ?? 0, ...(r.v ? (r.data ? { data: r.data } : {}) : since >= 0 ? {} : { data: {} }) }
 }
 
+/** Whether anyone with the link may open a page: a public one, and for a guide only until its check-in day. */
+export const openToAll = (page: PageRow, now = new Date()) => page.isPublic && !(page.kind === 'guide' && page.publicUntil && now >= page.publicUntil)
+
+/**
+ * What someone may do with a page's data, decided from the page as it is now: open it while it is open to anyone or
+ * they carry its owner's token, and change it unless it is locked to everyone but its owner. Nothing for a guide.
+ */
+export function access(page: PageRow, token: string | null | undefined, now = new Date()): { owner: boolean; edit: boolean } | undefined {
+  if (page.kind === 'guide') return undefined
+  const owner = ownerTokenOk(page.id, token, now.getTime())
+  if (!owner && !openToAll(page, now)) return undefined
+  return { owner, edit: owner || !page.dataLocked }
+}
+
+/**
+ * Tells every copy that a page's data or who may change it has changed, so the streams open on it hear at once.
+ * Its own statement after the write, never inside it (a NOTIFY holds a lock across the database while its
+ * transaction commits), and never awaited: a change not told is put right when the page next opens its stream.
+ */
+export function pageChanged(id: string): void {
+  void q(`SELECT pg_notify($1, $2)`, [PAGE_CHANNEL, id]).catch((err) => console.warn('[pages] a change was not told:', String(err).slice(0, 160)))
+}
+
 /** A change as sent by a page: the keys it sets and the ones it takes away, or why it cannot be taken. */
 export function readPatch(text: string): { set: Data; drop: string[] } | { error: string } {
   let p: unknown
@@ -151,8 +174,10 @@ const inScript = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c').repl
  *   impulse.id()        a new key, for a new row (an expense, a guest)
  *   impulse.canEdit     false when the page is locked and this is not its owner
  *
- * A change is shown at once, and taken back with a short note when it was not kept. A page asks whether others
- * changed it only once its script has used one of these, so a plan or an itinerary never asks at all.
+ * A change is shown at once, and taken back with a short note when it was not kept. Only once its script has used
+ * one of these does a page open its stream, so a plan or an itinerary opens none. Put away, the page lets its
+ * stream go; back in view, it asks once for what it missed and opens it again. Told it may no longer open the page,
+ * it stops.
  */
 export function helperScript(id: string, entered: Entered, o: { token?: string; canEdit: boolean }): string {
   const say = { full: SAY.full, offline: SAY.offline, locked: SAY.locked }
@@ -160,10 +185,14 @@ export function helperScript(id: string, entered: Entered, o: { token?: string; 
 function at(x){return url+'?'+(tok?'t='+encodeURIComponent(tok)+(x?'&':''):'')+(x||'')}
 function now(){var d={},k,i;for(k in data)d[k]=data[k];for(i=0;i<pend.length;i++)for(k in pend[i]){if(pend[i][k]===null)delete d[k];else d[k]=pend[i][k]}return d}
 function tell(){var d=now();fns.forEach(function(f){try{f(d)}catch(e){setTimeout(function(){throw e})}})}
-function take(r){if(r&&r.v>v){v=r.v;data=r.data;if(typeof r.edit==='boolean')edit=r.edit;tell();return true}}
+function take(r){if(!r)return;var lock=typeof r.edit==='boolean'&&r.edit!==edit;if(lock)edit=r.edit;if(r.v>v){v=r.v;data=r.data;tell();return true}if(lock)tell()}
 function show(m){if(!note){note=document.createElement('div');note.setAttribute('role','status');note.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#16171a;color:#fbfbfa;font:14px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;padding:10px 18px;border-radius:999px;z-index:50;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(note)}note.textContent=m;note.hidden=false;clearTimeout(show.t);show.t=setTimeout(function(){note.hidden=true},5000)}
 function pull(){if(busy||document.hidden)return;busy=true;fetch(at('v='+v),{credentials:'omit',cache:'no-store'}).then(function(r){return r.status===200?r.json():null}).then(take,function(){}).then(function(){busy=false})}
-function start(){if(started)return;started=true;setInterval(pull,${REFRESH_MS});document.addEventListener('visibilitychange',pull);addEventListener('focus',pull);addEventListener('online',pull)}
+var es=null,gone=false;
+function open(){if(es||gone||document.hidden||!window.EventSource)return;es=new EventSource(url+'/stream'+(tok?'?t='+encodeURIComponent(tok):''));es.onmessage=function(e){try{take(JSON.parse(e.data))}catch(x){}};es.addEventListener('gone',function(){gone=true;shut()})}
+function shut(){if(es){es.close();es=null}}
+function back(){if(document.hidden){shut();return}if(!es||es.readyState===2){shut();pull();open()}}
+function start(){if(started)return;started=true;open();document.addEventListener('visibilitychange',back);addEventListener('focus',back);addEventListener('online',back)}
 function drop(p){var i=pend.indexOf(p);if(i>=0)pend.splice(i,1)}
 window.impulse={
 get data(){return now()},get canEdit(){return edit},

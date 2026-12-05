@@ -5,8 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json, readBytes, route, type Ctx } from '../server.ts'
 import { allow, apiAllowed, ceilings, clientAddress } from '../safety/limits.ts'
-import { openToAll } from '../pages/pages.ts'
-import { DATA_LIMITS, ownerTokenOk, pageAndData, readPatch, saveData, SAY } from '../pages/store.ts'
+import { access, DATA_LIMITS, pageAndData, pageChanged, readPatch, saveData, SAY } from '../pages/store.ts'
 import { pageWrites } from '../metrics.ts'
 
 const MINUTE = 60_000
@@ -16,10 +15,8 @@ const MOST_BODY = DATA_LIMITS.bytes + 8 * 1024
 /** The page and what this asker may do with it; nothing when they may not open it (they are told it is not there). */
 async function reach(ctx: Ctx, since?: number) {
   const found = await pageAndData(ctx.params.id!, since)
-  if (!found || found.page.kind === 'guide') return undefined
-  const owner = ownerTokenOk(found.page.id, ctx.url.searchParams.get('t'))
-  if (!owner && !openToAll(found.page)) return undefined
-  return { ...found, owner, edit: owner || !found.page.dataLocked }
+  const may = found && access(found.page, ctx.url.searchParams.get('t'))
+  return may ? { ...found, ...may } : undefined
 }
 
 const refuse = (res: ServerResponse, status: number, why: keyof typeof SAY, result: string) => {
@@ -61,5 +58,6 @@ route('POST', '/p/:id/data', async (req, res, ctx) => {
   if (saved === null) return refuse(res, 404, 'gone', 'gone')
   if (!saved) return refuse(res, 413, 'full', 'full')
   pageWrites.inc({ result: 'ok' })
+  pageChanged(r.page.id)
   json(res, 200, saved)
 })

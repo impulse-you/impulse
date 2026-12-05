@@ -1,7 +1,8 @@
 // A page people fill in (src/pages/store.ts) in real engines: two people open the same shared checklist, each on
-// their own device. A tick on one shows on the other within the page's refresh (10 s), two ticks at the same moment
+// their own device. A tick on one shows on the other within about a second, over the page's stream, two ticks at the same moment
 // both stay, and a cost entered with markup in it shows as plain text on the other device and runs nothing. On a
-// locked page a tick from someone else is taken back with a note, and a plain page never asks for anything.
+// locked page a tick from someone else is taken back with a note. Nothing asks on a timer: a page people fill in
+// holds one stream and makes no other request while it is open, and a plain page asks for nothing at all.
 // iPhone (WebKit), Android (Chromium) and a computer (Chromium).
 //
 // The pages come from shared-page-seed.ts, which prints PAGE_URL, LOCKED_URL and PLAIN_URL for a server run on a
@@ -15,25 +16,28 @@ const require = createRequire(import.meta.url)
 const { webkit, chromium, devices } = require('playwright-core')
 if (!url || !lockedUrl || !plainUrl) throw new Error('Set PAGE_URL, LOCKED_URL and PLAIN_URL (shared-page-seed.ts prints them).')
 
-/** How long a change may take to reach the other device: the refresh, and a little for the request. */
-const WITHIN = 12_000
+/** How long a change may take to reach the other device: it is pushed, so about a second at most. */
+const WITHIN = 1500
 
 async function check(name, launch, options, items) {
   const b = await launch()
-  const open = async () => {
+  const open = async (watch) => {
     const page = await (await b.newContext(options)).newPage()
+    watch?.(page)
     page.on('pageerror', (e) => console.log(`${name}: a script error on the page:`, String(e)))
     await page.goto(url, { waitUntil: 'load' })
     await page.waitForFunction(() => !!window.impulse)
     return page
   }
   const a = await open()
-  const other = await open()
+  // What the second device asks for while it is open: one stream and, without a timer, nothing more.
+  const asked = []
+  const other = await open((p) => p.on('request', (r) => r.url().includes('/data') && asked.push(r)))
   const box = (page, key) => page.locator(`#item-${key}`)
   /** Waits until `page` shows the box ticked or not, and says how long it took. */
   const seen = async (page, key, ticked) => {
     const t0 = Date.now()
-    await page.waitForFunction(([k, t]) => document.getElementById(`item-${k}`)?.checked === t, [key, ticked], { timeout: WITHIN + 3000, polling: 200 })
+    await page.waitForFunction(([k, t]) => document.getElementById(`item-${k}`)?.checked === t, [key, ticked], { timeout: WITHIN + 5000, polling: 50 })
     return Date.now() - t0
   }
   const [one, two] = items
@@ -44,7 +48,7 @@ async function check(name, launch, options, items) {
 
   await box(a, one).click()
   const ms = await seen(other, one, true)
-  console.log(`${name}: a tick on one device showed on the other after ${ms} ms, within the refresh:`, ms <= WITHIN)
+  console.log(`${name}: a tick on one device showed on the other after ${ms} ms, within about a second:`, ms <= WITHIN)
   await box(other, one).click()
   const back = await seen(a, one, false)
   console.log(`${name}: and taking it off there showed back on the first after ${back} ms:`, back <= WITHIN)
@@ -61,12 +65,13 @@ async function check(name, launch, options, items) {
   await a.fill('#add input[name=paid]', name)
   await a.click('#add button')
   const t0 = Date.now()
-  await other.waitForFunction((w) => [...document.querySelectorAll('#costs li')].some((li) => li.textContent.includes(w)), evil, { timeout: WITHIN + 3000, polling: 200 })
+  await other.waitForFunction((w) => [...document.querySelectorAll('#costs li')].some((li) => li.textContent.includes(w)), evil, { timeout: WITHIN + 5000, polling: 50 })
   console.log(`${name}: a cost entered on one device showed on the other after ${Date.now() - t0} ms:`, Date.now() - t0 <= WITHIN)
   const ran = await other.evaluate(() => !!window.pwned || !!document.querySelector('#costs img'))
   console.log(`${name}: the markup in it showed as words and ran nothing:`, !ran)
 
   // After a reload, what was entered is still there.
+  const reloaded = asked.length
   await other.reload({ waitUntil: 'load' })
   console.log(`${name}: after a reload the ticks are still there:`, (await box(other, one).isChecked()) && (await box(other, two).isChecked()))
   // A locked page: someone else's tick is taken back, with a note saying why.
@@ -79,14 +84,24 @@ async function check(name, launch, options, items) {
   const note = await locked.evaluate(() => [...document.querySelectorAll('[role=status]')].map((n) => n.textContent).join(' '))
   console.log(`${name}: on a locked page a tick by someone else is taken back, with a note:`, !kept && /owner/.test(note))
 
+  // Left alone for a while, the page that is filled in asks for nothing more than the stream it holds.
+  const before = asked.length
+  await other.waitForTimeout(25_000)
+  const idle = asked.slice(before).map((r) => r.url())
+  if (idle.length) console.log(`${name}: while idle it asked for`, idle.join(' '))
+  console.log(`${name}: in 25 s left alone the page people fill in asked for nothing:`, idle.length === 0)
+  // Since it was last opened: its one stream, and no read of the data at all, since that came in the page.
+  const since = asked.slice(reloaded)
+  console.log(`${name}: since it was opened it held one stream and asked for nothing else:`, since.length === 1 && since[0].url().includes('/data/stream'))
+
   // A plain page whose script uses nothing entered asks the server for nothing while it is open.
   const plain = await (await b.newContext(options)).newPage()
-  const asked = []
-  plain.on('request', (r) => r.url().includes('/data') && asked.push(r.url()))
+  const plainAsked = []
+  plain.on('request', (r) => r.url().includes('/data') && plainAsked.push(r.url()))
   await plain.goto(plainUrl, { waitUntil: 'load' })
   await plain.waitForTimeout(12_000)
-  if (asked.length) console.log(`${name}: the plain page asked for`, asked.join(" "))
-  console.log(`${name}: a plain page asked for nothing in 12 s:`, asked.length === 0)
+  if (plainAsked.length) console.log(`${name}: the plain page asked for`, plainAsked.join(" "))
+  console.log(`${name}: a plain page asked for nothing in 12 s:`, plainAsked.length === 0)
 
   if (shots) {
     // The page rises into view as it opens: the picture is taken once it has.
