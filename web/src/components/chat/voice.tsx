@@ -278,7 +278,10 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       if (why === 'system' || why === 'denied') return setAsk(why)
       setAsk(undefined)
       // The phone's question closed without an answer: the next tap on the mic asks again.
-      if (why === 'other') setError(micProblem(e))
+      if (why === 'other') {
+        setError(micProblem(e))
+        window.setTimeout(() => setError(undefined), 4500)
+      }
     }
   }
   async function start(): Promise<boolean> {
