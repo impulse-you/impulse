@@ -569,6 +569,21 @@ export const memory = {
     const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null }).returning({ id: t.memoryNotes.id })
     return r!.id
   },
+  /**
+   * Saves a note unless the same one is already kept: the same kind, and the same words once case and
+   * punctuation are set aside. The one already kept is freshened instead. What `remember` and learning from a
+   * message both use, so a thing said twice, or saved by both, is one note.
+   */
+  async keep(userId: string, kind: string, text: string, subject?: string): Promise<{ id: string; added: boolean }> {
+    const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
+    const old = kept.find((m) => same(m.text) === same(text))
+    if (old) {
+      await orm().update(t.memoryNotes).set({ updatedAt: new Date() }).where(mine(userId, old.id))
+      return { id: old.id, added: false }
+    }
+    return { id: await memory.add(userId, kind, text, subject), added: true }
+  },
   update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
   remove: (userId: string, id: string) => orm().delete(t.memoryNotes).where(mine(userId, id)),
   rules: (userId: string) => orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'rule'))).orderBy(asc(t.memoryNotes.createdAt)),

@@ -336,7 +336,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
-        const id = await memory.add(user.id, String(i.kind), String(i.text), str(i.subject))
+        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject))
+        if (!added) return `Already remembered (id ${id}).`
         // Memory stays useful when it stays small: past a point, tidy before adding more.
         const n = await memory.count(user.id, String(i.kind))
         return n > MEMORY_TIDY_AT
