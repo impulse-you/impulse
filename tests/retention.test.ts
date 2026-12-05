@@ -134,3 +134,16 @@ test('the clean-up reports how far behind it is, for the capacity watch', opts, 
   await retentionPass()
   assert.equal(await backlogHours(), 0)
 })
+
+test('the last check-in considered is still known once old records are gone', opts, async () => {
+  const { events } = await import('../src/db/repo.ts')
+  const u = await someone()
+  assert.equal(await events.lastInitiative(u.id), null)
+  await seed(u.id)
+  const latest = (await q<{ at: Date }>(`SELECT created_at AS at FROM events WHERE id = 'check-89d'`))[0]!.at
+  assert.equal((await events.lastInitiative(u.id))?.getTime(), latest.getTime())
+  await retentionPass()
+  assert.equal((await events.lastInitiative(u.id))?.getTime(), latest.getTime())
+  await q(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES ('spoke', $1, 'initiative', '{}', now())`, [u.id])
+  assert.ok((await events.lastInitiative(u.id))!.getTime() > latest.getTime(), 'a check-in that spoke counts as well')
+})

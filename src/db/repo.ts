@@ -801,8 +801,12 @@ export const events = {
   },
   /** When the agent last checked whether to speak first. */
   async lastInitiative(userId: string): Promise<Date | null> {
-    const r = first(await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), inArray(t.events.kind, ['initiative', 'initiative_check']))))
-    return r?.at ?? null
+    // The later of the two kinds' latest, each one read of events_user_id_kind_created_at; a max over both at once
+    // would read every check-in ever considered for them.
+    const latest = (kind: string) => orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), eq(t.events.kind, kind)))
+    const [a, b] = await Promise.all([latest('initiative'), latest('initiative_check')])
+    const at = [a[0]?.at, b[0]?.at].filter((d): d is Date => !!d).sort((x, y) => y.getTime() - x.getTime())[0]
+    return at ?? null
   },
 }
 
