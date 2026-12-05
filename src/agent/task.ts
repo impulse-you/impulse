@@ -659,7 +659,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
           return out
         }
       })(),
-      sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order'],
+      sequential: ['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault', 'place_order', 'capture_listing'],
       pageMark: async () => (session.open ? (await session.page()).url() : ''),
       input: await taskInput(user, task, resume),
       effort: 'medium',
