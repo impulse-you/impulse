@@ -4,7 +4,7 @@
 // schedules, and the new events that woke it.
 import { callText, recentCalls } from '../voice/history.ts'
 import { selfLine } from '../voice/persona.ts'
-import { voiceLine } from '../voice/voices.ts'
+import { personaFor, voiceLine } from '../voice/voices.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
@@ -153,8 +153,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const openQs = await questions.open(user.id)
   const waitingOn = await loops.waiting(user.id)
   const lines: string[] = []
-  // Impulse writes of itself as it sounds: one assistant, whichever way it is reached.
-  if (selfLine()) lines.push(`## Yourself\n${selfLine()}\n`)
+  // Impulse writes of itself as it sounds to this person (the voice they chose): one assistant, whichever way it is reached.
+  const self = selfLine(personaFor(user))
+  if (self) lines.push(`## Yourself\n${self}\n`)
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
   const googleRows = await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')
   const google = googleRows.filter(Boolean)

@@ -81,7 +81,7 @@ export function VoiceSection() {
   const d = q.data
   const chosen = d?.voices.find((v) => v.id === d.chosen)
   return (
-    <Section title="Voice" description="The voice Impulse speaks to you in, on calls and in voice notes. You can also ask for another in chat.">
+    <Section title="Voice" description="The voice Impulse speaks to you in, on calls and in voice notes. Impulse speaks as a woman when you pick a woman's voice and as a man when you pick a man's. You can also ask for another in chat.">
       {d ? (
         <>
           <Row icon={<AudioLines />} title={chosen ? named(chosen.id) : named(d.chosen)} detail={chosen ? `${described(chosen)}${d.chosen === d.default ? '. The usual one.' : '.'}` : undefined}>

@@ -8,7 +8,7 @@
 // the call voice (persona.ts).
 import { users } from '../db/repo.ts'
 import { ACCENT_NAMES, accentNameFor, accentPlace, accentStyle, voiceNoteStyle } from './accent.ts'
-import { persona } from './persona.ts'
+import { genderOf, persona, type Gender } from './persona.ts'
 import { engine, type Voice } from './tts.ts'
 
 export type { Voice }
@@ -38,6 +38,12 @@ export function voiceChoice(u: { proactive?: unknown } | null | undefined): Voic
 }
 
 type Person = { proactive?: unknown; country?: string | null; phone?: string }
+
+/**
+ * Who Impulse is to this person: a woman if they chose a woman's voice, a man if a man's, else who it is to everyone
+ * (persona.ts). Their chat, tasks, voice notes and calls all go by it, so changing the voice changes all of them.
+ */
+export const personaFor = (u: { proactive?: unknown } | null | undefined): Gender | undefined => genderOf(voiceChoice(u).voice) ?? persona()
 
 /** The voice a note to this person is read in: theirs, else the one notes are read in for everyone. */
 export const noteVoiceFor = (u: Person): string => voiceChoice(u).voice ?? engine().defaultVoice()
@@ -92,8 +98,9 @@ export async function chooseVoice(userId: string, ask: { voice?: unknown; accent
 const article = (name: string) => (/^[AEIOU]/i.test(name) ? 'an' : 'a')
 
 /**
- * For the agent: which voice its notes to this person are read in. When that voice is of the other gender from
- * Impulse's own (persona.ts), the words of a note must match the voice that speaks them, as they do on calls.
+ * For the agent: which voice its notes to this person are read in. A voice they chose is also who Impulse is to them
+ * (personaFor). Only the default note voice can differ from that, when it is set by hand: then the words of a note
+ * must match the voice that speaks them, as they do on calls.
  */
 export function voiceLine(u: Person): string {
   const c = voiceChoice(u)
@@ -102,7 +109,7 @@ export function voiceLine(u: Person): string {
   const which = v ? `${id} (${v.gender === 'male' ? "a man's" : "a woman's"} voice, ${v.sound})` : id
   const accent = c.accent ? ` with ${article(c.accent)} ${c.accent} accent` : ''
   let line = `Your voice notes to them are read in ${which}${accent}, ${c.voice || c.accent ? 'as they chose' : 'the default'}. They can choose another by asking you (set_voice) or in Settings.`
-  const me = persona()
+  const me = personaFor(u)
   if (v && me && v.gender !== me) line += ` In the words of a voice note, speak of yourself as a ${v.gender === 'male' ? 'man' : 'woman'}, to match that voice. In chat and on calls you stay as you are.`
   return line
 }

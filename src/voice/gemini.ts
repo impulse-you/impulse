@@ -9,7 +9,7 @@
 import { accessToken, serviceAccount } from '../gcp.ts'
 import { ceilings } from '../safety/limits.ts'
 import type { CallPlan } from './calls.ts'
-import { genderLine, geminiVoice, voiceEngine } from './persona.ts'
+import { genderLine, genderOf, geminiVoice, voiceEngine } from './persona.ts'
 
 export { geminiVoice, voiceEngine }
 
@@ -144,8 +144,8 @@ export function startGemini(
           responseModalities: ['AUDIO'],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, ...(plan.language ? { languageCode: plan.language } : {}) },
         },
-        // How it speaks of itself follows the voice it speaks in (see persona.ts).
-        systemInstruction: { parts: [{ text: plan.instructions + genderLine(voice) }] },
+        // How it speaks of itself follows the voice it speaks in (see persona.ts): the person's own, on a call with them.
+        systemInstruction: { parts: [{ text: plan.instructions + genderLine(voice, genderOf(plan.voice)) }] },
         tools: plan.tools.length ? [{ functionDeclarations: plan.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] : [],
         inputAudioTranscription: {},
         outputAudioTranscription: {},

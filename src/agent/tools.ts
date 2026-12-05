@@ -4,7 +4,7 @@ import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
-import { chooseVoice, voices } from '../voice/voices.ts'
+import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
 import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
@@ -495,7 +495,10 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const r = await chooseVoice(user.id, { voice: i.voice, accent: i.accent })
         if (!r.ok) return `Not changed. ${r.message} Tell them kindly, and offer the nearest that there is.`
         const { voice, accent } = r.choice
-        return `Saved. Their voice notes are now read in ${voice ?? 'the default voice'}${accent ? ` with ${/^[AEIOU]/.test(accent) ? 'an' : 'a'} ${accent} accent` : ', in the accent where they live'}. Confirm it to them in a line.`
+        // Who Impulse is to them follows the voice from this reply on, so the line confirming it is already worded that way.
+        const g = personaFor({ proactive: { voice: { id: voice } } })
+        const as = g ? ` From now on you are ${g === 'male' ? 'a man' : 'a woman'} to them, in chat, in voice notes and on calls: speak of yourself as ${g === 'male' ? 'a man' : 'a woman'} wherever a language marks it, starting with this reply.` : ''
+        return `Saved. Their voice notes are now read in ${voice ?? 'the default voice'}${accent ? ` with ${/^[AEIOU]/.test(accent) ? 'an' : 'a'} ${accent} accent` : ', in the accent where they live'}.${as} Confirm it to them in a line.`
       },
     },
     {

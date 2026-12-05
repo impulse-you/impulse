@@ -53,9 +53,12 @@ const SAY: Record<Gender, string> = {
 }
 const warned = new Set<string>()
 
-/** The line a call's instructions end with, for the voice that call is spoken in. */
-export function genderLine(voice: string): string {
-  const g = forced() ?? genderOf(voice)
+/**
+ * The line a call's instructions end with, for the voice that call is spoken in. `gender` is given on a call with a
+ * person who chose a voice (voices.ts personaFor), so the call says what their chat and voice notes say.
+ */
+export function genderLine(voice: string, gender?: Gender): string {
+  const g = gender ?? forced() ?? genderOf(voice)
   if (g) return `\n- Your voice on this call is ${SAY[g]}.`
   if (!warned.has(voice)) {
     warned.add(voice)
@@ -64,8 +67,10 @@ export function genderLine(voice: string): string {
   return `\n- Wherever a language marks the speaker's own gender, choose words that do not show it when you can, and never switch between a man's and a woman's forms.`
 }
 
-/** The same, for writing in chat: Impulse is one assistant, so it writes as it sounds. Empty when its gender is not known. */
-export function selfLine(): string {
-  const g = persona()
-  return g ? `On calls and in voice notes your voice is ${SAY[g]}. Write of yourself the same way in chat.` : ''
+/**
+ * The same, for writing: Impulse is one assistant, so it writes as it sounds. Given the gender Impulse is to one
+ * person (voices.ts personaFor), else the one it is to everyone. Empty when that is not known.
+ */
+export function selfLine(g: Gender | undefined = persona()): string {
+  return g ? `On calls and in voice notes your voice is ${SAY[g]}. Write of yourself the same way in chat, even where your earlier messages were worded otherwise.` : ''
 }
