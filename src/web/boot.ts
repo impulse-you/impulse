@@ -14,6 +14,7 @@ import { listNotes } from './yourdata.ts'
 import { isAdmin } from './admin.ts'
 import { connectorList, inviteFor } from './api.ts'
 import { passkeyState } from './passkeys.ts'
+import { chatList } from './chat.ts'
 import { publicUser } from '../server.ts'
 
 /** What `GET /api/me` answers. */
@@ -68,6 +69,9 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   return undefined
 }
 
+/** The pages that start with the Chats list: the app's start, the list, and a chat (the list is put beneath it). */
+const CHATTY = /^\/(chats?|chat\/(?!join\/)[^/]+)?\/?$/
+
 /** The data for a signed-in page, keyed as the app's queries are. Settings gets everything it shows. */
 export async function bootFor(u: User, token: string | undefined, pathname: string): Promise<Record<string, unknown>> {
   // The start of the app is Settings in a browser, so it carries what Settings shows.
@@ -75,7 +79,11 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
   const settings = SETTINGS.test(pathname) || pathname === '/'
   // The step decides at once whether Google is connected already, so it never shows to someone it would skip.
   const step = STEP.test(pathname)
-  const [me, invites, passkeys, used, connectors, scheduled, memories] = await Promise.all([
+  // The app on a phone opens on Chat with the list drawn first, and an iPhone's swipe back shows a picture of the list
+  // as it was then. Drawn from last time's copy while the server's answer was still on the way, that picture was out
+  // of date, and the list changed under the person's finger as the swipe ended (the owner, 2026-12-05).
+  const chatty = CHATTY.test(pathname)
+  const [me, invites, passkeys, used, connectors, scheduled, memories, chats] = await Promise.all([
     meData(u),
     workspace ? inviteFor(u.id) : undefined,
     settings ? passkeyState(u.id, token) : undefined,
@@ -83,8 +91,9 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
     settings || step ? connectorList(u.id) : undefined,
     settings ? listSchedules(u) : undefined,
     settings ? listNotes(u.id) : undefined,
+    chatty ? chatList(u).catch(() => undefined) : undefined,
   ])
-  return { me, ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}), ...(scheduled ? { schedules: { schedules: scheduled } } : {}), ...(memories ? { memories } : {}) }
+  return { me, ...(chats ? { chats } : {}), ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}), ...(scheduled ? { schedules: { schedules: scheduled } } : {}), ...(memories ? { memories } : {}) }
 }
 
 /** Characters that could end the block or start a tag, and the two line separators JSON allows but older script parsers do not. */

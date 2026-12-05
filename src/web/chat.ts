@@ -581,8 +581,13 @@ export function lineOf(i: ChatItem): { text: string; kind: 'text' | 'photo' | 'v
  * their newest message. Each comes with its last message as a preview, how many are unread, and how the
  * person keeps it (pinned, muted, archived).
  */
-route('GET', '/api/chats', async (_req, res, ctx) => {
-  const u = me(ctx)
+route('GET', '/api/chats', async (_req, res, ctx) => json(res, 200, await chatList(me(ctx))))
+
+/**
+ * The Chats list: Impulse first, then the groups, pinned ones first and the rest by their newest message. Also put
+ * into the page that opens the app (web/boot.ts), so the list drawn at launch is already the current one.
+ */
+export async function chatList(u: User) {
   const states = await statesOf(u.id)
   const lastOf = async (scope: SQL, viewer?: string) => {
     const [m] = (await orm().select().from(t.messages).where(and(scope, notInArray(t.messages.kind, ['contact_card', 'reaction', 'member_joined']))).orderBy(desc(t.messages.createdAt)).limit(1)) as Row[]
@@ -601,8 +606,8 @@ route('GET', '/api/chats', async (_req, res, ctx) => {
     ...(await Promise.all(groups.map(async ({ g }) => row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id), g.picture)))),
   ]
   chats.sort((a, b) => (a.id === IMPULSE ? -1 : b.id === IMPULSE ? 1 : (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '') || (b.last?.at ?? '').localeCompare(a.last?.at ?? '')))
-  json(res, 200, { chats })
-})
+  return { chats }
+}
 
 /** Only the unread total, for pages outside Chat that show it on the Chats tab (the whole list costs a query per chat). */
 route('GET', '/api/chat/unread', async (_req, res, ctx) => {

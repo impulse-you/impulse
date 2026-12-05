@@ -132,6 +132,18 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   assert.doesNotMatch(html, /cyrillic/)
 })
 
+test('the start of the app and Chat\'s pages arrive with the Chats list in them, as the server has it now', opts, async () => {
+  const { cookie } = await person()
+  const api = async (path: string) => (await fetch(base + path, { headers: { cookie } })).json()
+  // The list drawn at launch is the one an iPhone pictures under the chat, for its swipe back. Drawn from last time's
+  // copy, it changed as the swipe ended (the owner, 2026-12-05).
+  const list = await api('/api/chats')
+  assert.equal(list.chats[0].id, 'impulse')
+  for (const path of ['/', '/chats', '/chat', '/chat/5b1c2d3e-0000-4000-8000-000000000000']) assert.deepEqual(bootOf(await (await get(path, cookie)).text())!.chats, list, path)
+  // A group's invite link may open in any browser, and other pages show no list: neither carries it.
+  for (const path of ['/chat/join/g_abcdefghijkl', '/settings', '/vault']) assert.equal(bootOf(await (await get(path, cookie)).text())!.chats, undefined, path)
+})
+
 test("Settings' own pages are pages of the workspace, each sent with Settings' data and code", opts, async () => {
   const { cookie } = await person()
   const where = async (path: string, c?: string) => { const r = await get(path, c); return [r.status, r.headers.get('location')] }
