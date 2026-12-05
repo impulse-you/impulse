@@ -1,0 +1,233 @@
+// Account changes and deletion (R14.4, R14.5), the account endpoints of Settings, the owner's dashboard, and the
+// rule under all of them: one person can never read or change another's account.
+import { api, fakeDist, hasDb, opts, person, r2, reset, rows, startServer, stopServer, stray, wipe } from './helpers/acct-standins.ts'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { closeDb, q } from '../src/db/pool.ts'
+import { events, identities, jobs, memory, messages, users } from '../src/db/repo.ts'
+import { vault } from '../src/vault/vault.ts'
+import { saveTokens } from '../src/connect/oauth.ts'
+import { createLink, findLink } from '../src/agent/links.ts'
+import { pages } from '../src/pages/pages.ts'
+import { accept, connectLink, messageAgent, requestConnection } from '../src/people/people.ts'
+import { deleteAccount, deleteImportedData, updateAccount } from '../src/web/account.ts'
+import { config } from '../src/config.ts'
+import { forgetNumbers, providers } from '../src/gateway/numbers.ts'
+import { meData } from '../src/web/boot.ts'
+
+before(async () => {
+  fakeDist()
+  await startServer()
+})
+beforeEach(async () => {
+  reset()
+  process.env.IMPULSE_LIMITS = '0'
+  delete process.env.IMPULSE_ADMIN_PHONES
+  if (hasDb) await wipe()
+})
+afterEach(() => assert.deepEqual(stray, [], 'nothing reached a real service'))
+after(async () => {
+  delete process.env.IMPULSE_ADMIN_PHONES
+  await stopServer()
+  if (hasDb) await closeDb()
+})
+
+/** What a person who has used Impulse for a while has: something in most places an account reaches. */
+async function lived(who: Awaited<ReturnType<typeof person>>) {
+  const id = who.u.id
+  await memory.add(id, 'fact', 'Allergic to peanuts')
+  await memory.add(id, 'observation', 'Flight to Goa on 12 Dec', 'google')
+  const m = await messages.add({ userId: id, groupId: null, channel: 'whatsapp', direction: 'in', providerId: `wa-${id}`, replyTo: null, kind: 'text', body: 'book a table', meta: null, taskId: null })
+  await vault.add(id, 'login', 'Site', { username: 'a', password: 'secret-1' })
+  await saveTokens(id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  await identities.upsert(id, 'whatsapp', who.u.phone)
+  await events.add(id, 'note', {})
+  await jobs.add('observe', id, { provider: 'google' })
+  await createLink(id, 'login', {})
+  await q(`INSERT INTO questions (id, user_id, message_id, thread_key, text) VALUES (gen_random_uuid(), $1, $2, 'whatsapp', 'Which day?')`, [id, m])
+  await q(`INSERT INTO tasks (id, user_id, title, status) VALUES (gen_random_uuid(), $1, 'Book', 'done')`, [id])
+  await q(`INSERT INTO open_loops (id, user_id, about, need) VALUES (gen_random_uuid(), $1, 'dentist', 'a reply')`, [id])
+  await q(`INSERT INTO schedules (id, user_id, kind, title) VALUES (gen_random_uuid(), $1, 'reminder', 'Call mum')`, [id])
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'main:reply', 1, 1, 0, 0, 0.1)`, [id])
+  await q(`INSERT INTO sandboxes (id, user_id, kind) VALUES ($2, $1, 'browser')`, [id, `sbx-${id}`])
+  const page = await pages.create(id, 'Trip', '<p>x</p>')
+  r2.set(`profiles/${id}.tgz`, { data: new Uint8Array([1]), type: 'application/gzip', meta: {} })
+  r2.set(`inbound/${id}/photo.jpg`, { data: new Uint8Array([2]), type: 'image/jpeg', meta: {} })
+  return { page }
+}
+
+test('deleting an account erases what Impulse holds about the person, and nothing of anyone else’s', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  const { page } = await lived(a)
+  const theirs = await lived(b)
+  await deleteAccount(a.u.id)
+  for (const table of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend', 'identities', 'sessions', 'vault_items', 'tasks', 'open_loops', 'schedules', 'pages', 'memory_notes', 'connectors']) {
+    assert.equal(await rows(table, a.u.id), 0, `${table}: theirs are gone`)
+    assert.ok((await rows(table, b.u.id)) > 0, `${table}: someone else’s stay`)
+  }
+  assert.ok(!r2.has(`pages/${page.id}.html`) && !r2.has(`profiles/${a.u.id}.tgz`) && !r2.has(`inbound/${a.u.id}/photo.jpg`), 'their stored files are gone')
+  assert.ok(r2.has(`pages/${theirs.page.id}.html`) && r2.has(`profiles/${b.u.id}.tgz`) && r2.has(`inbound/${b.u.id}/photo.jpg`), 'and nobody else’s')
+  const tomb = (await users.byId(a.u.id))!
+  assert.deepEqual([tomb.status, tomb.phone, tomb.name, tomb.email, tomb.agentEmail, tomb.birthDate], ['deleted', `deleted:${a.u.id}`, null, null, null, null], 'only a tombstone stays, without the number')
+  assert.equal(await users.byPhone(a.u.phone), undefined, 'the number is free to sign up again')
+  assert.equal((await users.byId(b.u.id))!.status, 'active')
+})
+
+test('deleting an account erases the trusted people, connect link and passkeys that are the person’s', { ...opts, todo: 'deleteAccount (src/web/account.ts:17-48) never deletes connections, connect_links, agent_messages or passkeys, though its header says connections are erased: the other person keeps what this person’s Impulse told theirs, and the old connect link still answers (see acct-people)' }, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  await accept(b.u, (await requestConnection(a.u, b.u.phone)).connectionId!)
+  await messageAgent(a.u, b.u, 'Asha is free on Saturday after 6')
+  await connectLink(a.u.id)
+  await q(`INSERT INTO passkeys (id, user_id, public_key, counter) VALUES ('pk-a', $1, '\\x00', 0)`, [a.u.id])
+  await deleteAccount(a.u.id)
+  // Every table with a column naming a person, other than the tombstone itself.
+  const columns = await q<{ table_name: string; column_name: string }>(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('user_id', 'from_user_id', 'to_user_id', 'owner_id')`)
+  const left: string[] = []
+  for (const c of columns) if ((await rows(c.table_name, a.u.id, c.column_name)) > 0) left.push(`${c.table_name}.${c.column_name}`)
+  assert.deepEqual(left.sort(), [])
+})
+
+test('deleting imported data removes what was read from connected accounts and the accounts themselves, and keeps what the person said', opts, async () => {
+  const a = await person()
+  const b = await person()
+  for (const who of [a, b]) {
+    await memory.add(who.u.id, 'observation', 'Netflix renews on the 3rd', 'google')
+    await memory.add(who.u.id, 'observation', 'Uber to the airport at 05:10', 'history')
+    await memory.add(who.u.id, 'fact', 'Vegetarian')
+    await saveTokens(who.u.id, 'google', { access_token: 't' }, 'x@gmail.com')
+    await saveTokens(who.u.id, 'slack', { access_token: 's' })
+  }
+  assert.equal((await api('/api/me/delete-imported', { body: {} })).status, 401)
+  assert.equal((await api('/api/me/delete-imported', { cookie: a.cookie, body: {} })).status, 200)
+  assert.deepEqual((await memory.all(a.u.id)).map((m) => m.kind), ['fact'])
+  assert.equal(await rows('connectors', a.u.id), 0)
+  assert.equal((await users.byId(a.u.id))!.status, 'active', 'the account stays')
+  assert.equal((await memory.all(b.u.id)).length, 3, 'someone else’s is untouched')
+  assert.equal(await rows('connectors', b.u.id), 2)
+  await deleteImportedData(a.u.id) // again, with nothing left: harmless
+})
+
+test('Settings changes the signed-in person’s own account, and checks what it is given', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  assert.equal((await api('/api/me', { body: { name: 'X' } })).status, 401)
+  assert.deepEqual([(await api('/api/me', { cookie: a.cookie, body: { name: '   ' } })).status, (await api('/api/me', { cookie: a.cookie, body: { name: '  ' } })).data.error], [400, 'Name cannot be empty.'])
+  for (const limit of [-1, 100_001, 'lots']) assert.equal((await api('/api/me', { cookie: a.cookie, body: { autopayLimit: limit } })).data.error, 'Enter a limit between 0 and 100,000.', String(limit))
+  const ok = await api('/api/me', { cookie: a.cookie, body: { name: '  Asha R ', trainingOptIn: true, connectionsOn: false, timeZone: 'Asia/Kolkata', autopayLimit: 250.9 } })
+  assert.equal(ok.status, 200)
+  const now = (await users.byId(a.u.id))!
+  assert.deepEqual([now.name, now.trainingOptIn, now.connectionsOn, now.timeZone, now.autopayLimit], ['Asha R', true, false, 'Asia/Kolkata', 250])
+  // A field it does not know about, or another person's id, changes nothing else.
+  await api('/api/me', { cookie: a.cookie, body: { id: b.u.id, userId: b.u.id, phone: '+10000000000', status: 'deleted', name: 'Asha' } })
+  assert.equal((await users.byId(a.u.id))!.phone, a.u.phone)
+  assert.equal((await users.byId(a.u.id))!.status, 'active')
+  const other = (await users.byId(b.u.id))!
+  assert.deepEqual([other.name, other.timeZone, other.connectionsOn], ['Vikram Rao', 'America/New_York', true])
+  await updateAccount(a.u.id, { timeZone: '' })
+  assert.equal((await users.byId(a.u.id))!.timeZone, 'Asia/Kolkata', 'an empty time zone is ignored')
+  await updateAccount(a.u.id, {}) // nothing to change: nothing written
+  assert.equal((await api('/api/me', { cookie: a.cookie, body: { autopayLimit: 0 } })).status, 200, 'zero turns paying off')
+})
+
+test('an iCloud address links to the signed-in account', opts, async () => {
+  const a = await person()
+  assert.equal((await api('/api/me/icloud', { body: { email: 'a@icloud.com' } })).status, 401)
+  assert.deepEqual([(await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'nope' } })).status, (await api('/api/me/icloud', { cookie: a.cookie, body: {} })).data.error], [400, 'Enter the email you use for iMessage.'])
+  assert.equal((await api('/api/me/icloud', { cookie: a.cookie, body: { email: ' Asha@iCloud.com ' } })).status, 200)
+  assert.equal((await identities.find('imessage', 'asha@icloud.com'))!.userId, a.u.id)
+  const me = await api('/api/me', { cookie: a.cookie })
+  assert.ok(me.data.channels.some((c: { channel: string; address: string }) => c.channel === 'imessage' && c.address === 'asha@icloud.com'))
+})
+
+test('an iCloud address linked to one account cannot be taken by another', { ...opts, todo: 'POST /api/me/icloud (src/web/api.ts:105) upserts the identity, and identities.upsert moves an existing one to the caller (src/db/repo.ts:85): anyone who types someone else’s iCloud address gets that person’s iMessages to Impulse routed to their own account' }, async () => {
+  const a = await person()
+  const b = await person()
+  await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })
+  await api('/api/me/icloud', { cookie: b.cookie, body: { email: 'asha@icloud.com' } })
+  assert.equal((await identities.find('imessage', 'asha@icloud.com'))!.userId, a.u.id)
+})
+
+test('“Connect WhatsApp” gives a link with a plain greeting, or a one-time code for another number', opts, async () => {
+  const a = await person()
+  assert.equal((await api('/api/me/connect-channel', { body: { channel: 'whatsapp' } })).status, 401)
+  assert.deepEqual([(await api('/api/me/connect-channel', { cookie: a.cookie, body: { channel: 'telegram' } })).status, (await api('/api/me/connect-channel', { cookie: a.cookie, body: { channel: 'sms' } })).data.error], [400, 'Only WhatsApp can be connected this way.'])
+  const own = await api('/api/me/connect-channel', { cookie: a.cookie, body: { channel: 'whatsapp' } })
+  assert.equal(own.data.link, `https://wa.me/15550100200?text=${encodeURIComponent('Hey Impulse!')}`)
+  const other = await api('/api/me/connect-channel', { cookie: a.cookie, body: { channel: 'whatsapp', otherNumber: true } })
+  const text = decodeURIComponent(new URL(other.data.link).searchParams.get('text')!)
+  const token = /^Hey Impulse! Connect me (\S+)$/.exec(text)![1]!
+  const link = (await findLink(token))!
+  assert.deepEqual([link.userId, link.purpose, (link.meta as { channel: string }).channel], [a.u.id, 'connect_channel', 'whatsapp'])
+  assert.ok(link.expiresAt.getTime() - Date.now() <= 30 * 60_000 + 5000, 'it works for half an hour')
+  const real = providers.whatsapp
+  providers.whatsapp = async () => undefined
+  forgetNumbers()
+  try {
+    assert.deepEqual([(await api('/api/me/connect-channel', { cookie: a.cookie, body: { channel: 'whatsapp' } })).status], [503])
+  } finally {
+    providers.whatsapp = real
+    forgetNumbers()
+  }
+})
+
+test('the accounts a person can connect, and which they have, are their own', opts, async () => {
+  const a = await person()
+  const b = await person()
+  await saveTokens(b.u.id, 'google', { access_token: 't', scope: 'https://www.googleapis.com/auth/calendar.events' }, 'b@gmail.com')
+  await saveTokens(a.u.id, 'github', { access_token: 'g' }, 'asha-gh')
+  assert.equal((await api('/api/connectors')).status, 401)
+  const list = (await api('/api/connectors', { cookie: a.cookie })).data.connectors as Array<{ id: string; connected: boolean; accounts: string[]; access: Record<string, string[]>; available: boolean }>
+  const google = list.find((c) => c.id === 'google')!
+  assert.deepEqual([google.connected, google.accounts, google.access], [false, [], {}], 'someone else’s Google is not shown')
+  const github = list.find((c) => c.id === 'github')!
+  assert.deepEqual([github.connected, github.accounts, github.access], [true, ['asha-gh'], { 'asha-gh': [] }])
+  assert.equal(google.available, !!config.google.clientId)
+  assert.deepEqual(list.map((c) => c.id), ['google', 'outlook', 'linear', 'notion', 'github', 'slack', 'granola', 'shopify', 'stripe_link', '1password', 'plaid'])
+})
+
+test('a person’s usage today is theirs', opts, async () => {
+  const a = await person()
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'main:reply', 1, 1, 0, 0, 0.5, now())`, [a.u.id])
+  const b = await person()
+  assert.equal((await api('/api/usage')).status, 401)
+  assert.equal((await api('/api/usage', { cookie: a.cookie })).data.used, 0.5)
+  assert.equal((await api('/api/usage', { cookie: b.cookie })).data.used, 0)
+})
+
+test('the dashboard answers only the people listed as admins, and as if it were not there for anyone else', opts, async () => {
+  const admin = await person({ phone: '+12025550990' })
+  const other = await person()
+  process.env.IMPULSE_ADMIN_PHONES = '+1 202 555 0990'
+  for (const path of ['/api/admin/metrics', '/api/admin/people', `/api/admin/people/${other.u.id}`]) {
+    assert.equal((await api(path)).status, 401, path)
+    const no = await api(path, { cookie: other.cookie })
+    assert.deepEqual([no.status, no.data.error], [404, 'Not found.'], path)
+  }
+  const m = await api('/api/admin/metrics?days=3', { cookie: admin.cookie })
+  assert.equal(m.status, 200)
+  assert.equal(m.data.daily.length, 7, 'at least a week')
+  assert.equal((await api('/api/admin/metrics?days=900', { cookie: admin.cookie })).data.daily.length, 180, 'at most half a year')
+  assert.equal((await api('/api/admin/metrics?days=x', { cookie: admin.cookie })).data.daily.length, 30)
+  const list = await api(`/api/admin/people?q=${encodeURIComponent(other.u.name!)}`, { cookie: admin.cookie })
+  assert.deepEqual(list.data.people.map((p: { id: string }) => p.id), [other.u.id])
+  assert.ok(!JSON.stringify(list.data).includes(other.u.phone), 'no full phone numbers')
+  const one = await api(`/api/admin/people/${other.u.id}?days=14`, { cookie: admin.cookie })
+  assert.deepEqual([one.status, one.data.daily.length], [200, 14])
+  assert.equal((await api('/api/admin/people/nobody', { cookie: admin.cookie })).status, 404)
+  assert.equal((await meData(admin.u)).admin, true)
+  assert.equal((await meData(other.u)).admin, undefined)
+})
+
+test('what /api/me says is the signed-in person’s, without the app’s own chat address', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await identities.upsert(a.u.id, 'whatsapp', a.u.phone)
+  await identities.upsert(a.u.id, 'app', a.u.id)
+  const me = await api('/api/me', { cookie: a.cookie })
+  assert.equal(me.data.user.id, a.u.id)
+  assert.deepEqual(me.data.channels, [{ channel: 'whatsapp', address: a.u.phone }])
+  assert.equal(me.data.user.chatted, false)
+  assert.equal(me.data.numbers.whatsapp, '+15550100200')
+  assert.equal((await api('/api/me')).status, 401)
+})
