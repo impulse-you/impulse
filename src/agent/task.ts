@@ -33,7 +33,7 @@ import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
 import { personaFor } from '../voice/voices.ts'
-import type { Locator, Page } from 'playwright-core'
+import type { ElementHandle, Locator, Page } from 'playwright-core'
 
 /** The vault as a task sees it: item names, and server-side filling. Set by src/vault. */
 export interface TaskVault {
@@ -59,18 +59,74 @@ export function addTaskTools(f: TaskToolFactory) {
 }
 
 /**
- * What a control says, as a person sees it: its text, value, aria-label and
- * title (and, for a field, its form's submit buttons, since Enter submits).
+ * How a control is pressed. A click and Enter press buttons and links, and Enter in a field also submits its
+ * form. Space presses only a button. Any other key presses nothing. 'form' is the control's form being
+ * submitted, judged by its submit buttons alone.
  */
-export async function controlLabel(el: import('playwright-core').Locator, viaSubmit: boolean): Promise<string> {
-  return el.evaluate((n: Element, submit: boolean) => {
-    const say = (x: Element) => [(x as HTMLElement).innerText, (x as HTMLInputElement).value, x.getAttribute('aria-label'), x.getAttribute('title')].filter(Boolean).join(' ')
-    const target = n.closest('button, a, [role=button], input[type=submit], input[type=button]') ?? n
-    let s = say(target)
-    const form = (n as HTMLInputElement).form ?? n.closest('form')
-    if (submit && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
-    return s
-  }, viaSubmit, { timeout: 5000 }).catch(() => '')
+type Press = 'click' | 'enter' | 'space' | 'form'
+
+/**
+ * What pressing a control would say yes to, as a person sees it: its text, value, aria-label and title, and for
+ * Enter its form's submit buttons too, since Enter in a field submits the form. A label stands for the control
+ * it names, since clicking it presses that control. Enter in a text box only starts a new line, Space only
+ * presses a button, and the page itself is no control. Runs in the page, so it uses nothing from outside itself.
+ */
+function pressLabel(n: Element, how: Press): string {
+  if (n === document.body || n === document.documentElement) return ''
+  const say = (x: Element) => [(x as HTMLElement).innerText, (x as HTMLInputElement).value, x.getAttribute('aria-label'), x.getAttribute('title')].filter(Boolean).join(' ')
+  const named = (n.closest('label') as HTMLLabelElement | null)?.control
+  const target = (named && named !== n ? named : null) ?? n.closest('button, a, [role=button], input[type=submit], input[type=button], input[type=image]') ?? n
+  if (how === 'enter' && (target instanceof HTMLTextAreaElement || (target as HTMLElement).isContentEditable)) return ''
+  if (how === 'space' && !target.matches('button, [role=button], input[type=submit], input[type=button], input[type=image]')) return ''
+  let s = how === 'form' ? '' : say(target)
+  const form = (target as HTMLInputElement).form ?? target.closest('form')
+  if ((how === 'enter' || how === 'form') && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
+  return s
+}
+
+/** What a control says when clicked, or, with `viaSubmit`, when Enter is pressed in it. */
+export async function controlLabel(el: Locator, viaSubmit: boolean | 'form'): Promise<string> {
+  const how: Press = viaSubmit === 'form' ? 'form' : viaSubmit ? 'enter' : 'click'
+  return el.evaluate(pressLabel, how, { timeout: 5000 }).catch(() => '')
+}
+
+/**
+ * Holds back, while `act` runs, any submit of the form a control is in. Choosing an option never submits by
+ * itself, but a page may submit its form when a dropdown changes. Returns whether a submit was held back.
+ * A page that navigates by script on change, or calls form.submit(), which fires no submit event, is not
+ * caught here.
+ */
+export async function holdingSubmit(el: Locator, act: () => Promise<void>): Promise<boolean> {
+  const key = `__impulseHold${Math.random().toString(36).slice(2)}`
+  await el.evaluate((n, key) => {
+    const form = (n as HTMLSelectElement).form ?? n.closest('form')
+    const w = n.ownerDocument.defaultView as unknown as Record<string, unknown> & Window
+    const hold = { held: false, on: (e: Event) => {
+      if (e.target !== form) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      hold.held = true
+    } }
+    w.addEventListener('submit', hold.on, true)
+    w[key] = hold
+  }, key, { timeout: 5000 })
+  let held = true
+  try {
+    await act()
+    // A page may submit a moment after the change, from a timer or a promise.
+    await el.page().waitForTimeout(400)
+  } finally {
+    // The listener must not outlive the call: place_order presses this same form once the person says yes.
+    held = await el.evaluate((n, key) => {
+      const w = n.ownerDocument.defaultView as unknown as Record<string, { held: boolean; on: EventListener } | undefined> & Window
+      const hold = w[key]
+      if (!hold) return true
+      w.removeEventListener('submit', hold.on, true)
+      delete w[key]
+      return hold.held
+    }, key, { timeout: 5000 }).catch(() => true)
+  }
+  return held
 }
 
 /** The amount in a total like "₹412 incl. delivery" or "$28.40", if it is in the person's own currency. */
@@ -89,12 +145,30 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
 
 // A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
 // it still books.
-export const PAY_BUTTON = /\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b/i
+// Labels are matched in English and in Hindi, the languages Impulse serves, written in Devanagari and in Latin
+// letters (Hinglish). JavaScript's \b sees only Latin letters, so the Devanagari words sit outside it.
+// Labels are compared in NFC, so a nukta typed either way matches.
+export const PAY_BUTTON = new RegExp(
+  [
+    String.raw`\b(pay( now)?|place (your )?order|buy now|purchase|complete (your )?(booking|purchase|order|payment|reservation)|confirm (and pay|booking|order|purchase|payment|(your )?reservation)|book now|submit order|reserve now|request to book|proceed to pay)\b`,
+    String.raw`\b(payment|order( place)?|booking|payment confirm|order confirm|booking confirm) (kar(ein|en|o|e|iye)|kijiye|kijie)\b`,
+    String.raw`\babhi (kh(a|aa)r(i|ee)d(ein|en|o|e|iye)|book kar(ein|en|o|e|iye)|pay kar(ein|en|o|e|iye))\b`,
+    '(भुगतान|पेमेंट|पे|ऑर्डर) (करें|करे|कीजिए|करो|दें)',
+    '(भुगतान|पेमेंट|ऑर्डर|बुकिंग|आरक्षण|खरीद|खरीदारी) की पुष्टि',
+    'अभी (भुगतान|खरीदें|बुक करें)',
+    'ऑर्डर प्लेस (करें|करे|कीजिए)',
+    'बुक करने का अनुरोध',
+  ].join('|').normalize('NFC'),
+  'i',
+)
 /**
  * Words a last button may say on their own ("Reserve", "Book", "Buy") that also open the next step half-way
  * through: Booking.com's "I'll reserve" only leads to the guest details. Said on the last step, they book or pay.
  */
-const COMMIT_WORD = /\b(reserve|book|buy)\b/i
+const COMMIT_WORD = new RegExp(
+  [String.raw`\b(reserve|book|buy|kh(a|aa)r(i|ee)d(ein|en|o|e|iye))\b`, 'खरीदें', 'बुक करें', 'आरक्षित करें', 'रिज़र्व करें', 'रिजर्व करें'].join('|').normalize('NFC'),
+  'i',
+)
 
 /**
  * Whether a control is on the last step of a checkout, where pressing it commits: the page asks for a card, the
@@ -116,17 +190,75 @@ function lastStep(n: Element | null): boolean {
  * "Buy" on the last step of a checkout. What it says decides less than where it is: a €375 room was once
  * charged through a bare "Reserve".
  */
-export async function commits(page: Page, label: string, at: Locator | { x: number; y: number }): Promise<boolean> {
-  if (PAY_BUTTON.test(label)) return true
-  if (!COMMIT_WORD.test(label)) return false
-  const last = 'x' in at
-    ? page.evaluateHandle(({ x, y }) => document.elementFromPoint(x, y), at).then(async (h) => {
-        const el = h.asElement()
-        return el ? el.evaluate(lastStep) : false
-      })
-    : at.evaluate(lastStep, undefined, { timeout: 5000 })
+export async function commits(label: string, at: Locator | ElementHandle<Element>): Promise<boolean> {
+  const said = label.normalize('NFC')
+  if (PAY_BUTTON.test(said)) return true
+  if (!COMMIT_WORD.test(said)) return false
+  const last = 'asElement' in at ? at.evaluate(lastStep) : at.evaluate(lastStep, undefined, { timeout: 5000 })
   // A page that cannot be read is taken to be the last step: asking costs a message, a wrong booking costs money.
   return last.catch(() => true)
+}
+
+/** What the person is told when a press would pay without their yes. */
+export const NEEDS_APPROVAL = 'This pays, orders or books. Call request_purchase_approval first; once approved, use place_order with the approval id.'
+
+/** How a key presses: Enter and Space, with or without modifiers, in any of the ways Playwright names them. */
+function pressOf(key: string): Press | undefined {
+  const k = key.length === 1 ? key : key.split('+').pop() || '+'
+  if (/^(enter|numpadenter|\n|\r)$/i.test(k)) return 'enter'
+  if (/^(space| )$/.test(k.toLowerCase())) return 'space'
+  return undefined
+}
+
+/**
+ * The element a click at a point lands on, or with no point the element a key goes to (the focus). It looks
+ * inside shadow roots and frames, a payment provider's frame from another site too, since the button that pays
+ * is often in one.
+ */
+async function pressed(page: Page, point?: { x: number; y: number }): Promise<ElementHandle<Element> | null> {
+  let frame = page.mainFrame()
+  let p = point
+  for (let depth = 0; depth < 5; depth++) {
+    const h = await frame.evaluateHandle((p) => {
+      let n = p ? document.elementFromPoint(p.x, p.y) : document.activeElement
+      while (n?.shadowRoot) {
+        const inner: Element | null = p ? n.shadowRoot.elementFromPoint(p.x, p.y) : n.shadowRoot.activeElement
+        if (!inner || inner === n) break
+        n = inner
+      }
+      return n
+    }, p)
+    const el = h.asElement()
+    if (!el) return null
+    const inner = await el.contentFrame()
+    if (!inner) return el
+    if (p) {
+      const o = await el.evaluate((f) => {
+        const r = f.getBoundingClientRect()
+        return { x: r.left + f.clientLeft, y: r.top + f.clientTop }
+      })
+      p = { x: p.x - o.x, y: p.y - o.y }
+    }
+    frame = inner
+  }
+  return null
+}
+
+/**
+ * Whether a click at a point, or a key on whatever has the focus, would pay, order or book. Every way the task
+ * agent can press something on a page (a structured tool or the screen) asks this before pressing, so the yes
+ * the person gave is checked the same way whatever the agent uses.
+ */
+export async function pressCommits(page: Page, how: { x: number; y: number } | { key: string }): Promise<boolean> {
+  const press = 'key' in how ? pressOf(how.key) : 'click'
+  if (!press) return false
+  // A page that cannot be read is taken to pay, as above.
+  const el = await pressed(page, 'key' in how ? undefined : how).catch(() => undefined)
+  if (el === undefined) return true
+  if (!el) return false
+  const label = await el.evaluate(pressLabel, press).catch(() => undefined)
+  if (label === undefined) return true
+  return commits(label, el)
 }
 const CLAIMS_DONE = /\b(ordered|booked|paid|purchased|reserved|order (is )?placed|confirmation (number|code|#))\b/i
 
@@ -199,36 +331,49 @@ export async function newlyAdded(taskId: string, s: { added?: number }, tool: st
 
 export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
   const base = browserTools(session, { userId: user.id, ...(vault ? { fill: vault.fill(user.id) } : {}) })
-  // Payment controls need an approval: clicks, Enter and form submits that
-  // would pay are refused and routed to place_order.
+  // Payment controls need an approval: clicks, Enter, Space and form submits that would pay are refused and
+  // routed to place_order.
   const refuse = () => {
-    throw new Error('This pays, orders or books. Call request_purchase_approval first; once approved, use place_order with the approval id.')
+    throw new Error(NEEDS_APPROVAL)
   }
   const guard: Record<string, (i: Record<string, unknown>) => Promise<void>> = {
     async browser_click(i) {
       const page = await session.page()
       const target = String(i.target)
       const el = locate(page, target)
-      if (await commits(page, `${target} ${await controlLabel(el, false)}`, el)) refuse()
+      if (await commits(`${target} ${await controlLabel(el, false)}`, el)) refuse()
     },
     async browser_type(i) {
       if (!i.submit) return
       const page = await session.page()
       const el = locate(page, String(i.target))
-      if (await commits(page, await controlLabel(el, true), el)) refuse()
+      if (await commits(await controlLabel(el, true), el)) refuse()
     },
     async browser_press(i) {
-      if (!/^(Enter|NumpadEnter|Space| )$/i.test(String(i.key))) return
+      if (await pressCommits(await session.page(), { key: String(i.key) })) refuse()
+    },
+  }
+  // A dropdown is judged by what it causes, not by its options: choosing "Pay now" or a card's expiry month
+  // pays nothing, but a page that submits a paying form when the choice changes would. That submit is held back.
+  const around: Record<string, (i: Record<string, unknown>, run: Tool['run']) => ReturnType<Tool['run']>> = {
+    async browser_select(i, run) {
       const page = await session.page()
-      const el = page.locator(':focus').first()
-      if (await commits(page, await controlLabel(el, String(i.key).toLowerCase().includes('enter')), el)) refuse()
+      const el = locate(page, String(i.target))
+      if (!(await commits(await controlLabel(el, 'form'), el))) return run(i)
+      let out: Awaited<ReturnType<Tool['run']>> = ''
+      const held = await holdingSubmit(el, async () => {
+        out = await run(i)
+      })
+      if (held) refuse()
+      return out
     },
   }
   const ACTS = new Set(['browser_open', 'browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_back', 'fill_from_vault'])
   const LOOKS = new Set(['browser_read', 'browser_find', 'browser_screenshot'])
   const guarded = base.map((t): Tool => {
     const g = guard[t.name]
-    const run = g ? async (i: Record<string, unknown>) => (await g(i), t.run(i)) : t.run
+    const a = around[t.name]
+    const run = g ? async (i: Record<string, unknown>) => (await g(i), t.run(i)) : a ? (i: Record<string, unknown>) => a(i, t.run) : t.run
     return {
       ...t,
       run: async (i) => {
@@ -310,8 +455,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     },
     {
       name: 'place_order',
-      description: 'Click the final pay / place-order button, after the person approved. Needs the approval id you were resumed with.',
-      input_schema: { type: 'object', properties: { approval_id: { type: 'string' }, target: { type: 'string' } }, required: ['approval_id', 'target'], additionalProperties: false },
+      description: 'Click the final pay / place-order button, after the person approved. Needs the approval id you were resumed with. When the last step is a dropdown whose choice submits the order, give option to choose it there instead of clicking.',
+      input_schema: { type: 'object', properties: { approval_id: { type: 'string' }, target: { type: 'string' }, option: { type: 'string', description: 'The visible label of the dropdown option to choose, when target is that dropdown.' } }, required: ['approval_id', 'target'], additionalProperties: false },
       async run(i) {
         const a = await questions.byId(String(i.approval_id))
         if (!a || a.taskId !== task.id || a.kind !== 'purchase') throw new Error('No such approval for this task.')
@@ -324,7 +469,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         }
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         const page = await session.page()
-        await locate(page, String(i.target)).click({ timeout: 20_000 })
+        const el = locate(page, String(i.target))
+        if (typeof i.option === 'string' && i.option) await el.selectOption({ label: i.option }, { timeout: 20_000 })
+        else await el.click({ timeout: 20_000 })
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
         await page.waitForTimeout(2500)
         s.ordered = true

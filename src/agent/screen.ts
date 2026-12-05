@@ -3,14 +3,14 @@
 // pixel positions, like a person at the screen. A fallback for what page
 // structure can't reach: canvas maps, seat pickers, custom widgets, drags.
 //
-// The same rules hold as for structured clicks: a click or Enter that would
-// pay is refused without an approval, and vault fields stay masked in
-// screenshots.
+// The same rules hold as for structured clicks: a click, a drag, Enter or
+// Space that would pay is refused without an approval, however it is typed,
+// and vault fields stay masked in screenshots.
 import { randomUUID } from 'node:crypto'
 import type { Page } from 'playwright-core'
 import { putObject } from '../storage/r2.ts'
 import type { BrowserSession } from './browser.ts'
-import { commits } from './task.ts'
+import { NEEDS_APPROVAL, pressCommits } from './task.ts'
 
 type Content = Array<Record<string, unknown>> | string
 
@@ -23,19 +23,6 @@ export function keyCombo(text: string): string {
     const l = k.trim().toLowerCase()
     return MODS[l] ?? KEYS[l] ?? (l.length === 1 ? l.toUpperCase() : k.trim().replace(/^./, (c) => c.toUpperCase()))
   }).join('+')
-}
-
-async function labelAt(page: Page, x: number, y: number, submit: boolean): Promise<string> {
-  return page.evaluate(({ x, y, submit }) => {
-    const n = document.elementFromPoint(x, y)
-    if (!n) return ''
-    const say = (e: Element) => [(e as HTMLElement).innerText, (e as HTMLInputElement).value, e.getAttribute('aria-label'), e.getAttribute('title')].filter(Boolean).join(' ')
-    const target = n.closest('button, a, [role=button], input[type=submit], input[type=button]') ?? n
-    let s = say(target)
-    const form = (n as HTMLInputElement).form ?? n.closest('form')
-    if (submit && form) form.querySelectorAll('button:not([type=button]), input[type=submit]').forEach((b) => (s += ' ' + say(b)))
-    return s
-  }, { x, y, submit }).catch(() => '')
 }
 
 /** Runs one computer-toolset member call against the session's page. */
@@ -65,10 +52,9 @@ export function computerFor(session: BrowserSession, userId?: string) {
       for (const m of mods.reverse()) await page.keyboard.up(m)
     }
   }
-  const refusePay = async (page: Page, x: number, y: number, submit = false) => {
-    if (await commits(page, await labelAt(page, x, y, submit), { x, y })) {
-      throw new Error('That pays, orders or books. Call request_purchase_approval first; once approved, use place_order.')
-    }
+  /** A click at a point, or a key on whatever has the focus, that would pay is refused (see pressCommits). */
+  const refusePay = async (page: Page, how: { x: number; y: number } | { key: string }) => {
+    if (await pressCommits(page, how)) throw new Error(NEEDS_APPROVAL)
   }
   return async (name: string, input: Record<string, unknown>): Promise<Content> => {
     const page = await session.page()
@@ -85,7 +71,7 @@ export function computerFor(session: BrowserSession, userId?: string) {
       case 'middle_click':
       case 'double_click':
       case 'triple_click': {
-        if (name !== 'right_click') await refusePay(page, at[0], at[1])
+        if (name !== 'right_click') await refusePay(page, { x: at[0], y: at[1] })
         const button = name === 'right_click' ? 'right' : name === 'middle_click' ? 'middle' : 'left'
         const clickCount = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1
         await withMods(page, input.text, () => page.mouse.click(at[0], at[1], { button, clickCount }))
@@ -95,6 +81,9 @@ export function computerFor(session: BrowserSession, userId?: string) {
       }
       case 'left_click_drag': {
         const [sx, sy] = input.start_coordinate as [number, number]
+        // A drag that starts and ends on the same button clicks it.
+        await refusePay(page, { x: sx, y: sy })
+        await refusePay(page, { x: at[0], y: at[1] })
         await withMods(page, input.text, async () => {
           await page.mouse.move(sx, sy)
           await page.mouse.down()
@@ -109,7 +98,7 @@ export function computerFor(session: BrowserSession, userId?: string) {
         cursor = at
         return 'OK'
       case 'left_mouse_down':
-        await refusePay(page, cursor[0], cursor[1])
+        await refusePay(page, { x: cursor[0], y: cursor[1] })
         await page.mouse.down()
         return 'OK'
       case 'left_mouse_up':
@@ -120,23 +109,44 @@ export function computerFor(session: BrowserSession, userId?: string) {
       case 'scroll': {
         const amount = Number(input.scroll_amount ?? 3) * 100
         const dir = String(input.scroll_direction)
+        // The mouse stays where it scrolled, so a press after it is checked there.
         await page.mouse.move(at[0], at[1])
+        cursor = at
         await withMods(page, input.text, () => page.mouse.wheel(dir === 'left' ? -amount : dir === 'right' ? amount : 0, dir === 'up' ? -amount : dir === 'down' ? amount : 0))
         await page.waitForTimeout(300)
         return 'OK'
       }
-      case 'type':
-        await page.keyboard.type(String(input.text), { delay: 15 })
+      case 'type': {
+        // Typing presses a key for each letter: a newline is Enter and a space is Space. Each newline is checked
+        // against whatever has the focus then, since the Enter before it may have moved on to the next step.
+        // Letters and spaces leave the focus where it is, so one check covers the spaces up to the next newline:
+        // a check for every space made a long note seconds slower on a remote browser.
+        let spaceChecked = false
+        for (const part of String(input.text).match(/[\n\r ]|[^\n\r ]+/g) ?? []) {
+          if (part === '\n' || part === '\r') {
+            await refusePay(page, { key: part })
+            spaceChecked = false
+          } else if (part === ' ' && !spaceChecked) {
+            await refusePay(page, { key: part })
+            spaceChecked = true
+          }
+          await page.keyboard.type(part, { delay: 15 })
+        }
         return 'OK'
+      }
       case 'key': {
         const combo = keyCombo(String(input.text))
-        if (/(^|\+)Enter$/.test(combo)) await refusePay(page, cursor[0], cursor[1], true)
-        for (let n = 0; n < Math.min(100, Number(input.repeat ?? 1)); n++) await page.keyboard.press(combo)
+        // Checked before every press: the press before may have moved the focus or the page to the pay button.
+        for (let n = 0; n < Math.min(100, Number(input.repeat ?? 1)); n++) {
+          await refusePay(page, { key: combo })
+          await page.keyboard.press(combo)
+        }
         await page.waitForTimeout(300)
         return 'OK'
       }
       case 'hold_key': {
         const k = keyCombo(String(input.text))
+        await refusePay(page, { key: k })
         await page.keyboard.down(k)
         await page.waitForTimeout(Math.min(300, Number(input.duration ?? 1)) * 1000)
         await page.keyboard.up(k)
