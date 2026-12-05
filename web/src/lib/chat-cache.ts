@@ -4,12 +4,12 @@
 // The chats on the list are fetched in the background so even the first tap opens a drawn chat.
 import type { ChatItem } from '@/lib/chat'
 import { warmItems } from '@/lib/warm'
+import { CACHE_PREFIX as PREFIX, PERSONAL } from '@/lib/keys'
 
 /** A chat's name, picture and members, as GET /api/chat sends them with its messages. */
 export interface ThreadInfo { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
 export interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfo; at: number }
 
-const PREFIX = 'impulse:chat-cache:'
 const KEEP = 60
 const mem = new Map<string, Cached>()
 
@@ -48,10 +48,11 @@ export function writeCache(thread: string, c: Omit<Cached, 'at'>): void {
 export function clearCaches(): void {
   mem.clear()
   try {
-    // Unsent drafts go too, and the message a reply was being written to: the next person to sign in on this browser
-    // must not see them, or send a reply to a message that is not theirs (review of PR #243).
-    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX) || k.startsWith('impulse:draft:')) localStorage.removeItem(k)
-    for (const k of Object.keys(sessionStorage)) if (k.startsWith('impulse:chat-reply:')) sessionStorage.removeItem(k)
+    // Unsent drafts go too, the message a reply was being written to, and where each chat was read to: the next person
+    // to sign in on this browser must not see them, send a reply to a message that is not theirs (review of PR #243), or
+    // have their "new messages" line placed by someone else's reading (lib/keys.ts PERSONAL).
+    for (const k of Object.keys(localStorage)) if (PERSONAL.local.some((p) => k.startsWith(p))) localStorage.removeItem(k)
+    for (const k of Object.keys(sessionStorage)) if (PERSONAL.session.some((p) => k.startsWith(p))) sessionStorage.removeItem(k)
   } catch {
     /* nothing kept */
   }

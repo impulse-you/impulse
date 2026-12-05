@@ -29,12 +29,11 @@ import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
 import { habits } from '@/lib/habits'
+import { FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
 
 export type { ChatRow }
 
 interface Found { id: string; at: string; from: string; text: string; thread: string; chat: string }
-/** Where a search result is kept for the chat it opens, so that chat can show it. */
-export const FIND_KEY = 'impulse:find'
 
 /** What a row's action sends to the server. */
 const PATCH: Record<Exclude<RowAction, 'leave' | 'more'>, Record<string, boolean>> = { unread: { unread: true }, read: { unread: false }, pin: { pin: true }, unpin: { pin: false }, mute: { mute: true }, unmute: { mute: false }, archive: { archive: true }, unarchive: { archive: false } }
@@ -140,7 +139,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   // Contact or group info: the chat, opened on its info screen.
   const openInfo = (c: ChatRow) => {
     try {
-      sessionStorage.setItem('impulse:open-info', c.id)
+      sessionStorage.setItem(OPEN_INFO_KEY, c.id)
     } catch {
       /* opens the chat without its info */
     }

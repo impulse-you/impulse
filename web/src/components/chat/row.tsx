@@ -16,6 +16,7 @@ import { tick, tickAtLift, hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { TickMark } from '@/components/chat/bubble'
 import { prefetch } from '@/lib/chat-cache'
+import { draftKey } from '@/lib/keys'
 
 export interface ChatRow {
   id: string
@@ -151,7 +152,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
   const Icon = c.last ? KIND_ICON[c.last.kind] : undefined
   let line: ReactNode
   // What was left unsent shows first, as WhatsApp marks a draft (never while that chat is open).
-  const draft = !active ? (() => { try { return localStorage.getItem(`impulse:draft:${c.id}`)?.trim() } catch { return undefined } })() : undefined
+  const draft = !active ? (() => { try { return localStorage.getItem(draftKey(c.id))?.trim() } catch { return undefined } })() : undefined
   if (c.typing) line = <span className="italic text-[var(--chat-ink-soft)]">typing…</span>
   else if (draft)
     line = (

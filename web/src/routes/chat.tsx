@@ -41,6 +41,7 @@ import { toast } from '@/components/ui/toast'
 import { ImpulseAvatar, GroupFace, SymbolArrowDownRounded, SymbolDoubleDown } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
+import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from '@/lib/keys'
 import type { Recording } from '@/components/chat/voice'
 
 /** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
@@ -69,8 +70,6 @@ export function upload(file: Blob, name: string, onProgress?: (loaded: number) =
     x.send(file)
   })
 }
-
-const READ_KEY = (t: string) => `impulse:chat-read:${t}`
 
 export function Conversation({ thread }: { thread: string }) {
   const chat = useChat(thread)
@@ -114,10 +113,9 @@ export function Conversation({ thread }: { thread: string }) {
   if (!chat.busy) typingRises.current = undefined
   else typingRises.current ??= settled()
   // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
-  const REPLY_KEY = `impulse:chat-reply:${thread}`
   const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(`impulse:chat-reply:${thread}`) ?? 'null') ?? undefined
+      return JSON.parse(sessionStorage.getItem(replyKey(thread)) ?? 'null') ?? undefined
     } catch {
       return undefined
     }
@@ -125,8 +123,8 @@ export function Conversation({ thread }: { thread: string }) {
   const setReply = (r: ReplyTo | undefined) => {
     setReplyState(r)
     try {
-      if (r) sessionStorage.setItem(REPLY_KEY, JSON.stringify(r))
-      else sessionStorage.removeItem(REPLY_KEY)
+      if (r) sessionStorage.setItem(replyKey(thread), JSON.stringify(r))
+      else sessionStorage.removeItem(replyKey(thread))
     } catch {
       /* kept for this visit only */
     }
@@ -149,8 +147,8 @@ export function Conversation({ thread }: { thread: string }) {
   // Opened from the list's "Contact info" or "Group info": straight to the info screen.
   useEffect(() => {
     try {
-      if (sessionStorage.getItem('impulse:open-info') !== thread) return
-      sessionStorage.removeItem('impulse:open-info')
+      if (sessionStorage.getItem(OPEN_INFO_KEY) !== thread) return
+      sessionStorage.removeItem(OPEN_INFO_KEY)
       setPanel({ kind: 'about' })
     } catch {
       /* stays on the chat */
@@ -235,7 +233,7 @@ export function Conversation({ thread }: { thread: string }) {
   }, [])
   const [readMark] = useState(() => {
     try {
-      return localStorage.getItem(READ_KEY(thread)) ?? ''
+      return localStorage.getItem(readKey(thread)) ?? ''
     } catch {
       return ''
     }
@@ -368,7 +366,7 @@ export function Conversation({ thread }: { thread: string }) {
   useEffect(() => {
     if (!atBottom || !all.length || document.visibilityState !== 'visible') return
     try {
-      localStorage.setItem(READ_KEY(thread), all.at(-1)!.at)
+      localStorage.setItem(readKey(thread), all.at(-1)!.at)
     } catch {
       /* nothing to keep it in */
     }
@@ -394,9 +392,9 @@ export function Conversation({ thread }: { thread: string }) {
     if (!chat.loaded || sought.current) return
     sought.current = true
     try {
-      const f = JSON.parse(sessionStorage.getItem('impulse:find') ?? 'null') as { thread?: string; q?: string; id?: string } | null
+      const f = JSON.parse(sessionStorage.getItem(FIND_KEY) ?? 'null') as { thread?: string; q?: string; id?: string } | null
       if (!f || f.thread !== thread) return
-      sessionStorage.removeItem('impulse:find')
+      sessionStorage.removeItem(FIND_KEY)
       if (f.q) setFind(f.q)
       if (f.id) window.setTimeout(() => goTo(f.id!), 350)
     } catch {
@@ -451,14 +449,14 @@ export function Conversation({ thread }: { thread: string }) {
       const d = (e as CustomEvent<{ thread: string; id: string }>).detail
       if (d?.thread !== thread) return
       try {
-        sessionStorage.removeItem('impulse:find')
+        sessionStorage.removeItem(FIND_KEY)
       } catch {
         /* nothing kept */
       }
       window.setTimeout(() => goTo(d.id), 150)
     }
-    window.addEventListener('impulse:find', on)
-    return () => window.removeEventListener('impulse:find', on)
+    window.addEventListener(FIND_EVENT, on)
+    return () => window.removeEventListener(FIND_EVENT, on)
   }, [thread]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The jump-down button: to the "unread messages" line first when it is still below the middle of the screen
@@ -610,7 +608,7 @@ export function Conversation({ thread }: { thread: string }) {
     () => () => {
       if (Date.now() - swipedAt.current < 1200) {
         try {
-          sessionStorage.removeItem(`impulse:chat-reply:${thread}`)
+          sessionStorage.removeItem(replyKey(thread))
         } catch {
           /* nothing kept */
         }
@@ -955,7 +953,7 @@ export function Conversation({ thread }: { thread: string }) {
         reply={reply}
         replyColour={reply ? (reply.from === 'me' ? 'var(--chat-tick-read)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
         names={names}
-        draftKey={`impulse:draft:${thread}`}
+        draftKey={draftKey(thread)}
         onCancelReply={() => setReply(undefined)}
         onSend={sendText}
         onFiles={(files, document) => setPicked({ files, document })}
