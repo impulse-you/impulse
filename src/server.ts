@@ -542,7 +542,8 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 /** Which file of the app's code each page needs (see `lazyRouteComponent` in web/src/main.tsx). */
 const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/(signin|start)\/?$/, 'src/routes/signin.tsx'],
-  [/^\/settings\/?$/, 'src/routes/settings.tsx'],
+  // Settings' own pages are in the same file as Settings (see routes/settings.tsx).
+  [/^\/settings(\/[a-z]+(-[a-z]+)*)?\/?$/, 'src/routes/settings.tsx'],
   [/^\/(chat|chats)(\/.*)?$/, 'src/routes/chats.tsx'],
   [/^\/vault\/?$/, 'src/routes/vault.tsx'],
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],

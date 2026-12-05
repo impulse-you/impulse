@@ -23,8 +23,13 @@ export async function meData(u: User) {
   return { user: publicUser(u), channels: ids.filter((i) => i.channel !== 'app').map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, !!texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
 }
 
-/** The pages of the signed-in workspace. */
-export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings|vault|connections|admin)\/?$/
+/**
+ * The pages of the signed-in workspace. Settings' own pages (/settings/general and the rest) are any one word
+ * under it, so a new one needs nothing here: the app shows its own not-found page for a name it does not have.
+ */
+export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings(\/[a-z]+(-[a-z]+)*)?|vault|connections|admin)\/?$/
+/** Settings and its own pages, which all carry what Settings shows: its rows say what each page holds. */
+export const SETTINGS = /^\/settings(\/[a-z]+(-[a-z]+)*)?\/?$/
 /** The step after the profile: the offer to connect Google (web/src/routes/connect-google.tsx). */
 export const STEP = /^\/connect-google\/?$/
 /** Every address the app itself answers (the rest are not found). */
@@ -67,7 +72,7 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
 export async function bootFor(u: User, token: string | undefined, pathname: string): Promise<Record<string, unknown>> {
   // The start of the app is Settings in a browser, so it carries what Settings shows.
   const workspace = WORKSPACE.test(pathname) || pathname === '/'
-  const settings = /^\/settings\/?$/.test(pathname) || pathname === '/'
+  const settings = SETTINGS.test(pathname) || pathname === '/'
   // The step decides at once whether Google is connected already, so it never shows to someone it would skip.
   const step = STEP.test(pathname)
   const [me, invites, passkeys, used, connectors, scheduled, memories] = await Promise.all([

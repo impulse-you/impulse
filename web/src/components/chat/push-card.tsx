@@ -1,29 +1,32 @@
-// Notifications for Chat: the section in Settings, and the ask that appears in Chat until they are answered.
+// Notifications for Chat: the switch on Settings' General page, and the ask that appears in Chat until they are
+// answered.
 // Once on, the subscription is renewed quietly on each open.
 import { useEffect, useState } from 'react'
 import { BellOff, BellRing, X } from 'lucide-react'
 import { howToAllow, pushState, subscribe, turnOn, worker, type PushState } from '@/lib/push'
 import { canChat } from '@/lib/install'
-import { Row, Section } from '@/components/ui/card'
+import { Row } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 const LATER = 'impulse:push-later'
 
-export function NotificationsSection() {
+/** Whether this device offers Chat's notifications: only where Chat is (lib/install.ts), in a browser that can show them. */
+export const notificationsOffered = () => canChat() && pushState() !== 'unsupported'
+
+/** Chat's notifications, on or off, with Turn on until they have been answered. Nothing where they are not offered. */
+export function NotificationsRow() {
   const [state, setState] = useState<PushState>(() => pushState())
   const [busy, setBusy] = useState(false)
   if (!canChat() || state === 'unsupported') return null
   return (
-    <Section title="Notifications">
-      <Row icon={<BellRing />} title="Chat notifications" detail={state === 'granted' ? 'On. You get a notification when Impulse writes and Chat is not open.' : state === 'denied' ? `Off. ${howToAllow()}` : 'Get a notification when Impulse writes and Chat is not open.'}>
-        {state === 'default' ? (
-          <Button size="sm" variant="outline" aria-busy={busy} onClick={async () => (setBusy(true), setState(await turnOn().catch(() => pushState())), setBusy(false))}>
-            {busy ? 'Turning on…' : 'Turn on'}
-          </Button>
-        ) : null}
-      </Row>
-    </Section>
+    <Row icon={<BellRing />} title="Chat notifications" detail={state === 'granted' ? 'On. You get a notification when Impulse writes and Chat is not open.' : state === 'denied' ? `Off. ${howToAllow()}` : 'Get a notification when Impulse writes and Chat is not open.'}>
+      {state === 'default' ? (
+        <Button size="sm" variant="outline" aria-busy={busy} onClick={async () => (setBusy(true), setState(await turnOn().catch(() => pushState())), setBusy(false))}>
+          {busy ? 'Turning on…' : 'Turn on'}
+        </Button>
+      ) : null}
+    </Row>
   )
 }
 

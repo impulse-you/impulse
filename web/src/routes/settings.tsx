@@ -1,30 +1,32 @@
-// Settings (R14.3 to R14.5): how to reach Impulse, the account, connectors,
-// data controls and account management.
-import { useState, type InputHTMLAttributes, type ReactNode, useEffect } from 'react'
+// Settings (R14.3 to R14.5). It keeps what people use often, in the cards it has always had: how to reach Impulse,
+// their account and the connectors. Everything else is a few rows below, each saying in a line what is inside and
+// opening a page of its own (owner, 2026-12-05: "it's just cluttered, unclutter it smartly"). Those pages are in
+// settings-pages.tsx and are exported from here, so they arrive in the same file of code as Settings and a row
+// opens its page at once.
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, Smartphone, SquareCheck, Table, User, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, Brain, Calendar, CalendarClock, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Row, Section, Tag } from '@/components/ui/card'
+import { Card, LinkRow, Row, Section, Tag } from '@/components/ui/card'
 import { CopyButton } from '@/components/ui/copy'
 import { BrandIcon, hasBrand } from '@/components/brand'
 import { formatPhone } from '@/lib/phone'
-import { Input } from '@/components/ui/input'
-import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
-import { ErrorText, LoadError, MenuContent, MenuItem, MenuRoot, MenuTrigger, Progress, Switch } from '@/components/ui/misc'
-import { attempt, reason } from '@/components/ui/toast'
+import { Confirm } from '@/components/ui/dialog'
+import { LoadError, MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
+import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
-import { NotificationsSection } from '@/components/chat/push-card'
-import { DownloadRow, KnowsSection, RemindersSection } from '@/components/your-data'
-import { usageNote } from '@/lib/your-data'
-import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
-import { Moon, Sun } from 'lucide-react'
+import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
+import { habits } from '@/lib/habits'
+import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
+import { Edit, useChange } from './settings-pages'
+
+export { AccountManagementPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
 
 interface Connector {
   id: string
@@ -66,36 +68,6 @@ function fmt(n?: string | null) {
   return formatPhone(n)
 }
 
-/**
- * A value being changed in place: a labelled field, Save and Cancel. Escape cancels. While it is saving, the
- * button says so and a second press does nothing.
- */
-function Edit({ label, initial, onSave, onCancel, before, ...field }: { label: string; initial: string; onSave: (value: string) => Promise<boolean>; onCancel: () => void; before?: ReactNode } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
-  const [value, setValue] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  return (
-    <form
-      className="flex w-full items-center gap-2 sm:w-auto"
-      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
-      onSubmit={async (e) => {
-        e.preventDefault()
-        if (busy) return
-        setBusy(true)
-        if (!(await onSave(value))) setBusy(false)
-      }}
-    >
-      {before}
-      <Input className="h-10 min-w-0 flex-1 sm:w-52 sm:flex-none" aria-label={label} value={value} onChange={(e) => setValue(e.target.value)} autoFocus {...field} />
-      <Button size="sm" type="submit" aria-busy={busy}>
-        {busy ? 'Saving…' : 'Save'}
-      </Button>
-      <Button size="sm" type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-        Cancel
-      </Button>
-    </form>
-  )
-}
-
 /** "Open" on a computer; on a phone a compact arrow, so the number or address beside it has room. */
 function Opens({ label = 'Open' }: { label?: string }) {
   return (
@@ -106,25 +78,92 @@ function Opens({ label = 'Open' }: { label?: string }) {
   )
 }
 
-export function Settings() {
-  useTitle('Settings')
-  const me = useMe()
+/**
+ * Account: who they are to Impulse, the apps they reach it from, and how they sign in. A line of detail each, as
+ * short as it can be while still reading as a sentence; Name and the iCloud email change in place.
+ */
+function AccountSection({ me }: { me: Me }) {
   const qc = useQueryClient()
+  const change = useChange()
   const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
-  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; slowSeconds?: number }>('/usage') })
-  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
-  const [editing, setEditing] = useState<'name' | 'icloud' | 'limit'>()
+  const [editing, setEditing] = useState<'name' | 'icloud'>()
   const [addingPasskey, setAddingPasskey] = useState(false)
+  const { user, channels } = me
+  const wa = channels.find((c) => c.channel === 'whatsapp')
+  const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
+  const keys = pk.data?.passkeys.length ?? 0
+  const stopEditing = () => setEditing(undefined)
   const addPasskey = async () => {
     setAddingPasskey(true)
     await addPasskeyNow(qc)
     setAddingPasskey(false)
   }
-  const [confirmImported, setConfirmImported] = useState(false)
+  return (
+    <Section title="Account">
+      <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
+        {editing === 'name' ? (
+          <Edit label="Name" initial={user.name ?? ''} autoComplete="name" required maxLength={80} onCancel={stopEditing} onSave={async (name) => ((await change({ name: name.trim() }, 'Name saved')) ? (stopEditing(), true) : false)} />
+        ) : (
+          <Button size="sm" variant="outline" aria-label="Change name" onClick={() => setEditing('name')}>Change</Button>
+        )}
+      </Row>
+      <Row icon={<Smartphone />} title="Phone" detail={fmt(user.phone)} />
+      <Row icon={<BrandIcon id="whatsapp" />} title="WhatsApp" detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
+        </Button>
+      </Row>
+      <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'Not added yet')} stack={editing === 'icloud'}>
+        {editing === 'icloud' ? (
+          <Edit
+            label="iCloud email for iMessage"
+            initial={icloud ?? ''}
+            type="email"
+            autoComplete="email"
+            placeholder="you@icloud.com"
+            required
+            onCancel={stopEditing}
+            onSave={async (email) => {
+              const ok = await attempt(() => api('/me/icloud', { email }), 'Email saved')
+              if (ok) {
+                await qc.invalidateQueries({ queryKey: ['me'] })
+                stopEditing()
+              }
+              return ok
+            }}
+          />
+        ) : (
+          <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
+        )}
+      </Row>
+      <Row
+        icon={<KeyRound />}
+        title="Secure sign-in"
+        detail={keys ? (keys === 1 ? 'A passkey is set up.' : `${keys} passkeys are set up.`) : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Can be set up after 3 days on this device.'}
+      >
+        {pk.data?.canAdd ? (
+          <Button size="sm" variant="outline" aria-busy={addingPasskey} aria-label={keys ? 'Add another passkey' : 'Set up a passkey'} onClick={() => void addPasskey()}>
+            {addingPasskey ? 'Waiting…' : keys ? 'Add another' : 'Set up'}
+          </Button>
+        ) : null}
+      </Row>
+    </Section>
+  )
+}
+
+/** How many of something, in words: "Nothing scheduled", "1 thing", "3 things". */
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+export function Settings() {
+  useTitle('Settings')
+  const me = useMe()
+  const qc = useQueryClient()
+  const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
+  // What the rows below say about the pages they open. The server sends all of it with the page (src/web/boot.ts).
+  const scheduled = useQuery({ queryKey: ['schedules'], queryFn: () => api<{ schedules: unknown[] }>('/schedules') })
+  const known = useQuery({ queryKey: ['memories'], queryFn: () => api<{ notes: unknown[]; observed: number }>('/memories') })
+  const { choice } = useTheme()
   const [disconnecting, setDisconnecting] = useState<Connector>()
-  const [confirm, setConfirm] = useState('')
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string>()
   // Back from connecting an account with an error: one plain line says what happened. It is read once and the
   // address cleaned, so a reload does not say it again.
   const navigate = useNavigate()
@@ -136,18 +175,8 @@ export function Settings() {
   const { user, numbers, channels } = me.data
   const wa = channels.find((c) => c.channel === 'whatsapp')
   const cur = user.country === 'IN' ? '₹' : '$'
-  const icloud = channels.find((c) => c.channel === 'imessage' && c.address.includes('@'))?.address
-
-  /** Changes something on the account. The page shows the new value at once and puts the old one back if it fails. */
-  const change = async (fields: Partial<Me['user']>, done?: string) => {
-    const before = qc.getQueryData<Me>(['me'])
-    if (before) qc.setQueryData<Me>(['me'], { ...before, user: { ...before.user, ...fields } })
-    const ok = await attempt(() => api('/me', fields), done)
-    if (!ok && before) qc.setQueryData<Me>(['me'], before)
-    void qc.invalidateQueries({ queryKey: ['me'] })
-    return ok
-  }
-  const stopEditing = () => setEditing(undefined)
+  // Each row marks the step it adds, so its page's arrow knows Settings is beneath (settings-pages.tsx).
+  const opens = { state: { fromSettings: true } }
 
   return (
     <div className="space-y-10 max-sm:[&>h1+*]:!mt-0">
@@ -159,10 +188,11 @@ export function Settings() {
       {user.appInstalled ? null : <AddToHomeScreen />}
 
       <Section title="Contact">
-        {/* Shown only when texting that number would reach Impulse (see numbersFor on the server). */}
+        {/* Each shown only when Impulse has that way in for them (see numbersFor on the server). */}
         {numbers.imessage ? (
           <Row icon={<MessageCircle />} title="Messages" detail={fmt(numbers.imessage)}>
-            {numbers.imessage ? <><CopyButton value={numbers.imessage} what="Messages number" /><Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages"><Opens /></a></Button></> : null}
+            <CopyButton value={numbers.imessage} what="Messages number" />
+            <Button size="sm" variant="outline" asChild><a href={`sms:${numbers.imessage}`} aria-label="Open Messages"><Opens /></a></Button>
           </Row>
         ) : null}
         {wa && numbers.whatsapp ? (
@@ -171,9 +201,12 @@ export function Settings() {
             <Button size="sm" variant="outline" asChild><a href={`https://wa.me/${numbers.whatsapp.replace(/\D/g, '')}`} aria-label="Open WhatsApp"><Opens /></a></Button>
           </Row>
         ) : null}
-        <Row icon={<Mail />} title="Email" detail={user.agentEmail ? <>{user.agentEmail.split('@')[0]}@<wbr />{user.agentEmail.split('@')[1]}</> : '—'}>
-          {user.agentEmail ? <><CopyButton value={user.agentEmail} what="email address" /><Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email"><Opens /></a></Button></> : null}
-        </Row>
+        {user.agentEmail ? (
+          <Row icon={<Mail />} title="Email" detail={<>{user.agentEmail.split('@')[0]}@<wbr />{user.agentEmail.split('@')[1]}</>}>
+            <CopyButton value={user.agentEmail} what="email address" />
+            <Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email"><Opens /></a></Button>
+          </Row>
+        ) : null}
         {numbers.call ? (
           <Row icon={<Phone />} title="Phone call" detail={fmt(numbers.call)}>
             <CopyButton value={numbers.call} what="phone number" />
@@ -181,75 +214,22 @@ export function Settings() {
             <Button size="sm" variant="outline" className="sm:min-w-[70px]" asChild><a href={`tel:${numbers.call}`} aria-label="Call Impulse"><Opens label="Call" /></a></Button>
           </Row>
         ) : null}
-        <Row icon={<BrandIcon id="telegram" />} title="Telegram" detail={numbers.telegram ? `@${numbers.telegram}` : '—'}>
-          {numbers.telegram ? <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram"><Opens /></a></Button> : null}
-        </Row>
-      </Section>
-
-      <Section title="WhatsApp">
-        <Row icon={<BrandIcon id="whatsapp" />} title={wa ? 'Connected' : 'Not connected'} detail={wa ? fmt(wa.address) : 'Chat with Impulse on WhatsApp too.'}>
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
-          </Button>
-        </Row>
-      </Section>
-
-      <Section title="Account">
-        <Row icon={<User />} title="Name" detail={editing === 'name' ? undefined : user.name} stack={editing === 'name'}>
-          {editing === 'name' ? (
-            <Edit label="Name" initial={user.name ?? ''} autoComplete="name" required maxLength={80} onCancel={stopEditing} onSave={async (name) => ((await change({ name: name.trim() }, 'Name saved')) ? (stopEditing(), true) : false)} />
-          ) : (
-            <Button size="sm" variant="outline" aria-label="Change name" onClick={() => setEditing('name')}>Change</Button>
-          )}
-        </Row>
-        <Row icon={<Smartphone />} title="Phone" detail={fmt(user.phone)} />
-        <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'So iMessages you send from your email reach Impulse.')} stack={editing === 'icloud'}>
-          {editing === 'icloud' ? (
-            <Edit
-              label="iCloud email for iMessage"
-              initial={icloud ?? ''}
-              type="email"
-              autoComplete="email"
-              placeholder="you@icloud.com"
-              required
-              onCancel={stopEditing}
-              onSave={async (email) => {
-                const ok = await attempt(() => api('/me/icloud', { email }), 'Email saved')
-                if (ok) {
-                  await qc.invalidateQueries({ queryKey: ['me'] })
-                  stopEditing()
-                }
-                return ok
-              }}
-            />
-          ) : (
-            <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
-          )}
-        </Row>
-        <Row icon={<Zap />} title="Action Button" detail="Talk to Impulse from your iPhone's Action Button. Press, speak, sent.">
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
-          </Button>
-        </Row>
-        <Row
-          icon={<KeyRound />}
-          title="Secure sign-in"
-          detail={pk.data?.passkeys.length ? `Passkey set up (${pk.data.passkeys.length})` : pk.data?.canAdd ? 'Sign in with a passkey instead of a code.' : 'Sign in with a passkey. Available once this device has been signed in for 3 days.'}
-        >
-          {pk.data?.canAdd ? (
-            <Button
-              size="sm"
-              variant="outline"
-              aria-busy={addingPasskey}
-              aria-label={pk.data.passkeys.length ? 'Add another passkey' : 'Set up a passkey'}
-              onClick={() => void addPasskey()}
-            >
-              {addingPasskey ? 'Waiting…' : pk.data.passkeys.length ? 'Add another' : 'Set up'}
+        {numbers.telegram ? (
+          <Row icon={<BrandIcon id="telegram" />} title="Telegram" detail={`@${numbers.telegram}`}>
+            <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram"><Opens /></a></Button>
+          </Row>
+        ) : null}
+        {/* An iPhone's button: no use on an Android phone, so not offered there. */}
+        {habits() === 'android' ? null : (
+          <Row icon={<Zap />} title="Action Button" detail="Press it and speak to Impulse.">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
             </Button>
-          ) : null}
-        </Row>
+          </Row>
+        )}
       </Section>
 
+      <AccountSection me={me.data} />
 
       <div id="connectors" className="scroll-mt-24">
       <Section title="Connectors" description="You can remove an account at any time.">
@@ -329,89 +309,19 @@ export function Settings() {
       </Section>
       </div>
 
-      <Section title="Spend without asking" description="Impulse always shows you the total and waits for your yes. Optionally, let it pay from balances you top up yourself (like your Blinkit wallet or Swiggy Money) without asking, up to a limit per purchase. Cards always ask.">
-        <Row title={user.autopayLimit ? `Up to ${cur}${user.autopayLimit.toLocaleString()} per purchase` : 'Off, always ask'} detail="You'll still get a message each time it pays." stack={editing === 'limit'}>
-          {editing === 'limit' ? (
-            <Edit
-              label={`Limit per purchase, in ${cur === '₹' ? 'rupees' : 'dollars'}. 0 turns it off.`}
-              initial={String(user.autopayLimit || '')}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="0 = off"
-              before={<span className="text-sm text-ink-soft" aria-hidden>{cur}</span>}
-              onCancel={stopEditing}
-              onSave={async (v) => ((await change({ autopayLimit: Number(v.replace(/\D/g, '') || 0) }, 'Limit saved')) ? (stopEditing(), true) : false)}
-            />
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setEditing('limit')}>{user.autopayLimit ? 'Change limit' : 'Set a limit'}</Button>
-          )}
-        </Row>
-      </Section>
-
-      <RemindersSection />
-
-      <KnowsSection />
-
-      <Section title="Usage" description="Resets at your midnight. Past it, replies slow down but never stop.">
-        <div className="space-y-2 p-4">
-          <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
-          <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
-          {usage.data && usageNote(usage.data) ? <p className="text-sm text-ink-soft">{usageNote(usage.data)}</p> : null}
-        </div>
-      </Section>
-
-      <Section title="Data controls">
-        <Row title="Help improve Impulse" detail="Allow your conversations to be used to improve Impulse. Turning this off applies from now on.">
-          <Switch checked={user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
-        </Row>
-        <DownloadRow />
-      </Section>
-
-      <Section title="Account management">
-        <Row title="Delete imported data" detail="Removes what Impulse imported from your connected accounts.">
-          <Button size="sm" variant="outline" aria-label="Delete imported data" onClick={() => setConfirmImported(true)}>Delete</Button>
-        </Row>
-        <Row title="Google data deletion" detail="No deletion requested." />
-        <Row title="Delete account" detail="Erases your account, memory, vault and files. This can't be undone.">
-          <Dialog onOpenChange={() => (setConfirm(''), setDeleteError(undefined))}>
-            <DialogTrigger asChild>
-              <Button size="sm" variant="danger">Delete account</Button>
-            </DialogTrigger>
-            <DialogContent title="Delete your account?" description="Your conversations, memory, vault, connections, pages and files are erased. This can't be undone.">
-              <form
-                className="space-y-3"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  if (confirm !== 'DELETE' || deleting) return
-                  setDeleting(true)
-                  setDeleteError(undefined)
-                  try {
-                    await api('/me/delete', { confirm })
-                    qc.clear()
-                    window.location.href = 'https://impulse.you'
-                  } catch (err) {
-                    setDeleteError(reason(err))
-                    setDeleting(false)
-                  }
-                }}
-              >
-                <label className="block space-y-1.5">
-                  <span className="block text-sm font-medium text-ink-soft">Type DELETE to confirm</span>
-                  <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!deleteError} aria-describedby={deleteError ? 'delete-error' : undefined} />
-                </label>
-                <ErrorText id="delete-error">{deleteError}</ErrorText>
-                <Button type="submit" variant="danger" className="w-full" disabled={confirm !== 'DELETE'} aria-busy={deleting}>
-                  {deleting ? 'Deleting…' : 'Delete account'}
-                </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
-        </Row>
-      </Section>
+      {/* The rest, a page each, in the same cards and rows. Straight in their cards, so the first and last take its corners. */}
+      <nav aria-label="More settings" className="space-y-4">
+        <Card className="divide-y divide-line/70">
+          <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled yet') : undefined} />
+          <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing remembered yet') : undefined} />
+          <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit ? `Pays up to ${cur}${user.autopayLimit.toLocaleString()} without asking` : `Asks before paying, ${choice} theme`} />
+        </Card>
+        <Card className="divide-y divide-line/70">
+          <LinkRow to="/settings/privacy" {...opens} icon={<ShieldCheck />} title="Data and privacy" detail={user.trainingOptIn ? 'Helping improve Impulse' : 'Not helping improve Impulse'} />
+          <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" detail="Delete your account" />
+        </Card>
+      </nav>
       {user.appInstalled ? <AddToHomeScreen /> : null}
-      <NotificationsSection />
-      {/* Last, as the owner asked (2026-12-03). */}
-      <AppearanceSection />
 
       <Confirm
         open={!!disconnecting}
@@ -424,47 +334,6 @@ export function Settings() {
           if (disconnecting && (await attempt(() => api(`/connectors/${disconnecting.id}/disconnect`, account ? { account } : {}), `${account ?? disconnecting.name} removed`))) await qc.invalidateQueries({ queryKey: ['connectors'] })
         }}
       />
-      <Confirm
-        open={confirmImported}
-        onOpenChange={setConfirmImported}
-        title="Delete imported data?"
-        description="What Impulse imported from your connected accounts (mail, calendar and the like) is removed. Your connections stay, and it can be imported again."
-        action="Delete"
-        onConfirm={async () => {
-          if (await attempt(() => api('/me/delete-imported', {}), 'Imported data deleted')) await qc.invalidateQueries()
-        }}
-      />
     </div>
-  )
-}
-
-/** Light or dark for the app on this device: the phone's setting (the default), or always light, or always dark. */
-function AppearanceSection() {
-  const { choice, theme } = useTheme()
-  const options: Array<{ value: ThemeChoice; label: string; icon: ReactNode }> = [
-    { value: 'system', label: 'System', icon: <Smartphone aria-hidden /> },
-    { value: 'light', label: 'Light', icon: <Sun aria-hidden /> },
-    { value: 'dark', label: 'Dark', icon: <Moon aria-hidden /> },
-  ]
-  return (
-    <Section title="Appearance">
-      <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
-        <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
-          {options.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={choice === o.value}
-              onClick={() => setThemeChoice(o.value)}
-              className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
-            >
-              {o.icon}
-              {o.label}
-            </button>
-          ))}
-        </div>
-      </Row>
-    </Section>
   )
 }

@@ -139,11 +139,21 @@ const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/jo
 // The list is a screen of its own on a phone; on a computer it is always beside the conversation.
 const chats = createRoute({ getParentRoute: () => workspace, path: '/chats', beforeLoad: () => { chatOnly(); if (matchMedia('(min-width: 640px)').matches) throw redirect({ to: '/chat', replace: true }) }, component: Chats })
 const settings = createRoute({ getParentRoute: () => workspace, path: '/settings', component: Settings })
+// Settings' own pages, a row on Settings each (routes/settings-pages.tsx). They come in Settings' own file of code, so
+// a row opens its page at once. A new page is one line here and one row there.
+const settingsPage = <P extends `/settings/${string}`>(path: P, page: Exclude<keyof typeof import('./routes/settings'), 'Settings'>) => createRoute({ getParentRoute: () => workspace, path, component: lazyRouteComponent(() => import('./routes/settings'), page) })
+const settingsPages = [
+  settingsPage('/settings/reminders', 'RemindersPage'),
+  settingsPage('/settings/memory', 'MemoryPage'),
+  settingsPage('/settings/general', 'GeneralPage'),
+  settingsPage('/settings/privacy', 'PrivacyPage'),
+  settingsPage('/settings/account-management', 'AccountManagementPage'),
+] as const
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (
@@ -199,6 +209,11 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload()
 })
 
+// Whether the page was reached through the history (Back, Forward, the iPhone's edge swipe) rather than as a new
+// step: then it is put back as it was left, not started again from its top (lib/page.ts focusHeading).
+let throughHistory = false
+router.history.subscribe(({ action }) => void (throughHistory = action.type === 'BACK' || action.type === 'FORWARD' || action.type === 'GO'))
+
 // Analytics on public pages only (see lib/analytics.ts).
 pageChanged(location.pathname)
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
@@ -219,12 +234,18 @@ router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
     wait()
   }
   // Moving between pages inside the app: start the keyboard and the screen reader at the new page's heading.
-  if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading()
+  if (fromLocation && fromLocation.pathname !== toLocation.pathname) focusHeading(throughHistory ? { from: fromLocation.pathname } : undefined)
 })
 
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
+  }
+}
+declare module '@tanstack/history' {
+  interface HistoryState {
+    /** A page of Settings opened from its row, so Settings is the step beneath it (routes/settings-pages.tsx). */
+    fromSettings?: boolean
   }
 }
 

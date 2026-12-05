@@ -138,7 +138,8 @@ test('the page’s own data seeds the app’s queries once, and "nobody is signe
 
 test('the tab’s title names the page, after the unread count; focus goes to the new page’s heading', (t) => {
   const frames: Array<() => void> = []
-  const doc = { title: '', querySelector: (_q: string) => heading as unknown }
+  let links: El[] = []
+  const doc = { title: '', querySelector: (_q: string) => heading as unknown, querySelectorAll: (_q: string) => links }
   let heading: (El & { focused?: unknown }) | null = null
   const scrolled: number[][] = []
   t.after(put({ document: doc, window: win({ scrollTo: (...a: number[]) => void scrolled.push(a) }), requestAnimationFrame: (f: () => void) => frames.push(f) }))
@@ -163,6 +164,21 @@ test('the tab’s title names the page, after the unread count; focus goes to th
   assert.equal(heading.focused, undefined, 'on the next frame, once the page has drawn')
   frames.shift()!()
   assert.deepEqual([heading.getAttribute('tabindex'), heading.focused, scrolled], ['-1', { preventScroll: true }, [[0, 0]]])
+  // Back to a page already seen: the router has put it back where it was, so nothing scrolls, and focus goes to the
+  // link that led to the page just left (a row of Settings), or the heading when the page has none.
+  scrolled.length = 0
+  heading.focused = undefined
+  const link = (href: string) => { const a: El & { focused?: unknown } = Object.assign(new El('a'), { focus(o: unknown) { a.focused = o } }); a.setAttribute('href', href); return a }
+  links = [link('/settings/account')]
+  focusHeading({ from: '/settings/usage' })
+  frames.shift()!()
+  assert.deepEqual([heading.focused, scrolled], [{ preventScroll: true }, []], 'no link to it: the heading, where the page is')
+  heading.focused = undefined
+  const row = link('/settings/usage')
+  links = [links[0]!, row]
+  focusHeading({ from: '/settings/usage' })
+  frames.shift()!()
+  assert.deepEqual([row.focused, heading.focused, scrolled], [{ preventScroll: true }, undefined, []])
   const undo = put({ document: undefined })
   assert.doesNotThrow(() => setTitleCount(1), 'no page (drawn on the server): nothing to set')
   undo()
