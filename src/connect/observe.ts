@@ -5,11 +5,12 @@
 // The agent and the initiative loop read these, not raw data. Right after
 // a connection the agent is told, so it can offer one useful thing (R7.7).
 import { MAIL_WORTH_RAISING } from '../agent/policy.ts'
-import { and, eq, lt, or, isNull } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
-import { events, jobs, memory, users, type Job } from '../db/repo.ts'
-import { orm } from '../db/pool.ts'
+import { events, jobs, memory, TRIES, users, type Job } from '../db/repo.ts'
+import { orm, q } from '../db/pool.ts'
+import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { gapi, searchMail } from './google.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
@@ -128,15 +129,32 @@ async function backfillOne(userId: string) {
   return found.length
 }
 
-/** Queues observation runs for accounts not read in the last 6 hours (called by the worker). */
-export async function queueObservations(now = new Date()) {
-  const due = await orm()
-    .select({ userId: connectors.userId, provider: connectors.provider })
-    .from(connectors)
-    .where(and(eq(connectors.provider, 'google'), or(isNull(connectors.indexedAt), lt(connectors.indexedAt, new Date(now.getTime() - EVERY_MS)))))
-  for (const c of due) {
-    if ((await jobs.pending(c.userId, 'observe')).length) continue
-    await jobs.add('observe', c.userId, { provider: c.provider })
-  }
-  return due.length
+/**
+ * The observations pass. Each connected Google account is read every 6 hours: at a million accounts, about 46 a
+ * second. The leader takes 5,000 at a time every minute (one batch alone is 83 a second), more while batches
+ * come back full. The statement marks each account read as of now and queues one job for each person who has
+ * none waiting (a person's job reads all their accounts), so two copies never take the same account and a pass
+ * never reads them all. A read that fails is retried by its job; one that fails for good is read again 6 hours on.
+ */
+export const OBSERVE_PASS_MS = 60_000
+export const OBSERVE_BATCH = 5_000
+
+/** Takes up to `limit` accounts due a read and queues their jobs, in one statement. */
+async function claimObservations(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
+  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
+      UPDATE connectors c SET indexed_at = $1 WHERE c.id IN (
+        SELECT id FROM connectors WHERE provider = 'google' AND (indexed_at IS NULL OR indexed_at < $1::timestamp - $3 * interval '1 millisecond')
+        ORDER BY indexed_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+      RETURNING c.user_id),
+    who AS (SELECT DISTINCT user_id FROM taken t WHERE NOT EXISTS (
+      SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'observe' AND j.done_at IS NULL AND j.attempts < $4)),
+    queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+      SELECT gen_random_uuid()::text, 'observe', user_id, '{"provider":"google"}', 1 FROM who RETURNING 1)
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES])
+  return r ?? { taken: 0, queued: 0 }
+}
+
+/** Queues reads for the accounts not read in the last 6 hours. Returns how many accounts it took. */
+export async function queueObservations(now = new Date(), batch = OBSERVE_BATCH) {
+  return (await drain('observations', (limit) => claimObservations(now, limit), batch)).taken
 }

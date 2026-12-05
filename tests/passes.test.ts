@@ -314,3 +314,22 @@ test('habits: a person\'s job learns once a day and plans every six hours, howev
   model.done()
   assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1 ORDER BY created_at`, [id])).map((e) => e.kind), ['patterns_learned', 'anticipated'])
 })
+
+test('observations: accounts due a read are taken in bounded batches, one job a person, never twice', opts, async () => {
+  const { queueObservations } = await import('../src/connect/observe.ts')
+  const ids = await people(3000)
+  // Everyone has one Google account; the first 500 have a second. A third of them were read an hour ago.
+  await q(`INSERT INTO connectors (id, user_id, provider, account, sealed, indexed_at)
+    SELECT gen_random_uuid()::text, id, 'google', 'a@gmail.com', '\\x00', CASE WHEN n % 3 = 0 THEN now() - interval '1 hour' END FROM unnest($1::text[]) WITH ORDINALITY x(id, n)`, [ids])
+  await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) SELECT gen_random_uuid()::text, id, 'google', 'b@work.com', '\\x00' FROM unnest($1::text[]) id`, [ids.slice(0, 500)])
+  await analyse()
+  const [a, b] = await Promise.all([queueObservations(new Date(), 300), queueObservations(new Date(), 300)])
+  assert.equal(a + b, 2500, 'every account due, between two copies, in one pass')
+  const [r] = await q<{ n: string; people: string }>(`SELECT count(*) AS n, count(DISTINCT user_id) AS people FROM jobs WHERE kind = 'observe'`)
+  assert.equal(Number(r!.n), Number(r!.people), 'one job a person, whatever number of accounts')
+  // 2,000 whose first account is due, and the 166 among the first 500 whose only due account is the second.
+  assert.equal(Number(r!.n), 2166)
+  assert.equal(await queueObservations(), 0, 'nothing is taken twice')
+  const [p] = await q<{ priority: number }>(`SELECT DISTINCT priority FROM jobs WHERE kind = 'observe'`)
+  assert.equal(p!.priority, 1, 'behind replies')
+})

@@ -225,6 +225,8 @@ export const connectors = pgTable("connectors", {
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
 	uniqueIndex("connectors_user_provider_account_key").on(table.userId, table.provider, table.account),
+	// The observations pass takes Google accounts in the order they were last read.
+	index("connectors_google_indexed").on(table.indexedAt).where(sql`provider = 'google'`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],

@@ -11,7 +11,7 @@ import type { Where } from './consent.ts'
 import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
-import { backfill, observeJob, queueObservations } from './observe.ts'
+import { backfill, observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
 import { checkMailWaits, queueMailWaits } from './mailwait.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
@@ -57,7 +57,7 @@ onJob('observe', observeJob)
 onJob('observe_backfill', async (job) => {
   if (job.userId) await backfill(job.userId, (job.payload as { account?: string }).account)
 })
-onTick('observations', 10 * 60_000, () => queueObservations())
+onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
 onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)
