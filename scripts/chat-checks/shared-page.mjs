@@ -1,17 +1,19 @@
 // A page people fill in (src/pages/store.ts) in real engines: two people open the same shared checklist, each on
 // their own device. A tick on one shows on the other within the page's refresh (10 s), two ticks at the same moment
-// both stay, and a cost entered with markup in it shows as plain text on the other device and runs nothing.
+// both stay, and a cost entered with markup in it shows as plain text on the other device and runs nothing. On a
+// locked page a tick from someone else is taken back with a note, and a plain page never asks for anything.
 // iPhone (WebKit), Android (Chromium) and a computer (Chromium).
 //
-// The page is one whose script uses impulse.watch and impulse.save, made for the check (PAGE_URL): a list of
-// items whose checkboxes have ids item-<key>, and a form #add with inputs what, amount, paid, listing costs in
-// #costs. Screenshots go to SHOTS (a folder), when set.
+// The pages come from shared-page-seed.ts, which prints PAGE_URL, LOCKED_URL and PLAIN_URL for a server run on a
+// test database. Screenshots go to SHOTS (a folder), when set.
 import { createRequire } from 'node:module'
 const url = process.env.PAGE_URL ?? ''
+const lockedUrl = process.env.LOCKED_URL ?? ''
+const plainUrl = process.env.PLAIN_URL ?? ''
 const shots = process.env.SHOTS ?? ''
 const require = createRequire(import.meta.url)
 const { webkit, chromium, devices } = require('playwright-core')
-if (!url) throw new Error('Set PAGE_URL to a page people fill in.')
+if (!url || !lockedUrl || !plainUrl) throw new Error('Set PAGE_URL, LOCKED_URL and PLAIN_URL (shared-page-seed.ts prints them).')
 
 /** How long a change may take to reach the other device: the refresh, and a little for the request. */
 const WITHIN = 12_000
@@ -67,6 +69,25 @@ async function check(name, launch, options, items) {
   // After a reload, what was entered is still there.
   await other.reload({ waitUntil: 'load' })
   console.log(`${name}: after a reload the ticks are still there:`, (await box(other, one).isChecked()) && (await box(other, two).isChecked()))
+  // A locked page: someone else's tick is taken back, with a note saying why.
+  const locked = await (await b.newContext(options)).newPage()
+  await locked.goto(lockedUrl, { waitUntil: 'load' })
+  await locked.waitForFunction(() => !!window.impulse)
+  await locked.locator(`#item-${one}`).dispatchEvent('click')
+  await locked.waitForTimeout(600)
+  const kept = await locked.evaluate((k) => document.getElementById(`item-${k}`).checked, one)
+  const note = await locked.evaluate(() => [...document.querySelectorAll('[role=status]')].map((n) => n.textContent).join(' '))
+  console.log(`${name}: on a locked page a tick by someone else is taken back, with a note:`, !kept && /owner/.test(note))
+
+  // A plain page whose script uses nothing entered asks the server for nothing while it is open.
+  const plain = await (await b.newContext(options)).newPage()
+  const asked = []
+  plain.on('request', (r) => r.url().includes('/data') && asked.push(r.url()))
+  await plain.goto(plainUrl, { waitUntil: 'load' })
+  await plain.waitForTimeout(12_000)
+  if (asked.length) console.log(`${name}: the plain page asked for`, asked.join(" "))
+  console.log(`${name}: a plain page asked for nothing in 12 s:`, asked.length === 0)
+
   if (shots) {
     // The page rises into view as it opens: the picture is taken once it has.
     await other.waitForTimeout(1500)
