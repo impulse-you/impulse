@@ -111,7 +111,8 @@ test('a task goes to the copy that holds the person\'s card security code; if th
   await holdCvv(u.id, 'card-1', '123')
   const [row] = await q<Record<string, unknown>>(`SELECT * FROM cvv_holders WHERE user_id = $1`, [u.id])
   assert.deepEqual(Object.keys(row!).sort(), ['card_id', 'replica', 'until', 'user_id'])
-  assert.ok(!JSON.stringify(row).includes('123'))
+  // The text fields are the only ones that could hold it (until is a time, and its digits can read 123).
+  for (const field of ['card_id', 'replica', 'user_id']) assert.ok(!String(row![field]).includes('123'), field)
   await q(`UPDATE cvv_holders SET replica = 'copy-a' WHERE user_id = $1`, [u.id]) // as if copy-a had received it
   const mine = await jobs.add('task_run', u.id, { taskId: 't1' }, new Date(Date.now() - 2000))
   const theirs = await jobs.add('task_run', other.id, { taskId: 't2' }, new Date(Date.now() - 1000))
