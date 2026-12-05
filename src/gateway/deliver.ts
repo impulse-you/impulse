@@ -54,16 +54,18 @@ export function splitText(text: string, max: number): string[] {
 
 /**
  * A fitted message as the messages the channel takes one at a time: a text longer than the channel's limit as
- * several, and words an audio file cannot carry as a text of their own just before it. Only the first part
- * answers a message or carries an effect.
+ * several, words an audio file cannot carry as a text of their own just before it, and words too long for a
+ * file's caption as text after the file, so none of them is cut. Only the first part answers a message or
+ * carries an effect.
  */
 export function parts(m: Outbound, c: Capabilities): Outbound[] {
   if (m.kind !== 'text') return [m]
   const opening = { ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.effect ? { effect: m.effect } : {}) }
-  const texts = (): Outbound[] => splitText(m.text, c.maxText ?? Infinity).map((text, i) => ({ kind: 'text', text, ...(i === 0 ? opening : {}) }))
+  const texts = (first: boolean): Outbound[] => splitText(m.text, c.maxText ?? Infinity).map((text, i) => ({ kind: 'text', text, ...(first && i === 0 ? opening : {}) }))
   const files = m.attachments?.length ? m.attachments : undefined
-  if (!files) return texts()
-  if (m.text && c.captionlessAudio && files[0]!.mime.startsWith('audio/')) return [...texts(), { kind: 'text', text: '', attachments: files }]
+  if (!files) return texts(true)
+  if (m.text && c.captionlessAudio && files[0]!.mime.startsWith('audio/')) return [...texts(true), { kind: 'text', text: '', attachments: files }]
+  if (m.text.length > (c.maxCaption ?? Infinity)) return [{ kind: 'text', text: '', attachments: files, ...opening }, ...texts(false)]
   return [m]
 }
 

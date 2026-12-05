@@ -224,6 +224,56 @@ test('"too fast" on a later part of a reply tries that part again, never the par
   assert.deepEqual(s.result, { messageId: 'wamid.0' }, 'the words\' id: a 👍 on them answers a question in them')
 })
 
+// What each provider's documents give as the most one message takes: its text, and a file's caption.
+const sentAs: Record<string, { text: number; caption: number; words: (x: Record<string, any>) => string; answers: (x: Record<string, any>) => unknown; id: (n: number) => Response; idOf: (n: number) => string; thread: string }> = {
+  whatsapp: { text: 4096, caption: 1024, words: (x) => x.text?.body ?? x[x.type]?.caption ?? '', answers: (x) => x.context, id: (n) => reply({ messages: [{ id: `wamid.${n}` }] }), idOf: (n) => `wamid.${n}`, thread: '+15550001111' },
+  telegram: { text: 4096, caption: 1024, words: (x) => x.text ?? x.caption ?? '', answers: (x) => x.reply_parameters, id: (n) => reply({ ok: true, result: { message_id: n } }), idOf: (n) => String(n), thread: '1111111' },
+  sms: { text: 1600, caption: 1600, words: (x) => x.Body ?? '', answers: () => undefined, id: (n) => reply({ sid: `SM${n}` }, 201), idOf: (n) => `SM${n}`, thread: '+15550001111' },
+  imessage: { text: 10_000, caption: 10_000, words: (x) => x.message.parts.find((p: { type: string }) => p.type === 'text')?.value ?? '', answers: (x) => x.message.reply_to, id: (n) => reply({ message: { id: `lq_${n}` } }), idOf: (n) => `lq_${n}`, thread: 'chat_1' },
+}
+const prose = (length: number) => Array.from({ length: Math.ceil(length / 24) }, (_, i) => `Line ${String(i).padStart(5, '0')} of the plan.`).join(' ').slice(0, length).trim()
+const words = (s: string) => s.split(/\s+/).filter(Boolean)
+
+test('a text longer than a channel takes goes as several messages, each within that channel\'s limit, in order', async () => {
+  for (const [kind, k] of Object.entries(sentAs)) {
+    const p = recording(k.id)
+    const text = prose(k.text * 2.5)
+    const r = await deliver(adapters[kind]!(p.f), k.thread, { kind: 'text', text, replyTo: kind === 'telegram' ? '1111111:9' : 'm-in' })
+    const said = p.sent.map(k.words)
+    assert.equal(said.length, 3, kind)
+    assert.ok(said.every((t) => t.length > 0 && t.length <= k.text), `${kind}: each within ${k.text}`)
+    assert.deepEqual(words(said.join(' ')), words(text), `${kind}: every word once, in order`)
+    if (kind !== 'sms') assert.deepEqual(p.sent.map((x) => !!k.answers(x)), [true, false, false], `${kind}: only the first part answers their message`)
+    assert.deepEqual(r, { messageId: k.idOf(2) }, kind)
+  }
+})
+
+test('words too long for a file\'s caption go as text after the file, so none of it is cut; words that fit stay on it', async () => {
+  const files: Record<string, { url: string; mime: string }> = {
+    whatsapp: { url: 'https://files.impulse.you/p.jpg', mime: 'image/jpeg' },
+    telegram: { url: 'https://files.impulse.you/b.pdf', mime: 'application/pdf' },
+    sms: { url: 'https://files.impulse.you/m.jpg', mime: 'image/jpeg' },
+    imessage: { url: 'https://files.impulse.you/p.jpg', mime: 'image/jpeg' },
+  }
+  for (const [kind, k] of Object.entries(sentAs)) {
+    const p = recording(k.id)
+    const text = prose(k.caption + 500)
+    const r = await deliver(adapters[kind]!(p.f), k.thread, { kind: 'text', text, attachments: [files[kind]!], replyTo: kind === 'telegram' ? '1111111:9' : 'm-in' })
+    const said = p.sent.map(k.words)
+    assert.equal(said[0], '', `${kind}: the file goes first, without words`)
+    assert.ok(JSON.stringify(p.sent[0]).includes(files[kind]!.url), kind)
+    assert.ok(said.slice(1).every((t) => t.length > 0 && t.length <= k.text), kind)
+    assert.deepEqual(words(said.join(' ')), words(text), `${kind}: every word once, after the file`)
+    if (kind !== 'sms') assert.deepEqual(p.sent.map((x) => !!k.answers(x)), [true, ...said.slice(1).map(() => false)], `${kind}: the file answers their message`)
+    assert.deepEqual(r, { messageId: k.idOf(p.sent.length - 1) }, `${kind}: the words' id`)
+    // At the limit, the words stay on the file as its caption.
+    const q = recording(k.id)
+    const fits = prose(k.caption)
+    await deliver(adapters[kind]!(q.f), k.thread, { kind: 'text', text: fits, attachments: [files[kind]!] })
+    assert.deepEqual([q.sent.length, k.words(q.sent[0]!)], [1, fits], kind)
+  }
+})
+
 test('a reply is fitted to the channel before it is sent: a voice note is its words on SMS', async () => {
   const sent: Array<Record<string, string>> = []
   const sms = new TwilioChannel({ sid: 'AC1', token: 't', from: '+16592157624', fetch: (async (_u: string, init: RequestInit) => (sent.push(Object.fromEntries(init.body as URLSearchParams)), reply({ sid: 'SM9' }, 201))) as unknown as typeof fetch })
