@@ -17,6 +17,9 @@ import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { isoDay, localDate, readTotal, usuals } from '../src/orders/ledger.ts'
+import { deleteAccount, deleteImportedData } from '../src/web/account.ts'
+import { cleanupDeleted } from '../src/web/cleanup.ts'
+import { exportFor } from '../src/web/yourdata.ts'
 import '../src/routes.ts'
 
 const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
@@ -221,4 +224,33 @@ test('someone with no orders sees no Past orders section and is told so by the t
   assert.doesNotMatch(await buildContext(user, [said]), /## Past orders/)
   const tools = Object.fromEntries((await allMainTools(user, { origin: 'reply' } as never)).map((t) => [t.name, t]))
   assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet.')
+})
+
+test('the ledger is in their download, its mail rows go with imported data, and all of it goes with the account', dbOnly, async () => {
+  const user = await person()
+  await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: '2026-12-28' })
+  await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, '2 × Cream wafers', 'QuickMart', '₹55', now(), 'task')`, [user.id])
+  const d = await exportFor(user)
+  assert.ok(d.summary.includes('2 orders and bookings Impulse knows of, from what it placed for you and your order emails.'))
+  assert.deepEqual(d.orders.map((o) => [o.item, o.size, o.seller, o.total, o.orderNumber, o.returnBy, o.status, o.from]), [
+    ['Running shoes', 'UK 9', 'Run Shop', '£89', 'RS-1', '2026-12-28', 'placed', 'your email'],
+    ['2 × Cream wafers', null, 'QuickMart', '₹55', null, null, 'placed', 'placed by Impulse'],
+  ])
+  const none = await person('+12025550192')
+  assert.ok(!(await exportFor(none)).summary.some((l) => l.includes('orders')), 'no line when there are none')
+  assert.deepEqual((await exportFor(none)).orders, [])
+
+  // "Delete imported data" takes what was read from mail, and keeps what Impulse placed.
+  await deleteImportedData(user.id)
+  assert.deepEqual((await q<{ item: string }>(`SELECT item FROM orders WHERE user_id = $1`, [user.id])).map((r) => r.item), ['2 × Cream wafers'])
+
+  // Deleting the account erases the rest, and the clean-up finds nothing of it left.
+  await deleteAccount(user.id)
+  assert.equal((await q(`SELECT 1 FROM orders WHERE user_id = $1`, [user.id])).length, 0)
+  assert.equal((await cleanupDeleted(false)).found.rows['orders.user_id'], undefined)
+  // An account deleted before this erased orders is found by the clean-up, and erased with --apply.
+  await bought(user.id, 'Left behind', { ago: 1 })
+  assert.equal((await cleanupDeleted(false)).found.rows['orders.user_id'], 1)
+  await cleanupDeleted(true)
+  assert.equal((await q(`SELECT 1 FROM orders WHERE user_id = $1`, [user.id])).length, 0)
 })
