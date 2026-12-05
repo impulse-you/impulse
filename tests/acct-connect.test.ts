@@ -14,6 +14,7 @@ import { catalog } from '../src/connect/catalog.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { backfill, observe, observeJob, queueObservations } from '../src/connect/observe.ts'
 import { allMainTools } from '../src/agent/turn.ts'
+import { connectError } from '../web/src/lib/connect-error.ts'
 
 const KEYS = ['google', 'microsoft', 'github', 'slack', 'notion', 'linear'] as const
 const savedKeys = Object.fromEntries(KEYS.map((k) => [k, { ...config[k] }]))
@@ -199,6 +200,16 @@ test('a connect state completes only for the person it belongs to', opts, async 
   const both = await Promise.all([callback('google', { state: t, code: 'a-code' }, a.cookie), callback('google', { state: t, code: 'a-code' }, a.cookie)])
   assert.deepEqual(both.map((x) => x.location).sort(), ['/settings?connected=google', '/settings?error=expired'])
   assert.equal(tokenCalls().length, 1)
+})
+
+test('Settings says in one plain line why a connect came back with an error, and nothing for any other', () => {
+  for (const error of ['account', 'expired', 'connect']) {
+    const line = connectError(`?error=${error}`)
+    assert.ok(line && /nothing was (connected|saved)/.test(line), error)
+    assert.doesNotMatch(line, /[:;—]/, 'no colons, semicolons or dashes')
+  }
+  assert.deepEqual([connectError('?error=access_denied'), connectError('?connected=google'), connectError('')], [undefined, undefined, undefined])
+  assert.equal(connectError('?error=hasOwnProperty'), undefined)
 })
 
 test('Notion is paid with the app keys as a password; Slack’s user token and its comma-separated permissions are read', opts, async () => {
