@@ -6,6 +6,7 @@
 // Also here: which way the screen should move between the chat list and a chat, for the slide between them.
 import { useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
+import { REOPEN_KEY } from '@/lib/keys'
 
 interface Entry { close: () => void; popped: boolean; pushed: boolean; cancelled: boolean; /** The page its step was added on. */ path?: string }
 /** What is open over the chat, the newest last: Back closes the last one. */
@@ -218,6 +219,26 @@ export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: {
   if (from === '/chats' && chatPath(to)) return ['chat-in']
   if (chatPath(from) && to === '/chats') return ['chat-out']
   return false
+}
+
+/**
+ * Loads the app's new build (lib/fresh.ts) from a chat with the Chats list beneath it. Loaded where it is, the new page
+ * put a list of its own beneath the chat (main.tsx), on top of the one already there, so a second Back stayed on a
+ * list. So the step back to that list is taken first and the page loaded there; the new page draws the list and opens
+ * the chat over it again, as at launch, so the picture an iPhone shows under its swipe back is the new list too.
+ * Anywhere else, or where the app does not put a list beneath a chat (Android, which goes back to the list by itself),
+ * the page is simply loaded again.
+ */
+export function reloadOverList(listGoesBeneath: boolean): void {
+  const at = window.location
+  if (!listGoesBeneath || !beneath || !chatPath(at.pathname) || (window.history.state as { overlay?: boolean } | null)?.overlay) return at.reload()
+  try {
+    sessionStorage.setItem(REOPEN_KEY, at.pathname + at.search + at.hash)
+  } catch {
+    return at.reload()
+  }
+  stepBack(() => window.history.back())
+  afterHistory(() => window.location.reload())
 }
 
 let beneath = false

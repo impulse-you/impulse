@@ -96,7 +96,7 @@ Impulse is built for millions of people. Every change holds these:
   - The list drawn at launch is the server's current one (it comes in the page), so the iPhone's picture of it
     matches the list shown after the swipe.
   - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs`,
-    `android-back.mjs` and `list-back-no-flash.mjs`.
+    `android-back.mjs`, `list-back-no-flash.mjs` and `reload-in-chat.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 

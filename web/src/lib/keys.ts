@@ -28,6 +28,8 @@ export const FIND_KEY = 'impulse:find'
 export const FIND_EVENT = 'impulse:find'
 /** A chat to open straight on its info screen (the list's "Contact info" and "Group info"). sessionStorage. */
 export const OPEN_INFO_KEY = 'impulse:open-info'
+/** The chat to open again over the Chats list once the app has loaded its new build (lib/back.ts reloadOverList). sessionStorage. */
+export const REOPEN_KEY = 'impulse:reopen'
 
 /** What is the person's own, by prefix in each storage: wiped on signing out, so the next person never sees it. */
 export const PERSONAL: { local: readonly string[]; session: readonly string[] } = { local: [CACHE, DRAFT, READ, SHAPE, UNSENT], session: [REPLY] }
