@@ -7,6 +7,7 @@ const CACHE = 'impulse:chat-cache:'
 const DRAFT = 'impulse:draft:'
 const READ = 'impulse:chat-read:'
 const REPLY = 'impulse:chat-reply:'
+const SHAPE = 'impulse:shape:'
 
 /** Each chat's newest messages, and the chat list under `~list` (lib/chat-cache.ts). localStorage. */
 export const CACHE_PREFIX = CACHE
@@ -14,6 +15,8 @@ export const CACHE_PREFIX = CACHE
 export const draftKey = (thread: string) => DRAFT + thread
 /** When the newest message seen in a chat was sent, for its "new messages" line next time. localStorage. */
 export const readKey = (thread: string) => READ + thread
+/** A voice note's bars, worked out on the phone from its sound and kept by message (lib/real-shape.ts). localStorage. */
+export const shapeKey = (id: string) => SHAPE + id
 /** The message a reply is being written to, kept with the draft for this visit. sessionStorage. */
 export const replyKey = (thread: string) => REPLY + thread
 /** A search result or a starred message, for the chat it opens to go to (routes/chat.tsx). sessionStorage. */
@@ -24,4 +27,4 @@ export const FIND_EVENT = 'impulse:find'
 export const OPEN_INFO_KEY = 'impulse:open-info'
 
 /** What is the person's own, by prefix in each storage: wiped on signing out, so the next person never sees it. */
-export const PERSONAL: { local: readonly string[]; session: readonly string[] } = { local: [CACHE, DRAFT, READ], session: [REPLY] }
+export const PERSONAL: { local: readonly string[]; session: readonly string[] } = { local: [CACHE, DRAFT, READ, SHAPE], session: [REPLY] }
