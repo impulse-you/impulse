@@ -309,6 +309,18 @@ test('a tile larger than 512 KB is refused and not kept; one of exactly 512 KB i
   assert.equal((await getObject(tileKey(edge)))?.data.length, 512 * 1024)
 })
 
+test('a tile too large to take leaves a kept copy served as it is', withR2, async () => {
+  const { cookie } = await person()
+  const t = square()
+  const old = new Uint8Array([...PNG, 7])
+  await putObject(tileKey(t), old, 'image/png', { fetched: String(Date.now() - 8 * DAY) })
+  answer(() => png(new Uint8Array(512 * 1024 + 1)))
+  const r = await tile(t, cookie)
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.bytes, old)
+  assert.deepEqual(new Uint8Array((await getObject(tileKey(t)))!.data), old, 'the kept copy is not replaced')
+})
+
 test("past a person's or everyone's daily allowance, a kept square is still served and a new one is refused", withR2, async () => {
   const { u, cookie } = await person()
   const kept = square()

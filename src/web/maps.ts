@@ -94,7 +94,10 @@ route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
     throw new AuthError('The map is not available right now.', 502)
   }
   const data = Buffer.from(await r.arrayBuffer())
-  if (data.length > 512 * 1024) throw new AuthError('The map is not available right now.', 502)
+  if (data.length > 512 * 1024) {
+    if (kept) return serveKept()
+    throw new AuthError('The map is not available right now.', 502)
+  }
   const etag = r.headers.get('etag')
   await putObject(key, data, 'image/png', { fetched: String(Date.now()), ...(etag ? { etag } : {}) }).catch(() => {})
   res.writeHead(200, headers).end(data)
