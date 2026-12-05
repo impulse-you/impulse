@@ -242,3 +242,60 @@ test('the pool is watched: in use, waiting, and the longest stretch anything wai
   // The real pool again, as db/pool.ts hands it over.
   watchPool(db())
 })
+
+// ---- The owner's dashboard ----------------------------------------------------------------------------------------
+
+test('the dashboard shows the same health figures, to the people who run Impulse only', opts, async () => {
+  const { users } = await import('../src/db/repo.ts')
+  const { hashToken } = await import('../src/web/tokens.ts')
+  const signedIn = async (phone: string) => {
+    const u = await users.create(phone, { country: 'US', timeZone: 'America/New_York', status: 'active', agentEmail: `m${phone.slice(-4)}@mail.impulse.you` })
+    await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, now() + interval '1 day')`, [hashToken(`tok-${u.id}`), u.id])
+    return `imp_s=tok-${u.id}`
+  }
+  const owner = await signedIn('+12025550100')
+  const someone = await signedIn('+12025550199')
+  const keep = process.env.IMPULSE_ADMIN_PHONES
+  process.env.IMPULSE_ADMIN_PHONES = '+12025550100'
+  try {
+    jobSeconds.observe({ kind: 'agent_turn' }, 2)
+    jobSeconds.observe({ kind: 'agent_turn' }, 8)
+    jobSeconds.observe({ kind: 'inbound' }, 50)
+    modelCalls.inc({ status: '200' }, 9)
+    modelCalls.inc({ status: '529' })
+    sends.inc({ channel: 'whatsapp', result: 'ok' }, 4)
+    sends.inc({ channel: 'whatsapp', result: '131047' })
+    webhooks.inc({ source: 'linq', status: '200' }, 3)
+    webhooks.inc({ source: 'linq', status: '500' })
+    webhookUnreadable.inc({ source: 'linq' })
+    await jobs.add('agent_turn', 'u-wait', {}, new Date(Date.now() - 90_000))
+    const get = (cookie: string | undefined) => fetch(`${base}/api/admin/health`, { headers: cookie ? { cookie } : {} })
+    assert.equal((await get(undefined)).status, 401)
+    assert.equal((await get(someone)).status, 404)
+    const r = await get(owner)
+    assert.equal(r.status, 200)
+    const h = (await r.json()) as Record<string, any>
+    assert.equal(h.replica, REPLICA.slice(0, 8))
+    assert.deepEqual(h.replies, { p50: 2, p95: 8, count: 2 })
+    assert.deepEqual(h.model, { calls: 10, failed: 1 })
+    assert.deepEqual(h.channels, [{ channel: 'whatsapp', sent: 4, refused: 1 }])
+    assert.deepEqual(h.webhooks, { taken: 3, failed: 2 })
+    assert.equal(h.liveStreams, 0)
+    assert.ok(h.pool.total >= 1)
+    assert.deepEqual([h.db.waiting, h.db.later, h.db.dead], [1, 0, 0])
+    assert.ok(h.db.oldestS >= 89 && h.db.oldestS <= 92)
+    assert.ok(h.db.dbMb > 0 && h.db.tables.length > 0)
+  } finally {
+    if (keep === undefined) delete process.env.IMPULSE_ADMIN_PHONES
+    else process.env.IMPULSE_ADMIN_PHONES = keep
+  }
+})
+
+test('the dashboard still shows what this copy counted when Postgres cannot be read', opts, async (t) => {
+  forgetDb()
+  t.mock.method(jobs, 'gauges', async () => { throw new Error('the database went away') })
+  const { health } = await import('../src/metrics.ts')
+  const h = await health()
+  assert.equal(h.db, null)
+  assert.deepEqual(h.replies, { p50: null, p95: null, count: 0 })
+})

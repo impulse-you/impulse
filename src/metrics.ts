@@ -325,6 +325,54 @@ export async function render(now = Date.now()): Promise<string> {
   return out.join('\n') + '\n'
 }
 
+/** What the owner's dashboard shows of this copy's health (web/admin.ts): the same figures as /metrics, summed. */
+export async function health(now = Date.now()) {
+  const sum = (c: Counter, which: (l: Labels) => boolean = () => true) => c.all().filter((s) => which(s.labels)).reduce((n, s) => n + s.value, 0)
+  const recent = now - 15 * 60_000
+  const turns = (l: Labels) => TURNS.has(l.kind ?? '')
+  const seconds = (q: number) => {
+    const r = jobSeconds.quantile(q, recent, turns)
+    return r ? Math.round(r.value * 10) / 10 : null
+  }
+  const channels = new Map<string, { sent: number; refused: number }>()
+  for (const s of sends.all()) {
+    const c = channels.get(s.labels.channel ?? 'unknown') ?? { sent: 0, refused: 0 }
+    if (s.labels.result === 'ok') c.sent += s.value
+    else c.refused += s.value
+    channels.set(s.labels.channel ?? 'unknown', c)
+  }
+  let live: number | null = null
+  try {
+    live = (await import('./web/live.ts')).hub.size()
+  } catch { /* the live hub is not part of this process */ }
+  const d = await dbFigures(now).catch(() => undefined)
+  const waiting = d?.waiting.filter((w) => w.priority === 0) ?? []
+  return {
+    replica: REPLICA.slice(0, 8),
+    replies: { p50: seconds(0.5), p95: seconds(0.95), count: jobSeconds.quantile(0.5, recent, turns)?.count ?? 0 },
+    model: { calls: sum(modelCalls), failed: sum(modelCalls, (l) => modelFailed(l.status ?? '')) },
+    channels: [...channels].map(([channel, c]) => ({ channel, ...c })).sort((a, b) => a.channel.localeCompare(b.channel)),
+    webhooks: { taken: sum(webhooks, (l) => Number(l.status) < 300), failed: sum(webhooks, (l) => Number(l.status) >= 500) + sum(webhookUnreadable) },
+    pool: poolNow() ?? null,
+    liveStreams: live,
+    db: d
+      ? {
+          waiting: waiting.reduce((n, w) => n + w.count, 0),
+          oldestS: waiting.reduce((n, w) => Math.max(n, w.oldestS), 0),
+          later: d.waiting.filter((w) => w.priority !== 0).reduce((n, w) => n + w.count, 0),
+          runningReplies: d.running.filter((r) => TURNS.has(r.kind)).reduce((n, r) => n + r.count, 0),
+          running: d.running.reduce((n, r) => n + r.count, 0),
+          dead: d.dead.reduce((n, r) => n + r.count, 0),
+          notifyPct: Math.round(d.notifyUsage * 10_000) / 100,
+          dbMb: Math.round(d.dbBytes / 1024 / 1024),
+          tables: d.tables.map((t) => ({ name: t.name, mb: Math.round(t.bytes / 1024 / 1024) })),
+        }
+      : null,
+  }
+}
+
+export type Health = Awaited<ReturnType<typeof health>>
+
 /** Forgets every count (tests). */
 export function resetMetrics() {
   for (const m of metrics) m.reset()

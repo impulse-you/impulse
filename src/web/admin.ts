@@ -154,6 +154,13 @@ route('GET', '/api/admin/metrics', async (_req, res, ctx) => {
   json(res, 200, await metrics(days))
 })
 
+// How Impulse is running now, from the copy that answers (metrics.ts, the same figures /metrics shows).
+route('GET', '/api/admin/health', async (_req, res, ctx) => {
+  admin(ctx)
+  const { health } = await import('../metrics.ts')
+  json(res, 200, await health())
+})
+
 // ---- One person at a time ---------------------------------------------------
 
 /** "+12025550142" -> "+12 ••••• 142": enough to recognise someone, not enough to copy. */

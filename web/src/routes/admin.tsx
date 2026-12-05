@@ -79,6 +79,50 @@ function Capacity({ rows }: { rows: Metrics['capacity'] }) {
   )
 }
 
+/** What /api/admin/health answers (src/metrics.ts health). */
+interface Health {
+  replica: string
+  replies: { p50: number | null; p95: number | null; count: number }
+  model: { calls: number; failed: number }
+  channels: Array<{ channel: string; sent: number; refused: number }>
+  webhooks: { taken: number; failed: number }
+  pool: { total: number; inUse: number; waiting: number; longestWaitS: number } | null
+  liveStreams: number | null
+  db: { waiting: number; oldestS: number; later: number; runningReplies: number; running: number; dead: number; notifyPct: number; dbMb: number; tables: Array<{ name: string; mb: number }> } | null
+}
+
+const secs = (s: number | null) => (s === null ? '—' : s < 90 ? `${s} s` : `${Math.round(s / 60)} min`)
+const rate = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 1000) / 10}%` : '—')
+
+/** How Impulse is running now: the queue and the database from Postgres, the rest as the copy that answered counted it. */
+function HealthPanel() {
+  const h = useQuery({ queryKey: ['admin-health'], queryFn: () => api<Health>('/admin/health'), retry: false, refetchInterval: 30_000 })
+  const d = h.data
+  if (!d) return null
+  const db = d.db
+  return (
+    <Panel title="Health" note={`How Impulse is running now. Replies, model calls, sends and webhooks are as copy ${d.replica} counted them since it started. The queue and the database are for every copy.`}>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Tile label="Reply time, last 15 min" value={<>{secs(d.replies.p50)} <span className="text-ink-faint">/</span> {secs(d.replies.p95)}</>} note={`Half of replies within the first figure and 95% within the second, from ${d.replies.count} on this copy`} />
+        <Tile label="Work waiting" value={db ? db.waiting : '—'} note={db ? `The oldest has waited ${secs(db.oldestS)}. ${db.later} check-ins and follow-ups are also queued.` : 'The database could not be read'} />
+        <Tile label="Replies being written" value={db ? db.runningReplies : '—'} note={db ? `${db.running} jobs running on every copy` : undefined} />
+        <Tile label="Closed undone, last hour" value={db ? db.dead : '—'} note="Jobs that used up their tries" />
+        <Tile label="Model calls failed" value={rate(d.model.failed, d.model.calls)} note={`${d.model.failed} of ${d.model.calls}, our own rate limit aside`} />
+        <Tile label="Webhooks not taken" value={d.webhooks.failed} note={`${d.webhooks.taken} taken`} />
+        <Tile label="Database connections" value={d.pool ? <>{d.pool.inUse} <span className="text-ink-faint">of</span> {d.pool.total}</> : '—'} note={d.pool ? `${d.pool.waiting} waiting now, and the longest wait was ${d.pool.longestWaitS} s` : undefined} />
+        <Tile label="Database size" value={db ? `${db.dbMb} MB` : '—'} note={db?.tables[0] ? `The largest table is ${db.tables[0].name} at ${db.tables[0].mb} MB` : undefined} />
+        <Tile label="Live chat streams" value={d.liveStreams ?? '—'} note={db ? `The queue that carries them is ${db.notifyPct}% full` : undefined} />
+      </div>
+      {d.channels.length ? (
+        <table className="mt-4 w-full text-sm tabular-nums">
+          <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Channel</th><th className="pb-1 text-right font-normal">Sent</th><th className="pb-1 text-right font-normal">Refused</th><th className="pb-1 text-right font-normal">Refused share</th></tr></thead>
+          <tbody>{d.channels.map((c) => <tr key={c.channel} className="border-t border-line"><td className="py-1.5">{CHANNEL[c.channel] ?? c.channel}</td><td className="text-right">{c.sent}</td><td className="text-right">{c.refused}</td><td className="text-right">{rate(c.refused, c.sent + c.refused)}</td></tr>)}</tbody>
+        </table>
+      ) : null}
+    </Panel>
+  )
+}
+
 function Panel({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5">
@@ -299,6 +343,7 @@ export function Admin() {
       </div>
 
       <Capacity rows={d.capacity} />
+      <HealthPanel />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Active people per day" note="People who wrote to their Impulse that day."><Daily data={series('active')} kind="line" label="Active people per day" /></Panel>
