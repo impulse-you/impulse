@@ -235,7 +235,12 @@ router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
     const since = performance.now()
     const go = () => void router.navigate({ href: to, viewTransition: false })
     const settled = () => requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(go, 100)))
-    const drawn = () => void Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => window.setTimeout(r, 300))]).then(settled)
+    // Its pictures too (Impulse's face, a group's): on the first open after a deploy they are fetched again, and the
+    // picture taken without them showed the list flashing as the first swipe back ended (owner, 2026-12-05). Two
+    // seconds at most, so a picture that never comes does not hold the chat back.
+    const pictures = () => [...document.querySelectorAll<HTMLImageElement>('ul[data-ready] img')].map((i) => i.decode().catch(() => {}))
+    const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
+    const drawn = () => void Promise.all([Promise.race([document.fonts?.ready ?? Promise.resolve(), pause(300)]), Promise.race([Promise.all(pictures()), pause(2000)])]).then(settled)
     const wait = () => (document.querySelector('ul[data-ready]') || performance.now() - since > 1000 ? drawn() : requestAnimationFrame(wait))
     wait()
   }

@@ -41,12 +41,15 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
       let still = true
       for (let el = ul; el; el = el.parentElement) { const c = getComputedStyle(el); if (c.opacity !== '1' || c.transform !== 'none' || c.visibility !== 'visible') still = false }
       for (const li of rows) { const c = getComputedStyle(li); if (c.opacity !== '1' || c.transform !== 'none' || li.getAnimations().length) still = false }
-      return { t: Math.round(performance.now() - (window.__back ?? 0)), path: location.pathname, rows: rows.map((li) => li.innerText.replace(/\s+/g, ' ').trim()), still }
+      // The pictures on the rows (Impulse's face, a group's), and how many of them are drawn.
+      const imgs = rows.flatMap((li) => [...li.querySelectorAll('img')])
+      const pics = `${imgs.filter((i) => i.complete && i.naturalWidth > 0).length}/${imgs.length}`
+      return { t: Math.round(performance.now() - (window.__back ?? 0)), path: location.pathname, rows: rows.map((li) => li.innerText.replace(/\s+/g, ' ').trim()), pics, still }
     }
     window.__state = state
     window.__states = []
     const push = history.pushState.bind(history)
-    history.pushState = (s, t, u) => { window.__picture ??= state().rows; return push(s, t, u) }
+    history.pushState = (s, t, u) => { if (!window.__picture) { const now = state(); window.__picture = now.rows; window.__pictured = now.pics } return push(s, t, u) }
     // From the step back: the page as the step happens, after everything that runs with it (the next task), and at
     // every change to the page.
     window.__watchBack = () => {
@@ -69,6 +72,9 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   const p = await ctx.newPage()
   // A slow network: the list's own answer comes long after the chat is open.
   await p.route('**/api/chats', async (r) => { await new Promise((res) => setTimeout(res, 6000)); await r.continue().catch(() => {}) })
+  // The first open after a deploy: the pictures the rows show are fetched again, and take a while (the owner saw the
+  // list flash on the first swipe back after a deploy, 2026-12-05: its picture of the list had none drawn yet).
+  await p.route('**/brand/impulse-avatar-*', async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue().catch(() => {}) })
   await p.goto(base + '/', { waitUntil: 'load' }); await p.waitForTimeout(2500)
   if (ios) {
     // The edge swipe: the phone slides the screen itself, then steps back.
@@ -81,7 +87,7 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
     await p.keyboard.press('Escape')
   }
   await p.waitForTimeout(2000)
-  const { picture, states } = await p.evaluate(() => ({ picture: window.__picture, states: window.__states }))
+  const { picture, pictured, states } = await p.evaluate(() => ({ picture: window.__picture, pictured: window.__pictured, states: window.__states }))
   const named = (rows) => rows.length === now.length && now.every((c, i) => rows[i]?.includes(c.name)) && !rows.some((r) => r.includes(OLD))
   // The list from the moment it shows: once there, every later state is the whole list, unmoved and unchanged.
   const from = states.findIndex((s) => s.rows.length)
@@ -89,6 +95,8 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   const steady = shown.length > 0 && shown.every((s) => s.path === '/chats' && s.still && JSON.stringify(s.rows) === JSON.stringify(shown[0].rows))
   if (ios) {
     console.log(`${name}: the list pictured under the chat at launch is the server's current list, not last time's copy:`, !!picture && named(picture))
+    const [drawn, all] = String(pictured).split('/').map(Number)
+    console.log(`${name}: every picture on the rows is drawn in the list pictured under the chat (${pictured}):`, all > 0 && drawn === all)
     const next = states.find((s) => s.at === 'next task')
     console.log(`${name}: the whole list is drawn as the swipe back ends, before anything else runs (${next?.rows.length} rows, still ${next?.still}):`, !!next && next.rows.length === now.length && next.still)
     console.log(`${name}: after Back every state shows the same list as the picture, whole and still (${shown.length} states):`, steady && JSON.stringify(shown[0].rows) === JSON.stringify(picture))
