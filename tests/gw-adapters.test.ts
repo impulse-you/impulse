@@ -314,10 +314,12 @@ test('Telegram: photos go as photos and other files as documents, with the capti
   assert.equal(calls.length, 4)
 })
 
-test('Telegram: a reply longer than Telegram takes goes out in pieces it accepts', { todo: 'gap, not a crash: nothing between the agent and telegram.ts send() splits a text over Telegram\'s documented 4096-character sendMessage limit, so a long reply is one call Telegram refuses ("message is too long")' }, async () => {
+test('Telegram: a reply longer than Telegram takes goes out in pieces it accepts', async () => {
   const { ch, calls } = tgOut()
-  await ch.send('1111111', { kind: 'text', text: 'word '.repeat(1000) })
+  await ch.send('1111111', { kind: 'text', text: 'word '.repeat(1000), replyTo: '1111111:1365' })
   assert.ok(calls.every((c) => String(c.body.text ?? '').length <= 4096), 'each sendMessage within 4096 characters')
+  assert.equal(calls.map((c) => c.body.text).join(' '), 'word '.repeat(1000).trim(), 'every word, in order')
+  assert.deepEqual(calls.map((c) => !!c.body.reply_parameters), [true, false], 'only the first part answers their message')
 })
 
 test('Telegram: refusals are errors with Telegram\'s words; typing never throws; files are fetched by path; the webhook asks for the right updates', async () => {

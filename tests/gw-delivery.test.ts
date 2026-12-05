@@ -6,7 +6,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from '../src/gateway/verify.ts'
-import { deliver, fit, pacing } from '../src/gateway/deliver.ts'
+import { deliver, fit, pacing, splitText } from '../src/gateway/deliver.ts'
 import { CAPABILITIES, type Channel, type Outbound } from '../src/gateway/types.ts'
 import { WhatsAppChannel } from '../src/gateway/adapters/whatsapp.ts'
 import { TelegramChannel } from '../src/gateway/adapters/telegram.ts'
@@ -95,6 +95,29 @@ test('fit: files become links where a channel cannot carry them; effects and thr
   assert.deepEqual(fit(note, { capabilities: CAPABILITIES.telegram }), note)
   assert.deepEqual(fit(note, { capabilities: CAPABILITIES.email }), { kind: 'text', text: 'Booked for 8' })
   assert.deepEqual(fit({ kind: 'reaction', emoji: '👍', target: 'x' }, { capabilities: CAPABILITIES.email }), { kind: 'text', text: '👍' })
+})
+
+test('splitText: a text too long for one message is cut between paragraphs, then sentences, then words, each part within the limit', () => {
+  const words = (s: string) => s.split(/\s+/).filter(Boolean)
+  assert.deepEqual(splitText('short enough', 20), ['short enough'], 'a text that fits is left exactly as it is')
+  const para = `${'a'.repeat(12)}. ${'b'.repeat(10)}\n\n${'c'.repeat(20)}`
+  assert.deepEqual(splitText(para, 30), [`${'a'.repeat(12)}. ${'b'.repeat(10)}`, 'c'.repeat(20)], 'at the paragraph')
+  assert.deepEqual(splitText('One two three. Four five six seven.', 20), ['One two three.', 'Four five six seven.'], 'at the sentence')
+  assert.deepEqual(splitText('one two three four five six', 10), ['one two', 'three four', 'five six'], 'at a word')
+  // A break that would leave a part less than half full is passed over for a later, smaller kind of break.
+  assert.deepEqual(splitText('Hi.\n\nthis is a longer paragraph', 20), ['Hi.\n\nthis is a', 'longer paragraph'])
+  const link = 'https://example.com/' + 'x'.repeat(40)
+  assert.deepEqual(splitText(link, 25), [link.slice(0, 25), link.slice(25, 50), link.slice(50)], 'a run with no space is cut at the limit')
+  // An emoji is two UTF-16 units: a cut never falls between them.
+  const faces = '😀'.repeat(15)
+  const cut = splitText(faces, 11)
+  assert.ok(cut.every((p) => p.length <= 11 && !/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/.test(p)), JSON.stringify(cut))
+  assert.equal(cut.join(''), faces)
+  // A long reply: every part fits, and nothing is lost or reordered.
+  const long = Array.from({ length: 300 }, (_, i) => `Sentence ${i} has a few words in it.${i % 25 === 24 ? '\n\n' : ' '}`).join('')
+  const parts = splitText(long, 4096)
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 4096 && p.length > 0))
+  assert.deepEqual(words(parts.join(' ')), words(long))
 })
 
 // ---- Sending: too fast, and cannot be reached ---------------------------------------------------------------

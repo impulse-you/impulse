@@ -25,6 +25,33 @@ export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): 
   }
 }
 
+/**
+ * Cuts a text too long for one message into parts of at most `max` characters, in order. It cuts between
+ * paragraphs where it can, else between sentences, else between words, taking the last such place that still
+ * fills at least half a part. Only a run with no space in it (a long link) is cut where the limit falls.
+ */
+export function splitText(text: string, max: number): string[] {
+  if (text.length <= max) return [text]
+  const parts: string[] = []
+  let rest = text.trim()
+  while (rest.length > max) {
+    // One character past the limit, so a space just after a full part still counts as a place to cut.
+    const head = rest.slice(0, max + 1)
+    const last = (re: RegExp, end: (m: RegExpMatchArray) => number) => {
+      let at = 0
+      for (const m of head.matchAll(re)) if (end(m) <= max) at = end(m)
+      return at >= max / 2 ? at : 0
+    }
+    let at = last(/\n[ \t]*\n/g, (m) => m.index!) || last(/[.!?…]["'”’)\]]*(?=\s)/g, (m) => m.index! + m[0].length) || last(/\s/g, (m) => m.index!) || max
+    // A hard cut never falls between the two halves of an emoji or another character outside the basic set.
+    if (at === max && /[\uD800-\uDBFF]/.test(rest[at - 1]!)) at--
+    parts.push(rest.slice(0, at).trimEnd())
+    rest = rest.slice(at).trimStart()
+  }
+  if (rest) parts.push(rest)
+  return parts
+}
+
 /** Waits between tries when a channel says we are sending too fast. Tests shorten it. */
 export const pacing = { waitsMs: [1000, 3000, 9000] }
 
