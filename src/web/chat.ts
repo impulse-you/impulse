@@ -163,7 +163,8 @@ function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
 
 /** A call with Impulse as a row in the conversation. Calls Impulse made to a business are not here: it reports those in a message. */
 export function callItem(c: CallRow, now = new Date()): ChatItem {
-  const end = c.endedAt ?? (c.status === 'connected' ? now : c.startedAt)
+  // A call still going runs to now: while it is live its ended_at is only its last heartbeat (voice/calls.ts).
+  const end = c.status === 'connected' ? now : (c.endedAt ?? c.startedAt)
   const answered = ['connected', 'ended', 'done'].includes(c.status)
   return {
     id: `call:${c.id}`,

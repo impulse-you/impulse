@@ -8,11 +8,13 @@
 // back into 8 kHz μ-law for the phone.
 import { accessToken, serviceAccount } from '../gcp.ts'
 import { ceilings } from '../safety/limits.ts'
-import type { CallPlan } from './calls.ts'
+import { beatMs, type CallPlan } from './calls.ts'
 import { genderLine, genderOf, geminiVoice, voiceEngine } from './persona.ts'
 
 export { geminiVoice, voiceEngine }
 
+/** How long Gemini Live has to be ready before a call goes to the other voice. */
+const setupMs = () => Number(process.env.IMPULSE_GEMINI_SETUP_MS ?? 8000)
 export const geminiModel = () => process.env.IMPULSE_GEMINI_MODEL ?? 'gemini-3.8-live'
 const location = () => process.env.IMPULSE_GEMINI_LOCATION ?? 'us-central1'
 const project = () => process.env.IMPULSE_GEMINI_PROJECT ?? serviceAccount().project_id
@@ -108,6 +110,14 @@ export function startGemini(
   // The person's own choice on a call with them ("kore" in Settings is Gemini's "Kore"), else the call voice.
   const voice = plan.voice ? plan.voice[0]!.toUpperCase() + plan.voice.slice(1) : geminiVoice()
 
+  // A session that never says it is ready would leave the caller in silence: past this, the call goes to the
+  // other voice instead, as when Gemini cannot be reached at all. It covers signing in and connecting too.
+  const setup = setTimeout(() => {
+    if (ready || over) return
+    console.warn(`[voice] Gemini Live was not ready after ${setupMs()} ms; giving up on it for this call`)
+    finish()
+  }, setupMs())
+  setup.unref?.()
   const minutes = plan.maxMinutes ?? ceilings.callMinutes()
   const cap = setTimeout(() => {
     console.warn(`[voice] a call reached its limit of ${minutes} minutes and was ended`)
@@ -115,10 +125,16 @@ export function startGemini(
   }, minutes * 60_000)
   cap.unref?.()
 
+  // What has been said so far, and that the call is alive, every half a minute (CallPlan.progress).
+  const beat = setInterval(() => { if (ready) void plan.progress?.([...transcript]).catch((e) => console.error('[gemini] call progress', String(e).slice(0, 160))) }, beatMs())
+  beat.unref?.()
+
   const finish = () => {
     if (over) return
     over = true
     clearTimeout(cap)
+    clearInterval(beat)
+    clearTimeout(setup)
     clearTimeout(hello)
     try { ws?.close() } catch { /* already closed */ }
     if (!ready) return resolveStarted(false), resolveDone()
@@ -134,6 +150,11 @@ export function startGemini(
     } catch (err) {
       console.error('[voice] gemini', String(err).slice(0, 200))
       return finish()
+    }
+    // Given up on while it was connecting: a socket that comes late is closed, not left open.
+    if (over) {
+      try { ws.close() } catch { /* already closed */ }
+      return
     }
     // Gemini sends its messages as binary frames: read them as bytes, in order (a Blob would need awaiting).
     if ('binaryType' in ws) (ws as { binaryType: string }).binaryType = 'arraybuffer'
@@ -152,6 +173,7 @@ export function startGemini(
       } }))
     })
     ws.addEventListener('message', async (m) => {
+      if (over) return
       let ev: Record<string, any>
       try {
         ev = JSON.parse(typeof m.data === 'string' ? m.data : Buffer.from(m.data as ArrayBuffer).toString('utf8'))

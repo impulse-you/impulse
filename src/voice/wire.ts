@@ -4,7 +4,7 @@ import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools, afterReply } from '../agent/turn.ts'
-import { STREAM_PATH, callBusiness, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
+import { STATUS_PATH, STREAM_PATH, callBusiness, callStatusReported, closeStaleCalls, statusCallback, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
 import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
@@ -13,6 +13,7 @@ import { calls, featureAccess, messages as messagesTable } from '../db/schema.ts
 import { and, eq, gt, or, sql } from 'drizzle-orm'
 import type { User } from '../db/repo.ts'
 import { fetchWith } from '../http.ts'
+import { onTick } from '../ticks.ts'
 
 /** The SIP address WhatsApp calls are sent to (its id at the phone provider), when that route is set up. */
 const WA_SIP_DOMAIN = () => { const v = process.env.TWILIO_WA_SIP_DOMAIN_SID; return v && v !== 'REPLACE_ME' ? v : undefined }
@@ -60,6 +61,15 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   res.end(streamTwiml(await ringing(u, from, verified, viaWhatsApp ? 'whatsapp' : 'pstn')))
 })
 
+/** The phone provider says how a call Impulse placed ended; one that never connected is reported to the person's agent. */
+route('POST', `${STATUS_PATH}/:id`, async (req, res, { raw, params }) => {
+  const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
+  const id = String(params.id ?? '')
+  if (!config.twilio.token || !verifyTwilio(statusCallback(id), form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return json(res, 401, { error: 'bad signature' })
+  await callStatusReported(id, String(form.CallStatus ?? ''))
+  json(res, 200, {})
+})
+
 /**
  * Calling Impulse from the app (issue #172, part 5). The signed-in person is the caller, so they are trusted
  * as one the phone network vouches for. The same limits as a phone call apply; the answer is the id the
@@ -80,6 +90,9 @@ route('POST', '/api/call', async (_req, res, ctx) => {
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
   json(res, 200, { id: await ringing(u, u.id, true, 'app') })
 })
+
+// Calls whose copy died mid-call are closed about two minutes after their last heartbeat (calls.ts).
+onTick('stale-calls', 60_000, () => closeStaleCalls())
 
 /** The audio of a phone call, both ways. It is claimed by the call id the provider was given, once. */
 socket(STREAM_PATH, (ws) => void relay(ws).catch((e) => console.error('[voice] relay', e)))

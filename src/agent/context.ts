@@ -6,6 +6,7 @@ import { callText, recentCalls } from '../voice/history.ts'
 import { selfLine } from '../voice/persona.ts'
 import { personaFor, voiceLine } from '../voice/voices.ts'
 import { callNumber } from '../gateway/numbers.ts'
+import { lateLine } from '../schedule/late.ts'
 import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
 import { ADDED, localDay } from './policy.ts'
 import { paceLine, prefsOf } from './pace.ts'
@@ -50,7 +51,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return `[${at}] Task "${p.title}" (${p.taskId}) could not finish: ${p.error}`
     case 'timer':
       if (p.kind === 'anticipate') return `[${at}] Planned ahead (nobody asked yet): ${p.instructions}`
-      return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}`
+      return `[${at}] Scheduled ${p.kind} "${p.title}" is due (schedule ${p.scheduleId}). Instructions: ${p.instructions ?? p.title}${lateLine(p.dueAt)}`
     case 'initiative':
       return `[${at}] Nobody has written, and you have a reason to speak first: ${p.reason ?? ''} Do it or raise it now, in one short message with a concrete next step or offer. Stay silent only if the conversation above shows it is already handled or that they asked not to be contacted about it.`
     case 'nudge':

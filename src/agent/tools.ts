@@ -11,7 +11,7 @@ import { identities, jobs, loops, memory, messages, questions, schedules, tasks,
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
-import { nextRun } from '../schedule/cron.ts'
+import { cronProblem, nextRun } from '../schedule/cron.ts'
 import { scheduleView } from '../schedule/list.ts'
 import { applyAnswer } from './answers.ts'
 import { getObject, putObject } from '../storage/r2.ts'
@@ -394,6 +394,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
       async run(i) {
         const cron = str(i.cron)
+        const problem = cron ? cronProblem(cron) : undefined
+        if (problem) throw new Error(problem)
         const next = cron ? nextRun(cron, user.timeZone) : i.at ? localToDate(String(i.at), user.timeZone) : undefined
         if (!next) throw new Error('Give a valid `at` or `cron`.')
         const id = await schedules.add({ userId: user.id, kind: String(i.kind), title: String(i.title), cron: cron ?? null, nextRunAt: next, instructions: String(i.instructions) })

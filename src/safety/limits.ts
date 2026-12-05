@@ -48,6 +48,14 @@ export async function used(key: string): Promise<number> {
   return Number((rows as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? (rows as unknown as Array<{ count: number }>)[0]?.count ?? 0)
 }
 
+/** When `key`'s current window ends and its count starts again, or undefined when it has no window open. */
+export async function reopensAt(key: string): Promise<Date | undefined> {
+  // Read as time left rather than as a moment: the window was written in the database session's own zone.
+  const rows = await orm().execute(sql`SELECT extract(epoch from reset_at - localtimestamp) AS left FROM limits WHERE key = ${key} AND reset_at > now()`)
+  const r = ((rows as unknown as { rows?: Array<{ left: string | number }> }).rows ?? (rows as unknown as Array<{ left: string | number }>))[0]
+  return r ? new Date(Date.now() + Number(r.left) * 1000) : undefined
+}
+
 /** Removes counters whose window has passed (called now and then by the worker). */
 export async function sweepLimits() {
   await orm().execute(sql`DELETE FROM limits WHERE reset_at < now() - interval '1 day'`)

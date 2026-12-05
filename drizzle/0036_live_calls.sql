@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "calls_live" ON "calls" USING btree (coalesce("ended_at", "started_at")) WHERE status IN ('connected', 'connecting');

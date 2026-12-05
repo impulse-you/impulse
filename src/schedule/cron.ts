@@ -35,37 +35,127 @@ export function parseCron(expr: string) {
   }
 }
 
-// Making a formatter costs far more than using one, and finding a next run asks for the local time dozens of
-// times: at the morning peak (hundreds of schedules a second) a new one each time used most of a core.
+// Making a formatter costs far more than using one, and finding a next run asks for the local time a few times:
+// at the morning peak (hundreds of schedules a second) a new one each time used most of a core.
 const formats = new Map<string, Intl.DateTimeFormat>()
 const formatIn = (timeZone: string) => {
   let f = formats.get(timeZone)
-  if (!f) formats.set(timeZone, (f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' })))
+  if (!f) formats.set(timeZone, (f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })))
   return f
 }
 
-function localParts(d: Date, timeZone: string) {
-  const p = Object.fromEntries(
-    formatIn(timeZone)
-      .formatToParts(d)
-      .map((x) => [x.type, x.value]),
-  )
-  const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday!)
-  return { minute: Number(p.minute), hour: Number(p.hour), dom: Number(p.day), month: Number(p.month), dow }
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/** How far ahead of UTC the zone's clocks are at instant `t`, in milliseconds (whole minutes). */
+function offsetAt(t: number, timeZone: string): number {
+  const p = Object.fromEntries(formatIn(timeZone).formatToParts(new Date(t)).map((x) => [x.type, x.value]))
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute)) - Math.floor(t / MINUTE) * MINUTE
 }
 
-/** The next time after `after` that matches, in `timeZone`. Searches up to a year ahead. */
+/**
+ * The instant the clocks change between `from` and `to`, where the offsets at the two ends differ: found by
+ * halving, to the minute, in about a dozen lookups.
+ */
+function changeBetween(from: number, to: number, timeZone: string): number {
+  const before = offsetAt(from, timeZone)
+  while (to - from > MINUTE) {
+    const mid = from + Math.floor((to - from) / 2 / MINUTE) * MINUTE
+    if (offsetAt(mid, timeZone) === before) from = mid
+    else to = mid
+  }
+  return to
+}
+
+/**
+ * A search ahead long enough for any date that exists: 29 February can be eight years away (2096 to 2104), so
+ * nine years. It walks days, not minutes, and looks up the zone only on days that match, so even a search that
+ * finds nothing takes well under a millisecond's worth of lookups per matching day.
+ */
+const HORIZON_DAYS = 9 * 366
+
+/**
+ * The next time after `after` that matches, in `timeZone`, or undefined when none comes within nine years (a
+ * cron that can never match: cronProblem refuses those when they are set).
+ *
+ * When the clocks change, a time of day fires once: a time in the hour that repeats when they go back fires the
+ * first time round, and a time the clocks skip when they go forward fires just after the change (02:30 becomes
+ * 03:30), as most cron daemons do. Something that runs every hour keeps to real time instead, so the repeated
+ * hour has its runs too.
+ */
 export function nextRun(expr: string, timeZone: string, after: Date = new Date()): Date | undefined {
   const c = parseCron(expr)
-  const t = new Date(Math.floor(after.getTime() / 60_000) * 60_000 + 60_000)
-  for (let i = 0; i < 366 * 24 * 60; i++) {
-    const p = localParts(t, timeZone)
-    const dayOk = c.anyDom && c.anyDow ? true : c.anyDom ? c.dow.has(p.dow) : c.anyDow ? c.dom.has(p.dom) : c.dom.has(p.dom) || c.dow.has(p.dow)
-    if (c.month.has(p.month) && dayOk && c.hour.has(p.hour) && c.minute.has(p.minute)) return new Date(t)
-    // Skip whole hours when the hour cannot match, to keep the search short.
-    if (!c.hour.has(p.hour)) t.setTime(t.getTime() + (60 - p.minute) * 60_000)
-    else t.setTime(t.getTime() + 60_000)
+  const hours = [...c.hour].sort((a, b) => a - b)
+  const minutes = [...c.minute].sort((a, b) => a - b)
+  const hourly = c.hour.size === 24
+  // A field left with no values (an hour of 25) matches nothing.
+  if (!hours.length || !minutes.length || !c.month.size) return undefined
+  const from = after.getTime()
+  // Local days are walked as UTC dates, which have no clock changes: the zone is applied only to turn a matching
+  // day's times into instants. Start the day before, so a time the clocks moved across midnight is not missed.
+  const today = from + offsetAt(from, timeZone)
+  let day = Math.floor(today / DAY) * DAY - DAY
+  for (let n = 0; n < HORIZON_DAYS; n++, day += DAY) {
+    const d = new Date(day)
+    if (!c.month.has(d.getUTCMonth() + 1)) {
+      // Straight to the first of the next month.
+      day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - DAY
+      continue
+    }
+    const dom = c.dom.has(d.getUTCDate())
+    const dow = c.dow.has(d.getUTCDay())
+    if (!(c.anyDom && c.anyDow ? true : c.anyDom ? dow : c.anyDow ? dom : dom || dow)) continue
+    // The offsets either side of this local day: any time of it, in any zone, falls between these instants.
+    const early = offsetAt(day - 15 * HOUR, timeZone)
+    const late = offsetAt(day + 37 * HOUR, timeZone)
+    let best: number | undefined
+    const consider = (t: number) => {
+      if (t > from && (best === undefined || t < best)) best = t
+    }
+    if (early === late) {
+      // No change of clocks near this day: times run in order, so the first one still to come is the answer.
+      for (const h of hours) {
+        for (const m of minutes) {
+          const t = day + h * HOUR + m * MINUTE - early
+          if (t > from) return new Date(t)
+        }
+      }
+    } else {
+      const change = changeBetween(day - 15 * HOUR, day + 37 * HOUR, timeZone)
+      for (const h of hours) {
+        for (const m of minutes) {
+          const wall = day + h * HOUR + m * MINUTE
+          const first = wall - early
+          const second = wall - late
+          const firstOk = first < change
+          const secondOk = second >= change
+          // Skipped by the clocks going forward: just after the change, by as much as they moved.
+          if (!firstOk && !secondOk) consider(first)
+          if (firstOk) consider(first)
+          // Repeated by the clocks going back: the second time round only for what runs every hour.
+          if (secondOk && (!firstOk || hourly)) consider(second)
+        }
+      }
+    }
+    if (best !== undefined) return new Date(best)
   }
+  return undefined
+}
+
+/**
+ * Why a cron cannot be used for a schedule, in a sentence for the agent to act on, or undefined when it can.
+ * One that never comes (30 February, an hour of 25) is refused when it is set, rather than accepted and then
+ * quietly switched off at its first run.
+ */
+export function cronProblem(expr: string): string | undefined {
+  try {
+    parseCron(expr)
+  } catch (err) {
+    return /5 fields/.test(String(err)) ? `A repeating time needs 5 fields (minute hour day month weekday), and "${expr}" has not.` : `"${expr}" is not a valid repeating time. Use 5 fields such as "30 7 * * 1-5".`
+  }
+  // Leap years included: a search this long from any date reaches every date that exists.
+  if (!nextRun(expr, 'UTC', new Date(Date.UTC(2026, 0, 1)))) return `"${expr}" never comes: no month has that day, or a field is out of range. Ask which date they meant.`
   return undefined
 }
 

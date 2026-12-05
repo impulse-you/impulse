@@ -1,7 +1,7 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeDb, orm } from '../src/db/pool.ts'
+import { closeDb, orm, q } from '../src/db/pool.ts'
 import * as t from '../src/db/schema.ts'
 import { events, identities, users } from '../src/db/repo.ts'
 import { answerGroup, groupByExternal, groupTools, handleGroupEvent, setGroupTrust } from '../src/groups/groups.ts'
@@ -204,6 +204,7 @@ test('a group sets a time for itself: it comes as a turn in that group with what
   const id = set.match(/id ([\w-]+)/)![1]!
   assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', cron: '* * * * *' })), /once an hour at most/)
   assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', at: '2001-01-01 10:00' })), /has passed/)
+  assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', cron: '0 9 30 2 *' })), /never comes/, 'a time that never comes is refused, with the reason')
   assert.match(String(await tools.list_group_schedules!.run({})), /Ticket sale/)
   // It is the group's, not the member's: their own Impulse neither lists it nor is woken by it, and Settings does
   // not show it among their reminders. Their data export has it, named for what it is.
@@ -248,13 +249,35 @@ test('a group time is not kept when nobody in it uses Impulse, and its turn coun
   process.env.IMPULSE_GROUP_TURNS_PER_DAY = '1'
   try {
     // The group has had its one turn for the day.
-    const { allow, windows } = await import('../src/safety/limits.ts')
+    const { allow, used, windows } = await import('../src/safety/limits.ts')
     await allow(`group:${g.id}`, 1, windows.DAY)
     await orm().delete(t.jobs)
     const { fireSchedules } = await import('../src/worker.ts')
     await fireSchedules(new Date('2030-01-05T00:00:00Z'))
-    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))).length, 0, 'past the group\'s ceiling, no turn')
+    // Past the group's ceiling the time is not dropped: its turn waits for the group's day to reopen.
+    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))).length, 0, 'no turn now, so the group does not show its Impulse typing')
+    const waiting = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_due_wait'))
+    assert.equal(waiting.length, 1, 'it waits')
+    assert.ok(waiting[0]!.runAt.getTime() > Date.now() + 23 * 3600_000, 'not before the ceiling allows it')
+    const w = waiting[0]!.payload as { groupId: string; due?: { title: string; dueAt?: string } }
+    assert.deepEqual([w.groupId, w.due?.title, w.due?.dueAt], [g.id, 'Friday', '2030-01-04T10:00:00.000Z'])
     assert.deepEqual(await events.take(u.id), [])
+    const { dueInGroup, groupContext } = await import('../src/groups/groups.ts')
+    // Still over the ceiling when it comes round (the group used its turns again): it waits again.
+    await orm().delete(t.jobs)
+    await dueInGroup(g.id, w.due as never)
+    assert.deepEqual((await orm().select().from(t.jobs)).map((j) => j.kind), ['group_due_wait'])
+    // Once the day reopens it is the group's turn, counted in the new day, and told it comes late.
+    await orm().delete(t.jobs)
+    await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [`group:${g.id}`])
+    await dueInGroup(g.id, w.due as never)
+    const turn = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))
+    assert.deepEqual(turn.map((j) => (j.payload as { due?: { title: string } }).due?.title), ['Friday'])
+    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_due_wait'))).length, 0)
+    assert.equal(await used(`group:${g.id}`), 1)
+    const hoursAgo = (h: number) => ({ ...w.due, dueAt: new Date(Date.now() - h * 3600_000).toISOString() }) as never
+    assert.match(await groupContext(g, hoursAgo(3)), /## Due now\n[\s\S]*Friday[\s\S]*This comes late: it was due 3 hours ago\. If you tell them about it, say so/)
+    assert.doesNotMatch(await groupContext(g, hoursAgo(0.05)), /late/, 'a few minutes behind is on time')
   } finally {
     for (const [k, v] of [['IMPULSE_LIMITS', saved.limits], ['IMPULSE_GROUP_TURNS_PER_DAY', saved.turns]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
   }
