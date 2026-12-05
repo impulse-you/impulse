@@ -5,7 +5,8 @@
 // member (their free evenings, a payment), it asks that member's own agent,
 // which checks with its owner first, and only for members who trust this
 // group. Someone joining resets those yeses (R11.6).
-import { allow, ceilings, windows } from '../safety/limits.ts'
+import { allow, ceilings, reopensAt, windows } from '../safety/limits.ts'
+import { lateLine } from '../schedule/late.ts'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -112,16 +113,25 @@ async function groupOwner(g: Group): Promise<User | undefined> {
 const ofGroup = (g: Group) => and(eq(t.schedules.kind, 'group'), eq(t.schedules.active, true), sql`${t.schedules.payload}->>'groupId' = ${g.id}`)
 
 /** A group's set time has come: its turn in that chat, with what was set, within the group's daily turns. */
-export async function groupDue(s: { id: string; title: string; payload: unknown }, c?: Querier) {
+export async function groupDue(s: { id: string; title: string; payload: unknown; nextRunAt?: Date | null }, c?: Querier) {
   const p = (s.payload ?? {}) as { groupId?: string; instructions?: string }
   const [g] = p.groupId ? await orm().select().from(t.groups).where(eq(t.groups.id, p.groupId)) : []
   if (!g) return
-  if (!(await allow(`group:${g.id}`, ceilings.groupTurnsPerDay(), windows.DAY))) {
-    console.warn(`[groups] ${g.id.slice(0, 8)}: "${s.title}" came past the group's turns for the day`)
-    return
-  }
-  // In the firing's transaction when given one (worker.ts fireDue): the schedule moves on only with its turn queued.
-  await jobs.add('group_turn', null, { groupId: g.id, due: { scheduleId: s.id, title: s.title, instructions: p.instructions ?? s.title } }, undefined, 0, c)
+  await dueInGroup(g.id, { scheduleId: s.id, title: s.title, instructions: p.instructions ?? s.title, ...(s.nextRunAt ? { dueAt: s.nextRunAt.toISOString() } : {}) }, c)
+}
+
+/**
+ * Queues the group's turn for a time that has come. Past the group's turns for the day it is never dropped: it
+ * waits for the day to reopen and asks again then (another group's chatter may have used the turns again), and
+ * when it comes it is told how late it is. In the firing's transaction when given one (worker.ts fireDue): the
+ * schedule moves on only with its turn, or its wait, queued.
+ */
+export async function dueInGroup(groupId: string, due: GroupDue, c?: Querier) {
+  const key = `group:${groupId}`
+  if (await allow(key, ceilings.groupTurnsPerDay(), windows.DAY)) return void (await jobs.add('group_turn', null, { groupId, due }, undefined, 0, c))
+  const at = (await reopensAt(key)) ?? new Date(Date.now() + 3600_000)
+  console.warn(`[groups] ${groupId.slice(0, 8)}: "${due.title}" came past the group's turns for the day; it waits until ${at.toISOString()}`)
+  await jobs.add('group_turn', null, { groupId, due, waits: true }, at, 0, c)
 }
 
 export function groupTools(g: Group, state: { ended: boolean; sent: number }): Tool[] {
@@ -330,7 +340,7 @@ export async function readPublicPage(url: string): Promise<string> {
 }
 
 /** What a set time that has come asks for, as a group turn is told it. */
-export interface GroupDue { scheduleId: string; title: string; instructions: string }
+export interface GroupDue { scheduleId: string; title: string; instructions: string; dueAt?: string }
 
 export async function groupContext(g: Group, due?: GroupDue): Promise<string> {
   // In the order they joined, so the group's Impulse sees the same list every turn.
@@ -367,7 +377,7 @@ export async function groupContext(g: Group, due?: GroupDue): Promise<string> {
     `\n## Your notes\n${g.notes ?? '(none)'}`,
     ...(waiting.length ? [`\n## Waiting for an answer from\n${[...new Set(waiting)].join('\n')}`] : []),
     `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${who((m.meta as { from?: string })?.from)}'s Impulse` : who((m.meta as { from?: string })?.from)} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
-    ...(due ? [`\n## Due now\nA time set for this group has come: "${due.title}" (id ${due.scheduleId}). What to do: ${due.instructions}\nDo it now, in the chat.`] : []),
+    ...(due ? [`\n## Due now\nA time set for this group has come: "${due.title}" (id ${due.scheduleId}). What to do: ${due.instructions}\nDo it now, in the chat.${lateLine(due.dueAt)}`] : []),
   ].join('\n')
 }
 

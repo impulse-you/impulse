@@ -4,11 +4,13 @@ import { onJob } from '../worker.ts'
 import { addMainTools } from '../agent/turn.ts'
 import { route, json } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
-import { answerGroup, declineGroup, groupsOf, groupTurn, setGroupTrust, type GroupDue } from './groups.ts'
+import { answerGroup, declineGroup, dueInGroup, groupsOf, groupTurn, setGroupTrust, type GroupDue } from './groups.ts'
 import { noticeGrantUse } from '../people/people.ts'
 
 onJob('group_turn', async (job) => {
-  const p = job.payload as { groupId: string; due?: GroupDue }
+  const p = job.payload as { groupId: string; due?: GroupDue; waits?: boolean }
+  // A set time that waited for the group's day to reopen asks for its turn again, within the new day's turns.
+  if (p.waits && p.due) return dueInGroup(String(p.groupId), p.due)
   await groupTurn(String(p.groupId), p.due)
 })
 
