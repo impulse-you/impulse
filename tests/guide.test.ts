@@ -10,12 +10,12 @@ import type { AddressInfo } from 'node:net'
 import { handle } from '../src/server.ts'
 import '../src/routes.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, tasks, users, type User } from '../src/db/repo.ts'
+import { identities, messages, tasks, users, type User } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { deleteObject } from '../src/storage/r2.ts'
 import { forgetNumbers, providers } from '../src/gateway/numbers.ts'
-import { pages, render, type PageRow } from '../src/pages/pages.ts'
+import { pages, reachOf, render, type PageRow } from '../src/pages/pages.ts'
 import { ago, arrange, bookLink, copyFault, dayStart, readGuide, readStart, renderGuide, startCode, type Guide, type GuideOption, type Reach } from '../src/pages/guide.ts'
 import { taskTools } from '../src/agent/task.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
@@ -457,4 +457,23 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   assert.deepEqual(await photos(), [`pages/${id}/listing-${ids[0]}.jpg`])
   await deleteAccount(u.id)
   assert.deepEqual(await listKeys(`pages/${id}/`), [], 'erased with the account')
+})
+
+test('a Book link on Messages texts the number Settings shows them, held back on a shared line until they have texted it', db, async () => {
+  const u = await users.create('+919800000049', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'g49@mail.impulse.you' })
+  await q(`UPDATE users SET channel_choice = 'imessage' WHERE id = $1`, [u.id])
+  // What the Messages provider calls the chat is not a number to text.
+  await identities.upsert(u.id, 'imessage', '+919800000049', { agentAddr: 'chat_7f3e1d' })
+  process.env.LINQ_SHARED_LINE = '1'
+  try {
+    const before = (await reachOf(u.id))!
+    assert.equal(before.imessage, undefined, 'a shared line passes on texts only from numbers added to it: not shown until one of theirs arrives')
+    assert.equal(bookLink(before, 'K7f2Qa_x', { place: 'Udaipur' }, { n: 1, name: 'Lakend', room: 'Family room' }), undefined)
+    await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'hi', meta: {}, taskId: null })
+    const after = (await reachOf(u.id))!
+    assert.equal(after.imessage, '+15550100300')
+    assert.match(bookLink(after, 'K7f2Qa_x', { place: 'Udaipur' }, { n: 1, name: 'Lakend', room: 'Family room' })!, /^sms:\+15550100300&body=Book%20option%201/)
+  } finally {
+    delete process.env.LINQ_SHARED_LINE
+  }
 })
