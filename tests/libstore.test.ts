@@ -235,7 +235,7 @@ test('a browser that keeps nothing is on System, and the phone’s setting is ap
   assert.equal(s.root.dataset.theme, 'dark')
 })
 
-test('where nothing can be kept, a choice made in Settings still applies for the visit', { todo: 'theme.ts:41 says "applies for this visit", but apply() reads the choice back from storage, which refuses, so Light on a dark phone stays dark' }, (t) => {
+test('where nothing can be kept, a choice made in Settings still applies for the visit', (t) => {
   const s = screen(t, { dark: true, store: noStorage() })
   theme.setThemeChoice('light')
   assert.equal(s.root.dataset.theme, 'light')
