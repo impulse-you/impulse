@@ -18,7 +18,7 @@ import { runAgent, WEB_SEARCH, type Tool } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { localTime } from '../agent/context.ts'
-import { nextRun } from '../schedule/cron.ts'
+import { cronProblem, nextRun } from '../schedule/cron.ts'
 import { fetchWith } from '../http.ts'
 
 export type Group = typeof t.groups.$inferSelect
@@ -255,6 +255,8 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         const cron = i.cron ? String(i.cron).trim() : undefined
         // A group's turn is model time anyone in it can set off, so a repeating time comes at most once an hour.
         if (cron && !/^\d{1,2}$/.test(cron.split(/\s+/)[0] ?? '')) return 'A repeating time for a group comes once an hour at most: give the minute as one number.'
+        const problem = cron ? cronProblem(cron) : undefined
+        if (problem) return problem
         const { localToDate } = await import('../agent/tools.ts')
         const next = cron ? nextRun(cron, owner.timeZone) : i.at ? localToDate(String(i.at), owner.timeZone) : undefined
         if (!next || Number.isNaN(next.getTime())) return 'Give a valid `at` or `cron`.'

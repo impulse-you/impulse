@@ -204,6 +204,7 @@ test('a group sets a time for itself: it comes as a turn in that group with what
   const id = set.match(/id ([\w-]+)/)![1]!
   assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', cron: '* * * * *' })), /once an hour at most/)
   assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', at: '2001-01-01 10:00' })), /has passed/)
+  assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', cron: '0 9 30 2 *' })), /never comes/, 'a time that never comes is refused, with the reason')
   assert.match(String(await tools.list_group_schedules!.run({})), /Ticket sale/)
   // It is the group's, not the member's: their own Impulse neither lists it nor is woken by it, and Settings does
   // not show it among their reminders. Their data export has it, named for what it is.
