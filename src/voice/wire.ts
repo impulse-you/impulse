@@ -4,7 +4,7 @@ import { route, json, socket } from '../server.ts'
 import { config } from '../config.ts'
 import { verifyTwilio } from '../gateway/verify.ts'
 import { addMainTools, afterReply } from '../agent/turn.ts'
-import { STREAM_PATH, callBusiness, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
+import { STATUS_PATH, STREAM_PATH, callBusiness, callStatusReported, statusCallback, callCountries, callPerson, callTime, callable, canPhone, resetTime, onWhatsAppCall, relay, ringing, streamTwiml, callsOverWhatsApp } from './calls.ts'
 import { identities, messages, users } from '../db/repo.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { channels } from '../gateway/channels.ts'
@@ -58,6 +58,15 @@ route('POST', '/api/webhooks/twilio/voice', async (req, res, { raw }) => {
   // The phone network vouches for some caller IDs (full attestation); others can be faked, and such a caller is told nothing private.
   const verified = viaWhatsApp || form.StirVerstat === 'TN-Validation-Passed-A' || process.env.IMPULSE_CALL_TRUST_CALLER_ID === '1'
   res.end(streamTwiml(await ringing(u, from, verified, viaWhatsApp ? 'whatsapp' : 'pstn')))
+})
+
+/** The phone provider says how a call Impulse placed ended; one that never connected is reported to the person's agent. */
+route('POST', `${STATUS_PATH}/:id`, async (req, res, { raw, params }) => {
+  const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
+  const id = String(params.id ?? '')
+  if (!config.twilio.token || !verifyTwilio(statusCallback(id), form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return json(res, 401, { error: 'bad signature' })
+  await callStatusReported(id, String(form.CallStatus ?? ''))
+  json(res, 200, {})
 })
 
 /**

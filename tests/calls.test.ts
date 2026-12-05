@@ -418,6 +418,69 @@ test('a Concierge call that ends with nothing agreed is reported as not done', o
   assert.deepEqual(evs.map((e) => [e.kind, (e.payload as { error: string }).error]), [['task_failed', 'The call ended before an outcome was reached.']])
 })
 
+/** The phone provider reports how a call it placed ended, signed as it signs, to the address the call named. */
+async function callStatus(callbackUrl: string, form: Record<string, string>, sign = true) {
+  const sig = createHmac('sha1', config.twilio.token!).update(callbackUrl + Object.keys(form).sort().map((k) => k + form[k]).join('')).digest('base64')
+  const r = await realFetch(base + new URL(callbackUrl).pathname, { method: 'POST', body: new URLSearchParams(form), headers: { 'x-twilio-signature': sign ? sig : 'forged', 'content-type': 'application/x-www-form-urlencoded' } })
+  return r.status
+}
+
+test('a Concierge call the business never answers is reported, once, and a forged report is refused', opts, async () => {
+  const u = await person('+12025550161')
+  await (await tool(u, 'call_business')).run({ phone: '+14155550161', purpose: 'Book a table', details: '2 people, 8pm', reply_to: 'm9' })
+  const id = callId(dialed[0]!.Twiml!)
+  const url = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/call-status/${id}`
+  assert.equal(dialed[0]!.StatusCallback, url, 'the provider is asked to say how the call ended')
+  assert.equal(await callStatus(url, { CallSid: 'CA9', CallStatus: 'no-answer' }, false), 401)
+  assert.equal(await callStatus(url.replace(id, '00000000-0000-0000-0000-000000000000'), { CallSid: 'CA9', CallStatus: 'no-answer' }), 200, 'a call that is not ours is answered and ignored')
+  assert.deepEqual(await events.take(u.id), [])
+  assert.equal(await callStatus(url, { CallSid: 'CA9', CallStatus: 'no-answer' }), 200)
+  const evs = await events.take(u.id)
+  assert.deepEqual(evs.map((e) => [e.kind, (e.payload as { title: string }).title, (e.payload as { error: string }).error, (e.payload as { replyTo: string }).replyTo]), [['task_failed', 'Call: Book a table', 'Nobody answered the call.', 'm9']])
+  assert.deepEqual(await q(`SELECT status, ended_at IS NOT NULL AS ended FROM calls WHERE id = $1`, [id]), [{ status: 'unanswered', ended: true }])
+  // The provider retries a report it thinks was lost: it is not told twice, and the stream can no longer claim it.
+  assert.equal(await callStatus(url, { CallSid: 'CA9', CallStatus: 'no-answer' }), 200)
+  assert.deepEqual(await events.take(u.id), [])
+  const late = await stream(id)
+  assert.equal(late.model, undefined)
+})
+
+test('an urgent call to the person that goes unanswered is reported, so Impulse can text them instead', opts, async () => {
+  const u = await person('+12025550162')
+  await (await tool(u, 'call_person')).run({ reason: 'Your 7:40 flight was cancelled' })
+  const id = callId(dialed[0]!.Twiml!)
+  for (const [status, said] of [['busy', 'The line was busy.'], ['failed', 'The call could not be connected.'], ['completed', 'The call ended before it connected.']] as const) {
+    await q(`UPDATE calls SET status = 'dialing' WHERE id = $1`, [id])
+    assert.equal(await callStatus(dialed[0]!.StatusCallback!, { CallSid: 'CA8', CallStatus: status }), 200)
+    const evs = await events.take(u.id)
+    assert.deepEqual(evs.map((e) => [e.kind, (e.payload as { title: string }).title, (e.payload as { error: string }).error]), [['task_failed', 'Urgent call to them: Your 7:40 flight was cancelled', said]], status)
+  }
+  // A call that connected and ended is its own business: the report of its end changes nothing.
+  await q(`UPDATE calls SET status = 'ended' WHERE id = $1`, [id])
+  assert.equal(await callStatus(dialed[0]!.StatusCallback!, { CallSid: 'CA8', CallStatus: 'completed' }), 200)
+  assert.deepEqual(await events.take(u.id), [])
+  assert.equal((await q<{ status: string }>(`SELECT status FROM calls WHERE id = $1`, [id]))[0]!.status, 'ended')
+})
+
+test('a WhatsApp call reported unanswered still counts as unanswered, so the permission to call is never risked', opts, async () => {
+  process.env.IMPULSE_CALL_OVER_WHATSAPP = '1'
+  const { whatsappRingAllowed } = await import('../src/voice/calls.ts')
+  const u = await onWhatsApp('+919800000479')
+  mayCall.add('919800000479')
+  await (await tool(u, 'call_person')).run({ reason: 'urgent' })
+  assert.match(dialed[0]!.To!, /^sip:/)
+  assert.equal(await callStatus(dialed[0]!.StatusCallback!, { CallSid: 'CA7', CallStatus: 'no-answer' }), 200)
+  assert.equal(await whatsappRingAllowed(u.id), false)
+})
+
+test('a Concierge call the provider refuses to place is recorded as failed, not left dialing', opts, async () => {
+  const u = await person('+12025550163')
+  const stub = globalThis.fetch
+  globalThis.fetch = (async (input: any, init?: any) => (String(input).endsWith('/Calls.json') ? new Response('{"code":21215}', { status: 400 }) : stub(input, init))) as typeof fetch
+  await assert.rejects((await tool(u, 'call_business')).run({ phone: '+14155550163', purpose: 'Book', details: 'x' }), /Twilio call 400/)
+  assert.deepEqual(await q(`SELECT status FROM calls WHERE user_id = $1`, [u.id]), [{ status: 'failed' }])
+})
+
 test('Impulse dials the United States, India and the United Kingdom, and nothing that is not a full number in an allowed country', opts, async () => {
   for (const ok of ['+14155550123', '+912212345678', '+442071234567']) assert.equal(callable(ok), true, ok)
   for (const no of ['911', '112', '+1911', '+33123456789', '14155550123', '+1 415 555 0123', '+0123456789', '', '+14155550123;ext=1']) assert.equal(callable(no), false, no)

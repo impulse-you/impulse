@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { localMidnight } from '../agent/usage.ts'
 import { config, need } from '../config.ts'
-import { orm } from '../db/pool.ts'
+import { orm, tx } from '../db/pool.ts'
 import { calls } from '../db/schema.ts'
 import { events, memory, users, type User } from '../db/repo.ts'
 import { changed } from '../db/changes.ts'
@@ -98,6 +98,45 @@ export function streamTwiml(callId: string): string {
   return `<Response><Connect><Stream url="${url}"><Parameter name="call" value="${callId}"/></Stream></Connect></Response>`
 }
 export const STREAM_PATH = '/api/voice/stream'
+
+/**
+ * Where the phone provider reports how a call we placed ended, named by our own call id. Without it a call
+ * that was busy or never answered stayed "dialing" for ever, and nobody heard that it had not happened.
+ */
+export const STATUS_PATH = '/api/webhooks/twilio/call-status'
+export const statusCallback = (callId: string) => `${config.publicUrl.replace(/\/$/, '')}${STATUS_PATH}/${callId}`
+
+/** What the person is told when a call we placed never connected, by the provider's final status. */
+const NOT_CONNECTED: Record<string, string> = {
+  busy: 'The line was busy.',
+  'no-answer': 'Nobody answered the call.',
+  failed: 'The call could not be connected.',
+  canceled: 'The call could not be connected.',
+  // Ended without our audio stream ever claiming it: nothing was said on it.
+  completed: 'The call ended before it connected.',
+}
+
+/**
+ * The provider says how a call we placed ended. One that never connected is marked unanswered and reported, as
+ * a failed task, to the person's agent (a Concierge call's result, or an urgent call to them that it should now
+ * text about instead). Only a call still dialing moves, so a report sent twice, or one for a call that did
+ * connect, changes nothing.
+ */
+export async function callStatusReported(callId: string, callStatus: string): Promise<boolean> {
+  const said = NOT_CONNECTED[callStatus]
+  if (!said || !/^[0-9a-f-]{36}$/.test(callId)) return false
+  const userId = await tx(async (c) => {
+    const { rows: [row] } = await c.query<{ user_id: string | null; purpose: string | null }>(
+      `UPDATE calls SET status = 'unanswered', ended_at = $2::timestamp WHERE id = $1 AND status = 'dialing' AND direction = 'out' RETURNING user_id, purpose`, [callId, new Date().toISOString()])
+    if (!row?.user_id) return undefined
+    const p = JSON.parse(row.purpose ?? '{}') as { purpose?: string; replyTo?: string | null; person?: boolean; reason?: string }
+    const title = p.person ? `Urgent call to them: ${p.reason ?? ''}` : `Call: ${p.purpose ?? ''}`
+    await events.addMany([{ userId: row.user_id, kind: 'task_failed', payload: { taskId: callId, title, error: said, replyTo: p.replyTo ?? null } }], c)
+    return row.user_id
+  })
+  if (userId) changed.thread(userId)
+  return !!userId
+}
 
 interface FnTool {
   type: 'function'
@@ -278,9 +317,14 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   const r = await fetchWith('twilio', `https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
     method: 'POST',
     headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit() }),
+    body: new URLSearchParams({ To: phone, From: t.from, Twiml: twiml, TimeLimit: timeLimit(), StatusCallback: statusCallback(c!.id) }),
   })
-  if (!r.ok) throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  if (!r.ok) {
+    // Never placed: not left dialing, where it would read as a call still ringing.
+    await orm().update(calls).set({ status: 'failed', endedAt: new Date() }).where(eq(calls.id, c!.id))
+    changed.thread(u.id)
+    throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  }
   return c!.id
 }
 
@@ -317,14 +361,14 @@ export async function whatsappRoute(u: User): Promise<{ to: string; from: string
  *   it never places a call that could be the fourth: at most three of ours may go unanswered in a row.
  *
  * Until then urgent calls go to their phone number, or become messages. A call of ours that was dialed and
- * never connected counts as unanswered, including one still ringing; one the provider refused to place
- * never reached WhatsApp and does not count.
+ * never connected counts as unanswered, including one still ringing and one the provider reported busy or not
+ * answered; one the provider refused to place never reached WhatsApp and does not count.
  */
 export async function whatsappRingAllowed(userId: string): Promise<boolean> {
   const rows = await orm().select({ direction: calls.direction, status: calls.status }).from(calls)
     .where(and(eq(calls.userId, userId), eq(calls.medium, 'whatsapp'))).orderBy(desc(calls.startedAt)).limit(40)
   const connected = (r: { status: string }) => ['connected', 'ended', 'done'].includes(r.status)
-  const unanswered = (r: { direction: string; status: string }) => r.direction === 'out' && r.status === 'dialing'
+  const unanswered = (r: { direction: string; status: string }) => r.direction === 'out' && (r.status === 'dialing' || r.status === 'unanswered')
   let sinceAnyConnected = 0
   for (const r of rows) {
     if (connected(r)) break
@@ -365,7 +409,7 @@ export async function callPerson(u: User, reason: string): Promise<string> {
     const r = await fetchWith('twilio', `https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
       method: 'POST',
       headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ ...to, Twiml: streamTwiml(c!.id), TimeLimit: timeLimit() }),
+      body: new URLSearchParams({ ...to, Twiml: streamTwiml(c!.id), TimeLimit: timeLimit(), StatusCallback: statusCallback(c!.id) }),
     })
     if (r.ok) return c!.id
     await orm().update(calls).set({ status: 'failed', endedAt: new Date() }).where(eq(calls.id, c!.id))
