@@ -7,6 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
+import { jobsQueued } from './wake.ts'
 import { THREAD_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
@@ -452,8 +453,15 @@ const FREE_TURN = (ended: string) => `freed AS (DELETE FROM running_turns r USIN
 export const jobs = {
   /** Queues a job. In the caller's transaction when given one (`c`), so it is queued only if the rest is written. */
   async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0, c?: Querier): Promise<string> {
-    if (c) return (await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id`, [kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])).rows[0]!.id
+    // Every job queued wakes the workers once it is committed (db/wake.ts), here and in each statement below that
+    // queues jobs itself.
+    if (c) {
+      const id = (await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id`, [kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])).rows[0]!.id
+      jobsQueued(runAt, c)
+      return id
+    }
     const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date(), priority }).returning({ id: t.jobs.id })
+    jobsQueued(runAt)
     return r!.id
   },
   /**
@@ -554,23 +562,29 @@ export const jobs = {
    * Returns the tries the job has used, counting this one or not, or undefined when this claim no longer held it.
    * A job left with no tries is closed.
    */
-  later: async (id: string, error: string, retryInMs: number, holder?: string): Promise<number | undefined> =>
+  async later(id: string, error: string, retryInMs: number, holder?: string): Promise<number | undefined> {
     // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
     // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
-    (await q<{ attempts: number }>(`WITH put AS (UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+    const tries = (await q<{ attempts: number }>(`WITH put AS (UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
          done_at = CASE WHEN created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')} THEN now() END,
          ${SCRUB(`created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')}`)},
          error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id, attempts),
          ${FREE_TURN('SELECT id, $4::text AS holder FROM put')}
-       SELECT attempts FROM put`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
+       SELECT attempts FROM put`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts
+    // Put back, it is due again: the workers are woken then, here or on another copy.
+    if (tries !== undefined) jobsQueued(Date.now() + retryInMs)
+    return tries
+  },
   /** A try failed: it runs again after `retryInMs`, or, with no tries left, it is closed. False when not held. */
   failed: async (id: string, error: string, retryInMs: number, holder?: string): Promise<boolean> => {
-    return (await q(`WITH put AS (UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
+    const put = (await q(`WITH put AS (UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
        done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END, ${SCRUB(`attempts >= ${TRIES_OF('j')}`)}
        WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id),
        ${FREE_TURN('SELECT id, $4::text AS holder FROM put')}
      SELECT id FROM put`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
+    if (put) jobsQueued(Date.now() + retryInMs)
+    return put
   },
   pending: async (userId: string, kind: string) =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
@@ -625,6 +639,7 @@ export const tasks = {
       const { rows: [task] } = await t.query<{ user_id: string }>(`UPDATE tasks SET status = 'running', waiting_for = NULL, updated_at = now() WHERE id = $1 AND status = 'waiting_on_user' RETURNING user_id`, [id])
       if (!task) return false
       await t.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'task_run', $1, $2, now(), 0)`, [task.user_id, JSON.stringify({ taskId: id, ...job })])
+      jobsQueued(undefined, t)
       return true
     }
     return c ? go(c) : tx(go)
@@ -1048,6 +1063,7 @@ export const events = {
         raised AS (UPDATE jobs SET priority = 0 WHERE id IN (SELECT id FROM waiting) AND priority <> 0 RETURNING 1)
       INSERT INTO jobs (id, kind, user_id, payload, priority)
         SELECT gen_random_uuid()::text, 'agent_turn', who.id, '{}', 0 FROM who WHERE who.id NOT IN (SELECT user_id FROM waiting)`, [items.map((i) => i.userId), TRIES])
+    jobsQueued(undefined, c)
   },
   /** Records something kept for the person without waking their agent: it waits, unconsumed, for a wake that shows it (turn.ts). */
   async keep(userId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
@@ -1062,7 +1078,10 @@ export const events = {
     // A wake queued for later (e.g. at the person's midnight) doesn't count: this one runs now.
     const { rows: [waiting] } = await c.query<{ id: string }>(`SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at IS NULL
         AND attempts < $2 AND run_at <= $3 LIMIT 1`, [userId, TRIES, at ?? new Date()])
-    if (!waiting) await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'agent_turn', $1, '{}', $2, $3)`, [userId, at ?? new Date(), priority])
+    if (!waiting) {
+      await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'agent_turn', $1, '{}', $2, $3)`, [userId, at ?? new Date(), priority])
+      jobsQueued(at, c)
+    }
     // Something they are waiting on joins a wake that was queued as background work: it no longer waits behind others.
     else if (priority === 0) await c.query(`UPDATE jobs SET priority = 0 WHERE id = $1 AND priority <> 0`, [waiting.id])
   },
@@ -1191,6 +1210,7 @@ export const schedules = {
         FROM (SELECT id, next_run_at, (row_number() OVER (ORDER BY next_run_at) - 1) / $3 AS g FROM taken) x GROUP BY g
         RETURNING 1)
       SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, perJob])
+    if (r?.queued) jobsQueued()
     return { taken: r?.taken ?? 0, queued: r?.queued ?? 0, ids: [] }
   },
 }
@@ -1215,6 +1235,7 @@ async function claimPeople(claim: string, params: unknown[], o?: { kind: string;
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, $${n + 1}, id, jsonb_build_object('at', $${n + 2}::bigint), $${n + 3} FROM taken WHERE take RETURNING 1)
     SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [...params, o.kind, o.at.getTime(), o.priority])
+  if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
 }
 

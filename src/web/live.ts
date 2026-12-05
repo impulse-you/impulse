@@ -4,8 +4,8 @@
 // who may see what. A stream is told "ready" once it is listening, and the screen asks for everything then, so a
 // change made while it was away is never missed.
 //
-// Across the copies of the server: every write sends a small NOTIFY (db/changes.ts), and each copy keeps one
-// connection of its own that LISTENs, whatever the number of screens, and passes each change to the streams it holds
+// Across the copies of the server: every write sends a small NOTIFY (db/changes.ts), and each copy hears it on its
+// one listening connection (db/listen.ts), whatever the number of screens, and passes each change to the streams it holds
 // for the people it touches. A group's change names the group: each copy knows which groups the people it holds are
 // in, loaded once when their first stream opens and again when they join or leave one.
 //
@@ -18,12 +18,12 @@
 // at most every 30 s, on the comments, in one statement for all of them, so a message there simply appears and sends
 // no notification.
 // When the copy dies, the mark stops being renewed and runs out (OPEN_MS in gateway/adapters/app.ts).
-import pg from 'pg'
+import type pg from 'pg'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { route, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { hashToken } from './tokens.ts'
-import { need } from '../config.ts'
+import { createListener, listener as copyListener } from '../db/listen.ts'
 import { q } from '../db/pool.ts'
 import { CHANNEL, decode } from '../db/changes.ts'
 import { allow, ceilings, takeSlot } from '../safety/limits.ts'
@@ -59,7 +59,7 @@ export interface HubOptions {
   maxAgeMs?: number
   /** How often a looking person is marked at most. */
   seenEveryMs?: number
-  /** The listening connection (tests break it to see it come back). */
+  /** A listening connection of the hub's own instead of the copy's (tests make other copies, and break one). */
   connect?: () => pg.Client
 }
 
@@ -81,16 +81,12 @@ export function createHub(o: HubOptions = {}) {
   const heartbeatMs = o.heartbeatMs ?? num('IMPULSE_LIVE_HEARTBEAT_MS', 20_000)
   const seenEveryMs = o.seenEveryMs ?? SEEN_EVERY_MS
   const maxAgeMs = o.maxAgeMs ?? num('IMPULSE_LIVE_MAX_AGE_MS', 5 * 60_000)
-  const connect = o.connect ?? (() => new pg.Client({ connectionString: need('DATABASE_URL'), keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000 }))
+  const own = !!o.connect
+  const listening = o.connect ? createListener({ connect: o.connect }) : copyListener
+  let unsubscribe: (() => Promise<void>) | undefined
   const held = new Map<string, Held>()
   /** Who is held here in each group. */
   const members = new Map<string, Set<string>>()
-  let listener: pg.Client | undefined
-  /** The connection being made or in use; one that ended before it is no concern. */
-  let current: pg.Client | undefined
-  let listening: Promise<void> | undefined
-  let retry: NodeJS.Timeout | undefined
-  let failures = 0
   let beat: NodeJS.Timeout | undefined
   let draining = false
   let closed = false
@@ -159,39 +155,11 @@ export function createHub(o: HubOptions = {}) {
     }
   }
 
+  /** Listens for changes, once; resolves when they are heard. Changes made while they were not heard are not
+   * known: when the connection comes back, every screen asks for everything again. */
   function listen(): Promise<void> {
-    if (listening) return listening
-    const client = connect()
-    current = client
-    const p = (async () => {
-      client.on('notification', (n) => {
-        if (n.channel === CHANNEL && n.payload) void deliver(n.payload).catch((err) => console.warn('[live]', String(err).slice(0, 160)))
-      })
-      client.on('error', () => lost(client))
-      client.on('end', () => lost(client))
-      await client.connect()
-      await client.query(`LISTEN ${CHANNEL}`)
-      listener = client
-      // Changes made while this copy was not listening were never heard: every screen asks for everything again.
-      if (failures) toAll({ t: 'ready' })
-      failures = 0
-    })()
-    listening = p
-    p.catch(() => lost(client))
-    return p
-  }
-  function lost(client: pg.Client) {
-    if (client !== current) return
-    current = undefined
-    listener = undefined
-    listening = undefined
-    void client.end().catch(() => {})
-    if (closed) return
-    failures++
-    clearTimeout(retry)
-    // Back again soon, then less often, while the database is away. Streams stay open meanwhile.
-    if (held.size) retry = setTimeout(() => void listen().catch(() => {}), Math.min(30_000, 250 * 2 ** failures))
-    retry?.unref?.()
+    unsubscribe ??= listening.subscribe(CHANNEL, (payload) => void deliver(payload).catch((err) => console.warn('[live]', String(err).slice(0, 160))), () => toAll({ t: 'ready' }))
+    return listening.ready()
   }
 
   /** Comments on every stream, ends the old ones, and marks who is looking at a conversation. */
@@ -276,16 +244,14 @@ export function createHub(o: HubOptions = {}) {
       this.drain()
       closed = true
       clearInterval(beat)
-      clearTimeout(retry)
       beat = undefined
-      const c = current
-      current = undefined
-      listener = undefined
-      listening = undefined
-      await c?.end().catch(() => {})
+      const off = unsubscribe
+      unsubscribe = undefined
+      await off?.()
+      if (own) await listening.close()
     },
     /** The listening connection, for tests that break it. */
-    listener: () => listener,
+    listener: () => listening.client(),
   }
 }
 

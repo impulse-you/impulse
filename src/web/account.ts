@@ -5,6 +5,7 @@
 // (the connection both ways, what their assistants said, files sent either
 // way) goes too; what the contact's own assistant was told stays the
 // contact's, with the person named only as a deleted account.
+import { jobsQueued } from '../db/wake.ts'
 import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import { orm, tx } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
@@ -50,6 +51,7 @@ export async function deleteAccount(userId: string) {
     if (threads.length) await c.query(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[])`, [threads])
     // Under no person: the erase deletes every job of theirs, and must not delete itself.
     const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify({ userId }), ERASE_RETRY_MS])
+    jobsQueued(Date.now() + ERASE_RETRY_MS, c)
     return r.rows[0]!.id
   })
   // Its live Chat streams end on whichever copy holds them (web/live.ts).

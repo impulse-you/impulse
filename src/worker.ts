@@ -564,6 +564,14 @@ async function busyNotice(userId: string) {
  */
 export const DEFAULT_WORKERS = 64
 
+/**
+ * How often idle workers ask for work with no wake (db/wake.ts): for a wake that was lost, and for a job whose worker
+ * died, which nothing announces. While this copy cannot listen for wakes, they ask every quarter second as before.
+ */
+export const CLAIM_POLL_MS = () => Number(process.env.IMPULSE_CLAIM_POLL_MS) || 5_000
+/** How many jobs one claim takes at most, for a copy with that many workers free. */
+const CLAIM_BATCH = 16
+
 /** A pass the leading copy runs every `everyMs`: the worker's own, and those other modules add (ticks.ts). */
 export type Pass = { name: string; everyMs: number; last: number; run: () => Promise<unknown> }
 
@@ -592,6 +600,15 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   const { scaleOnce, scalingOn } = await import('./autoscaler.ts')
   const { beat, leave, sweepReplicas } = await import('./replicas.ts')
   const { liveCalls } = await import('./voice/calls.ts')
+  const { listener } = await import('./db/listen.ts')
+  const { JOBS_CHANNEL, waker } = await import('./db/wake.ts')
+  // Woken when a job is queued on any copy, and at once when the listening connection comes back after missing some.
+  const unlisten = listener.subscribe(JOBS_CHANNEL, (payload) => waker.heard(payload), () => waker.wake())
+  void listener.ready().catch((e) => console.warn('[worker] not listening for jobs yet; asking every quarter second meanwhile:', String(e).slice(0, 160)))
+  /** When this copy last asked for work, and the wakes it had heard by then. */
+  let asked = 0
+  let heard = -1
+  let more = true
   const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
   // Work that must happen once, however many copies of the app are running: only the leading copy does it,
   // and it asks whether it still leads each time (see leader.ts).
@@ -625,11 +642,18 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     }
     await runDue([...own, ...ticks], now)
     runCopyTicks(now)
-    if (running.size < concurrency) {
+    const free = concurrency - running.size
+    // Idle workers ask for work only when woken, when the last claim came back full, or every few seconds anyway.
+    if (free > 0 && (more || waker.generation() !== heard || now - asked >= (listener.up() ? CLAIM_POLL_MS() : 250))) {
+      const seen = waker.generation()
+      asked = now
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
-      const job = await timed(claimSeconds, {}, jobs.claim(WORKER, undefined, { tasks: tasksRunning < taskSlots }))
-      if (job) {
+      const want = Math.min(free, CLAIM_BATCH)
+      const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning) }))
+      heard = seen
+      more = got.length === want
+      for (const job of got) {
         busy++
         const isTask = job.kind === 'task_run'
         if (isTask) tasksRunning++
@@ -637,10 +661,12 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
           running.delete(p)
           busy--
           if (isTask) tasksRunning--
+          // A worker is free, and the job's end may have let another go (the person's next reply, their next task).
+          waker.wake()
         })
         running.add(p)
-        return true
       }
+      return got.length > 0
     }
     return false
   }
@@ -661,13 +687,15 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       await new Promise((r) => setTimeout(r, Math.min(5000, 250 * failures)))
       continue
     }
-    await new Promise((r) => setTimeout(r, running.size >= concurrency ? 500 : 250))
+    // The quarter-second turn runs the periodic passes and the heartbeat; it asks the database nothing by itself.
+    await waker.sleep(running.size >= concurrency ? 500 : 250)
   }
   // Asked to stop: let another copy lead at once, say so, finish what is running, and take our line away.
   await stopLeading()
   await say()
   await Promise.allSettled(running)
   await closePassLocks()
+  await unlisten()
   await leave().catch(() => {})
 }
 

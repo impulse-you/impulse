@@ -75,18 +75,43 @@ export async function one<T extends pg.QueryResultRow = Record<string, unknown>>
   return (await q<T>(sql, params))[0]
 }
 
+/** What to do once each open transaction (by its client) has committed: see afterCommit. */
+const commits = new WeakMap<object, Array<() => void>>()
+
+/**
+ * Runs `f` once the transaction `c` is in has committed, and never if it rolls back; at once when `c` is not in a
+ * transaction tx() opened (the pool itself, or a client outside one), since what it wrote is already committed.
+ * For telling others of a write (db/wake.ts), who must not look before they can see it.
+ */
+export function afterCommit(c: unknown, f: () => void): void {
+  const list = typeof c === 'object' && c ? commits.get(c) : undefined
+  if (list) list.push(f)
+  else f()
+}
+
 /** Runs `fn` in one transaction. */
 export async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   const c = await db().connect()
+  const then: Array<() => void> = []
+  commits.set(c, then)
   try {
     await c.query('BEGIN')
     const out = await fn(c)
     await c.query('COMMIT')
+    commits.delete(c)
+    for (const f of then) {
+      try {
+        f()
+      } catch (err) {
+        console.error('[db] after commit:', String(err).slice(0, 160))
+      }
+    }
     return out
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {})
     throw err
   } finally {
+    commits.delete(c)
     c.release()
   }
 }

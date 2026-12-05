@@ -24,13 +24,13 @@ after(async () => {
 })
 
 test('the worker keeps going when the database cannot be reached, and picks work up again when it is back', opts, async () => {
-  const real = jobs.claim
+  const real = jobs.claimMany
   const errors: string[] = []
   const log = console.error
   console.error = (...a: unknown[]) => void errors.push(a.map(String).join(' '))
   let calls = 0
   // The first four tries find the database gone, as during a restart.
-  jobs.claim = (async (...a: Parameters<typeof real>) => {
+  jobs.claimMany = (async (...a: Parameters<typeof real>) => {
     calls++
     if (calls <= 4) throw new Error('Connection terminated due to connection timeout')
     return real.apply(jobs, a)
@@ -38,13 +38,18 @@ test('the worker keeps going when the database cannot be reached, and picks work
   let ended: unknown = 'still running'
   const loop = workLoop(1).then(() => (ended = 'ended'), (e) => (ended = e))
   try {
-    for (let i = 0; i < 80 && calls < 7; i++) await new Promise((r) => setTimeout(r, 100))
-    assert.ok(calls >= 7, `it kept asking for work after the failures (asked ${calls} times)`)
+    for (let i = 0; i < 80 && calls < 5; i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(calls >= 5, `it kept asking for work after the failures (asked ${calls} times)`)
+    // Back, it takes work queued after the outage at once.
+    const asked = calls
+    await jobs.add('outage_probe', null, {})
+    for (let i = 0; i < 40 && calls === asked; i++) await new Promise((r) => setTimeout(r, 50))
+    assert.ok(calls > asked, 'a job queued once the database is back is asked for at once')
     assert.equal(ended, 'still running', 'the loop did not end, so the process would not have')
     assert.equal(errors.filter((e) => e.includes('[worker] the loop hit an error')).length, 1, 'said once, not on every try')
   } finally {
     console.error = log
-    jobs.claim = real
+    jobs.claimMany = real
     stopWorker()
     await loop
   }

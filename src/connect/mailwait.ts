@@ -7,6 +7,7 @@
 // agent's list of schedules and ends with cancel_schedule, or on its own when it runs out. Replies to what
 // gmail_send sends are waited for without the agent asking, since it often forgets to file a wait
 // (followthrough.ts).
+import { jobsQueued } from '../db/wake.ts'
 import { and, eq, sql } from 'drizzle-orm'
 import { orm, q } from '../db/pool.ts'
 import { drain } from '../passes.ts'
@@ -167,6 +168,7 @@ async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, 'mail_wait', user_id, '{}', 1 FROM who RETURNING 1)
     SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
+  if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
 }
 
