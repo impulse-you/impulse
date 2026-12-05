@@ -55,8 +55,14 @@ async function person(): Promise<User> {
   await q(`UPDATE users SET last_user_msg_at = now(), name = 'Sam Rao' WHERE id = $1`, [u.id])
   return (await users.byId(u.id))!
 }
-async function taskFor(user: User, instructions: string) {
-  const task = await tasks.create(user.id, 'Buy the Pegasus when back', null, 'whatsapp', instructions)
+/**
+ * Starts the task as the assistant does, with start_task: from a turn the person's message woke, or, with `fired`,
+ * from one those schedules woke when they went off.
+ */
+async function taskFor(user: User, instructions: string, fired?: string[]) {
+  const start = mainTools(user, { ended: false, sent: 0, origin: fired ? 'reminder' : 'reply', channel: 'whatsapp', ...(fired ? { fired, userScheduled: true } : {}) }).find((t) => t.name === 'start_task')!
+  const out = String(await start.run({ title: 'Buy the Pegasus when back', instructions }))
+  const task = (await tasks.byId(out.match(/^Task (\S+) started/)![1]!))!
   const state = { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false }
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
   const tools = Object.fromEntries((await taskTools(user, task as Task, session, state)).map((t) => [t.name, t]))
@@ -166,4 +172,26 @@ test('the ask ahead of time refuses what it cannot show plainly', opts, async ()
   await askAhead(user, { ...yesAhead, payment: 'merchant_wallet', until: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10) })
   assert.match(wa.transcript(PHONE).at(-1)!, /\nPaying from your wallet balance on Nike\n[\s\S]*Reply 👍 to say yes now\.$/)
   assert.doesNotMatch(wa.transcript(PHONE).at(-1)!, /bank/)
+})
+
+test('a yes ahead of time is used only by the watch it was set up with, never by another task at that shop', opts, async () => {
+  const user = await person()
+  const qid = id(await askAhead(user))
+  await applyAnswer(qid, true)
+  const schedule = mainTools(user, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' }).find((t) => t.name === 'schedule')!
+  const watch = String(await schedule.run({ kind: 'watch', title: 'Pegasus restock', cron: '0 * * * *', instructions: `Check Nike for the Pegasus 41 in UK 9. When it is back, start a task to buy it with advance approval id ${qid}.` })).match(/id (\S+)\)/)![1]!
+  // Another watch naming the same yes does not take it over.
+  const other = String(await schedule.run({ kind: 'watch', title: 'Nike socks', cron: '0 * * * *', instructions: `Buy socks with advance approval id ${qid}.` })).match(/id (\S+)\)/)![1]!
+
+  // A task the person asked for in chat, at the same shop, naming the same yes: asked as usual.
+  const elsewhere = await taskFor(user, `Buy Nike socks. Advance approval id ${qid}.`)
+  assert.match(String(await elsewhere.tools.request_purchase_approval!.run({ ...buy, item: 'Nike socks, 3 pairs', total: '₹1,499', advance_approval_id: qid })), /Approval [0-9a-f-]{36} requested/)
+  assert.match(wa.transcript(PHONE).at(-1)!, /This is not quite what you said yes to ahead of time, so I'm checking with you\./)
+  // Nor one started when the other watch went off.
+  const socks = await taskFor(user, `Buy socks. Advance approval id ${qid}.`, [other])
+  assert.match(String(await socks.tools.request_purchase_approval!.run({ ...buy, advance_approval_id: qid })), /requested/)
+
+  // The task its own watch starts when it goes off uses it.
+  const mine = await taskFor(user, `The Pegasus is back. Buy it with advance approval id ${qid}.`, [watch])
+  assert.match(String(await mine.tools.request_purchase_approval!.run({ ...buy, advance_approval_id: qid })), /Approved ahead of time/)
 })

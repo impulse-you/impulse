@@ -563,7 +563,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         if (!task.careful) await tasks.update(task.id, { careful: true })
         // A yes they gave ahead of time ("buy it when it's back") covers this purchase once, if it is the same
         // purchase at no more than they allowed. Otherwise they are asked, saying why.
-        const ahead = typeof i.advance_approval_id === 'string' && i.advance_approval_id.trim() ? await aheadCovers(user.id, i.advance_approval_id.trim(), { seller: i.seller, payment: i.payment, total: i.total }, currencyOfCountry(user.country)) : undefined
+        const ahead = typeof i.advance_approval_id === 'string' && i.advance_approval_id.trim() ? await aheadCovers(user.id, i.advance_approval_id.trim(), task.id, { seller: i.seller, payment: i.payment, total: i.total }, currencyOfCountry(user.country)) : undefined
         if (ahead && 'not' in ahead) return ask(i, { lead: ahead.not })
         // A card from the vault still needs its CVV, which only the confirmation link takes.
         if (ahead && i.payment === 'vault_card') return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its CVV.' })

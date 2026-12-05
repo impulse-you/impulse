@@ -25,7 +25,7 @@ import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
-import { AHEAD, aheadTool } from './ahead.ts'
+import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 
 export interface TurnState {
   ended: boolean
@@ -43,6 +43,8 @@ export interface TurnState {
   links?: string[]
   /** The latest group request this work may be for, so its result goes back to the group. */
   groupRequest?: { groupId: string; askedAt: string; groupName: string }
+  /** The schedules whose time woke this turn: a task started now is theirs (a yes ahead of time, ahead.ts). */
+  fired?: string[]
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v))
@@ -284,6 +286,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const onItsOwn = !i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin)
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
+        // A yes ahead of time named here belongs to this task, or to the schedule that went off for it.
+        await bindAhead(user.id, instructions, { task: t.id, fired: state.fired })
         if (i.needs_from_person) {
           await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: String(i.needs_from_person) })
           return `Task ${t.id} is waiting for: ${i.needs_from_person}. Ask them once, in one message. When they answer, resume_task with what they said. Don't ask again; a reminder goes out on its own.`
@@ -404,6 +408,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const next = cron ? nextRun(cron, user.timeZone) : i.at ? localToDate(String(i.at), user.timeZone) : undefined
         if (!next) throw new Error('Give a valid `at` or `cron`.')
         const id = await schedules.add({ userId: user.id, kind: String(i.kind), title: String(i.title), cron: cron ?? null, nextRunAt: next, instructions: String(i.instructions) })
+        // A yes ahead of time named here belongs to this watch or schedule, and to the tasks it starts.
+        await bindAhead(user.id, String(i.instructions), { schedule: id })
         return `Scheduled (id ${id}); next ${next.toLocaleString('en-GB', { timeZone: user.timeZone })} their time.`
       },
     },
