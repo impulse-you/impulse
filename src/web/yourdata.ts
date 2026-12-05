@@ -4,7 +4,7 @@
 // not found, the same as one that never existed.
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { memory, schedules, type User } from '../db/repo.ts'
@@ -64,6 +64,7 @@ export async function exportFor(u: User, now = new Date()) {
   const notes = await memory.all(u.id)
   const scheds = await orm().select().from(t.schedules).where(eq(t.schedules.userId, u.id)).orderBy(asc(t.schedules.createdAt))
   const made = await orm().select().from(t.pages).where(eq(t.pages.userId, u.id)).orderBy(asc(t.pages.createdAt))
+  const entered = new Map(made.length ? (await orm().select({ id: t.pageData.pageId, data: t.pageData.data }).from(t.pageData).where(inArray(t.pageData.pageId, made.map((p) => p.id)))).map((r) => [r.id, r.data]) : [])
   const vaulted = await orm().select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt))
   const accounts = [...(await connectedAccounts(u.id))].map(([service, list]) => ({ service, accounts: list.filter(Boolean) }))
   const forgotten = await memory.forgottenHabits(u.id)
@@ -96,7 +97,8 @@ export async function exportFor(u: User, now = new Date()) {
       lastWentOff: s.lastRunAt,
       created: s.createdAt,
     })),
-    pages: made.map((p) => ({ title: p.title, summary: p.summary, link: pageLink(p), public: p.isPublic, made: p.createdAt, changed: p.updatedAt })),
+    // What people entered on a page (ticks, costs, answers) goes with it: it is part of the page.
+    pages: made.map((p) => ({ title: p.title, summary: p.summary, link: pageLink(p), public: p.isPublic, made: p.createdAt, changed: p.updatedAt, ...(entered.has(p.id) ? { entered: entered.get(p.id) } : {}) })),
     vault: vaulted.map((v) => ({ kind: v.section, name: v.label, added: v.createdAt })),
     connectedAccounts: accounts,
     // What they bought and booked, from which "my usual" is read (orders/ledger.ts).

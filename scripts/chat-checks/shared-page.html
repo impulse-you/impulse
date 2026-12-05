@@ -1,0 +1,26 @@
+<p class="lede">Everything for Saturday's dinner for eight, and what we each paid. Tick things off as you buy them. Everyone with the link sees the same list.</p>
+<h2>Shopping list</h2>
+<section><p class="eyebrow" id="count">0 of 6 bought</p><ul id="list" class="check"></ul></section>
+<h2>Shared costs</h2>
+<section>
+<div id="add" class="row"><input name="what" placeholder="What"><input name="amount" type="number" step="0.01" min="0" placeholder="Amount"><input name="paid" placeholder="Paid by"><button type="button">Add</button></div>
+<ul id="costs"></ul><p id="owes" class="muted"></p>
+</section>
+<style>
+ul.check{list-style:none;padding:0;margin:0}ul.check li{margin:0;border-top:1px solid var(--line)}ul.check li:first-child{border-top:0}
+ul.check label{display:flex;gap:12px;align-items:center;padding:10px 0;cursor:pointer}ul.check input{width:20px;height:20px;accent-color:#16171a}
+ul.check .done span{color:var(--faint);text-decoration:line-through}ul.check small{margin-left:auto;color:var(--soft)}
+#add{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}#add input{flex:1 1 30%;min-width:0;font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#fff}
+#add button{font:inherit;padding:8px 18px;border:0;border-radius:999px;background:var(--ink);color:#fff}
+#costs{padding:0;list-style:none}#costs li{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0;margin:0}
+</style>
+<script>
+var ITEMS=[['eggplant','Large eggplants','4'],['lemons','Lemons','6'],['garlic','Garlic','2 heads'],['feta','Feta','400 g'],['parsley','Flat-leaf parsley','2 bunches'],['berries','Strawberries','500 g']];
+var list=document.getElementById('list'),costs=document.getElementById('costs');
+ITEMS.forEach(function(it){var li=document.createElement('li'),l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span'),q=document.createElement('small');c.type='checkbox';c.id='item-'+it[0];s.textContent=it[1];q.textContent=it[2];l.append(c,s,q);li.append(l);list.append(li);c.addEventListener('change',function(){var p={};p['item-'+it[0]]=c.checked||null;impulse.save(p)})});
+var f=document.getElementById('add'),field=function(n){return f.querySelector('[name='+n+']')};f.querySelector('button').addEventListener('click',function(){var w=field('what'),a=field('amount'),by=field('paid');if(!w.value||!a.value||!by.value)return;var p={};p['e-'+impulse.id()]={what:w.value,amount:Number(a.value),paid:by.value};impulse.save(p);w.value=a.value=by.value=''});
+impulse.watch(function(d){var n=0;ITEMS.forEach(function(it){var c=document.getElementById('item-'+it[0]);c.checked=!!d['item-'+it[0]];c.disabled=!impulse.canEdit;c.closest('li').className=c.checked?'done':'';if(c.checked)n++});document.getElementById('count').textContent=n+' of '+ITEMS.length+' bought';
+costs.textContent='';var total=0,by={};Object.keys(d).filter(function(k){return k.indexOf('e-')===0}).forEach(function(k){var x=d[k],li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');a.textContent=x.what+' · '+x.paid;b.textContent=Number(x.amount).toFixed(2);li.append(a,b);costs.append(li);total+=Number(x.amount)||0;by[x.paid]=(by[x.paid]||0)+(Number(x.amount)||0)});
+var people=Object.keys(by),share=people.length?total/people.length:0;document.getElementById('owes').textContent=people.length?people.map(function(p){var o=share-by[p];return o>0.005?p+' owes '+o.toFixed(2)+'.':p+' is owed '+(-o).toFixed(2)+'.'}).join(' '):'Nothing entered yet.';
+document.getElementById('add').hidden=!impulse.canEdit});
+</script>

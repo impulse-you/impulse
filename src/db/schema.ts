@@ -17,6 +17,8 @@
 // - orders: the person's record of what they bought and booked, one row per order, never removed by age. Erased
 //   with the account, and the rows read from their mail with "Delete imported data".
 // - learning_cases and task_outcomes: removed after 90 days. Retired and rejected lessons: 90 days after.
+// - page_data: at most one row of 64 KB per page, removed with its page (the foreign key cascades), and so with
+//   the account. Pages do not expire, so neither does what was entered on them.
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
@@ -374,6 +376,8 @@ export const pages = pgTable("pages", {
 	kind: text().default('page').notNull(),
 	// A guide is public by link until its check-in day; from then on only its owner may open it.
 	publicUntil: timestamp("public_until", { precision: 3, mode: 'date' }),
+	// Its owner locked what is entered on it: anyone with the link can still read it, only the owner can change it.
+	dataLocked: boolean("data_locked").default(false).notNull(),
 	version: integer().default(1).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
@@ -384,6 +388,24 @@ export const pages = pgTable("pages", {
 			name: "pages_user_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
 	index("pages_user_id").on(table.userId),
+]);
+
+/**
+ * What people entered on a page (src/pages/store.ts): one JSON object of keys, merged key by key, so two people
+ * ticking at once never undo each other. `version` counts every change, so a page asking whether anything is new
+ * costs one read of this row by its key.
+ */
+export const pageData = pgTable("page_data", {
+	pageId: text("page_id").primaryKey().notNull(),
+	data: jsonb().notNull(),
+	version: integer().default(1).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.pageId],
+			foreignColumns: [pages.id],
+			name: "page_data_page_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
 ]);
 
 export const memoryNotes = pgTable("memory_notes", {

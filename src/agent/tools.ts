@@ -17,9 +17,10 @@ import { applyAnswer } from './answers.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
-import { orm } from '../db/pool.ts'
+import { orm, q } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { pageDataTool } from '../pages/store.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -446,10 +447,10 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. A hotel guide takes no html or picture here: a task changes it with make_guide.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}) })
+        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
         return `Updated: ${r.url}`
       },
     },
@@ -479,9 +480,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const ps = await pages.list(user.id)
-        return ps.length ? ps.map((p) => `${p.id}: ${p.title} (${p.isPublic ? 'public' : 'private'})`).join('\n') : 'None.'
+        // Which of them people have filled in, for read_page_data.
+        const filled = new Set(ps.length ? (await q<{ page_id: string }>(`SELECT page_id FROM page_data WHERE page_id = ANY($1)`, [ps.map((p) => p.id)])).map((r) => r.page_id) : [])
+        return ps.length ? ps.map((p) => `${p.id}: ${p.title} (${p.isPublic ? 'public' : 'private'}${filled.has(p.id) ? ', filled in' : ''}${p.dataLocked ? ', locked' : ''})`).join('\n') : 'None.'
       },
     },
+    pageDataTool(user.id),
     {
       name: 'send_voice_note',
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',

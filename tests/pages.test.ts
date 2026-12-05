@@ -34,7 +34,7 @@ after(async () => {
   await closeDb()
 })
 
-const row = (o: Partial<PageRow> = {}): PageRow => ({ id: 'abc', userId: 'u', title: 'A week of meals', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z'), ...o })
+const row = (o: Partial<PageRow> = {}): PageRow => ({ id: 'abc', userId: 'u', title: 'A week of meals', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', dataLocked: false, publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z'), ...o })
 const tag = (html: string, name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1]
 /** A page as it was stored before the look moved to opening time. */
 const OLD = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

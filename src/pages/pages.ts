@@ -20,13 +20,18 @@ import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, mapOf, readStart, ren
 import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
 import { drawMap, type TileSource } from './staticmap.ts'
+import { DATA_LIMITS, helperScript, pageChanged, type Entered } from './store.ts'
 
 export type PageRow = typeof table.$inferSelect
 
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 
 /** How to write a page, said once to every agent that makes one. */
-export const PAGE_GUIDE = 'html is the body only, written to be read on a phone: no <h1> and no styling of the page as a whole (the title, the look, who it is for and the date are added). A <script>, with the few styles it needs, only when the page has to do something: a calculator, a splitter, a checklist that ticks. Open with <p class="lede">: one or two sentences on what this is and what you assumed. Then <h2> sections. For anything day by day or step by step, one block per day or step: <section><p class="eyebrow">Day 1</p><h3>Monday</h3><dl><dt>Breakfast</dt><dd>…</dd></dl></section>. Lists for tips and habits. <div class="note"><b>Before you start</b> …</div> for what the page is not and what you did not know. A <table> only to compare things side by side or when they ask for one, with at most 4 short columns. summary is one sentence about the page, shown on the card the link gets in chat.'
+export const PAGE_GUIDE = `html is the body only, written to be read on a phone: no <h1> and no styling of the page as a whole (the title, the look, who it is for and the date are added). A <script>, with the few styles it needs, only when the page has to do something: a calculator, a splitter, a checklist that ticks. Open with <p class="lede">: one or two sentences on what this is and what you assumed. Then <h2> sections. For anything day by day or step by step, one block per day or step: <section><p class="eyebrow">Day 1</p><h3>Monday</h3><dl><dt>Breakfast</dt><dd>…</dd></dl></section>. Lists for tips and habits. <div class="note"><b>Before you start</b> …</div> for what the page is not and what you did not know. A <table> only to compare things side by side or when they ask for one, with at most 4 short columns. summary is one sentence about the page, shown on the card the link gets in chat. `
+  + 'When people will fill it in together (a checklist to tick, a trip splitter that says who owes whom, a poll, a sign-up sheet, who brings what), make it a page they fill in: anyone who can open it enters things, everyone sees the same within seconds, and you read it back with read_page_data. '
+  + 'Its script uses window.impulse: impulse.watch(fn) calls fn(data) now and whenever anyone changes it; impulse.save({key: value}) saves those keys (null removes one); impulse.id() makes a key for a new row; impulse.canEdit is false when the page is locked, so show it read-only then. data is one object. Use buttons with click handlers and no <form>: the page runs in a box that cannot submit one. '
+  + 'Give each thing people change its own key (item-3: true, e-<id>: {what, amount, paid, for}), never a whole list under one key, so two people editing at once never undo each other. '
+  + `Anyone with the link writes these values, so draw them with textContent or createElement, never innerHTML. A page holds at most ${DATA_LIMITS.bytes / 1024} KB. When you change such a page keep its keys, so what was entered stays. Make it public when others will fill it in.`
 
 // ---- What was stored ------------------------------------------------------------
 
@@ -153,6 +158,8 @@ export interface RenderOptions {
   /** Replaces the address of a guide's map (a PDF is printed with the map inside it); null for no map. */
   map?: string | null
   now?: Date
+  /** What was entered on the page, the owner's token when it is theirs, and whether this viewer may change it. */
+  entered?: { entered: Entered; token?: string; canEdit: boolean; live?: boolean }
 }
 
 /**
@@ -163,14 +170,19 @@ export function render(page: PageRow, stored: string, o: RenderOptions = {}): st
   if (page.kind === 'guide') return renderGuidePage(page, JSON.parse(stored) as Guide, o)
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
-  if (whole) return /<\/head>/i.test(raw) ? raw.replace(/<\/head>/i, `${cardTags(page, '')}</head>`) : raw
+  const helper = o.entered ? helperScript(page.id, o.entered.entered, o.entered) : ''
+  if (whole) {
+    if (/<\/head>/i.test(raw)) return raw.replace(/<\/head>/i, () => `${cardTags(page, '')}${helper}</head>`)
+    // Before anything of the page's own, but after its doctype, which must stay first.
+    return helper ? raw.replace(/^(\s*<!doctype[^>]*>)?/i, (d) => `${d}${helper}`) : raw
+  }
   let body = raw.replace(/<table\b/gi, '<div class="scroll"><table').replace(/<\/table>/gi, '</table></div>')
   if (!/<h1\b/i.test(body)) body = `<h1>${esc(page.title)}</h1>${body}`
   if (page.imageKey) {
     const made = page.imageKey.includes('-made-')
     body = withPicture(body, `<figure><img src="${o.picture ?? mediaUrl(page.imageKey)}" alt="">${made ? '<figcaption>Illustrative picture, made by Impulse.</figcaption>' : ''}</figure>`)
   }
-  return shell(page, body, raw, o, { script: STACK })
+  return shell(page, body, raw, o, { script: STACK, head: helper })
 }
 
 /**
@@ -206,13 +218,13 @@ const mapKey = (id: string, g: Guide): string | undefined => {
 }
 
 /** Impulse's look around a page's body: the header with who it is for and Share, and the footer. */
-function shell(page: PageRow, body: string, about: string, o: RenderOptions, extra: { css?: string; script?: string }): string {
+function shell(page: PageRow, body: string, about: string, o: RenderOptions, extra: { css?: string; script?: string; head?: string }): string {
   const made = day(page.createdAt, o.timeZone)
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, about)}
-<style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style></head><body>
+<style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style>${extra.head ?? ''}</head><body>
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer>${extra.script ? `<script>${extra.script}</script>` : ''}</body></html>`
@@ -361,7 +373,7 @@ export const pages = {
     await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null })
     return { id, url: pageLink({ id, title }) }
   },
-  async update(userId: string, id: string, f: { title?: string; html?: string } & PageOptions): Promise<{ url: string }> {
+  async update(userId: string, id: string, f: { title?: string; html?: string; dataLocked?: boolean } & PageOptions): Promise<{ url: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
     // A guide is data drawn by its own renderer: HTML written over it would lose its prices, times and Book links.
@@ -373,6 +385,7 @@ export const pages = {
       .set({
         ...(f.title ? { title: f.title } : {}),
         ...(f.isPublic !== undefined ? { isPublic: f.isPublic } : {}),
+        ...(f.dataLocked !== undefined ? { dataLocked: f.dataLocked } : {}),
         ...(f.summary !== undefined ? { summary: f.summary.trim() || null } : {}),
         ...(imageKey ? { imageKey } : {}),
         ...(f.html !== undefined || imageKey ? { version: sql`${table.version} + 1` } : {}),
@@ -380,6 +393,8 @@ export const pages = {
       })
       .where(and(eq(table.id, id), eq(table.userId, userId)))
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
+    // Who may open it or change what is entered on it changed: its open streams hear at once.
+    if (f.isPublic !== undefined || f.dataLocked !== undefined) pageChanged(id)
     return { url: pageLink({ id, title: f.title ?? page.title }) }
   },
   /**

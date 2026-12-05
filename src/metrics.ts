@@ -134,6 +134,7 @@ export const sends = new Counter('impulse_sends_total', 'Messages handed to a ch
 export const webhooks = new Counter('impulse_webhooks_total', 'Webhook requests answered, by source and HTTP status. A 5xx was not stored, and the provider sends it again.')
 export const listenLost = new Counter('impulse_listen_lost_total', 'Times this copy lost its listening connection. Until it is back, its workers ask for work every quarter second and Chat changes are not heard.')
 export const webhookUnreadable = new Counter('impulse_webhook_unreadable_total', 'Signed webhook bodies that could not be read and were dropped, by source.')
+export const pageWrites = new Counter('impulse_page_data_writes_total', 'Changes sent to what is entered on pages, by result: ok, or why it was refused (full, locked, limited, bad, gone).')
 
 /** Times `work` into `h` under `labels`, whether it ends well or not. */
 export async function timed<T>(h: Histogram, labels: Labels, work: Promise<T>): Promise<T> {
@@ -314,6 +315,10 @@ export async function render(now = Date.now()): Promise<string> {
     const { hub } = await import('./web/live.ts')
     out.push(...family('impulse_live_streams', 'Chat live streams this copy holds open.', [[{}, hub.size()]]))
   } catch { /* the live hub is not part of this process */ }
+  try {
+    const { pageHub } = await import('./web/pagelive.ts')
+    out.push(...family('impulse_page_streams', 'Streams of pages people fill in that this copy holds open.', [[{}, pageHub.size()]]))
+  } catch { /* the page hub is not part of this process */ }
   const { listener } = await import('./db/listen.ts')
   // Only while something wants to hear (workers, or a live stream): a copy with neither has no reason to listen.
   if (listener.wanted()) out.push(...family('impulse_listening', 'Whether this copy hears NOTIFY now: wakes for its workers and Chat changes. While 0, its workers ask for work every quarter second.', [[{}, listener.up() ? 1 : 0]]))

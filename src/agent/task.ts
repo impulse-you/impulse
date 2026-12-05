@@ -30,6 +30,7 @@ import { getObject, putObject } from '../storage/r2.ts'
 import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { pageDataTool } from '../pages/store.ts'
 import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
 import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
@@ -529,6 +530,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     ...guarded,
     // What the person said about themselves, their people and their past requests, as the assistant has it.
     recallTool(user.id),
+    // What people entered on the person's pages (a list to order from, costs to settle).
+    pageDataTool(user.id),
     {
       name: 'request_purchase_approval',
       description: 'Ask the person to approve a purchase or a booking before paying or reserving: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',

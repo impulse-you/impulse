@@ -18,6 +18,7 @@ import { identities } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
+import { usesHelper } from '../pages/store.ts'
 import { pageLink } from './hosts.ts'
 import { ACCENT_NAMES, accentNameFor } from '../voice/accent.ts'
 import { engine } from '../voice/tts.ts'
@@ -79,14 +80,20 @@ route('GET', '/api/pages/:id', async (_req, res, ctx) => {
   if (!page || page.userId !== me(ctx).id) return json(res, 404, { error: 'This page isn’t here.' })
   // A hotel guide closes to everyone but its owner at check-in, whatever is chosen here: the page says when.
   const closes = page.kind === 'guide' && page.publicUntil ? { closesAt: page.publicUntil.toISOString(), closed: Date.now() >= page.publicUntil.getTime() } : {}
-  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page), ...closes })
+  // Whether people fill it in (a checklist, a splitter), so the owner may lock it, and whether it is locked.
+  const interactive = page.kind !== 'guide' && usesHelper((await pages.html(page).catch(() => undefined)) ?? '')
+  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page), interactive, locked: page.dataLocked, ...closes })
 })
 
 route('POST', '/api/pages/:id', async (_req, res, ctx) => {
   const u = me(ctx)
   const page = await pages.byId(ctx.params.id!)
   if (!page || page.userId !== u.id) return json(res, 404, { error: 'This page isn’t here.' })
-  const b = body<{ public?: unknown }>(ctx)
+  const b = body<{ public?: unknown; locked?: unknown }>(ctx)
+  if (typeof b.locked === 'boolean') {
+    await pages.update(u.id, page.id, { dataLocked: b.locked })
+    return json(res, 200, { locked: b.locked })
+  }
   if (typeof b.public !== 'boolean') return json(res, 400, { error: 'Say who can open it.' })
   await pages.update(u.id, page.id, { isPublic: b.public })
   json(res, 200, { public: b.public })

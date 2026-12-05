@@ -171,7 +171,7 @@ test('a guide loads no picture from outside: only our own copies, behind the app
   for (const o of d.options) assert.ok(!('photo' in o) && !('image' in o), 'a picture address from the task is never taken')
   const g = guide()
   g.options[0]!.photo = 'pages/abcdefgh/1-aa.jpg'
-  const row: PageRow = { id: 'abcdefgh', userId: 'u', title: 'Stays', isPublic: true, r2Key: 'pages/abcdefgh.json', summary: null, imageKey: null, madeFor: null, kind: 'guide', publicUntil: new Date('2026-12-11T18:30:00Z'), version: 1, createdAt: NOW, updatedAt: NOW }
+  const row: PageRow = { id: 'abcdefgh', userId: 'u', title: 'Stays', isPublic: true, r2Key: 'pages/abcdefgh.json', summary: null, imageKey: null, madeFor: null, kind: 'guide', dataLocked: false, publicUntil: new Date('2026-12-11T18:30:00Z'), version: 1, createdAt: NOW, updatedAt: NOW }
   const html = render(row, JSON.stringify(g), { now: NOW })
   const srcs = [...html.matchAll(/<img[^>]* src="([^"]+)"/g)].map((m) => m[1]!)
   assert.ok(srcs.length >= 2)
@@ -191,7 +191,7 @@ test('nothing a person reads on a guide has a colon, a semicolon or a long dash'
   assert.throws(() => readGuide(sent({ options: [{ ...sent().options[0], why: 'Pool; and quiet' }, ...sent().options.slice(1)] })), /option 1 why has a semicolon/)
   for (const priority of ['location', 'cost', 'family', 'rating', 'balanced'] as const) {
     for (const passed of [false, true]) {
-      const row: PageRow = { id: 'abcdefgh', userId: 'u', title: 'Udaipur stays for 12 to 15 Dec', isPublic: true, r2Key: 'pages/abcdefgh.json', summary: null, imageKey: null, madeFor: null, kind: 'guide', publicUntil: passed ? NOW : new Date(NOW.getTime() + 10 * DAY), version: 2, createdAt: NOW, updatedAt: new Date(NOW.getTime() + 2 * DAY) }
+      const row: PageRow = { id: 'abcdefgh', userId: 'u', title: 'Udaipur stays for 12 to 15 Dec', isPublic: true, r2Key: 'pages/abcdefgh.json', summary: null, imageKey: null, madeFor: null, kind: 'guide', dataLocked: false, publicUntil: passed ? NOW : new Date(NOW.getTime() + 10 * DAY), version: 2, createdAt: NOW, updatedAt: new Date(NOW.getTime() + 2 * DAY) }
       const reach: Reach = { channel: 'whatsapp', whatsapp: '+15550100200', app: config.publicUrl }
       const text = words(render(row, JSON.stringify(guide({ priority })), { now: new Date(NOW.getTime() + 3 * DAY), reach, timeZone: 'Asia/Kolkata' }))
       assert.ok(text.length > 200)
@@ -322,7 +322,7 @@ test('a guide is open to anyone with the link until check-in day, then only to i
 
   // Its Share page says it closes at check-in, and once it has, that it is the owner's alone.
   const share = async (id: string) => (await fetch(`${base}/api/pages/${id}`, { headers: { cookie: `imp_s=${token}` } })).json() as Promise<Record<string, unknown>>
-  assert.deepEqual(await share(soon.id), { title: 'Udaipur stays for 12 to 15 Dec', public: true, link: soon.url, closesAt: (await pages.byId(soon.id))!.publicUntil!.toISOString(), closed: false })
+  assert.deepEqual(await share(soon.id), { title: 'Udaipur stays for 12 to 15 Dec', public: true, link: soon.url, interactive: false, locked: false, closesAt: (await pages.byId(soon.id))!.publicUntil!.toISOString(), closed: false })
   assert.equal((await share(begun.id)).closed, true)
   const closed = await open(begun.id)
   assert.equal(closed.status, 302, 'from check-in day a stranger is sent to sign in')

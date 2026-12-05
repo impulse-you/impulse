@@ -184,6 +184,14 @@ export const ceilings = {
   linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
   /** Downloads of everything Impulse keeps, per person per day. Each reads every note, page and schedule they have. */
   exportsPerPersonPerDay: () => num('IMPULSE_EXPORTS_PER_PERSON_PER_DAY', 5),
+  /** Changes a minute to what is entered on one page (pages/store.ts). A few people ticking a list by hand make a handful; a script fills it in a second. */
+  pageWritesPerPagePerMinute: () => num('IMPULSE_PAGE_WRITES_PER_PAGE_PER_MINUTE', 120),
+  /** Changes a minute to what is entered on pages, from one network, whichever pages they are. */
+  pageWritesPerNetworkPerMinute: () => num('IMPULSE_PAGE_WRITES_PER_NETWORK_PER_MINUTE', 240),
+  /** Streams open at once on one page, on one copy (web/pagelive.ts). A list shared with a big group is a few hundred people; a script holds thousands. */
+  pageStreamsPerPage: () => num('IMPULSE_PAGE_STREAMS_PER_PAGE', 300),
+  /** Streams one network holds open at once on one copy, whichever pages they are. Generous on purpose: a phone carrier puts thousands of people behind one address. A stream costs a few kilobytes; a script holding tens of thousands is what this stops. */
+  pageStreamsPerNetwork: () => num('IMPULSE_PAGE_STREAMS_PER_NETWORK', 1000),
 }
 
 /**

@@ -7,6 +7,7 @@ import { appLink } from '../agent/outbox.ts'
 import { e2b } from '../computer/machines.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { pages, render, type PageRow } from './pages.ts'
+import { readData } from './store.ts'
 import type { Guide } from './guide.ts'
 import { mediaUrl } from '../storage/media.ts'
 
@@ -53,7 +54,10 @@ export async function pagePdf(user: User, page: PageRow): Promise<{ id: string; 
     const drawn = await pages.guideMap(page, g).catch(() => undefined)
     if (drawn) map = inline({ data: drawn, contentType: 'image/jpeg' })
   }
-  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(picture ? { picture: inline(picture) } : {}), pictures: (k) => inside.get(k) ?? mediaUrl(k), map }))
+  // What was entered on it is printed as it is now. The file changes nothing, and the computer printing it holds
+  // no stream open.
+  const entered = page.kind === 'guide' ? undefined : { entered: await readData(page.id), canEdit: false, live: false }
+  const html = await selfContained(render(page, stored, { timeZone: user.timeZone, ...(entered ? { entered } : {}), ...(picture ? { picture: inline(picture) } : {}), pictures: (k) => inside.get(k) ?? mediaUrl(k), map }))
   const sbx = await e2b().ensure(user.id, 'computer')
   const dir = `/home/user/.impulse/pdf/${page.id}`
   await e2b().run(sbx, `rm -rf ${dir} && mkdir -p ${dir}`)
