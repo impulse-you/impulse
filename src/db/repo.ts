@@ -608,6 +608,19 @@ export const memory = {
     const score = sql.join([...words.map((w) => sql`2 * ${has([w])}`), ...(subject.length ? [has(subject)] : [])], sql` + `)
     return orm().select(NOTE).from(t.memoryNotes).where(and(mine, sql`${score} > 0`)).orderBy(desc(score), desc(t.memoryNotes.updatedAt)).limit(limit)
   },
+  /**
+   * Notes of these kinds on the query's subject alone (terms.ts), newest first; none when it touches no subject.
+   * Kept apart from `search`, where shared words outscore a subject: mail is full of bookings and weekdays, and
+   * those took every place from the Swiggy order a dinner request was about.
+   */
+  async onSubject(userId: string, query: string, limit: number, kinds: string[]): Promise<MemoryNote[]> {
+    const subject = topicWords(query)
+    if (!subject.length) return []
+    const hay = sql`(coalesce(${t.memoryNotes.subject}, '') || ' ' || ${t.memoryNotes.text})`
+    return orm().select(NOTE).from(t.memoryNotes)
+      .where(and(eq(t.memoryNotes.userId, userId), inArray(t.memoryNotes.kind, kinds), sql`${hay} ~* ${`\\m(${subject.join('|')})`}`))
+      .orderBy(desc(t.memoryNotes.updatedAt)).limit(limit)
+  },
   /** Every note of these kinds, newest first. */
   ofKinds: (userId: string, kinds: string[]) =>
     orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), inArray(t.memoryNotes.kind, kinds))).orderBy(desc(t.memoryNotes.updatedAt)),

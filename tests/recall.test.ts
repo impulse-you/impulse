@@ -98,6 +98,8 @@ test('observations are picked by what the request is about, not only by the word
   await noteFrom(u.id, 30, 'observation', 'Swiggy order on 2 Nov: paneer tikka and dal from Punjab Grill', 'google')
   await noteFrom(u.id, 31, 'observation', 'Flight 6E-2134 to Goa on 12 Dec at 07:40', 'google')
   for (let i = 0; i < 15; i++) await noteFrom(u.id, 15 - i, 'observation', `Electricity bill of 2,340 rupees due on ${i + 1} Dec`, 'google')
+  // Mail is full of bookings and weekdays, which share words with the request and would take every place.
+  for (let i = 0; i < 10; i++) await noteFrom(u.id, 20 - i, 'observation', `Hotel booking confirmed for Friday ${i + 1} Dec in Udaipur`, 'google')
   const seen = section(await ask(u.id, 'book dinner Friday'), 'Recent observations')
   assert.match(seen, /Swiggy order on 2 Nov/, 'about food, though it shares no word with the request')
   assert.doesNotMatch(seen, /Flight 6E-2134/, 'not about food, and too old to be among the newest')

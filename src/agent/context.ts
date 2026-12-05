@@ -127,10 +127,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const knownNow = await known(user.id, query)
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
   const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
-  // Observations on what this is about first, then the newest: hundreds pile up from mail, and the newest are
-  // rarely the ones a request needs.
-  const onTopic = await memory.search(user.id, query, 8, { kinds: ['observation'] })
-  const observations = [...onTopic, ...(await memory.observations(user.id, 12)).filter((o) => !onTopic.some((x) => x.id === o.id))].slice(0, 12)
+  // Observations on what this is about first (by its words, and by its subject in places of their own), then the
+  // newest: hundreds pile up from mail, and the newest are rarely the ones a request needs.
+  const picked = [
+    ...(await memory.search(user.id, query, 5, { kinds: ['observation'] })),
+    ...(await memory.onSubject(user.id, query, 5, ['observation'])),
+    ...(await memory.observations(user.id, 12)),
+  ]
+  const observations = picked.filter((o, i) => picked.findIndex((x) => x.id === o.id) === i).slice(0, 12)
   const reset = evs.some((e) => e.kind === 'reset')
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
