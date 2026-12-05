@@ -32,7 +32,7 @@ after(async () => {
 
 test('one copy leads at a time, and another takes over the moment it lets go or dies', opts, async () => {
   // Another copy of the app, as far as the database can tell: a separate connection wanting the same lock.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   const otherLeads = async () => (await other.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [LEADER_LOCK])).rows[0]!.got
   try {

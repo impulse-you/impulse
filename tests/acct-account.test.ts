@@ -149,7 +149,7 @@ test('deleting an account ends the person’s live Chat streams on every copy of
   // Each copy hears it the way web/live.ts listens: one connection, LISTENing on Chat's channel.
   const pg = (await import('pg')).default
   const { CHANNEL } = await import('../src/db/changes.ts')
-  const ear = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const ear = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await ear.connect()
   const heard: string[] = []
   ear.on('notification', (n) => void heard.push(n.payload ?? ''))

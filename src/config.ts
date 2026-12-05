@@ -15,6 +15,27 @@ export function need(name: string): string {
   return v
 }
 
+/**
+ * The database's two addresses. `DATABASE_URL` is the one ordinary queries use, and may be a connection pooler in
+ * transaction mode (PgBouncer), which hands each transaction whatever server connection is free.
+ * `DATABASE_URL_DIRECT` is the database itself, for what keeps state on its connection and so must keep its own:
+ * session advisory locks (the leader's, the passes', the migrations'), LISTEN, and `SET` that outlives one
+ * transaction. Unset, it is `DATABASE_URL`, as when no pooler is in front. docs/setup.md says how to turn one on.
+ *
+ * The connections each copy of the app holds, the one place they are counted:
+ *  - pooled: up to IMPULSE_DB_POOL (10) for queries and transactions (db/pool.ts);
+ *  - direct: 3 held for as long as the copy runs: the leader's lock (leader.ts), the passes' locks (passes.ts) and
+ *    LISTEN (db/listen.ts); and 1 more while the copy starts, for the migrations (scripts/migrate.ts).
+ * So n copies hold up to 10n pooled and 3n (briefly 4n) direct. Without a pooler both are on the database, 13n in
+ * all, and Postgres's max_connections (100 by default) is reached at about 7 copies. With one, the database sees 3n
+ * direct plus the pooler's own pool, whatever n is, so about 30 copies fit in the same 100.
+ */
+export function databaseUrls(): { pooled: string; direct: string; pooler: boolean } {
+  const pooled = need('DATABASE_URL')
+  const direct = opt('DATABASE_URL_DIRECT') ?? pooled
+  return { pooled, direct, pooler: direct !== pooled }
+}
+
 export const config = {
   siteUrl: opt('SITE_URL') ?? 'https://impulse.you',
   appUrl: opt('APP_URL') ?? 'http://localhost:3100',

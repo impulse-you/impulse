@@ -267,6 +267,20 @@
       "when": 1796485218361,
       "tag": "0037_broken_connectors",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796487514203,
+      "tag": "0038_running_turns",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796487521724,
+      "tag": "0039_jobs_claim_indexes",
+      "breakpoints": true
     }
   ]
 }

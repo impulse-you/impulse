@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import pg from 'pg'
 import { closeDb, q } from '../src/db/pool.ts'
-import { need } from '../src/config.ts'
+import { databaseUrls } from '../src/config.ts'
 import { MIGRATE_LOCK } from '../src/db/locks.ts'
 import { applyMigrations } from '../src/db/migrations.ts'
 
@@ -23,8 +23,9 @@ if (process.argv.includes('--baseline')) {
 // Several copies of the app can start at the same moment (a deploy with more than one copy), and each runs
 // this first. A lock lets one apply what is pending while the others wait and then find nothing to do.
 // On a connection of its own, without the pool's limits: waiting for that lock, or building a large index, takes
-// longer than an ordinary query may. Each migration's own lock waits are limited instead (db/migrations.ts).
-const lock = new pg.Client({ connectionString: need('DATABASE_URL'), options: '-c timezone=UTC -c statement_timeout=0 -c lock_timeout=0' })
+// longer than an ordinary query may. Each migration's own lock waits are limited instead (db/migrations.ts). On the
+// database's own address: the lock, and the settings, belong to the session, which a pooler would share.
+const lock = new pg.Client({ connectionString: databaseUrls().direct, options: '-c timezone=UTC -c statement_timeout=0 -c lock_timeout=0' })
 await lock.connect()
 try {
   await lock.query('SELECT pg_advisory_lock($1)', [MIGRATE_LOCK])

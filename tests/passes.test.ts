@@ -66,7 +66,7 @@ test('a slow pass never overlaps itself, on this copy or on another, and a copy 
   assert.equal(await runPass('test-pass', body), false, 'this copy asks again while it runs')
   await new Promise((r) => setTimeout(r, 50))
   // Another copy, as far as the database can tell: its own connection asking for the same lock.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   const otherTakes = async () => (await other.query<{ got: boolean }>(`SELECT pg_try_advisory_lock($1, hashtext('test-pass')) AS got`, [PASS_LOCKS])).rows[0]!.got
   try {

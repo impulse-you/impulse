@@ -34,6 +34,51 @@ docker run -d --name impulse-pg -p 5432:5432 \
 # DATABASE_URL=postgresql://impulse:impulse@localhost:5432/impulse
 ```
 
+### A connection pooler (later, when copies run short of connections)
+
+Each copy of the app holds up to 13 connections to Postgres: 10 pooled for queries and 3 kept for what holds state
+on its connection (`src/config.ts` counts them). Postgres allows 100 by default, so about 7 copies fit. A pooler
+in transaction mode (PgBouncer) lets the pooled ones share a small set of server connections, and turning it on is
+only configuration:
+
+1. **Give the database role Impulse's session settings.** Through a pooler the app cannot send them when it
+   connects (PgBouncer refuses them), so the role carries them. Run once, as the role the app uses, with the values
+   of `IMPULSE_DB_STATEMENT_MS` and `IMPULSE_DB_LOCK_MS` if you set them (which then no longer apply to pooled
+   queries):
+
+   ```sql
+   ALTER ROLE CURRENT_USER SET timezone = 'UTC';
+   ALTER ROLE CURRENT_USER SET statement_timeout = '30s';
+   ALTER ROLE CURRENT_USER SET lock_timeout = '5s';
+   ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = '60s';
+   ```
+
+   The direct connections still send their own (the migrations' have no time limit), which take precedence.
+2. **Run PgBouncer in transaction mode** in front of the database, in the same region: `pool_mode = transaction`,
+   `max_client_conn` above 10 per copy, and `default_pool_size` well under Postgres's `max_connections` less 4 per
+   copy. Railway's PgBouncer template, or the `edoburu/pgbouncer` image, will do.
+3. **Point the app at it.** Set `DATABASE_URL_DIRECT` to the database's own address (what `DATABASE_URL` is now),
+   then `DATABASE_URL` to the pooler's. The leader's lock, the passes' locks, LISTEN and the migrations use the
+   direct address; everything else uses the pooler. The app sends no named prepared statements, which a pooler would
+   lose between transactions.
+4. **Check.** At start a copy behind a pooler reads its session's settings, and logs
+   `the pooled sessions lack Impulse's settings` when step 1 is missing.
+
+To turn it off, unset `DATABASE_URL_DIRECT` and set `DATABASE_URL` back to the database.
+
+To run the tests through a pooler, start one in front of the test database's server and name it in
+`TEST_POOLER_URL` (only its host and port are used, the database stays each test's own). Locally, with
+`pgbouncer.ini` saying `* = host=127.0.0.1 port=5432`, `pool_mode = transaction`, `listen_port = 6433`,
+`auth_type = plain` and `auth_file` a `userlist.txt` holding `"impulse" "impulse"`. Each test process has a
+database of its own, so keep each one's server pool small and close it soon, or the run's databases take every
+connection Postgres has: `default_pool_size = 3`, `max_db_connections = 3`, `server_idle_timeout = 2` and
+`server_lifetime = 30`.
+
+```bash
+docker run -d --name impulse-bouncer --network host -v "$PWD":/etc/pgbouncer:ro edoburu/pgbouncer:latest
+TEST_POOLER_URL=postgresql://impulse:impulse@127.0.0.1:6433/ npm test
+```
+
 ## iMessage: Linq
 
 The sign-up code went to `ops@impulse.you`. Run it yourself, so the code and the

@@ -10,7 +10,7 @@
 //   left is taken by the next pass, seconds later.
 // - With nothing due, a pass is one read of the start of an index.
 import pg from 'pg'
-import { need } from './config.ts'
+import { databaseUrls } from './config.ts'
 import { PASS_LOCKS } from './db/locks.ts'
 
 export { PASS_LOCKS }
@@ -21,7 +21,8 @@ export const BUDGET_MS = 10_000
 const running = new Set<string>()
 
 // The passes' locks live on one connection of their own, outside the pool: a pass holds its lock for as long as
-// it runs, and holding a pooled connection that long could leave the pass's own queries none to run on. It is a
+// it runs, and holding a pooled connection that long could leave the pass's own queries none to run on. It is on
+// the database's own address, never through a pooler, which would hand the lock's connection to others. It is a
 // different connection from the one that holds the lead (leader.ts), so a copy that loses the lead with a pass
 // still running keeps that pass's lock until it finishes.
 let locks: Promise<pg.Client> | undefined
@@ -29,7 +30,7 @@ function lockConnection(): Promise<pg.Client> {
   locks ??= (async () => {
     // Probed when idle and limited per query, like the pool's: a connection that died without a word must not
     // hold a pass's turn for ever.
-    const c = new pg.Client({ connectionString: need('DATABASE_URL'), keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000, query_timeout: 15_000, options: '-c statement_timeout=10000 -c lock_timeout=5000' })
+    const c = new pg.Client({ connectionString: databaseUrls().direct, keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 10_000, query_timeout: 15_000, options: '-c statement_timeout=10000 -c lock_timeout=5000' })
     c.on('error', () => { locks = undefined })
     c.on('end', () => { locks = undefined })
     await c.connect()

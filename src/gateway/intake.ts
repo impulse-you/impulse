@@ -12,6 +12,7 @@
 //   the same chat is still open (repo.ts, CLAIMABLE). The chat is kept in the job's user_id, prefixed "in:", which
 //   the index of open jobs by user_id and kind already serves.
 // - A phone call is not stored: it is live, and is answered as it rings or not at all.
+import { jobsQueued } from '../db/wake.ts'
 import type pg from 'pg'
 import { tx } from '../db/pool.ts'
 import { events, identities, jobs, messages, seenEvents, THREAD_LOCK, type Job } from '../db/repo.ts'
@@ -94,6 +95,8 @@ export async function intake(items: IntakeItem[]): Promise<Job[]> {
         [it.thread ?? null, JSON.stringify(it.payload), free, REPLICA],
       )
       if (free) mine.push(r.rows[0]!)
+      // One stored for the workers wakes them once this transaction commits (db/wake.ts).
+      else jobsQueued(undefined, c)
     }
     return mine
   })

@@ -18,7 +18,7 @@ after(async () => {
 test('a query waiting on a lock held by a stuck transaction gives up instead of waiting for ever', opts, async () => {
   await q(`INSERT INTO users (id, phone, status, time_zone, agent_email) VALUES ('stuck-1', '+12025550001', 'active', 'UTC', 's1@mail.impulse.you')`)
   // Another connection takes the row and never lets go, as a transaction left open by a stalled process does.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   try {
     await other.query('BEGIN')
@@ -152,21 +152,22 @@ test('a pass that hangs every time it runs is still reported by /health after it
   }
 })
 
-test('a reply wake whose one-at-a-time check cannot be made is handed back at once, not left claimed', opts, async () => {
+test('a reply wake whose one-at-a-time check cannot be made is left free, its try not spent', opts, async () => {
   const { jobs, users } = await import('../src/db/repo.ts')
-  const { TURN_LOCKS } = await import('../src/db/locks.ts')
   const u = await users.create('+12025550061', { status: 'active', agentEmail: 'stall61@mail.impulse.you' })
   const id = await jobs.add('agent_turn', u.id, {})
-  // Another connection holds the person's lock past the lock limit.
-  const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  // Another connection is taking the person's turn and has not finished, past the lock limit.
+  const other = new pg.Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL })
   await other.connect()
   try {
-    await other.query('SELECT pg_advisory_lock($1, hashtext($2))', [TURN_LOCKS, u.id])
+    await other.query('BEGIN')
+    await other.query(`INSERT INTO running_turns (user_id, job_id, holder) VALUES ($1, 'elsewhere', 'copy-z/1')`, [u.id])
     await assert.rejects(jobs.claim('copy-a'), /lock timeout/)
+    await other.query('ROLLBACK')
   } finally {
     await other.end()
   }
   const [row] = await q<{ locked: boolean; attempts: number }>(`SELECT locked_at IS NOT NULL AS locked, attempts FROM jobs WHERE id = $1`, [id])
-  assert.deepEqual(row, { locked: false, attempts: 0 }, 'free for the next claim, its try handed back')
+  assert.deepEqual(row, { locked: false, attempts: 0 }, 'free for the next claim, its try not spent')
   assert.equal((await jobs.claim('copy-a'))?.id, id)
 })

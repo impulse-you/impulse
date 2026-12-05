@@ -4,6 +4,7 @@
 // Goa on the 12th", "Netflix renews on the 3rd", "dentist hasn't replied".
 // The agent and the initiative loop read these, not raw data. Right after
 // a connection the agent is told, so it can offer one useful thing (R7.7).
+import { jobsQueued } from '../db/wake.ts'
 import { MAIL_WORTH_RAISING } from '../agent/policy.ts'
 import { and, eq } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
@@ -154,6 +155,7 @@ async function claimObservations(now: Date, limit: number): Promise<{ taken: num
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, 'observe', user_id, '{"provider":"google"}', $5 FROM who RETURNING 1)
     SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES, BULK])
+  if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
 }
 
