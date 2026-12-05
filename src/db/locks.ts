@@ -12,3 +12,5 @@ export const LEADER_LOCK = 7274002
 export const PASS_LOCKS = 7274003
 /** Two numbers, then the chat: one chat's inbound messages, stored and taken in turn (gateway/intake.ts). */
 export const THREAD_LOCKS = 7301
+/** Two numbers, then the person: one person's reply wakes, claimed one at a time (db/repo.ts jobs.claim). */
+export const TURN_LOCKS = 7302

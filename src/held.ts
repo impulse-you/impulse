@@ -48,3 +48,8 @@ export async function stillHeld(): Promise<void> {
     throw new JobLost(h.id)
   }
 }
+
+/** The id of the job the code now running belongs to, if any: kept with what it sends, so a retry finds its own sends. */
+export function heldJob(): string | undefined {
+  return store.getStore()?.id
+}

@@ -10,6 +10,7 @@ import { guardFor } from '../safety/monitor.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
 import { GAVE_UP, sendToUser } from './outbox.ts'
+import { heldJob } from '../held.ts'
 export { GAVE_UP }
 import { ON_ITS_OWN, type Origin } from './policy.ts'
 import { config } from '../config.ts'
@@ -283,7 +284,16 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     did.push(`${tl.name} ${JSON.stringify(i).slice(0, 200)}`)
     return out
   } })
-  const context = (attempt > 1 ? '## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.\n\n' : '') + (await buildContext(user, evs, now))
+  // Whether this wake ran before is read from what its job has on record, not from its tries: a try handed back
+  // while the model was busy (worker.ts pauseFor) looks like a first one, though its reply may have gone out.
+  const since = evs.reduce((a, e) => (e.createdAt < a ? e.createdAt : a), now)
+  const job = heldJob()
+  const already = job ? await messages.sentBy(userId, job, since) : []
+  const said = already.map((m) => `- ${m.kind === 'text' ? String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 300) : `(${m.kind}${m.body ? ` ${String(m.body).slice(0, 40)}` : ''})`}`)
+  const retry = attempt > 1 || already.length > 0
+    ? `## Note\nThis wake is a retry after an error. Check the recent conversation and open tasks for anything you already sent or started, and do not repeat it.${said.length ? `\nYou already sent them this in this wake, and they have it:\n${said.join('\n')}\nDo not send it again.` : ''}\n\n`
+    : ''
+  const context = retry + (await buildContext(user, evs, now))
   const ownAddresses = new Set((await identities.forUser(userId)).filter((i) => i.channel === 'email').map((i) => bareEmail(i.externalId)))
   const reviewed = guardFor(async () => ({ userId, request: monitorRequest(evs, user.timeZone, await monitorBackground(userId, evs)), rules: (await memory.rules(userId)).map((r) => r.text) }))
   const once = async (input: string) => run({
@@ -312,7 +322,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // A voice note or file that already carries its 🎧 or 👀, and was acted on, has had its answer.
   const seen = async (e: AgentEvent) => { const p = e.payload as { ack?: string; providerId?: string }; return !!p.ack || (!!p.providerId && (await messages.acked(userId, p.providerId))) }
   const acknowledged = did.length > 0 && (await Promise.all(theirs.map(seen))).every(Boolean)
-  if (state.sent === 0 && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
+  // What an earlier try of this wake sent counts: they have had their answer, and asking again would send it twice.
+  if (state.sent === 0 && !already.length && !r.refused && r.stopReason !== 'max_tokens' && theirs.length && !acknowledged) {
     console.warn(`[turn] ${userId.slice(0, 8)} ended a wake holding their message without sending anything; running it again`)
     state.ended = false
     const first = r.usd
@@ -322,9 +333,9 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   }
   // They wrote, and every way to reach them refused what was said: one plain line by whatever still reaches them,
   // email included, rather than nothing.
-  if (theirs.length && state.sent === 0 && state.undelivered) await sayGaveUp(user, state.channel)
+  if (theirs.length && state.sent === 0 && !already.length && state.undelivered) await sayGaveUp(user, state.channel)
   // A reply wake that sent nothing would leave the person hanging; say so plainly.
-  else if (origin === 'reply' && state.sent === 0 && (r.refused || r.stopReason === 'max_tokens')) {
+  else if (origin === 'reply' && state.sent === 0 && !already.length && (r.refused || r.stopReason === 'max_tokens')) {
     await sendToUser(user, { kind: 'text', text: "Sorry, I couldn't help with that one. Could you put it another way?" }, { origin: 'reply', ...(state.channel ? { channel: state.channel } : {}) })
   }
   await consume()

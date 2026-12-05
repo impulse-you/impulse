@@ -12,7 +12,7 @@ import { config } from '../config.ts'
 import { appReachable } from '../gateway/adapters/app.ts'
 import { emailRefused, windows } from '../safety/limits.ts'
 import { fromAddress } from '../mail/agent-mail.ts'
-import { JobLost } from '../held.ts'
+import { heldJob, JobLost } from '../held.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
@@ -130,6 +130,8 @@ async function byEmail(user: User, message: Outbound, o: SendOptions, tried: str
  */
 const recorded = (o: SendOptions, tried: string[]) => ({
   origin: o.origin,
+  // The job that sent it: a retry of that job reads what it already said by this (turn.ts).
+  ...(heldJob() ? { job: heldJob() } : {}),
   ...(o.notice ? { notice: o.notice } : {}),
   ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}),
   ...(tried.length ? { tried } : {}),
@@ -328,7 +330,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       if (r?.sent) return { ...r, refused: { channel: kind, code } }
       throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })
     }
-    await messages.add({
+    await record(user, kind, {
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
@@ -338,6 +340,30 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
   lastSent.set(user.id, Date.now())
   await users.touch(user.id, 'agent')
   return { sent: true, messageId, channel: kind }
+}
+
+/**
+ * Keeps a message that has been delivered. It is not part of the delivery's own try: a failure here is not a
+ * refusal, and moving the message to another way would send it twice. It is tried again for a few seconds, since
+ * the record is what a wake run again reads to know it has already answered (turn.ts), and in the app the record is
+ * the message itself. If it still cannot be kept, the owner hears, and the send still counts as made.
+ */
+export const RECORD_WAITS_MS = [200, 1000, 3000]
+async function record(user: User, kind: ChannelKind, m: Parameters<typeof messages.add>[0]): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      await messages.add(m)
+      return
+    } catch (err) {
+      if (i >= RECORD_WAITS_MS.length) {
+        console.error(`[outbox] a message delivered to ${user.id} on ${kind} could not be recorded:`, String(err).slice(0, 200))
+        const { alertOwner } = await import('../safety/alerts.ts')
+        await alertOwner('record-failed', `A message was delivered on ${kind} but could not be recorded after ${RECORD_WAITS_MS.length + 1} tries. A retry of its wake will not know it was sent.`, windows.HOUR)
+        return
+      }
+      await new Promise((r) => setTimeout(r, RECORD_WAITS_MS[i]! * (1 + Math.random() * 0.5)))
+    }
+  }
 }
 
 /** Links that land on the app, always the public address (never localhost). */

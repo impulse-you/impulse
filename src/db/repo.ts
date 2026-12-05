@@ -7,7 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
-import { THREAD_LOCKS } from './locks.ts'
+import { THREAD_LOCKS, TURN_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -223,6 +223,16 @@ export const messages = {
   search: async (userId: string, text: string, limit = 20) =>
     (await orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), ilike(t.messages.body, `%${text}%`))).orderBy(desc(t.messages.createdAt)).limit(limit)) as StoredMessage[],
   /** When the person last wrote on a channel. */
+  /**
+   * What the job `job` has sent this person since `since`, oldest first: what a wake run again has already said
+   * (turn.ts). Its sends carry its id (outbox.ts recorded), so another wake's reply sent meanwhile is not taken for
+   * its own. Notices (a capacity line, the line saying a turn failed) are not replies. Served by
+   * messages_user_id_created_at_idx.
+   */
+  sentBy: async (userId: string, job: string, since: Date, limit = 10) =>
+    (await q<{ body: string | null; kind: string; createdAt: Date }>(`SELECT body, kind, created_at AS "createdAt" FROM messages
+       WHERE user_id = $1 AND created_at >= $2 AND direction = 'out' AND meta->>'job' = $3 AND meta->>'notice' IS NULL
+       ORDER BY created_at LIMIT $4`, [userId, since, job, limit])),
   async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
   },
@@ -396,11 +406,26 @@ export const jobs = {
    * task may have placed an order before it died, so the task runner checks
    * what happened instead (R15.3). One agent turn per user at a time.
    */
-  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}): Promise<Job | undefined> {
+  async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean; thread?: string } = {}, c?: Querier): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
-    return one<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])
+    const job = (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, o.tasks !== false, o.thread ?? null])).rows[0]
+    if (job?.kind !== 'agent_turn' || !job.userId) return job
+    // One wake per person at a time. CLAIMABLE says so, but its check cannot see a claim another copy is making at
+    // the same moment, and two of one person's wakes could run side by side and both answer. So the person's
+    // claims are checked again one at a time, under a lock, each seeing every claim made before it.
+    const alone = async (t: Querier) => {
+      await t.query(`SELECT pg_advisory_xact_lock(${TURN_LOCKS}, hashtext($1))`, [job.userId])
+      const { rows } = await t.query(`SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND id <> $2
+          AND locked_at IS NOT NULL AND heartbeat_at >= now() - interval '2 minutes' LIMIT 1`, [job.userId, job.id])
+      if (!rows.length) return true
+      // Another of their wakes runs: this one waits its turn, its try handed back.
+      await t.query(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, attempts = greatest(attempts - 1, 0) WHERE id = $1 AND locked_by = $2`, [job.id, job.holder])
+      return false
+    }
+    // In the caller's transaction when given one (the lock is then held until it commits), else in one of its own.
+    return (await (c ? alone(c) : tx(alone))) ? job : undefined
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
