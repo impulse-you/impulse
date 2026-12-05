@@ -49,11 +49,22 @@ npm run tunnel             # app.impulse.you → :3100 (Cloudflare tunnel)
 
 ```sh
 npm run typecheck          # server and workspace
-npm test                   # unit and database tests (TEST_DATABASE_URL)
-npm run test:live          # live provider checks (costs a little)
+npm test                   # unit and database tests, eight files at once (TEST_DATABASE_URL)
+npm run test:file -- tests/calls.test.ts   # one file, or a few
+npm run test:serial        # every file, one at a time, for chasing a failure
+npm run test:live          # live provider checks, real R2 included (costs a little)
 npm run scenarios          # acceptance scenarios with the real agent (costs model calls)
 node --env-file=.env scripts/live-turn.ts "message"   # one real agent turn against a fake chat
 ```
+
+The tests need a built workspace (`npm run web:build`) and the database `TEST_DATABASE_URL` names. They
+leave that database as it is: each run migrates a database of its own next to it, and each test file
+works on a copy of that one, so files run side by side (`tests/helpers/global-setup.ts`). All of them
+are dropped when the run ends, and those a killed run left behind at the next start. A run holds up to
+about 40 of the database server's connections (local Postgres allows 100 by default), so two or three
+runs at the same moment against one server can be refused with "too many clients". Storage is each
+file's own, in memory (`tests/helpers/memory-r2.ts`); only a test of R2's own answers uses the
+development bucket.
 
 Schema changes: edit `src/db/schema.ts`, `npm run db:generate`, review the SQL in
 `drizzle/`, then `npm run db:migrate`.
