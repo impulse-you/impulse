@@ -1,7 +1,7 @@
 // The background process: runs jobs (agent wakes, tasks), fires schedules,
 // sends the waiting-on-you nudge, reports interrupted tasks, and runs the
 // initiative loop that lets the agent start conversations on its own.
-import { onTick, ticks } from './ticks.ts'
+import { onTick, runCopyTicks, ticks } from './ticks.ts'
 import { claimSeconds, jobSeconds, timed } from './metrics.ts'
 import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
@@ -624,6 +624,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       void say()
     }
     await runDue([...own, ...ticks], now)
+    runCopyTicks(now)
     if (running.size < concurrency) {
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
