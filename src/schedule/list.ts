@@ -16,7 +16,11 @@ export const SCHEDULE_KINDS: Record<string, string> = {
   // Kept under a member but the group's own (groups.ts): never in their list, only in their export.
   group: 'Group chat time',
   mail: 'Waiting for an email',
+  birthday: 'Birthday',
 }
+
+/** A reminder the day before a close contact's birthday or anniversary, planned from their Google contacts (connect/read.ts). */
+export const BIRTHDAY = 'birthday'
 
 export interface ScheduleView {
   id: string
@@ -55,7 +59,8 @@ export function scheduleView(s: Row, timeZone: string): ScheduleView {
   else if (s.cron) detail = `${describeCron(s.cron) ?? 'Repeats on a set schedule'}.${next ? ` Next ${next}.` : ''}`
   else detail = next ? `Once, ${next}.` : 'Not timed.'
   if (s.kind === 'anticipate') detail += ' Impulse planned this from your habits.'
-  return { id: s.id, kind: s.kind, label: SCHEDULE_KINDS[s.kind] ?? 'Scheduled', title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' }
+  if (s.kind === BIRTHDAY) detail += ' Impulse planned this from your Google contacts and asks you first. It never sends wishes by itself.'
+  return { id: s.id, kind: s.kind, label: SCHEDULE_KINDS[s.kind] ?? 'Scheduled', title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' || s.kind === BIRTHDAY }
 }
 
 /** Every schedule still to go off, soonest first, places last. */

@@ -53,6 +53,13 @@ route('DELETE', '/api/memories/:id', async (_req, res, ctx) => {
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+/** Where a note came from, in words: "you or Impulse in chat", or the connected account it was read from. */
+export function fromWords(source: string | null): string {
+  if (!source) return 'you or Impulse in chat'
+  const [service, , ...account] = source.split(':')
+  return `read from your ${service === 'google' ? 'Google' : service} account${account.length ? ` ${account.join(':')}` : ''}`
+}
+
 /**
  * Everything Impulse keeps for the person, as one file they can take away: their account, what it remembers,
  * the house rules, every schedule (stopped ones too, marked so), the pages it made, the connected accounts, what
@@ -86,7 +93,8 @@ export async function exportFor(u: User, now = new Date()) {
     ],
     account: { name: u.name, phone: u.phone, email: u.email, impulseEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, language: u.language, joined: u.createdAt },
     houseRules: rules.map((n) => ({ rule: n.text, saved: n.updatedAt })),
-    memories: kept.map((n) => ({ kind: n.kind, about: n.subject, note: n.text, saved: n.updatedAt })),
+    // Where each came from: what they said, or which connected account it was read from ("Delete imported data" removes those).
+    memories: kept.map((n) => ({ kind: n.kind, about: n.subject, note: n.text, saved: n.updatedAt, from: fromWords(n.source) })),
     schedules: scheds.map((s) => ({
       kind: SCHEDULE_KINDS[s.kind] ?? s.kind,
       title: s.title,
