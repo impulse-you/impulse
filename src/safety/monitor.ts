@@ -5,10 +5,14 @@
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 
-/** Actions that reach other people, spend money, or change accounts. */
+/**
+ * Actions that reach other people, spend money, or change accounts. An email sent as the person is looked at
+ * when it is shown to them for a yes (request_email_approval). gmail_send and outlook_send carry only that
+ * approval's id, which code checks against what they saw, so there is nothing in them for the monitor to read.
+ */
 export const WATCHED = new Set([
-  'place_order', 'gmail_send', 'agent_email_send', 'outlook_send', 'slack_send', 'github_open_pr', 'message_contact', 'reply_to_contact', 'send_file_to_contact',
-  'calendar_create', 'calendar_update', 'drive_share', 'gmail_filter', 'call_business', 'call_person', 'answer_group_request', 'set_access', 'create_account_password',
+  'place_order', 'request_email_approval', 'agent_email_send', 'slack_send', 'github_open_pr', 'message_contact', 'reply_to_contact', 'send_file_to_contact',
+  'calendar_create', 'calendar_update', 'drive_share', 'gmail_filter', 'gmail_cleanup', 'call_business', 'call_person', 'answer_group_request', 'set_access', 'create_account_password',
 ])
 
 export interface MonitorContext {

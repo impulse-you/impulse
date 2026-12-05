@@ -20,7 +20,7 @@ export function agentMailTools(u: User): Tool[] {
   return [
     {
       name: 'agent_email_send',
-      description: `Send an email from the person's Impulse address (${u.agentEmail}), signed as their Impulse: to sign up for a service, ask a business something, or reply in a thread they CC'd you into (give in_reply_to, the email's Message-ID). Not their personal email: for that use gmail_send.`,
+      description: `Send an email from the person's Impulse address (${u.agentEmail}), signed as their Impulse: to sign up for a service, ask a business something, or reply in a thread they CC'd you into (give in_reply_to, the email's Message-ID). Not their personal email: for that, request_email_approval and then gmail_send.`,
       input_schema: { type: 'object', properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' }, cc: { type: 'array', items: { type: 'string' } }, in_reply_to: { type: 'string' } }, required: ['to', 'subject', 'body'], additionalProperties: false },
       async run(i) {
         const refused = await emailRefused(u.id, [String(i.to), ...(Array.isArray(i.cc) ? i.cc.map(String) : [])])

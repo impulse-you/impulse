@@ -441,21 +441,30 @@ export const questions = {
   },
   answer: (id: string, yes: boolean) => orm().update(t.questions).set({ answer: yes, answeredAt: new Date() }).where(eq(t.questions.id, id)),
   byId: async (id: string) => first(await orm().select().from(t.questions).where(eq(t.questions.id, id))),
-  /** Open yes/no questions asked of a person in the last few days. */
+  /**
+   * Open yes/no questions asked of a person in the last few days. Without their meta: an inbox clean-up keeps
+   * the ids of every email it would change there, and this is read on every turn.
+   */
   open: (userId: string) =>
-    orm().select().from(t.questions).where(and(eq(t.questions.userId, userId), isNull(t.questions.answer), gte(t.questions.createdAt, new Date(Date.now() - 3 * 86400_000)))).orderBy(asc(t.questions.createdAt)),
+    orm().select({ id: t.questions.id, kind: t.questions.kind, taskId: t.questions.taskId, text: t.questions.text, createdAt: t.questions.createdAt }).from(t.questions).where(and(eq(t.questions.userId, userId), isNull(t.questions.answer), gte(t.questions.createdAt, new Date(Date.now() - 3 * 86400_000)))).orderBy(asc(t.questions.createdAt)),
   /** The latest unanswered purchase approval of a task. */
   pendingPurchase: async (taskId: string) =>
     first(await orm().select().from(t.questions).where(and(eq(t.questions.taskId, taskId), eq(t.questions.kind, 'purchase'), isNull(t.questions.answer))).orderBy(desc(t.questions.createdAt)).limit(1)),
-  /** Marks a purchase approval used, once; false if it already was. */
-  async useApproval(id: string): Promise<boolean> {
+  /** Marks an approval used, once; false if it already was. `key` marks something else done once (an undo). */
+  async useApproval(id: string, key = 'used'): Promise<boolean> {
     const r = await orm()
       .update(t.questions)
-      .set({ meta: sql`jsonb_set(coalesce(${t.questions.meta}, '{}'::jsonb), '{used}', 'true')` })
-      .where(and(eq(t.questions.id, id), sql`coalesce(${t.questions.meta}->>'used', 'false') <> 'true'`))
+      .set({ meta: sql`jsonb_set(coalesce(${t.questions.meta}, '{}'::jsonb), ${`{${key}}`}::text[], 'true')` })
+      .where(and(eq(t.questions.id, id), sql`coalesce(${t.questions.meta}->>${key}, 'false') <> 'true'`))
       .returning({ id: t.questions.id })
     return r.length === 1
   },
+  /** Adds fields to a question's meta (what an approved clean-up did, for its undo). */
+  merge: (id: string, fields: Record<string, unknown>) =>
+    orm().update(t.questions).set({ meta: sql`coalesce(${t.questions.meta}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb` }).where(eq(t.questions.id, id)),
+  /** The person's latest approval of this kind that was carried out and has not been undone. */
+  lastRan: async (userId: string, kind: string) =>
+    first(await orm().select().from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.kind, kind), sql`${t.questions.meta}->'ran' IS NOT NULL`, sql`coalesce(${t.questions.meta}->>'undone', 'false') <> 'true'`)).orderBy(desc(t.questions.createdAt)).limit(1)),
 }
 
 /** The gateway's PendingQuestions, backed by the questions table. */

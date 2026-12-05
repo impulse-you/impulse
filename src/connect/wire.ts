@@ -5,6 +5,10 @@ import { addTaskTools } from '../agent/task.ts'
 import { connectedProviders, connectLink, providers } from './oauth.ts'
 import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
+import { emailApprovalTool } from './approval.ts'
+import { cleanupTool } from './cleanup.ts'
+import type { Where } from './consent.ts'
+import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
 import { backfill, observeJob, queueObservations } from './observe.ts'
@@ -20,13 +24,33 @@ const connectTool = (userId: string, channel?: string): Tool => ({
   },
 })
 
-async function accountTools(userId: string): Promise<Tool[]> {
+async function accountTools(userId: string, at: Where): Promise<Tool[]> {
   const have = await connectedProviders(userId)
-  return [...(have.has('google') ? googleTools(userId) : []), ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? [])]
+  // Email goes out as the person only once they said yes to it: the ask is its own tool (approval.ts).
+  const mail = (['gmail', 'outlook'] as const).filter((v) => have.has(v === 'gmail' ? 'google' : v))
+  return [
+    ...(have.has('google') ? googleTools(userId) : []),
+    ...(mail.length ? [emailApprovalTool(userId, at, [...mail])] : []),
+    ...(have.has('google') ? [cleanupTool(userId, at)] : []),
+    ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? []),
+  ]
 }
 
-addMainTools(async (user, state) => [connectTool(user.id, state.channel), ...(await accountTools(user.id))])
-addTaskTools(async (user) => accountTools(user.id))
+addMainTools(async (user, state) => [
+  connectTool(user.id, state.channel),
+  ...(await accountTools(user.id, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } })),
+])
+// In a task, an ask for a yes stops the run; the person's answer resumes it (agent/answers.ts).
+addTaskTools(async (user, task, run) => accountTools(user.id, {
+  origin: 'task',
+  channel: task.channel,
+  taskId: task.id,
+  replyTo: task.startedBy,
+  wait: async (what) => {
+    await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: what })
+    run.stop()
+  },
+}))
 
 onJob('observe', observeJob)
 onJob('observe_backfill', async (job) => {

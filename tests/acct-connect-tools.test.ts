@@ -4,12 +4,13 @@ import { calls, hasDb, jsonResponse, on, opts, person, r2, reset, stray, wipe } 
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, jobs, memory, type Job } from '../src/db/repo.ts'
+import { events, jobs, memory, questions, type Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { backfill, observe, observeJob, queueObservations } from '../src/connect/observe.ts'
 import { GoogleError, googleTools, inFlight, pacing, patiently, slowDown } from '../src/connect/google.ts'
 import { APP_TOOLS } from '../src/connect/apps.ts'
+import { emailOf, hashOf } from '../src/connect/consent.ts'
 import type { Tool } from '../src/agent/claude.ts'
 
 beforeEach(async () => {
@@ -197,6 +198,13 @@ function fakeGoogle() {
   return sent
 }
 const toolsOf = (list: Tool[]) => Object.fromEntries(list.map((t) => [t.name, t]))
+/** The person's yes to exactly this email, recorded as request_email_approval records it (tests/mail-approval covers the ask). */
+async function yesTo(userId: string, f: Parameters<typeof emailOf>[0]) {
+  const email = emailOf(f)
+  const id = await questions.add({ userId, messageId: '', threadKey: '', text: 'the email', kind: 'email', meta: { email, hash: hashOf(email) } })
+  await questions.answer(id, true)
+  return id
+}
 const run = async (t: Tool, input: Record<string, unknown>) => String(await t.run(input))
 
 test('Gmail: search, read, attachments, drafts, sending and sign-in codes, with mail always wrapped as data', opts, async () => {
@@ -219,14 +227,18 @@ test('Gmail: search, read, attachments, drafts, sending and sign-in codes, with 
   assert.ok(key.startsWith(`files/${u.id}/`), 'kept among the person’s own files')
   assert.deepEqual([new TextDecoder().decode(r2.get(key)!.data), r2.get(key)!.type, r2.get(key)!.meta.name], ['%PDF ticket', 'application/pdf', 'ticket.pdf'])
   // A reply draft is threaded under the mail it answers.
-  assert.equal(await run(g.gmail_draft!, { to: 'no-reply@blinkit.com', subject: 'Re: code', body: 'Thanks', cc: 'me@work.example', reply_to_id: 'm1' }), 'Draft d-new saved. To send it, gmail_send with draft_id d-new.')
+  assert.equal(await run(g.gmail_draft!, { to: 'no-reply@blinkit.com', subject: 'Re: code', body: 'Thanks', cc: 'me@work.example', reply_to_id: 'm1' }), 'Draft d-new saved. To send it, show it to them with request_email_approval with draft_id d-new.')
   const draft = sent.find((s) => s.path.endsWith('/users/me/drafts') && s.method === 'POST')!.body
   assert.equal(draft.message.threadId, 't1')
   assert.match(Buffer.from(draft.message.raw, 'base64url').toString(), /^To: no-reply@blinkit\.com\r\nCc: me@work\.example\r\nSubject: Re: code\r\nContent-Type: text\/plain; charset=UTF-8\r\nIn-Reply-To: <m1@mail>\r\nReferences: <m1@mail>\r\n\r\nThanks$/)
-  // Sending: a named draft; a draft found by its address and subject; or a new mail.
-  assert.equal(await run(g.gmail_send!, { draft_id: 'd7' }), 'Sent (message sent-d7).')
-  assert.equal(await run(g.gmail_send!, { to: 'asha@x.com', subject: 'Dinner', body: 'x' }), 'Sent the draft (message sent-d-dinner).', 'the draft with exactly that subject, so no copy is left in Drafts')
-  assert.equal(await run(g.gmail_send!, { to: 'asha@x.com', subject: 'Lunch', body: 'See you', reply_to_id: 'm2' }), 'Sent (message sent-new).')
+  // Sending needs the person's yes to that exact email; then a draft is sent from Drafts, as it still stands, and a
+  // new mail goes into the thread it answers.
+  assert.match(await run(g.gmail_send!, { approval_id: 'none', to: 'asha@x.com', subject: 'Lunch', body: 'See you' }), /^Not sent: there is no approval/)
+  assert.ok(!sent.some((s) => /\/send$/.test(s.path)), 'nothing was sent without a yes')
+  const stale = await yesTo(u.id, { via: 'gmail', account: 'me@gmail.com', subject: 'Dinner plans', draft: 'd-dinner' })
+  assert.match(await run(g.gmail_send!, { approval_id: stale }), /^Not sent: the draft has changed since they said yes/)
+  assert.equal(await run(g.gmail_send!, { approval_id: await yesTo(u.id, { via: 'gmail', account: 'me@gmail.com', subject: 'Dinner', draft: 'd-dinner' }) }), 'Sent (message sent-d-dinner).')
+  assert.equal(await run(g.gmail_send!, { approval_id: await yesTo(u.id, { via: 'gmail', account: 'me@gmail.com', to: 'asha@x.com', subject: 'Lunch', body: 'See you', thread: 't2', inReplyTo: '<m2@mail>' }) }), 'Sent (message sent-new).')
   assert.equal(sent.find((s) => s.path.endsWith('/messages/send'))!.body.threadId, 't2')
   // A code that just arrived.
   assert.equal(await run(g.find_sign_in_code!, { from: 'blinkit' }), '482913 (from Blinkit <no-reply@blinkit.com>: Your sign-in code)', 'the old newsletter is skipped')
@@ -374,7 +386,10 @@ test('GitHub, Notion, Linear, Slack and Outlook tools call their own API with th
   const ol = toolsOf(APP_TOOLS.outlook!(u.id))
   assert.equal(await run(ol.outlook_search!, { query: 'q4' }), '<email id="o1" from="boss@x.com" subject="Q4" date="2026-12-01">Numbers</email>')
   assert.equal(await run(ol.outlook_read!, { id: 'o1' }), '<email from="boss@x.com" subject="Q4">\n The numbers \n</email>')
-  assert.equal(await run(ol.outlook_send!, { to: 'boss@x.com', subject: 'Re: Q4', body: 'Done' }), 'Sent.')
+  assert.match(await run(ol.outlook_send!, { to: 'boss@x.com', subject: 'Re: Q4', body: 'Done' }), /^Not sent/, 'an email needs their yes first')
+  assert.ok(!seen.some((s) => s.url.endsWith('/sendMail')))
+  assert.equal(await run(ol.outlook_send!, { approval_id: await yesTo(u.id, { via: 'outlook', to: 'boss@x.com', subject: 'Re: Q4', body: 'Done' }) }), 'Sent.')
+  assert.deepEqual(seen.filter((s) => s.url.endsWith('/sendMail')).map((s) => [s.auth, s.body.message.subject, s.body.message.toRecipients]), [['Bearer tok-outlook', 'Re: Q4', [{ emailAddress: { address: 'boss@x.com' } }]]])
   assert.equal(await run(ol.outlook_calendar!, {}), 'No events.')
   await assert.rejects(APP_TOOLS.github!((await person()).u.id)[0]!.run({}) as Promise<unknown>, /github is not connected/)
 })

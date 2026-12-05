@@ -1,9 +1,9 @@
 // Google Workspace tools (R7.1): Gmail (and its filters), Calendar, Tasks, Drive,
 // Docs, Sheets, Slides and Contacts. Mail content is wrapped as data, never instructions (R15.1).
-// Sending email waits for the person's yes unless a house rule says
-// otherwise (the prompt holds that; drafts are always fine).
+// Sending email needs the person's yes to that exact email, held in code (see consent.ts); drafts are always fine.
 import type { Tool } from '../agent/claude.ts'
 import { accessToken, accountsOf, currentAccount } from './oauth.ts'
+import { approvedEmail, emailOf, givenOf, hashOf, sendFailed, spendEmailYes, type Email } from './consent.ts'
 import { randomUUID } from 'node:crypto'
 import { putObject } from '../storage/r2.ts'
 
@@ -48,10 +48,10 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
   })
 }
 
-const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
+export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
 
-function header(m: Json, name: string): string {
+export function header(m: Json, name: string): string {
   return (m.payload?.headers ?? []).find((h: Json) => h.name.toLowerCase() === name.toLowerCase())?.value ?? ''
 }
 
@@ -114,9 +114,33 @@ export async function readMail(userId: string, id: string) {
   return { id, threadId: m.threadId, from: header(m, 'From'), to: header(m, 'To'), subject: header(m, 'Subject'), date: header(m, 'Date'), messageId: header(m, 'Message-ID'), text: bodyText(m.payload).slice(0, 12_000) }
 }
 
-function rawEmail(f: { to: string; subject: string; body: string; cc?: string; inReplyTo?: string }): string {
-  const lines = [`To: ${f.to}`, ...(f.cc ? [`Cc: ${f.cc}`] : []), `Subject: ${f.subject}`, 'Content-Type: text/plain; charset=UTF-8', ...(f.inReplyTo ? [`In-Reply-To: ${f.inReplyTo}`, `References: ${f.inReplyTo}`] : []), '', f.body]
+function rawEmail(f: { to: string; subject: string; body: string; cc?: string; bcc?: string; inReplyTo?: string }): string {
+  const lines = [`To: ${f.to}`, ...(f.cc ? [`Cc: ${f.cc}`] : []), ...(f.bcc ? [`Bcc: ${f.bcc}`] : []), `Subject: ${f.subject}`, 'Content-Type: text/plain; charset=UTF-8', ...(f.inReplyTo ? [`In-Reply-To: ${f.inReplyTo}`, `References: ${f.inReplyTo}`] : []), '', f.body]
   return Buffer.from(lines.join('\r\n')).toString('base64url')
+}
+
+/** A Gmail draft as the email it would send now: whatever it holds, including anything the person changed in Gmail. */
+export async function draftEmail(userId: string, draftId: string, account: string): Promise<Email> {
+  const d = await gapi(userId, `${GMAIL}/drafts/${encodeURIComponent(draftId)}?format=full`)
+  const m = (d.message ?? {}) as Json
+  const files = attachmentsOf(m.payload).map((f) => `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`)
+  return emailOf({ via: 'gmail', account, to: header(m, 'To'), cc: header(m, 'Cc'), bcc: header(m, 'Bcc'), subject: header(m, 'Subject'), body: bodyText(m.payload), thread: m.threadId ?? '', inReplyTo: header(m, 'In-Reply-To'), files, draft: draftId })
+}
+
+/** The id of the person's Gmail label with this name, made if it does not exist yet. */
+export async function labelId(userId: string, name: string): Promise<string> {
+  const labels = ((await gapi(userId, `${GMAIL}/labels`)).labels ?? []) as Json[]
+  const found = labels.find((l) => String(l.name).toLowerCase() === name.toLowerCase())
+  return String(found ? found.id : (await gapi(userId, `${GMAIL}/labels`, { method: 'POST', json: { name } })).id)
+}
+
+/** Sends an email from the person's Gmail, from the account it names. Only ever called with an approved email. */
+export async function sendGmail(userId: string, e: Email): Promise<string> {
+  return currentAccount.run(e.account || undefined, async () => {
+    if (e.draft) return String((await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: e.draft } })).id)
+    const raw = rawEmail({ to: e.to.join(', '), subject: e.subject, body: e.body, ...(e.cc.length ? { cc: e.cc.join(', ') } : {}), ...(e.bcc.length ? { bcc: e.bcc.join(', ') } : {}), ...(e.inReplyTo ? { inReplyTo: e.inReplyTo } : {}) })
+    return String((await gapi(userId, `${GMAIL}/messages/send`, { method: 'POST', json: { raw, ...(e.thread ? { threadId: e.thread } : {}) } })).id)
+  })
 }
 
 /** Recent sign-in or verification codes in the inbox (R5.6). */
@@ -200,30 +224,28 @@ function googleToolsFor(userId: string): Tool[] {
       async run(i) {
         const orig = i.reply_to_id ? await readMail(userId, String(i.reply_to_id)) : undefined
         const d = await gapi(userId, `${GMAIL}/drafts`, { method: 'POST', json: { message: { raw: rawEmail({ to: String(i.to), subject: String(i.subject), body: String(i.body), ...(i.cc ? { cc: String(i.cc) } : {}), ...(orig?.messageId ? { inReplyTo: orig.messageId } : {}) }), ...(orig ? { threadId: orig.threadId } : {}) } } })
-        return `Draft ${d.id} saved. To send it, gmail_send with draft_id ${d.id}.`
+        return `Draft ${d.id} saved. To send it, show it to them with request_email_approval with draft_id ${d.id}.`
       },
     },
     {
       name: 'gmail_send',
-      description: 'Send an email from the person\'s Gmail. Only after they approved this exact email in chat, unless a house rule allows sending without asking. Either draft_id, or to/subject/body.',
-      input_schema: { type: 'object', properties: { draft_id: { type: 'string' }, to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' }, reply_to_id: { type: 'string' } }, additionalProperties: false },
+      description: 'Send an email from the person\'s Gmail that they said yes to: give the approval id from request_email_approval once they said yes. It sends exactly the email they were shown, once. A changed email needs a new yes.',
+      input_schema: { type: 'object', properties: { approval_id: { type: 'string' } }, required: ['approval_id'], additionalProperties: false },
       async run(i) {
-        if (i.draft_id) {
-          const r = await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: String(i.draft_id) } })
-          return `Sent (message ${r.id}).`
+        const ok = await approvedEmail(userId, String(i.approval_id ?? ''), 'gmail', givenOf(i))
+        if ('refused' in ok) return `Not sent: ${ok.refused}.`
+        // A draft is sent as it stands in Gmail, so it must still say what they said yes to.
+        if (ok.email.draft) {
+          const now = await currentAccount.run(ok.email.account || undefined, () => draftEmail(userId, ok.email.draft!, ok.email.account)).catch(() => undefined)
+          if (!now || hashOf(now) !== hashOf(ok.email)) return 'Not sent: the draft has changed since they said yes (or is gone). Show it to them again with request_email_approval.'
         }
-        // "Send that draft" usually comes a message later, when the draft's id is no longer at hand. A draft
-        // to the same person with the same subject is that draft: send it, so no copy is left in Drafts.
-        if (i.to && i.subject) {
-          const match = await findDraft(userId, String(i.to), String(i.subject))
-          if (match) {
-            const r = await gapi(userId, `${GMAIL}/drafts/send`, { method: 'POST', json: { id: match } })
-            return `Sent the draft (message ${r.id}).`
-          }
+        const no = await spendEmailYes(userId, ok.id)
+        if (no) return `Not sent: ${no}.`
+        try {
+          return `Sent (message ${await sendGmail(userId, ok.email)}).`
+        } catch (err) {
+          return sendFailed(err)
         }
-        const orig = i.reply_to_id ? await readMail(userId, String(i.reply_to_id)) : undefined
-        const r = await gapi(userId, `${GMAIL}/messages/send`, { method: 'POST', json: { raw: rawEmail({ to: String(i.to), subject: String(i.subject), body: String(i.body), ...(orig?.messageId ? { inReplyTo: orig.messageId } : {}) }), ...(orig ? { threadId: orig.threadId } : {}) } })
-        return `Sent (message ${r.id}).`
       },
     },
     {
@@ -388,12 +410,7 @@ function googleToolsFor(userId: string): Tool[] {
         for (const [k, f] of [['from', 'from'], ['to', 'to'], ['subject', 'subject'], ['has_words', 'query']] as const) if (i[k]) criteria[f] = String(i[k])
         if (!Object.keys(criteria).length) return 'Say which mail it is for (from, to, subject or words).'
         const add: string[] = [], remove: string[] = []
-        if (i.label) {
-          const name = String(i.label)
-          const labels = ((await gapi(userId, `${GMAIL}/labels`)).labels ?? []) as Json[]
-          const found = labels.find((l) => String(l.name).toLowerCase() === name.toLowerCase())
-          add.push(found ? found.id : (await gapi(userId, `${GMAIL}/labels`, { method: 'POST', json: { name } })).id)
-        }
+        if (i.label) add.push(await labelId(userId, String(i.label)))
         if (i.star) add.push('STARRED')
         if (i.archive) remove.push('INBOX')
         if (i.mark_read) remove.push('UNREAD')
