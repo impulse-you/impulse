@@ -13,7 +13,7 @@ import { leaving } from '../replica.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
-import { PAGE_DETAILS_ASK, PAGE_DETAILS_SCHEMA, recordPlaced, unrecorded, type PageDetails } from '../orders/ledger.ts'
+import { PAGE_DETAILS_ASK, PAGE_DETAILS_SCHEMA, pastOrdersText, recordPlaced, unrecorded, type PageDetails } from '../orders/ledger.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
@@ -784,6 +784,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
   const related = (await memory.search(user.id, about, 12 + shown.size, { except: ['rule', 'howto'] })).filter((m) => !shown.has(m.id)).slice(0, 12)
   const sites = await memory.howToSites(user.id)
+  const bought = await pastOrdersText(user, about)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date())
   return [
     `Task: ${task.title}`,
@@ -795,6 +796,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
     ...knownNow.groups.map((g) => `\n${g.title}:\n${g.notes.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}`),
     related.length ? `\nWhat else is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
     knownNow.more ? `(${knownNow.more} more notes about them are not shown here; recall finds them.)` : '',
+    bought ? `\nWhat they bought before (their usual first; past_orders finds the rest):\n${bought}` : '',
     vault ? `\nVault (use fill_from_vault with these ids):\n${await vault.list(user.id)}` : '',
     sites.length ? `\nYou have saved know-how for these sites (read it with site_know_how before working on one): ${sites.join(', ')}` : '',
     task.notes ? `\nYour notes so far:\n${task.notes}` : '',

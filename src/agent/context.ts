@@ -13,7 +13,7 @@ import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { known, noteLine } from '../memory/recall.ts'
-import { dayName, type Window } from '../orders/ledger.ts'
+import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
 
 export function localTime(d: Date, tz: string): string {
   try {
@@ -201,6 +201,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const forgotAt = await memory.lastForgotten(user.id)
   if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
+  // What they bought before, those the request names first: "my usual" and the size or store they did not name.
+  const bought = await pastOrdersText(user, query, 6, now)
+  if (bought) lines.push(`\n## Past orders (their usual, most bought first; past_orders finds the rest)\n${bought}`)
   if (recent.length) {
     // Everything up to your last message has been dealt with; what came after is what to answer now. A message
     // its provider reported later as never delivered (outbox.ts failedLater) answered nothing, and says so.

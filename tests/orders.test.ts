@@ -7,15 +7,16 @@ import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { taskTools } from '../src/agent/task.ts'
-import { describeEvent } from '../src/agent/context.ts'
+import { taskInput, taskTools } from '../src/agent/task.ts'
+import { buildContext, describeEvent } from '../src/agent/context.ts'
+import { allMainTools } from '../src/agent/turn.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import { events, identities, questions, tasks, users, type AgentEvent, type Task, type User } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { isoDay, localDate, readTotal } from '../src/orders/ledger.ts'
+import { isoDay, localDate, readTotal, usuals } from '../src/orders/ledger.ts'
 import '../src/routes.ts'
 
 const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
@@ -69,6 +70,7 @@ const approvalId = (out: unknown) => String(out).match(/Approval(?: id)? ([0-9a-
 const order = { item: '2 × Cream wafers 52 g', seller: 'QuickMart', total: '₹55 incl. delivery', payment: 'saved_at_merchant' }
 const ledger = (userId: string) => q<Record<string, unknown>>(`SELECT item, variant, quantity, seller, total, amount, currency, reference, to_char(return_by, 'YYYY-MM-DD') AS return_by, status, source, approval_id, offered_at FROM orders WHERE user_id = $1 ORDER BY ordered_at`, [userId])
 const inDays = (n: number) => localDate(new Date(Date.now() + n * 86400_000), 'Asia/Kolkata')
+const dayOf = (ago: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }).format(new Date(Date.now() - ago * 86400_000))
 const doneEvents = async (userId: string) => (await events.take(userId)).filter((e) => e.kind === 'task_done' || e.kind === 'task_failed')
 
 /** A task that asked for a yes, got it, and pressed pay. */
@@ -168,4 +170,55 @@ test('totals and days are read as written, and never guessed', () => {
   assert.equal(isoDay(undefined), null)
   assert.equal(localDate(new Date('2026-12-05T20:00:00Z'), 'Asia/Kolkata'), '2026-12-06')
   assert.equal(localDate(new Date('2026-12-05T20:00:00Z'), 'Not/AZone'), '2026-12-05')
+})
+
+/** An order on record, bought `ago` days back. */
+async function bought(userId: string, item: string, o: { variant?: string; seller?: string; total?: string; ago: number; status?: string; reference?: string; returnBy?: string; refundBy?: string }) {
+  await q(`INSERT INTO orders (id, user_id, item, variant, seller, total, ordered_at, status, reference, return_by, refund, refund_by, source)
+    VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, now() - $6 * interval '1 day', $7, $8, $9, $5, $10, 'mail')`,
+  [userId, item, o.variant ?? null, o.seller ?? null, o.total ?? null, o.ago, o.status ?? 'placed', o.reference ?? null, o.returnBy ?? null, o.refundBy ?? null])
+}
+
+test('"my usual" is the most bought, the latest among equals, named by what was asked, never a cancelled or returned one', dbOnly, async () => {
+  const user = await person()
+  await bought(user.id, 'Amul butter', { variant: '500 g', seller: 'Blinkit', total: '₹285', ago: 40 })
+  await bought(user.id, 'Amul butter', { variant: '1 kg', seller: 'Blinkit', total: '₹560', ago: 30 })
+  await bought(user.id, 'Amul butter', { variant: '1 kg', seller: 'Blinkit', total: '₹560', ago: 12 })
+  await bought(user.id, 'Amul butter', { variant: '100 g', seller: 'Zepto', ago: 2, status: 'cancelled' })
+  await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: inDays(20) })
+  await bought(user.id, 'Running shoes', { variant: 'UK 10', seller: 'Run Shop', ago: 6, status: 'returned' })
+  await bought(user.id, 'Earbuds', { seller: 'GadgetHub', total: '€59', ago: 50, status: 'refund_promised', refundBy: '2026-11-15', reference: 'GH-55' })
+
+  const tools = Object.fromEntries((await allMainTools(user, { origin: 'reply' } as never)).map((t) => [t.name, t]))
+  const butter = String(await tools.past_orders!.run({ query: 'order my usual butter' }))
+  assert.deepEqual(butter.split('\n'), [
+    '- 1 kg Amul butter from Blinkit, ₹560, 2 times, last on ' + dayOf(12) + ' (12 days ago)',
+    '- 500 g Amul butter from Blinkit, ₹285, once, last on ' + dayOf(40) + ' (40 days ago)',
+  ], 'the 1 kg pack is their usual, and the cancelled one is not counted')
+  assert.match(String(await tools.past_orders!.run({ query: 'shoes' })), /^- UK 9 Running shoes from Run Shop, £89, once, last on .* \(5 days ago\), order RS-1, returnable until \d+ \w+$/)
+  assert.match(String(await tools.past_orders!.run({ query: 'saffron' })), /Nothing they bought matches "saffron"\. If they asked for their usual, ask which one they mean\./)
+  assert.equal((await usuals(user.id)).length, 3, 'with no query, everything they kept')
+
+  // The task that does the shopping is shown the same, and has the tool too.
+  const task = await tasks.create(user.id, 'Order butter', 'in-3', 'whatsapp', 'Order their usual butter from Blinkit.')
+  const input = await taskInput(user, task)
+  assert.match(input, /What they bought before \(their usual first; past_orders finds the rest\):\n- 1 kg Amul butter from Blinkit, ₹560, 2 times/)
+  assert.match(input, /- Refund owed back: €59 from GadgetHub for Earbuds \(order GH-55\), promised by 15 Nov/)
+  const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: false }
+  assert.ok((await taskTools(user, task, session, { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false })).some((t) => t.name === 'past_orders'))
+
+  // And the agent the person talks to, whatever they wrote, sees the most bought first.
+  const said = { kind: 'message', createdAt: new Date(), payload: { channel: 'whatsapp', providerId: 'w1', text: 'can you get my usual butter' } } as unknown as AgentEvent
+  const ctx = await buildContext(user, [said])
+  assert.match(ctx, /## Past orders \(their usual, most bought first; past_orders finds the rest\)\n- 1 kg Amul butter from Blinkit/)
+  const other = await buildContext(user, [{ ...said, payload: { channel: 'whatsapp', providerId: 'w2', text: 'what is the weather' } } as unknown as AgentEvent])
+  assert.match(other, /## Past orders[^\n]*\n- 1 kg Amul butter from Blinkit, ₹560, 2 times[\s\S]*- UK 9 Running shoes/, 'nothing named, so the most bought')
+})
+
+test('someone with no orders sees no Past orders section and is told so by the tool', dbOnly, async () => {
+  const user = await person()
+  const said = { kind: 'message', createdAt: new Date(), payload: { channel: 'whatsapp', providerId: 'w1', text: 'order my usual' } } as unknown as AgentEvent
+  assert.doesNotMatch(await buildContext(user, [said]), /## Past orders/)
+  const tools = Object.fromEntries((await allMainTools(user, { origin: 'reply' } as never)).map((t) => [t.name, t]))
+  assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet.')
 })
