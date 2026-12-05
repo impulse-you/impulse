@@ -10,7 +10,7 @@ import { mainTools } from '../src/agent/tools.ts'
 import { runTask, setBrowserFactory, taskLimits } from '../src/agent/task.ts'
 import { setModelClient } from '../src/agent/claude.ts'
 import { reportOrphans, STRANDED_AFTER_MS, sweepStranded } from '../src/worker.ts'
-import { uninstall } from './helpers/model.ts'
+import { ScriptedModel, uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -176,4 +176,25 @@ test('a running task with nothing running it is failed and its person told, once
   assert.deepEqual(told.map((e) => (e.payload as { taskId: string }).taskId), [lost.id])
   assert.equal((await q(`SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL`, [u.id])).length, 1, 'with a wake to tell them')
   assert.equal(await sweepStranded(), 0, 'and once only')
+})
+
+test('a browser call that hangs past the limit ends the run, and the rest of its step is never taken', opts, async () => {
+  const u = await person()
+  const t = await tasks.create(u.id, 'Book a table', null, 'whatsapp', 'Book a table for two.', true)
+  // The browser hangs, and only gives way (as closing it makes a hung call do) well after the limit.
+  setBrowserFactory(() => new Promise((_, no) => setTimeout(() => no(new Error('the browser was closed')), 400)))
+  new ScriptedModel([{ calls: [{ name: 'browser_open', input: { url: 'https://example.com' } }, { name: 'finish', input: { result: 'Booked for 8.', success: true } }] }]).install()
+  const was = taskLimits.runMs
+  taskLimits.runMs = 100
+  try {
+    await runTask({ id: await jobs.add('task_run', u.id, { taskId: t.id }), kind: 'task_run', userId: u.id, payload: { taskId: t.id }, attempts: 1 })
+    await new Promise((r) => setTimeout(r, 600))
+  } finally {
+    taskLimits.runMs = was
+    setBrowserFactory(async () => { throw new Error('no browser is needed for this') })
+    uninstall()
+  }
+  const now = (await tasks.byId(t.id))!
+  assert.deepEqual([now.status, now.result], ['failed', 'Error: it ran too long without finishing'], 'not reported done after the person was told it failed')
+  assert.deepEqual((await events.pending(u.id)).map((e) => e.kind), ['task_failed'])
 })

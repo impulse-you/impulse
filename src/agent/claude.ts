@@ -255,6 +255,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
     const said: string[] = []
     for (const block of last.content) {
       if (block.type !== 'tool_use') continue
+      // Ended from outside while an earlier call of this step was running: the rest of the step is not run.
+      if (o.abandoned?.()) break
       if (heldBack) {
         results.push({ type: 'tool_result', tool_use_id: block.id, content: `This ${block.name} call was not made either: read the new message first, then decide again.` })
         continue

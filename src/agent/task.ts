@@ -908,7 +908,8 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   } finally {
     clearTimeout(limit)
     clearInterval(beat)
-    await session.close()
+    // Bounded: closing a browser that hangs must not hold the run past its limit.
+    await Promise.race([session.close(), new Promise((r) => setTimeout(r, 30_000).unref())])
     // Only once the browser has been let go: the copy that carries on must find it free, not take a
     // throwaway copy of it.
     if (s.escalate) {
