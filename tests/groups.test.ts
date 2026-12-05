@@ -185,3 +185,75 @@ test('the group gets a picture and a name for the plan, and a member\'s own "boo
   assert.match(told, /that is their yes to doing it/)
   assert.match(told, /request_purchase_approval as always/)
 })
+
+test('a group sets a time for itself: it comes as a turn in that group with what was set, and any member can list and cancel it (as Instinct)', opts, async () => {
+  const { groupContext } = await import('../src/groups/groups.ts')
+  const { fireSchedules } = await import('../src/worker.ts')
+  const { schedules } = await import('../src/db/repo.ts')
+  const u = await member('+15550003001')
+  await orm().update(t.users).set({ timeZone: 'Asia/Kolkata' }).where(eq(t.users.id, u.id))
+  // Someone who does not use Impulse asks; the time is kept under the member who does, in their time zone.
+  await handleGroupEvent(say('+15550003001', 'shall we go to the Coldplay show?'))
+  await handleGroupEvent(say('+15550003002', 'tickets go on sale Friday 10am, remind us'))
+  const g = (await groupByExternal('imessage', 'chatG'))!
+  const tools = Object.fromEntries(groupTools(g, { ended: false, sent: 0 }).map((x) => [x.name, x]))
+  const set = String(await tools.schedule_group!.run({ title: 'Ticket sale', instructions: 'Tickets are on sale now. Tell the group and offer to have a member\'s Impulse buy them.', at: '2030-01-04 10:00' }))
+  assert.match(set, /^Set \(id [\w-]+\) for .*Asia\/Kolkata/)
+  const id = set.match(/id ([\w-]+)/)![1]!
+  assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', cron: '* * * * *' })), /once an hour at most/)
+  assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', at: '2001-01-01 10:00' })), /has passed/)
+  assert.match(String(await tools.list_group_schedules!.run({})), /Ticket sale/)
+  // It is the group's, not the member's: their own Impulse neither lists it nor is woken by it, and Settings does
+  // not show it among their reminders. Their data export has it, named for what it is.
+  assert.deepEqual(await schedules.active(u.id), [])
+  const { listSchedules } = await import('../src/schedule/list.ts')
+  assert.deepEqual(await listSchedules((await users.byId(u.id))!), [])
+  const { exportFor } = await import('../src/web/yourdata.ts')
+  assert.deepEqual((await exportFor((await users.byId(u.id))!)).schedules.map((x) => [x.kind, x.title]), [['Group chat time', 'Ticket sale']])
+  await orm().delete(t.jobs)
+  await events.take(u.id)
+  await fireSchedules(new Date('2030-01-04T05:00:00Z'))
+  const turns = await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))
+  assert.equal(turns.length, 1, 'one turn in that group')
+  const due = (turns[0]!.payload as { groupId: string; due?: { scheduleId: string; title: string; instructions: string } })
+  assert.deepEqual([due.groupId, due.due?.scheduleId, due.due?.title], [g.id, id, 'Ticket sale'])
+  assert.deepEqual(await events.take(u.id), [], 'no word to the member it is kept under')
+  assert.match(await groupContext(g, due.due), /## Due now\n[\s\S]*Ticket sale[\s\S]*Tickets are on sale now/)
+  assert.doesNotMatch(String(await tools.list_group_schedules!.run({})), /Ticket sale/, 'a time set once is gone once it has come')
+  // Any member can have one cancelled; a time of another group's, or a member's own reminder, is not this group's.
+  const { schedules: s } = await import('../src/db/repo.ts')
+  const own = await s.add({ userId: u.id, kind: 'reminder', title: 'Dentist', cron: null, nextRunAt: new Date(Date.now() + 86400_000), instructions: 'dentist at 5' })
+  assert.match(String(await tools.cancel_group_schedule!.run({ id: own })), /No time with that id/)
+  const other = String(await tools.schedule_group!.run({ title: 'Rent', instructions: 'Remind everyone rent is due.', cron: '0 9 1 * *' }))
+  assert.match(other, /^Set .*then again on "0 9 1 \* \*"/)
+  assert.match(String(await tools.list_group_schedules!.run({})), /Rent.*repeats/)
+  const rent = other.match(/id ([\w-]+)/)![1]!
+  assert.equal(await tools.cancel_group_schedule!.run({ id: rent }), 'Cancelled.')
+  assert.match(String(await tools.list_group_schedules!.run({})), /Nothing is set/)
+  assert.equal((await s.active(u.id)).length, 1, 'their own reminder stays')
+})
+
+test('a group time is not kept when nobody in it uses Impulse, and its turn counts against the group\'s daily turns', opts, async () => {
+  await handleGroupEvent(say('+15550003009', 'remind us Friday'))
+  const g = (await groupByExternal('imessage', 'chatG'))!
+  const tools = Object.fromEntries(groupTools(g, { ended: false, sent: 0 }).map((x) => [x.name, x]))
+  assert.match(String(await tools.schedule_group!.run({ title: 'x', instructions: 'y', at: '2030-01-04 10:00' })), /Nobody in this group uses Impulse/)
+  const u = await member('+15550003001')
+  await handleGroupEvent(say('+15550003001', 'I do'))
+  assert.match(String(await tools.schedule_group!.run({ title: 'Friday', instructions: 'Remind the group.', at: '2030-01-04 10:00' })), /^Set/)
+  const saved = { limits: process.env.IMPULSE_LIMITS, turns: process.env.IMPULSE_GROUP_TURNS_PER_DAY }
+  delete process.env.IMPULSE_LIMITS
+  process.env.IMPULSE_GROUP_TURNS_PER_DAY = '1'
+  try {
+    // The group has had its one turn for the day.
+    const { allow, windows } = await import('../src/safety/limits.ts')
+    await allow(`group:${g.id}`, 1, windows.DAY)
+    await orm().delete(t.jobs)
+    const { fireSchedules } = await import('../src/worker.ts')
+    await fireSchedules(new Date('2030-01-05T00:00:00Z'))
+    assert.equal((await orm().select().from(t.jobs).where(eq(t.jobs.kind, 'group_turn'))).length, 0, 'past the group\'s ceiling, no turn')
+    assert.deepEqual(await events.take(u.id), [])
+  } finally {
+    for (const [k, v] of [['IMPULSE_LIMITS', saved.limits], ['IMPULSE_GROUP_TURNS_PER_DAY', saved.turns]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  }
+})

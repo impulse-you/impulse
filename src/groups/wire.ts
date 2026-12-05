@@ -4,11 +4,12 @@ import { onJob } from '../worker.ts'
 import { addMainTools } from '../agent/turn.ts'
 import { route, json } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
-import { answerGroup, declineGroup, groupsOf, groupTurn, setGroupTrust } from './groups.ts'
+import { answerGroup, declineGroup, groupsOf, groupTurn, setGroupTrust, type GroupDue } from './groups.ts'
 import { noticeGrantUse } from '../people/people.ts'
 
 onJob('group_turn', async (job) => {
-  await groupTurn(String((job.payload as { groupId: string }).groupId))
+  const p = job.payload as { groupId: string; due?: GroupDue }
+  await groupTurn(String(p.groupId), p.due)
 })
 
 addMainTools((user) => [

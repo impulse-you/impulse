@@ -13,6 +13,8 @@ export const SCHEDULE_KINDS: Record<string, string> = {
   brief: 'Brief',
   place: 'Place',
   anticipate: 'Offer',
+  // Kept under a member but the group's own (groups.ts): never in their list, only in their export.
+  group: 'Group chat time',
 }
 
 export interface ScheduleView {

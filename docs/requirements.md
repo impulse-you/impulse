@@ -227,6 +227,7 @@ There is no shared family account. Each person has their own agent; agents link.
 | R11.6 | When someone joins, pending personal-agent replies are held until each owner allows | built | `tests/groups.test.ts` (held after a join) |
 | R11.7 | Cost splitting and sending each person their ticket | built | Group agent: cost-split pages (`make_page`); tickets bought and sent by each member's own agent (code only, untested live) |
 | R11.8 | Group chats in the app: create and name one, invite by link, the same chat screen with each member's name, the group's Impulse reads along and helps as on iMessage, and each member not looking gets a notification. Everyone in it needs an Impulse account and the app. | built | `tests/appchat.test.ts` (create, join, post, non-member refused, alerts) |
+| R11.9 | The group acts at a set time, as Instinct's groups set reminders and buy tickets when they go on sale: any member can have the group's Impulse set a time (once, or repeating at most hourly), list the times set and cancel one. When it comes, the group's Impulse is woken in that chat with what to do, within the group's daily turns. A time is kept under a member who uses Impulse (in their time zone), so a group with no such member is told it cannot keep one; the member's own Impulse neither lists nor is woken by it | built | `tests/groups.test.ts` (fires as a turn in the group, listed and cancelled by the group, the group's ceiling) |
 
 ## R12. Businesses (Phase 4)
 

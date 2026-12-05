@@ -17,6 +17,7 @@ import { runAgent, WEB_SEARCH, type Tool } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { localTime } from '../agent/context.ts'
+import { nextRun } from '../schedule/cron.ts'
 
 export type Group = typeof t.groups.$inferSelect
 
@@ -32,6 +33,7 @@ export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assis
 - When a member says go ahead for something that is theirs to book or pay (book it), ask their Impulse to do exactly what the group was told, at that price.
 - How a member's own Impulse answers: it asks that member in their own Impulse chat, with one suggested answer to OK, and answers here once they say yes. Say so plainly if anyone asks.
 - When the answers you asked members' Impulses for are in, propose one option that fits all of them (one time, one place) and ask the group to confirm. If one has been waiting 30 minutes or more, say once who it is waiting on and that their OK is in their Impulse chat (check the chat above, and do not repeat it).
+- When the group wants something at a set time (a reminder, tickets going on sale, a booking window opening, rent due), set it with schedule_group. When the time comes you are woken here with what to do, and you do it then (a purchase still goes through a member's own Impulse). Anyone in the group can ask to see the times set (list_group_schedules) or cancel one.
 - When a tool says why something could not be done, tell the group exactly that and nothing more: never guess another cause, and never tell someone a message is waiting for them unless a tool said it was sent.
 - Be brief and friendly. Only speak when it helps: a reply to someone, a summary, a nudge to decide. Use end_turn without sending when nothing is needed.`
 
@@ -82,6 +84,39 @@ export async function handleGroupEvent(e: Inbound) {
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   await wakeGroup(g!.id)
+}
+
+/**
+ * The member a group's set times are kept under (a schedule needs a person who uses Impulse): the one who wrote in
+ * the chat most recently, otherwise any member who uses it. Times are read in their time zone.
+ */
+async function groupOwner(g: Group): Promise<User | undefined> {
+  const members = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), sql`${t.groupMembers.userId} is not null`))
+  if (!members.length) return undefined
+  const lately = await orm().select({ meta: t.messages.meta }).from(t.messages).where(and(eq(t.messages.groupId, g.id), eq(t.messages.direction, 'in'))).orderBy(desc(t.messages.createdAt)).limit(40)
+  const order = [...new Set([...lately.map((r) => (r.meta as { from?: string } | null)?.from), ...members.map((m) => m.externalId)])]
+  for (const handle of order) {
+    const m = members.find((x) => x.externalId === handle)
+    const u = m?.userId ? await users.byId(m.userId) : undefined
+    // Only an active account's times fire (schedules.due).
+    if (u?.status === 'active') return u
+  }
+  return undefined
+}
+
+/** The group's own set times, still to come. Kept under a member, marked with the group they belong to. */
+const ofGroup = (g: Group) => and(eq(t.schedules.kind, 'group'), eq(t.schedules.active, true), sql`${t.schedules.payload}->>'groupId' = ${g.id}`)
+
+/** A group's set time has come: its turn in that chat, with what was set, within the group's daily turns. */
+export async function groupDue(s: { id: string; title: string; payload: unknown }) {
+  const p = (s.payload ?? {}) as { groupId?: string; instructions?: string }
+  const [g] = p.groupId ? await orm().select().from(t.groups).where(eq(t.groups.id, p.groupId)) : []
+  if (!g) return
+  if (!(await allow(`group:${g.id}`, ceilings.groupTurnsPerDay(), windows.DAY))) {
+    console.warn(`[groups] ${g.id.slice(0, 8)}: "${s.title}" came past the group's turns for the day`)
+    return
+  }
+  await jobs.add('group_turn', null, { groupId: g.id, due: { scheduleId: s.id, title: s.title, instructions: p.instructions ?? s.title } })
 }
 
 export function groupTools(g: Group, state: { ended: boolean; sent: number }): Tool[] {
@@ -204,6 +239,43 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       },
     },
     {
+      name: 'schedule_group',
+      description: 'Set a time for the group: a reminder, or something to do when it comes (tickets going on sale, a booking window opening, rent due). At that time you are woken in this chat with the instructions. Give `at` (local time "YYYY-MM-DD HH:MM", once) or `cron` (5 fields, to repeat, at most once an hour). Times are read in the time zone of the member who wrote last if they use Impulse, otherwise of a member who does: the reply says which, so say the time that way in the chat.',
+      input_schema: { type: 'object', properties: { title: { type: 'string' }, instructions: { type: 'string', description: 'What to do when the time comes.' }, at: { type: 'string' }, cron: { type: 'string' } }, required: ['title', 'instructions'], additionalProperties: false },
+      async run(i) {
+        const owner = await groupOwner(g)
+        if (!owner) return 'Nobody in this group uses Impulse, so a time cannot be kept for it. Say so, and that it works once one member does.'
+        const cron = i.cron ? String(i.cron).trim() : undefined
+        // A group's turn is model time anyone in it can set off, so a repeating time comes at most once an hour.
+        if (cron && !/^\d{1,2}$/.test(cron.split(/\s+/)[0] ?? '')) return 'A repeating time for a group comes once an hour at most: give the minute as one number.'
+        const { localToDate } = await import('../agent/tools.ts')
+        const next = cron ? nextRun(cron, owner.timeZone) : i.at ? localToDate(String(i.at), owner.timeZone) : undefined
+        if (!next || Number.isNaN(next.getTime())) return 'Give a valid `at` or `cron`.'
+        if (next.getTime() <= Date.now()) return 'That time has passed. Give one still to come.'
+        const [row] = await orm().insert(t.schedules).values({ userId: owner.id, kind: 'group', title: String(i.title), cron: cron ?? null, nextRunAt: next, payload: { groupId: g.id, instructions: String(i.instructions) } }).returning({ id: t.schedules.id })
+        return `Set (id ${row!.id}) for ${next.toLocaleString('en-GB', { timeZone: owner.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${owner.timeZone} time${cron ? `, then again on "${cron}"` : ''}.`
+      },
+    },
+    {
+      name: 'list_group_schedules',
+      description: 'The times set for this group that are still to come, with their ids.',
+      input_schema: { type: 'object', properties: {}, additionalProperties: false },
+      async run() {
+        const rows = await orm().select({ id: t.schedules.id, title: t.schedules.title, cron: t.schedules.cron, next: t.schedules.nextRunAt, tz: t.users.timeZone }).from(t.schedules).innerJoin(t.users, eq(t.users.id, t.schedules.userId)).where(ofGroup(g)).orderBy(t.schedules.nextRunAt)
+        if (!rows.length) return 'Nothing is set for this group.'
+        return rows.map((r) => `${r.id}: "${r.title}", next ${r.next ? `${r.next.toLocaleString('en-GB', { timeZone: r.tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ${r.tz} time` : 'not set'}${r.cron ? ` (repeats: ${r.cron})` : ''}`).join('\n')
+      },
+    },
+    {
+      name: 'cancel_group_schedule',
+      description: 'Cancel a time set for this group, by its id (list_group_schedules). Any member may ask.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+      async run(i) {
+        const done = await orm().update(t.schedules).set({ active: false }).where(and(eq(t.schedules.id, String(i.id)), ofGroup(g))).returning({ id: t.schedules.id })
+        return done.length ? 'Cancelled.' : 'No time with that id is set for this group.'
+      },
+    },
+    {
       name: 'read_web_page',
       description: 'Read a public web page someone shared (listings, menus, prices) as text.',
       input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'], additionalProperties: false },
@@ -248,7 +320,10 @@ export async function readPublicPage(url: string): Promise<string> {
   return `<page url="${url}">\n${text.slice(0, 12_000)}\n</page>`
 }
 
-export async function groupContext(g: Group): Promise<string> {
+/** What a set time that has come asks for, as a group turn is told it. */
+export interface GroupDue { scheduleId: string; title: string; instructions: string }
+
+export async function groupContext(g: Group, due?: GroupDue): Promise<string> {
   const members = await orm().select().from(t.groupMembers).where(eq(t.groupMembers.groupId, g.id))
   const recent = (await orm().select().from(t.messages).where(eq(t.messages.groupId, g.id)).orderBy(desc(t.messages.createdAt)).limit(60)).reverse()
   // In an app group members are accounts: they are called by their first names, not their ids.
@@ -280,10 +355,11 @@ export async function groupContext(g: Group): Promise<string> {
     `\n## Your notes\n${g.notes ?? '(none)'}`,
     ...(waiting.length ? [`\n## Waiting for an answer from\n${[...new Set(waiting)].join('\n')}`] : []),
     `\n## The chat (oldest first)\n${recent.map((m) => `[${m.createdAt.toISOString().slice(5, 16).replace('T', ' ')}] ${m.direction === 'out' ? 'You' : m.kind === 'member_agent' ? `${who((m.meta as { from?: string })?.from)}'s Impulse` : who((m.meta as { from?: string })?.from)} (id ${m.providerId ?? '-'}): ${m.body ?? ''}`).join('\n')}`,
+    ...(due ? [`\n## Due now\nA time set for this group has come: "${due.title}" (id ${due.scheduleId}). What to do: ${due.instructions}\nDo it now, in the chat.`] : []),
   ].join('\n')
 }
 
-export async function groupTurn(groupId: string) {
+export async function groupTurn(groupId: string, due?: GroupDue) {
   const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, groupId))
   if (!g) return
   const state = { ended: false, sent: 0 }
@@ -293,7 +369,7 @@ export async function groupTurn(groupId: string) {
     system: GROUP_SYSTEM,
     tools: groupTools(g, state),
     serverTools: [WEB_SEARCH],
-    input: await groupContext(g),
+    input: await groupContext(g, due),
     effort: 'low',
     maxTurns: 12,
     shouldStop: () => state.ended,
