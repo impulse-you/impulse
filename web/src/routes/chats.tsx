@@ -29,7 +29,7 @@ import { StarredPanel } from '@/components/chat/starred'
 import { cn } from '@/lib/utils'
 import { canChat } from '@/lib/install'
 import { habits } from '@/lib/habits'
-import { FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
+import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY } from '@/lib/keys'
 import { chatRoute } from '@/lib/chat-route'
 
 export type { ChatRow }
@@ -128,6 +128,8 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
     } catch {
       /* opens the chat without the search */
     }
+    // The chat already open beside the list on a computer goes to it itself (routes/chat.tsx), as from Starred.
+    window.dispatchEvent(new CustomEvent(FIND_EVENT, { detail: { thread: f.thread, id: f.id, q: q.trim() } }))
     void navigate(chatRoute(f.thread))
   }
   // Contact or group info: the chat, opened on its info screen.

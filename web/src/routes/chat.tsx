@@ -416,17 +416,19 @@ export function Conversation({ thread }: { thread: string }) {
     // Older than what the chat has loaded: said, as a jump to one does, rather than nothing happening.
     else toast('That message is further back. Scroll up to load it.')
   }
-  // A message picked in Starred in this very chat: no new chat opens to look for it, so this one goes to it (the owner,
-  // 2026-12-05: on a computer only another chat went to it).
+  // A message picked in Starred, or found from the list's search, in this very chat: no new chat opens to look for it,
+  // so this one goes to it (the owner, 2026-12-05: on a computer only another chat went to it). A search's words open
+  // the search here too, as they do in a chat opened from it.
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ thread: string; id: string }>).detail
+      const d = (e as CustomEvent<{ thread: string; id: string; q?: string }>).detail
       if (d?.thread !== thread) return
       try {
         sessionStorage.removeItem(FIND_KEY)
       } catch {
         /* nothing kept */
       }
+      if (d.q) (setPanel(undefined), setFind(d.q), setFindAt(0))
       window.setTimeout(() => goTo(d.id), 150)
     }
     window.addEventListener(FIND_EVENT, on)

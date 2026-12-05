@@ -18,7 +18,7 @@ export const readKey = (thread: string) => READ + thread
 export const replyKey = (thread: string) => REPLY + thread
 /** A search result or a starred message, for the chat it opens to go to (routes/chat.tsx). sessionStorage. */
 export const FIND_KEY = 'impulse:find'
-/** The window event that tells a chat already open to go to a starred message in it (not a storage key). */
+/** The window event that tells a chat already open to go to a starred or found message in it (not a storage key). */
 export const FIND_EVENT = 'impulse:find'
 /** A chat to open straight on its info screen (the list's "Contact info" and "Group info"). sessionStorage. */
 export const OPEN_INFO_KEY = 'impulse:open-info'
