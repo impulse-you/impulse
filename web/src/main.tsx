@@ -117,7 +117,21 @@ const chatOnly = () => {
     throw redirect({ to: '/settings', replace: true })
   }
 }
-const chat = createRoute({ getParentRoute: () => workspace, path: '/chat', beforeLoad: chatOnly, component: ImpulseChat })
+/**
+ * A hotel guide's Book button opens /chat?draft=<words> for someone who talks to Impulse in the app: the words go
+ * into the box as a draft, for them to send, as WhatsApp types them in that app. The address is then made plain.
+ */
+const takeDraft = ({ search }: { search: Record<string, unknown> }) => {
+  chatOnly()
+  if (typeof search.draft !== 'string' || !search.draft.trim()) return
+  try {
+    localStorage.setItem('impulse:draft:impulse', search.draft.slice(0, 2000))
+  } catch {
+    /* storage refused: the chat opens with an empty box */
+  }
+  throw redirect({ to: '/chat', replace: true })
+}
+const chat = createRoute({ getParentRoute: () => workspace, path: '/chat', beforeLoad: takeDraft, component: ImpulseChat })
 const groupChat = createRoute({ getParentRoute: () => workspace, path: '/chat/$id', beforeLoad: chatOnly, component: GroupChat })
 // A group's invite link is opened wherever the phone opens links (an iPhone never opens one in the Home Screen app),
 // so joining works in any browser; the page then says where the chat is.

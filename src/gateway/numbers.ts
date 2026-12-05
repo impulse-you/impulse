@@ -124,9 +124,9 @@ export function forgetNumbers() {
   complete = false
 }
 
-/** The deep link that opens a chat with Impulse with a first message typed (R1.6). */
-export function chatLink(channel: 'whatsapp' | 'telegram' | 'imessage', n: Numbers, startToken?: string): string | undefined {
-  const hello = encodeURIComponent('Hey Impulse!')
+/** The deep link that opens a chat with Impulse with a message typed (R1.6): a first hello, or a hotel guide's Book. Telegram takes no text, only a start token. */
+export function chatLink(channel: 'whatsapp' | 'telegram' | 'imessage', n: Numbers, startToken?: string, text = 'Hey Impulse!'): string | undefined {
+  const hello = encodeURIComponent(text)
   if (channel === 'whatsapp' && n.whatsapp) return `https://wa.me/${n.whatsapp.replace(/\D/g, '')}?text=${hello}`
   if (channel === 'telegram' && n.telegram) return `https://t.me/${n.telegram}${startToken ? `?start=${startToken}` : ''}`
   if (channel === 'imessage' && n.imessage) return `sms:${n.imessage}&body=${hello}`

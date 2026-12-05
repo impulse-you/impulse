@@ -256,6 +256,11 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
     return { userId: user.id, action: 'linked' }
   }
 
+  // A Book button on a hotel guide opens Telegram with only a code: it becomes the words the other apps type.
+  if (e.channel === 'telegram' && e.kind === 'text' && e.text.startsWith('/start g')) {
+    const said = await (await import('../pages/pages.ts')).bookingSaid(user.id, e.text).catch(() => undefined)
+    if (said) e = { ...e, text: said }
+  }
   const intent = await interpret(e, { questions: pendingQuestions, seen: seenEvents }, user.id)
   if (intent.type === 'ignore') return { userId: user.id, action: 'ignored' }
   // A voice note or a file gets a reaction at once (🎧, 👀), before it is transcribed or read, so they know it

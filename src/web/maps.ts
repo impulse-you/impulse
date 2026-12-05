@@ -8,6 +8,7 @@ import { AuthError } from './auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { me, open } from './chat.ts'
+import { metresBetween } from '../place/osm.ts'
 
 /** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
 const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
@@ -147,11 +148,6 @@ function namedPlace(f: PhotonFeature, near?: { lat: number; lon: number }): Name
   const out: NamedPlace = { lat: Number(lat!.toFixed(6)), lon: Number(lon!.toFixed(6)), label, address, kind: String(pr.osm_value ?? pr.osm_key ?? '') }
   if (near) out.metres = metresBetween(out, near)
   return out
-}
-function metresBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const k = Math.PI / 180
-  const x = (a.lon - b.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k)
-  return Math.round(Math.hypot(x, (a.lat - b.lat) * k) * 6371000)
 }
 
 route('GET', '/api/chat/places', async (_req, res, ctx) => {

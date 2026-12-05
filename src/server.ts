@@ -21,7 +21,7 @@ import { handleInbound, keepAttachments } from './gateway/inbound.ts'
 import type { Inbound } from './gateway/types.ts'
 import { events, identities, messages, seenEvents, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { pages, render } from './pages/pages.ts'
+import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
@@ -343,20 +343,38 @@ function notFoundHtml(title: string, text: string): string {
 route('GET', '/p/:id', async (_req, res, ctx) => {
   const page = await pages.byId(ctx.params.id!)
   if (!page) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
-  if (!page.isPublic && ctx.user?.id !== page.userId) {
+  if (!openToAll(page) && ctx.user?.id !== page.userId) {
     // Someone else who is signed in is told so: the sign-in page would send them straight back here, for ever.
     if (ctx.user) return send(res, 404, notFoundHtml('This page is private.', 'Only the person it was made for can open it.'), 'text/html; charset=utf-8')
     res.writeHead(302, { location: `/signin?next=${encodeURIComponent(`/p/${page.id}`)}` })
     return void res.end()
   }
   const stored = await pages.html(page)
-  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner: ctx.user?.id === page.userId })
+  const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner: ctx.user?.id === page.userId, ...(await bookReach(page)) })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
-  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': PAGE_POLICY })
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
 })
 
 /** What a generated page may do: run its own script, in a box with no origin of its own, loading only over https. */
 const PAGE_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data: 'unsafe-inline'; frame-ancestors 'none'"
+/**
+ * A hotel guide is drawn by Impulse, not written by the agent, and is stricter: no script at all, and pictures
+ * and fonts only from the app's own host (its photos and map are our copies, behind signed links). Its Book
+ * links open a chat app, which some browsers refuse a boxed page unless it is allowed custom protocols.
+ */
+const guidePolicy = () => {
+  const app = new URL(config.publicUrl).origin
+  return `sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src ${app} data:; font-src ${app}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+}
+const policyFor = (page: PageRow) => (page.kind === 'guide' ? guidePolicy() : PAGE_POLICY)
+/** Whether anyone with the link may open a page: a public one, and for a guide only until its check-in day. */
+const openToAll = (page: PageRow, now = new Date()) => page.isPublic && !(page.kind === 'guide' && page.publicUntil && now >= page.publicUntil)
+/** For a guide, where its owner talks to Impulse, so its Book links open that chat. */
+const bookReach = async (page: PageRow) => {
+  if (page.kind !== 'guide') return {}
+  const reach = await reachOf(page.userId).catch(() => undefined)
+  return reach ? { reach } : {}
+}
 
 /**
  * A request to the files or the invite host. Nobody is signed in here (the session cookie is the app host's
@@ -376,11 +394,11 @@ async function otherHost(host: 'files' | 'invite', method: string, url: URL, res
   for (const id of pageIdsIn(url.pathname)) {
     const page = await pages.byId(decodeURIComponent(id))
     if (!page) continue
-    if (!page.isPublic) return void res.writeHead(302, { location: appLink(`/p/${page.id}`), 'cache-control': 'no-store' }).end()
+    if (!openToAll(page)) return void res.writeHead(302, { location: appLink(`/p/${page.id}`), 'cache-control': 'no-store' }).end()
     const stored = await pages.html(page)
     if (stored === undefined) return gone()
-    const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, signIn: appLink(`/signin?next=${encodeURIComponent(`/p/${page.id}`)}`) })
-    return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': PAGE_POLICY })
+    const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, signIn: appLink(`/signin?next=${encodeURIComponent(`/p/${page.id}`)}`), ...(await bookReach(page)) })
+    return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
   }
   return gone()
 }

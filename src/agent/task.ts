@@ -27,6 +27,7 @@ import { getObject, putObject } from '../storage/r2.ts'
 import { safeName } from '../storage/keys.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { guideText, PRIORITIES, readGuide } from '../pages/guide.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 
@@ -416,6 +417,74 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const who = user.name?.trim().split(/\s+/)[0]
         const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(i.summary ? { summary: String(i.summary) } : {}), ...(who ? { madeFor: who } : {}) })
         return `Page ${p.id}: ${p.url}`
+      },
+    },
+    {
+      name: 'make_guide',
+      description: 'Make the hotel guide: a page of the stays you found (3 to 8, from one site), shaped around what matters most to them, with a Book button on each that opens their chat with Impulse. Or replace a guide you made before, in place (page_id: same link). Everything in it is read by the person: plain sentences, no colons, semicolons or dashes. The page orders and numbers the options for the priority; it returns them as numbered, and the person books by those numbers. Then ask_person which one to book, with the link and your pick, and stop.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          page_id: { type: 'string', description: 'Only to replace a guide made before (same link).' },
+          title: { type: 'string', description: 'e.g. "Udaipur stays for 12 to 15 Dec"' },
+          summary: { type: 'string', description: 'One sentence for the card the link gets in chat.' },
+          place: { type: 'string', description: 'The town or area, e.g. "Udaipur"' },
+          check_in: { type: 'string', description: 'YYYY-MM-DD' },
+          check_out: { type: 'string', description: 'YYYY-MM-DD' },
+          guests: { type: 'string', description: 'Who is staying, e.g. "2 adults and 2 children in one room"' },
+          priority: { type: 'string', enum: [...PRIORITIES] },
+          intro: { type: 'string', description: 'One or two sentences: what they asked for and what you assumed.' },
+          anchor: { type: 'string', description: 'For distances: the public place they are going to (a palace, a venue, a station, a beach). Never a home or another private address.' },
+          currency: { type: 'string', description: 'Three letters, one for every price, e.g. INR' },
+          pick: { type: 'integer', description: 'Your pick, by its place in options, from 1.' },
+          options: {
+            type: 'array',
+            description: '3 to 8 stays, best fit first.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                area: { type: 'string', description: 'The neighbourhood, e.g. "Lake Pichola"' },
+                room: { type: 'string', description: 'The room you would book, e.g. "Family room"' },
+                sleeps: { type: 'integer', description: 'How many the room sleeps, when the site says.' },
+                per_night: { type: 'number', description: 'Price a night for that room, as a number.' },
+                total: { type: 'number', description: 'Total for the stay, with taxes when the site shows them.' },
+                taxes_included: { type: 'boolean' },
+                rating: { type: 'number' },
+                rating_out_of: { type: 'number', description: '5 or 10, as the site scores.' },
+                reviews: { type: 'integer' },
+                cancellation: { type: 'string', description: 'e.g. "Free cancellation until 10 Dec"' },
+                facts: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short facts that matter for them, e.g. "Pool", "Breakfast included".' },
+                why: { type: 'string', description: 'One or two sentences on why it fits them.' },
+                link: { type: 'string', description: "The listing's https address." },
+                site: { type: 'string', description: 'The site, e.g. "MakeMyTrip"' },
+              },
+              required: ['name', 'room', 'per_night', 'total', 'taxes_included', 'facts', 'why', 'link', 'site'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['title', 'place', 'check_in', 'check_out', 'guests', 'priority', 'intro', 'currency', 'pick', 'options'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const d = readGuide(i)
+        const g = await pages.saveGuide(user, d, typeof i.page_id === 'string' && i.page_id.trim() ? { id: i.page_id.trim() } : {})
+        // In the notes too, so a run resumed with their choice books from what the page shows.
+        await tasks.note(task.id, `[guide ${g.id}] ${g.url} ${guideText(g.guide, g.id).replace(/\n/g, ' | ')}`)
+        return `Guide made: ${g.url}\n${guideText(g.guide, g.id)}\n\nNow ask_person which one to book, giving the link and your pick (option ${g.guide.pick}) in one line, and stop. They answer with the option's number.`
+      },
+    },
+    {
+      name: 'read_guide',
+      description: "Read a hotel guide you made for this person: every option with its number, room, prices, when each price was read, and its listing link. To book from a guide (\"Book option 3 from my Udaipur guide ... (guide K7f2Qa_x)\"), read it first and book exactly that option. If the name they gave does not match that number, ask which they meant.",
+      input_schema: { type: 'object', properties: { page_id: { type: 'string' } }, required: ['page_id'], additionalProperties: false },
+      async run(i) {
+        const page = await pages.byId(String(i.page_id).trim())
+        // Only the owner's own guides: a page id travels in a link anyone may be sent.
+        const g = page && page.userId === user.id ? await pages.guide(page) : undefined
+        if (!g) throw new Error(`There is no guide ${i.page_id} of theirs.`)
+        return guideText(g, page!.id)
       },
     },
     {

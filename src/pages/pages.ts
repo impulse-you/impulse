@@ -14,6 +14,9 @@ import { deleteObject, getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
+import { identities, messages, users, type User } from '../db/repo.ts'
+import { numbers } from '../gateway/numbers.ts'
+import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type Reach } from './guide.ts'
 
 export type PageRow = typeof table.$inferSelect
 
@@ -134,12 +137,25 @@ function withPicture(body: string, figure: string): string {
   return opening + figure + body.slice(opening.length)
 }
 
+export interface RenderOptions {
+  timeZone?: string
+  /** Replaces the top picture's link (a PDF is made from a file, with the picture inside it). */
+  picture?: string
+  /** Replaces the links of a guide's pictures and map, the same way. */
+  pictures?: (key: string) => string
+  owner?: boolean
+  signIn?: string
+  /** Where the owner talks to Impulse, for a guide's Book links. Without it a guide has none (a PDF). */
+  reach?: Reach
+  now?: Date
+}
+
 /**
  * The page as it is opened: the agent's HTML in Impulse's look, with the title, who it is for, the day it was
- * made, the picture, and the tags a chat app reads for the link's card. `picture` replaces the picture's link
- * (a PDF is made from a file, with the picture inside it).
+ * made, the picture, and the tags a chat app reads for the link's card. A guide is drawn from its data instead.
  */
-export function render(page: PageRow, stored: string, o: { timeZone?: string; picture?: string; owner?: boolean; signIn?: string } = {}): string {
+export function render(page: PageRow, stored: string, o: RenderOptions = {}): string {
+  if (page.kind === 'guide') return renderGuidePage(page, JSON.parse(stored) as Guide, o)
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
   if (whole) return /<\/head>/i.test(raw) ? raw.replace(/<\/head>/i, `${cardTags(page, '')}</head>`) : raw
@@ -149,15 +165,58 @@ export function render(page: PageRow, stored: string, o: { timeZone?: string; pi
     const made = page.imageKey.includes('-made-')
     body = withPicture(body, `<figure><img src="${o.picture ?? mediaUrl(page.imageKey)}" alt="">${made ? '<figcaption>Illustrative picture, made by Impulse.</figcaption>' : ''}</figure>`)
   }
+  return shell(page, body, raw, o, { script: STACK })
+}
+
+/**
+ * A guide's page. Four things are known only now: how old its prices are, the owner's app for the Book links,
+ * the signed links of its pictures, and whether its dates have passed. It runs no script.
+ */
+function renderGuidePage(page: PageRow, g: Guide, o: RenderOptions): string {
+  const now = o.now ?? new Date()
+  const body = renderGuide(g, page.title, {
+    now,
+    passed: !!page.publicUntil && now >= page.publicUntil,
+    picture: o.pictures ?? mediaUrl,
+    ...(o.reach ? { book: (x) => bookLink(o.reach!, page.id, g, x) } : {}),
+  })
+  return shell(page, body, body, o, { css: GUIDE_CSS })
+}
+
+/** Impulse's look around a page's body: the header with who it is for and Share, and the footer. */
+function shell(page: PageRow, body: string, about: string, o: RenderOptions, extra: { css?: string; script?: string }): string {
   const made = day(page.createdAt, o.timeZone)
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, raw)}
-<style>${CSS(appLink('/fonts'))}</style></head><body>
+<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, about)}
+<style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style></head><body>
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>
-<footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer><script>${STACK}</script></body></html>`
+<footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer>${extra.script ? `<script>${extra.script}</script>` : ''}</body></html>`
+}
+
+/**
+ * Where the owner talks to Impulse, for a guide's Book links: the app they chose, else the one they use most,
+ * else the one they signed up on. Worked out when the page is opened, since they may have moved since it was made.
+ */
+export async function reachOf(userId: string): Promise<Reach | undefined> {
+  const user = await users.byId(userId)
+  if (!user) return undefined
+  const channel = user.channelChoice ?? (await messages.mainChannel(userId)) ?? user.homeChannel ?? 'app'
+  const n = await numbers()
+  // On Messages, the line this person texts, which may not be the one shown to new people.
+  const line = (await identities.forUser(userId)).find((i) => i.channel === 'imessage')?.agentAddr ?? undefined
+  const imessage = line ?? n.imessage
+  return {
+    channel,
+    ...(n.whatsapp ? { whatsapp: n.whatsapp } : {}),
+    ...(imessage ? { imessage } : {}),
+    ...(n.telegram ? { telegram: n.telegram } : {}),
+    ...(config.twilio.from ? { sms: config.twilio.from } : {}),
+    ...(user.agentEmail ? { email: user.agentEmail } : {}),
+    app: config.publicUrl,
+  }
 }
 
 // ---- The picture ----------------------------------------------------------------
@@ -168,9 +227,9 @@ const KEEP_AS_IS = 500 * 1024
 /** Whose files may become a page's picture: ones made for this person or sent by them. */
 const PICTURE_FROM = ['images', 'inbound', 'shots', 'files']
 
-/** Shrinks RGBA pixels to `PICTURE_WIDTH` across (each new pixel is the average of the ones it covers), on white. */
-function shrink(src: { data: Uint8Array; width: number; height: number }): { data: Buffer; width: number; height: number } {
-  const width = Math.min(src.width, PICTURE_WIDTH)
+/** Shrinks RGBA pixels to `most` across (each new pixel is the average of the ones it covers), on white. */
+function shrink(src: { data: Uint8Array; width: number; height: number }, most = PICTURE_WIDTH): { data: Buffer; width: number; height: number } {
+  const width = Math.min(src.width, most)
   const height = Math.max(1, Math.round((src.height * width) / src.width))
   const out = Buffer.alloc(width * height * 4, 255)
   for (let y = 0; y < height; y++) {
@@ -199,14 +258,14 @@ function shrink(src: { data: Uint8Array; width: number; height: number }): { dat
   return { data: out, width, height }
 }
 
-/** A PNG or JPEG as a JPEG light enough for a page and a link card. */
-export function lightJpeg(data: Uint8Array): Uint8Array {
+/** A PNG or JPEG as a JPEG light enough for a page and a link card, at most `width` across. */
+export function lightJpeg(data: Uint8Array, width = PICTURE_WIDTH): Uint8Array {
   const png = data[0] === 0x89 && data[1] === 0x50
   const jpg = data[0] === 0xff && data[1] === 0xd8
   if (!png && !jpg) throw new Error('The picture must be a PNG or a JPEG.')
-  if (jpg && data.length <= KEEP_AS_IS) return data
+  if (jpg && data.length <= KEEP_AS_IS && width === PICTURE_WIDTH) return data
   const pixels = png ? PNG.sync.read(Buffer.from(data)) : jpeg.decode(data, { useTArray: true, maxMemoryUsageInMB: 512 })
-  return jpeg.encode(shrink(pixels), 82).data
+  return jpeg.encode(shrink(pixels, width), 82).data
 }
 
 async function keepPicture(userId: string, pageId: string, fileId: string): Promise<string> {
@@ -244,6 +303,8 @@ export const pages = {
   async update(userId: string, id: string, f: { title?: string; html?: string } & PageOptions): Promise<{ url: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
+    // A guide is data drawn by its own renderer: HTML written over it would lose its prices, times and Book links.
+    if (page.kind === 'guide' && (f.html !== undefined || f.image)) throw new Error(`${id} is a hotel guide, drawn from its data. To change it, a task calls make_guide with its page_id.`)
     const imageKey = f.image ? await keepPicture(userId, id, f.image) : undefined
     if (f.html !== undefined) await putObject(page.r2Key, f.html, 'text/html; charset=utf-8')
     await orm()
@@ -260,7 +321,41 @@ export const pages = {
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
     return { url: pageLink({ id, title: f.title ?? page.title }) }
   },
+  /**
+   * Makes a hotel guide, or replaces one in place (same link) when `id` is given. The options are put in the
+   * priority's order and numbered, and each price is stamped with when it was read. Public by link until the
+   * start of check-in day where the owner lives; it carries no name.
+   */
+  async saveGuide(user: Pick<User, 'id' | 'timeZone'>, d: Draft, o: { id?: string; now?: Date } = {}): Promise<{ id: string; url: string; guide: Guide }> {
+    const now = o.now ?? new Date()
+    const before = o.id ? await pages.byId(o.id) : undefined
+    if (o.id && (!before || before.userId !== user.id || before.kind !== 'guide')) throw new Error(`There is no guide ${o.id} of theirs to replace.`)
+    const old = before ? await pages.guide(before) : undefined
+    const id = before?.id ?? randomBytes(6).toString('base64url')
+    const times = stamp(d.options, old, now)
+    const anchor = d.anchor ? { name: d.anchor } : undefined
+    const { options, pick } = arrange({ priority: d.priority, ...(anchor ? { anchor } : {}) }, d.options.map((x, k) => ({ ...x, checkedAt: times[k]! })), d.pick)
+    const guide: Guide = { place: d.place, checkIn: d.checkIn, checkOut: d.checkOut, guests: d.guests, priority: d.priority, intro: d.intro, currency: d.currency, pick, ...(anchor ? { anchor } : {}), options }
+    const r2Key = `pages/${id}.json`
+    await putObject(r2Key, JSON.stringify(guide), 'application/json')
+    const summary = d.summary ?? `${options.length} places to stay in ${d.place}, ${stayDates(d)}.`
+    const publicUntil = dayStart(d.checkIn, user.timeZone)
+    if (before) {
+      await orm().update(table).set({ title: d.title, summary, publicUntil, version: sql`${table.version} + 1`, updatedAt: now }).where(and(eq(table.id, id), eq(table.userId, user.id)))
+    } else {
+      await orm().insert(table).values({ id, userId: user.id, title: d.title, isPublic: true, r2Key, summary, kind: 'guide', publicUntil })
+    }
+    return { id, url: pageLink({ id, title: d.title }), guide }
+  },
+  /** A guide's data, as the task saved it and the server put it in order. */
+  async guide(page: PageRow): Promise<Guide | undefined> {
+    if (page.kind !== 'guide') return undefined
+    const o = await getObject(page.r2Key)
+    return o ? (JSON.parse(new TextDecoder().decode(o.data)) as Guide) : undefined
+  },
   byId: async (id: string): Promise<PageRow | undefined> => (await orm().select().from(table).where(eq(table.id, id)))[0],
+  /** Every one of a person's page ids (to erase what is kept under each with the account). */
+  ids: async (userId: string): Promise<string[]> => (await orm().select({ id: table.id }).from(table).where(eq(table.userId, userId))).map((r) => r.id),
   list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
   /** Storage keys of a person's pages and their pictures (to erase them with the account). */
   keys: async (userId: string) => (await orm().select({ k: table.r2Key, i: table.imageKey }).from(table).where(eq(table.userId, userId))).flatMap((r) => (r.i ? [r.k, r.i] : [r.k])),
@@ -269,4 +364,18 @@ export const pages = {
     const o = await getObject(page.r2Key)
     return o ? new TextDecoder().decode(o.data) : undefined
   },
+}
+
+/**
+ * A guide's Book button on Telegram starts the bot with "/start g<id>_<n>", since Telegram types nothing for
+ * the person. This is the sentence the other apps type instead, so every booking reads the same. Only for the
+ * person's own guide: anything else is left as it came.
+ */
+export async function bookingSaid(userId: string, text: string): Promise<string | undefined> {
+  const s = readStart(text)
+  if (!s) return undefined
+  const page = await pages.byId(s.id)
+  const g = page && page.userId === userId ? await pages.guide(page).catch(() => undefined) : undefined
+  const o = g?.options.find((x) => x.n === s.n)
+  return o ? bookText(g!, page!.id, o) : undefined
 }
