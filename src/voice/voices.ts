@@ -4,7 +4,8 @@
 // voice with a British accent.
 //
 // The choice is kept with the person's other preferences (users.proactive, beside the pace they set) as
-// { voice: { id, accent } }, either part left out for the default. Calls keep the call voice (persona.ts).
+// { voice: { id, accent } }, either part left out for the default. Calls with the person use it too (calls.ts); calls to a business keep
+// the call voice (persona.ts).
 import { users } from '../db/repo.ts'
 import { ACCENT_NAMES, accentNameFor, accentPlace, accentStyle, voiceNoteStyle } from './accent.ts'
 import { persona } from './persona.ts'

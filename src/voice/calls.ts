@@ -14,10 +14,11 @@
 // In every case we run the call's tools and keep its transcript over a
 // WebSocket to the voice model, and can end the call.
 import { callNumberRefused } from '../safety/numbers.ts'
-import { accentFor, accentPlace, speechLocale } from './accent.ts'
+import { accentFor, accentNameFor, accentPlace, speechLocale } from './accent.ts'
+import { voiceChoice } from './voices.ts'
 import { callBrief } from './brief.ts'
 import { startGemini, voiceEngine, type Engine, type Socket as GeminiSocket } from './gemini.ts'
-import { genderLine, openaiVoice } from './persona.ts'
+import { genderLine, genderOf, openaiVoice } from './persona.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
@@ -126,16 +127,28 @@ export interface CallPlan {
    * yet, and networks often play an announcement over the first seconds.
    */
   speakIfSilentMs?: number
+  /**
+   * The voice the person chose (voices.ts), on a call with them: they hear their Impulse in the voice they picked
+   * in Settings, as its voice notes are. Unset on a call to a business, and for anyone who has not chosen one: then
+   * the call voice (persona.ts).
+   */
+  voice?: string
 }
+
+/**
+ * OpenAI's voice for a call, the stand-in when Gemini cannot start one: a woman's or a man's to match the voice the
+ * person chose, so the stand-in does not change who they hear. Without a choice (or one set by hand), as before.
+ */
+const openaiFor = (plan: CallPlan) => (plan.voice && !process.env.IMPULSE_VOICE ? (genderOf(plan.voice) === 'female' ? 'marin' : 'cedar') : openaiVoice())
 
 function session(plan: CallPlan) {
   return {
     type: 'realtime',
     model: REALTIME_MODEL,
     // How it speaks of itself follows the voice it speaks in (see persona.ts).
-    instructions: plan.instructions + genderLine(openaiVoice()),
+    instructions: plan.instructions + genderLine(openaiFor(plan)),
     // The hint keeps the written record in the language actually spoken (short answers were being written down as other languages).
-    audio: { output: { voice: openaiVoice() }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
+    audio: { output: { voice: openaiFor(plan) }, input: { transcription: { model: 'gpt-4o-transcribe', ...(plan.hint ? { prompt: plan.hint } : {}) } } },
     tools: plan.tools,
     tool_choice: 'auto',
   }
@@ -144,6 +157,14 @@ function session(plan: CallPlan) {
 // ---- How Impulse sounds ---------------------------------------------------------
 
 const accentLine = (accent: string | undefined, place = 'there') => (accent ? `\n- When you speak English, speak it with ${accent} accent, the way a well-spoken person ${place} does: natural, never put on. Say dates, money and place names the way they are said there. If they ask you to speak differently, do.` : '')
+
+/** On a call with the person: the accent they chose in Settings (voices.ts), else the one where they live. */
+function personAccentLine(u: User): string {
+  const chosen = voiceChoice(u).accent
+  if (!chosen) return accentLine(accentFor(u.country, u.phone), accentPlace(u.country, u.phone))
+  const local = chosen === accentNameFor(u.country, u.phone)
+  return accentLine(`${/^[AEIOU]/.test(chosen) ? 'an' : 'a'} ${chosen}`, local ? accentPlace(u.country, u.phone) : 'there')
+}
 
 // ---- The person calls Impulse ---------------------------------------------
 
@@ -156,7 +177,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email), in the Impulse app, or by calling, as now. The Impulse app is added to the phone's home screen from the browser (Settings shows how), not from an app store; its Chat screen holds the whole conversation from every app, and they can message and call Impulse there. Impulse never rings them in the app: an urgent call goes to their phone number. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
-- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${accentLine(accentFor(u.country, u.phone), accentPlace(u.country, u.phone))}`
+- Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${personAccentLine(u)}`
 
 /** Introduces the briefing (see brief.ts) that follows the instructions on a call with the person themself. */
 export const KNOWN_INTRO = `WHAT YOU KNOW ABOUT THEM. Below is your own memory of this person: who they are, what you remember, your recent chat with them (on WhatsApp, iMessage and so on, where you are the same assistant) and their tasks. Use it as a person uses their memory: answer from it directly and naturally, and pick up where the chat left off. Never say you have no data on them, no history, or no access to earlier conversations: you do, it is below. If they ask about something that is not below (older chats, their email or calendar, details of a task), use lookup and then answer. A word you hear may be a name from below that sounds alike ("blanket" for Blinkit): prefer the name you know.`
@@ -174,6 +195,7 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
   return {
     instructions: PERSON_CALL(u) + (facts ? `\n- ${facts}` : '') + (trusted ? '' : UNVERIFIED_CALLER),
     language: speechLocale(u.country, u.phone),
+    ...(voiceChoice(u).voice ? { voice: voiceChoice(u).voice } : {}),
     hint: `A phone call with ${u.name?.split(' ')[0] ?? 'a customer'} and their assistant, Impulse. They usually speak ${u.language ?? 'English'}.${accentFor(u.country, u.phone) ? ` Their English is likely to have ${accentFor(u.country, u.phone)} accent.` : ''}`,
     // A caller who can't be verified gets no way to have private details read out.
     tools: trusted ? PERSON_TOOLS : PERSON_TOOLS.filter((t) => t.name !== 'lookup'),

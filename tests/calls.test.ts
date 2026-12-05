@@ -490,6 +490,28 @@ test('Impulse speaks English in the accent of the person\'s country, and of the 
   assert.doesNotMatch(biz, /standing instructions/, 'the person\'s private instructions are not carried into a call with a business')
 })
 
+test('on a call with them, Impulse speaks in the voice and accent the person chose in Settings', opts, async () => {
+  process.env.IMPULSE_VOICE_ENGINE = 'gemini'
+  process.env.IMPULSE_GEMINI_PROJECT = 'impulse-test'
+  const u = await person('+919800000151')
+  await q(`update users set country = 'IN', proactive = '{"voice":{"id":"kore","accent":"British"}}'::jsonb where id = $1`, [u.id])
+  const id = callId((await ring('+919800000151', { StirVerstat: 'TN-Validation-Passed-A' })).xml)
+  const phone = new FakePhone()
+  let gemini: FakeModel | undefined
+  const over = relay(phone, (url) => new FakeModel(url) as unknown as WebSocket, async () => (gemini = new FakeModel('gemini')) as unknown as WebSocket)
+  phone.say({ event: 'start', start: { streamSid: 'MZ8', customParameters: { call: id } } })
+  await tick()
+  gemini!.ready()
+  const setup = gemini!.sent[0].setup
+  assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore', 'their chosen voice, not the call voice')
+  const text = setup.systemInstruction.parts[0].text
+  assert.match(text, /speak it with a British accent/, 'their chosen accent, not the one where they live')
+  assert.doesNotMatch(text, /North Indian/)
+  assert.match(text, /\n- Your voice on this call is a woman's\./, 'Kore is a woman\'s voice, so the call speaks of itself as a woman')
+  phone.say({ event: 'stop' })
+  await over
+})
+
 test('on Gemini Live a call speaks Indian English, hears the caller, runs its tools and keeps the transcript', opts, async () => {
   process.env.IMPULSE_VOICE_ENGINE = 'gemini'
   process.env.IMPULSE_GEMINI_PROJECT = 'impulse-test'

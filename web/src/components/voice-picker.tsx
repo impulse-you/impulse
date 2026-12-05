@@ -1,4 +1,4 @@
-// The voice Impulse reads voice notes to this person in, and the accent of its English, on Settings' General page.
+// The voice Impulse speaks to this person in (calls and voice notes), and the accent of its English, on Settings' General page.
 // Each voice has a short sample to play first. The server makes each sample once and keeps it (voice/notes.ts on the
 // server), so playing one costs nothing after the first time anyone hears it. The same choice can be made in chat.
 import { useEffect, useRef, useState } from 'react'
@@ -81,7 +81,7 @@ export function VoiceSection() {
   const d = q.data
   const chosen = d?.voices.find((v) => v.id === d.chosen)
   return (
-    <Section title="Voice notes" description="The voice Impulse uses when it sends you a voice note. You can also ask for another in chat.">
+    <Section title="Voice" description="The voice Impulse speaks to you in, on calls and in voice notes. You can also ask for another in chat.">
       {d ? (
         <>
           <Row icon={<AudioLines />} title={chosen ? named(chosen.id) : named(d.chosen)} detail={chosen ? `${described(chosen)}${d.chosen === d.default ? '. The usual one.' : '.'}` : undefined}>
@@ -110,7 +110,7 @@ export function VoiceSection() {
                       role="radio"
                       aria-checked={on}
                       className="flex min-w-0 flex-1 items-center justify-between gap-3 py-1 text-left"
-                      onClick={() => !on && void save({ voice: v.id }, `Voice notes now in ${named(v.id)}`)}
+                      onClick={() => !on && void save({ voice: v.id }, `Impulse now speaks in ${named(v.id)}`)}
                     >
                       <span className="min-w-0">
                         <span className="block text-[15px] font-medium">{named(v.id)}</span>
