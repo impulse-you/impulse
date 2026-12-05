@@ -29,9 +29,12 @@ after(async () => {
 /** Storage that keeps objects in memory, in the shape r2.ts reads and writes them. */
 function memoryObjects() {
   const objects = new Map<string, { data: Uint8Array; meta: Record<string, string>; contentType: string }>()
+  const reads: string[] = []
   return {
     objects,
-    get: async (key: string) => objects.get(key),
+    reads,
+    get: async (key: string) => (reads.push(`get ${key}`), objects.get(key)),
+    head: async (key: string) => (reads.push(`head ${key}`), objects.has(key) ? { meta: objects.get(key)!.meta } : undefined),
     put: async (key: string, body: Uint8Array | string, contentType = 'application/octet-stream', meta: Record<string, string> = {}) => void objects.set(key, { data: typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body), meta, contentType }),
   }
 }
@@ -66,6 +69,22 @@ test('a saved browser profile is sealed: what is stored shows no cookie, and it 
   // Sealed for this person only: the same bytes under someone else's name do not open.
   s.objects.set('profiles/u2.tgz', stored)
   await assert.rejects(store.get('u2'))
+})
+
+test('when a profile was saved is read without downloading or opening it', async () => {
+  const s = memoryObjects()
+  const store = new R2ProfileStore(s)
+  assert.equal(await store.savedAt('u1'), undefined)
+  await store.put('u1', profile(), new Date(1_700_000_000_000))
+  s.reads.length = 0
+  // KMS out of reach: the time can still be read, because nothing is unsealed for it.
+  setKek({ wrap: async () => { throw new Error('KMS unreachable') }, unwrap: async () => { throw new Error('KMS unreachable') } })
+  try {
+    assert.equal((await store.savedAt('u1'))?.getTime(), 1_700_000_000_000)
+  } finally {
+    setKek(new LocalKek())
+  }
+  assert.deepEqual(s.reads, ['head profiles/u1.tgz'], 'only its metadata was asked for')
 })
 
 test('a profile saved before sealing still restores, as it was saved', async () => {

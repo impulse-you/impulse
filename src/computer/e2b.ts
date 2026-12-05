@@ -292,6 +292,8 @@ export interface SweepFacts {
 export interface ProfileStore {
   get(userId: string): Promise<{ data: Uint8Array; savedAt: Date } | undefined>
   put(userId: string, data: Uint8Array, savedAt: Date): Promise<void>
+  /** When the profile was last saved, without reading it (it is large, and sealed). */
+  savedAt(userId: string): Promise<Date | undefined>
 }
 
 export class MemoryProfileStore implements ProfileStore {
@@ -301,6 +303,9 @@ export class MemoryProfileStore implements ProfileStore {
   }
   async put(userId: string, data: Uint8Array, savedAt: Date) {
     this.profiles.set(userId, { data, savedAt })
+  }
+  async savedAt(userId: string) {
+    return this.profiles.get(userId)?.savedAt
   }
 }
 
@@ -721,8 +726,8 @@ export class E2BMachines {
   /** Copies the primary's Chrome profile out, if the last copy is old enough. */
   async exportProfile(userId: string, sbx: SandboxLike, opts: { force?: boolean } = {}): Promise<boolean> {
     if (!opts.force) {
-      const last = await this.profiles.get(userId)
-      if (last && this.now() - last.savedAt.getTime() < this.profileEveryMs) return false
+      const last = await this.profiles.savedAt(userId)
+      if (last && this.now() - last.getTime() < this.profileEveryMs) return false
     }
     try {
       try {

@@ -9,7 +9,7 @@ import { countryOfNetwork, homeCountry, homeNetworks, proxyFor } from './egress.
 process.env.IMPULSE_EGRESS_NETWORKS = ''
 
 // A stand-in for E2B that records what was asked of it.
-function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; registry?: SandboxRegistry; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
+function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { alive: boolean; country?: string } | 'broken'; unresponsive?: Set<string>; connectThrows?: Set<string>; sdkRefuses?: Set<string>; registry?: SandboxRegistry; profiles?: MemoryProfileStore; idleMs?: number; keepAliveMs?: number; exportFails?: boolean; offline?: (userId: string) => void } = {}) {
   const log: string[] = []
   const sandboxes = new Map<string, { metadata: Record<string, string>; opts: Record<string, unknown> }>()
   const files = new Map<string, Uint8Array>()
@@ -132,7 +132,7 @@ function fakeE2B(opts: { proxy?: boolean; exit?: (proxyUsername: string) => { al
     const id = host.replace(/^\d+-/, '').replace(/\.e2b\.app$/, '')
     return { wsEndpoint: `wss://${host}/devtools/browser/x${restarts.get(id) || ''}`, headers: trafficHeaders(token) }
   }
-  const profiles = new MemoryProfileStore()
+  const profiles = opts.profiles ?? new MemoryProfileStore()
   const mk = () => new E2BMachines({
     apiKey: 'k',
     api,
@@ -283,6 +283,28 @@ test('the live cookies saved with a profile do not stay on the sandbox after the
   assert.ok(f.log.some((l) => /^cookies 1 -> /.test(l)), 'the saved cookies were put back into Chrome')
   assert.ok(!left(f, 'sbx2').includes(COOKIE_FILE), 'and the file is gone')
   await lease.release()
+})
+
+test('a release reads only when the last profile was saved, never the profile itself', async () => {
+  // Opening a saved profile downloads all of it and unseals it with KMS: a release only needs its time.
+  let opened = 0
+  class Counting extends MemoryProfileStore {
+    override async get(userId: string) {
+      opened++
+      return super.get(userId)
+    }
+  }
+  const f = fakeE2B({ profiles: new Counting() })
+  const released = async () => {
+    const lease = await f.machines.browser('u1')
+    const before = opened
+    await lease.release()
+    return opened - before
+  }
+  assert.equal(await released(), 0, 'the first release, which exports, opened nothing')
+  assert.ok(await f.profiles.get('u1'), 'it was exported')
+  assert.equal(await released(), 0, 'nor did the next, which finds the copy recent enough')
+  assert.equal(f.log.filter((l) => l === 'run sbx1 /usr/local/bin/impulse-profile').length, 1, 'not exported again within the interval')
 })
 
 test('when the primary is gone, a new one is made with a new key and the last profile restored', async () => {

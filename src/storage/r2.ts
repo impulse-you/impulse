@@ -42,6 +42,18 @@ export async function getObject(key: string): Promise<{ data: Uint8Array; meta: 
   return { data: new Uint8Array(await r.arrayBuffer()), meta, contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
 }
 
+/** An object's metadata only (an S3 HEAD): nothing of its body is downloaded. */
+export async function headObject(key: string): Promise<{ meta: Record<string, string> } | undefined> {
+  const r = await r2().fetch(url(key), { method: 'HEAD' })
+  if (r.status === 404) return undefined
+  if (!r.ok) throw new Error(`R2 head ${key} failed: ${r.status}`)
+  const meta: Record<string, string> = {}
+  r.headers.forEach((v, k) => {
+    if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
+  })
+  return { meta }
+}
+
 export async function deleteObject(key: string) {
   const r = await r2().fetch(url(key), { method: 'DELETE' })
   if (!r.ok && r.status !== 404) throw new Error(`R2 delete ${key} failed: ${r.status}`)
@@ -76,10 +88,15 @@ export async function deletePrefix(prefix: string): Promise<number> {
  * is, and the next save seals it.
  */
 export class R2ProfileStore implements ProfileStore {
-  private readonly objects: { get: typeof getObject; put: typeof putObject }
+  private readonly objects: { get: typeof getObject; put: typeof putObject; head: typeof headObject }
   /** `objects` stands in for R2 in tests. */
-  constructor(objects = { get: getObject, put: putObject }) {
+  constructor(objects = { get: getObject, put: putObject, head: headObject }) {
     this.objects = objects
+  }
+  /** When the profile was last saved, from its metadata alone: nothing is downloaded or unsealed. */
+  async savedAt(userId: string) {
+    const o = await this.objects.head(`profiles/${userId}.tgz`)
+    return o ? new Date(Number(o.meta['saved-at'] ?? 0)) : undefined
   }
   async get(userId: string) {
     const o = await this.objects.get(`profiles/${userId}.tgz`)

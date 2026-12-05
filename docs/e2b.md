@@ -69,7 +69,9 @@ Each user has up to two long-lived sandboxes, found by metadata
   browser sandbox that has to be made fresh: the old one was lost, or a new
   template version is rolled out (a paused sandbox keeps its old Chrome).
   R2 holds it sealed as the vault is (`profile:<userId>`). A copy saved before
-  sealing (plain gzip) is read as it is and sealed on the next save.
+  sealing (plain gzip) is read as it is and sealed on the next save. A
+  release reads only the saved time, from the object's metadata (a HEAD), so
+  it downloads and unseals nothing.
 - **Unresumable snapshot:** E2B refuses to resume with memory a snapshot
   taken while its guest agent was not answering (409
   `sandbox_snapshot_guest_agent_unresponsive`, or `envdUnresponsiveAtPause`
