@@ -392,8 +392,9 @@ function DeskCard(p: {
         ref={card}
         className={cn(
           'absolute',
-          // WhatsApp Web's quick reactions: a pill 41 tall, its emoji 18 every 33.75, the one under the mouse grown (with
-          // no circle behind it, the owner: the growing says enough), the one chosen on a grey circle, and a plain "+".
+          // WhatsApp Web's quick reactions: a pill 41 tall, its emoji 18 every 33.75, the one under the mouse on a grey
+          // circle 33 across and never grown (the owner, 2026-12-05, from his recording), the one chosen on the same
+          // circle, and a plain "+".
           target.mode === 'react' && !p.more
             ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-[3px] pr-[5px] shadow-[0_2px_5px_rgb(10_10_10/0.2),0_1px_1px_rgb(10_10_10/0.06)] ring-1 ring-[var(--chat-react-ring)]'
             : 'rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
@@ -414,11 +415,11 @@ function DeskCard(p: {
           <div className="flex items-center">
             {QUICK.map((e) => (
               <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className="group flex h-[41px] w-[33.75px] items-center justify-center" aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
-                <span className={cn('flex size-7 items-center justify-center rounded-full text-[18px] leading-none transition-[font-size,background-color] duration-150 group-hover:text-[24px]', p.current === e ? 'bg-[var(--chat-react-hover)]' : '')}>{e}</span>
+                <span className={cn('flex size-[33px] items-center justify-center rounded-full text-[18px] leading-none transition-colors duration-150', p.current === e ? 'bg-[var(--chat-react-hover)]' : 'group-hover:bg-[var(--chat-react-hover)]')}>{e}</span>
               </button>
             ))}
             <button type="button" onClick={() => p.setMore(true)} className="group flex h-[41px] w-[33.75px] items-center justify-center text-[var(--chat-ink)]" aria-label="More reactions">
-              <span className="flex size-7 items-center justify-center rounded-full group-hover:bg-[var(--chat-react-hover)]"><Plus className="size-[18px]" strokeWidth={2} /></span>
+              <span className="flex size-[33px] items-center justify-center rounded-full transition-colors duration-150 group-hover:bg-[var(--chat-react-hover)]"><Plus className="size-[18px]" strokeWidth={2} /></span>
             </button>
           </div>
           )
