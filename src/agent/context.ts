@@ -37,7 +37,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return s
     }
     case 'answer':
-      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId} (message id ${p.providerId}).${p.taskResumed ? ' The waiting task was resumed automatically; a short acknowledgement (or a 👍 reaction) is enough.' : ''}`
+      return `[${at}] The person answered ${p.yes ? 'YES 👍' : 'NO 👎'} to question ${p.questionId} (message id ${p.providerId}).${p.taskResumed ? ' The waiting task was resumed automatically; a short acknowledgement (or a 👍 reaction) is enough.' : p.yes && p.kind === 'email' ? ` That is their yes to the email you showed them: send it now with gmail_send (or outlook_send, for Outlook) and approval_id ${p.questionId}.` : ''}`
     case 'reset':
       return `[${at}] The person sent /new: start fresh. Ignore the earlier conversation for this reply (memory stays). Greet them briefly and ask what's next.`
     case 'task_done':

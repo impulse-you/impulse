@@ -46,8 +46,8 @@ export function setTaskVault(v: TaskVault | undefined) {
   vault = v
 }
 
-/** Extra task tool groups (connectors, email, people). */
-type TaskToolFactory = (user: User, task: Task) => Tool[] | Promise<Tool[]>
+/** Extra task tool groups (connectors, email, people). `run.stop` ends the run, for a tool that waits on the person. */
+type TaskToolFactory = (user: User, task: Task, run: { stop(): void }) => Tool[] | Promise<Tool[]>
 const extraTaskTools: TaskToolFactory[] = []
 export function addTaskTools(f: TaskToolFactory) {
   extraTaskTools.push(f)
@@ -452,7 +452,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
     },
   ]
-  return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task)))).flat()]
+  return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task, { stop: () => { s.stop = true } })))).flat()]
 }
 
 /** "https://www.Blinkit.com/cart" → "blinkit.com" */

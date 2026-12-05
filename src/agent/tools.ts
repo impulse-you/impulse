@@ -41,6 +41,12 @@ export interface TurnState {
 
 const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v))
 
+/** Questions whose yes must be given in words (or 👍 on the ask itself), and what is said when it was not. */
+const WRITTEN: Record<string, string> = {
+  purchase: 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).',
+  email: 'Sending an email in their name needs their yes in words, or 👍 on the email you showed them.',
+}
+
 function sentText(r: SendResult): string {
   if (r.sent) return `Sent (message id ${r.messageId || 'n/a'} on ${r.channel}).`
   return `Not sent: ${r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel'}. ${r.blocked && !r.blocked.ok && r.blocked.reason === 'quiet_hours' ? 'It is night for them; schedule it for the morning if it still matters.' : ''}`
@@ -229,12 +235,16 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run(i) {
         const qn = await questions.byId(String(i.question_id))
         if (!qn || qn.userId !== user.id) throw new Error('No such question.')
-        // Only a message from the person after the question was asked can answer it.
-        if (!(await messages.inboundAfter(user.id, qn.createdAt, qn.kind === 'purchase' ? 'text' : undefined))) {
-          throw new Error(qn.kind === 'purchase' ? 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).' : 'The person has not replied since this was asked.')
+        // Only a message from the person after the question was asked can answer it. A yes that spends money or
+        // sends an email in their name must be in words (a heart or a 😂 on something else is not consent).
+        const written = WRITTEN[qn.kind]
+        if (!(await messages.inboundAfter(user.id, qn.createdAt, written ? 'text' : undefined))) {
+          throw new Error(written ?? 'The person has not replied since this was asked.')
         }
         const r = await applyAnswer(qn.id, !!i.yes)
-        return r.resumed ? 'Recorded; the task resumed.' : 'Recorded.'
+        if (r.resumed) return 'Recorded; the task resumed.'
+        if (i.yes && qn.kind === 'email') return `Recorded. Now send it with gmail_send (or outlook_send, for Outlook) and approval_id ${qn.id}.`
+        return 'Recorded.'
       },
     },
     {

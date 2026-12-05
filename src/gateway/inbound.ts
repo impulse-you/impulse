@@ -323,8 +323,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (ch?.typing) void ch.typing(e.channel === 'whatsapp' ? e.id : e.threadId)
 
   if (intent.type === 'answer') {
-    const { resumed } = await applyAnswer(intent.questionId, intent.yes)
-    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed })
+    const { resumed, kind } = await applyAnswer(intent.questionId, intent.yes)
+    await events.add(user.id, 'answer', { questionId: intent.questionId, yes: intent.yes, channel: e.channel, providerId: e.id, taskResumed: resumed, ...(kind ? { kind } : {}) })
     return { userId: user.id, action: 'answered' }
   }
   if (intent.type === 'reset') {
