@@ -607,7 +607,7 @@ route('POST', '/api/chat/state', async (_req, res, ctx) => {
 })
 
 /** A message this person may act on: one in their own chat with Impulse, or in an app group they are in. */
-async function ownMessage(userId: string, id: unknown): Promise<Row | undefined> {
+export async function ownMessage(userId: string, id: unknown): Promise<Row | undefined> {
   if (typeof id !== 'string' || !UUID.test(id)) return undefined
   const [m] = (await orm().select().from(t.messages).where(eq(t.messages.id, id))) as Row[]
   if (!m) return undefined

@@ -25,7 +25,7 @@ import { appLink } from '../agent/outbox.ts'
 import { filesBase, inviteBase, pageIdsIn } from './hosts.ts'
 import { linkCard } from './cards.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { firstLink, type Preview } from './chat.ts'
+import { firstLink, open, ownMessage, type Preview } from './chat.ts'
 
 /** Whether an address is one a fetch must never reach: private, local, link-local, shared or reserved. */
 export function privateAddress(ip: string): boolean {
@@ -329,9 +329,7 @@ export const shownPreview = (p: Preview): Preview => ({ ...p, ...(p.image?.start
  * people only, within the same daily allowance as cards under messages.
  */
 route('POST', '/api/chat/card', async (_req, res, ctx) => {
-  const u = ctx.user
-  if (!u) throw new AuthError('Please sign in.', 401)
-  if (u.status !== 'active') throw new AuthError('This opens when your spot on the waitlist does.', 403)
+  const u = open(ctx)
   const b = JSON.parse(ctx.raw || '{}') as { url?: unknown }
   const link = typeof b.url === 'string' ? firstLink(b.url.slice(0, 2000)) : undefined
   if (!link) throw new AuthError('Bad request.')
@@ -342,18 +340,15 @@ route('POST', '/api/chat/card', async (_req, res, ctx) => {
 
 /**
  * The screen asks for the card of a message it shows with a link. The message is named, never an address,
- * and must be in the person's own conversation (or a group of theirs). The card, or "none", is saved on the
- * message, so it is made once.
+ * and must be one the chat shows the person (ownMessage in web/chat.ts: their own conversation, or an app group
+ * they are in). Fetching a page is for an open account only, as while typing. The card, or "none", is saved on
+ * the message, so it is made once.
  */
 route('POST', '/api/chat/preview', async (_req, res, ctx) => {
-  const u = ctx.user
-  if (!u) throw new AuthError('Please sign in.', 401)
+  const u = open(ctx)
   const b = JSON.parse(ctx.raw || '{}') as { id?: unknown }
-  if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.id)) throw new AuthError('Bad request.')
-  const [m] = await orm().select().from(t.messages).where(eq(t.messages.id, b.id))
+  const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
-  const mine = m.groupId ? (await orm().select({ g: t.groupMembers.groupId }).from(t.groupMembers).where(and(eq(t.groupMembers.groupId, m.groupId), eq(t.groupMembers.userId, u.id)))).length > 0 : m.userId === u.id
-  if (!mine) throw new AuthError('Not found.', 404)
   const meta = (m.meta ?? {}) as Record<string, unknown>
   if (meta.preview) return json(res, 200, { preview: meta.preview === 'none' ? null : shownPreview(meta.preview as Preview) })
   const link = firstLink(m.body ?? '')
