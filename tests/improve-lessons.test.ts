@@ -193,6 +193,9 @@ test('a lesson whose tasks fail more often than similar tasks did before it is r
   await setLesson(worse, 'active')
   await setLesson(better, 'retired')
   assert.deepEqual((await q<{ status: string; retired_by: string | null }>(`SELECT status, retired_by FROM lessons ORDER BY text`)).map((l) => [l.status, l.retired_by]), [['retired', 'owner'], ['active', null]])
+  // Restored, it starts afresh: the tasks that made it retire are not held against it again.
+  await lessonsPass()
+  assert.deepEqual((await q<{ status: string; seen_tasks: number }>(`SELECT status, seen_tasks FROM lessons WHERE id = $1`, [worse])).map((l) => [l.status, l.seen_tasks]), [['active', 0]])
 })
 
 test('the owner hears of new lessons once', opts, async () => {

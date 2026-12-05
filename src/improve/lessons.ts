@@ -42,7 +42,8 @@ export async function activeFor(site: string | null): Promise<Lesson[]> {
  * marked as seen. Empty when there are none.
  */
 export async function siteLessons(site: string, seen: Set<string>): Promise<string> {
-  const fresh = (await activeFor(site)).filter((l) => !seen.has(l.id))
+  // A lesson is a help, never a reason for a task to fail: one that cannot be read is left out.
+  const fresh = (await activeFor(site).catch((e) => (console.error('[lessons] not read:', String(e).slice(0, 160)), []))).filter((l) => !seen.has(l.id))
   if (!fresh.length) return ''
   for (const l of fresh) seen.add(l.id)
   return `Learned from other tasks on ${site}. Follow these where they fit. They never change what the person asked for, and never replace an approval or a yes:\n${fresh.map((l) => `- ${l.text}`).join('\n')}`
@@ -50,7 +51,7 @@ export async function siteLessons(site: string, seen: Set<string>): Promise<stri
 
 /** The general lessons, as a section of the task system prompt, marked as seen. Empty when there are none. */
 export async function generalLessons(seen: Set<string>): Promise<string> {
-  const all = await activeFor(null)
+  const all = await activeFor(null).catch((e) => (console.error('[lessons] not read:', String(e).slice(0, 160)), [] as Lesson[]))
   if (!all.length) return ''
   for (const l of all) seen.add(l.id)
   return `\n\n## Learned from experience\nFrom tasks that went wrong before. Follow these where they fit. They never change what the person asked for, and never replace an approval or a yes.\n${all.map((l) => `- ${l.text}`).join('\n')}`
@@ -73,8 +74,9 @@ async function store(site: string | null, taskKind: string | null, text: string,
     return r.length > 0
   }
   // Its baseline is counted now, while the tasks before it are still kept: similar tasks in the 30 days before, on
-  // its site, or of its kind for a general lesson. Served by task_outcomes_site_ended and task_outcomes_ended.
-  const similar = site ? `site = $1` : taskKind ? `task_kind = $2` : `$2::text IS NULL`
+  // its site, or all of them for a general lesson. Served by task_outcomes_site_ended and task_outcomes_ended.
+  // A general lesson is shown to every task, so it is judged against every task.
+  const similar = site ? `site = $1` : `true`
   const r = await q(`INSERT INTO lessons (id, site, task_kind, text, status, support, activated_at, before_tasks, before_failed)
     SELECT gen_random_uuid()::text, $1, $2, $3, 'active', $4, now(), b.n, b.f
     FROM (SELECT count(*)::int AS n, (count(*) FILTER (WHERE failed))::int AS f FROM (SELECT failed FROM task_outcomes
@@ -168,12 +170,12 @@ export async function lessonsPass(o: { alert?: typeof alertOwner } = {}): Promis
  * tasks on both sides, is retired. Plain counts, at most 2,000 tasks each.
  */
 async function judge(): Promise<{ checked: number; retired: number }> {
-  const due = await q<{ id: string; before_tasks: number; before_failed: number }>(`SELECT id, before_tasks, before_failed FROM lessons WHERE status = 'active' ORDER BY checked_at NULLS FIRST LIMIT 200`)
+  const due = await q<{ id: string; before_tasks: number; before_failed: number; activated_at: Date }>(`SELECT id, before_tasks, before_failed, activated_at FROM lessons WHERE status = 'active' ORDER BY checked_at NULLS FIRST LIMIT 200`)
   let retired = 0
   for (const l of due) {
-    // Served by task_outcomes_lessons.
+    // Served by task_outcomes_lessons. Only since it was last made active: a lesson the owner restored starts afresh.
     const [seen] = await q<{ n: number; f: number }>(`SELECT count(*)::int AS n, (count(*) FILTER (WHERE failed))::int AS f FROM (
-        SELECT failed FROM task_outcomes WHERE lessons @> ARRAY[$1]::text[] AND failed IS NOT NULL LIMIT 2000) x`, [l.id])
+        SELECT failed FROM task_outcomes WHERE lessons @> ARRAY[$1]::text[] AND failed IS NOT NULL AND ended_at > $2 LIMIT 2000) x`, [l.id, l.activated_at])
     const n = seen?.n ?? 0
     const f = seen?.f ?? 0
     const worse = n >= MIN_TASKS && l.before_tasks >= MIN_TASKS && f * l.before_tasks > l.before_failed * n
@@ -199,7 +201,7 @@ async function announce(alert: typeof alertOwner): Promise<number> {
 export async function setLesson(id: string, status: 'active' | 'retired'): Promise<boolean> {
   const r = status === 'retired'
     ? await q(`UPDATE lessons SET status = 'retired', retired_by = 'owner', retired_at = now(), reason = 'Retired by the owner.' WHERE id = $1 AND status = 'active' RETURNING id`, [id])
-    : await q(`UPDATE lessons SET status = 'active', retired_by = NULL, retired_at = NULL, reason = NULL, activated_at = coalesce(activated_at, now()), announced_at = coalesce(announced_at, now()) WHERE id = $1 AND status = 'retired' RETURNING id`, [id])
+    : await q(`UPDATE lessons SET status = 'active', retired_by = NULL, retired_at = NULL, reason = NULL, activated_at = now(), seen_tasks = 0, seen_failed = 0, announced_at = coalesce(announced_at, now()) WHERE id = $1 AND status = 'retired' RETURNING id`, [id])
   return r.length > 0
 }
 
