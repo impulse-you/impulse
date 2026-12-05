@@ -12,7 +12,7 @@ import { extname, join, normalize } from 'node:path'
 import { config } from './config.ts'
 import { failedStatuses, parseWhatsApp, type LateFailure } from './gateway/adapters/whatsapp.ts'
 import { parseTelegram } from './gateway/adapters/telegram.ts'
-import { parseTwilio, twilioFailure } from './gateway/adapters/twilio.ts'
+import { parseTwilio, smsWebhookUrl, twilioFailure } from './gateway/adapters/twilio.ts'
 import { linqFailure, parseLinq } from './gateway/adapters/linq.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
 import { handleInbound } from './gateway/inbound.ts'
@@ -158,7 +158,7 @@ route('POST', '/api/webhooks/telegram', async (req, res, { raw }) => {
 
 route('POST', '/api/webhooks/twilio/sms', async (req, res, { raw }) => {
   const form = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>
-  const publicUrl = `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/sms`
+  const publicUrl = smsWebhookUrl(config.publicUrl)
   if (!config.twilio.token || !verifyTwilio(publicUrl, form, req.headers['x-twilio-signature'] as string, config.twilio.token)) return send(res, 401, 'bad signature', 'text/plain')
   const { items, calls } = readable('twilio', () => sortOut(parseTwilio(form)), { items: [], calls: [] })
   await take(items, () => send(res, 200, '<Response/>', 'text/xml'), calls)
