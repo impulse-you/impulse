@@ -14,6 +14,7 @@ import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { CAPABILITIES, type Capabilities, type ChannelKind, type Outbound } from '../src/gateway/types.ts'
 import { WhatsAppChannel } from '../src/gateway/adapters/whatsapp.ts'
+import { keyOfLink, mediaUrl } from '../src/storage/media.ts'
 import { mainTools } from '../src/agent/tools.ts'
 import { used } from '../src/safety/limits.ts'
 import { noteTiming, partChars, sendVoiceNote, voiceIO } from '../src/voice/notes.ts'
@@ -169,14 +170,14 @@ test('a 20,000-character text is read in ordered parts at sentence breaks and jo
 
 test('a note too big for the channel goes as several, each within its limit, in order', opts, async () => {
   TEXT = longText()
-  // Telegram keeps a file fetched from a link as a voice note only up to 1 MB.
-  channel('telegram')
+  // A channel that shows a voice note only up to 1 MB (Telegram's limit for one it fetches from a link).
+  const max = 1024 * 1024
+  channel('telegram', { maxVoiceBytes: max })
   const u = await person('telegram')
   const r = await sendVoiceNote(u, TEXT, { origin: 'reply' })
   assert.equal(r.sent, true)
   const notes = notesSent('telegram')
   assert.ok(notes.length > 1, `${notes.length} notes`)
-  const max = CAPABILITIES.telegram.maxVoiceBytes!
   let all: number[] = []
   for (const n of notes) {
     assert.equal(n.audio.mime, 'audio/ogg')
@@ -256,7 +257,7 @@ test('a part the model cut short, with too little sound for its words, counts as
 
 test('a note that stops part way is reported as sent in part, so it is not sent again whole', opts, async () => {
   TEXT = longText()
-  const tg = channel('telegram')
+  const tg = channel('telegram', { maxVoiceBytes: 1024 * 1024 })
   const send = tg.send.bind(tg)
   tg.send = async (thread, m) => {
     if (m.kind === 'voice_note' && tg.sent.some((s) => s.message.kind === 'voice_note')) throw new Error('Telegram 400: chat not found')
@@ -310,12 +311,21 @@ test('a channel that cannot play a voice note gets the words, and nothing is rea
 
 test('each channel gets the format it plays: WhatsApp a voice message of OGG/Opus, Telegram OGG, iMessage and the app MP3', async () => {
   assert.deepEqual([CAPABILITIES.whatsapp.voiceFormat, CAPABILITIES.telegram.voiceFormat, CAPABILITIES.imessage.voiceFormat, CAPABILITIES.app.voiceFormat], ['ogg', 'ogg', 'mp3', 'mp3'])
-  for (const k of ['whatsapp', 'telegram', 'imessage'] as const) assert.ok(CAPABILITIES[k].maxVoiceBytes! > 0, k)
+  // Each provider's documented limit: WhatsApp's for audio, Telegram's for an uploaded voice note, Linq's for a voice memo by link.
+  assert.deepEqual([CAPABILITIES.whatsapp.maxVoiceBytes, CAPABILITIES.telegram.maxVoiceBytes, CAPABILITIES.imessage.maxVoiceBytes, CAPABILITIES.app.maxVoiceBytes], [16 * 2 ** 20, 50 * 2 ** 20, 10 * 2 ** 20, undefined])
   // WhatsApp shows an OGG/Opus file as a voice message only when it is sent as one.
   const bodies: Array<Record<string, unknown>> = []
   const wa = new WhatsAppChannel({ token: 't', phoneNumberId: 'pn1', fetch: (async (_url: string, init: RequestInit) => (bodies.push(JSON.parse(String(init.body))), new Response(JSON.stringify({ messages: [{ id: 'wamid.1' }] })))) as typeof fetch })
   await wa.send('+447700900300', { kind: 'voice_note', audio: { url: 'https://app.impulse.you/m/voice/a.ogg?s=1', mime: 'audio/ogg' }, transcript: 'hi' })
   assert.deepEqual(bodies[0]!.audio, { link: 'https://app.impulse.you/m/voice/a.ogg?s=1', voice: true })
+})
+
+test('a file sent by upload is read from storage when the link is one of ours, signed, and from nowhere else', () => {
+  const link = mediaUrl('voice/u1/a.ogg')
+  assert.equal(keyOfLink(link), 'voice/u1/a.ogg')
+  assert.equal(keyOfLink(link.replace(/s=[^&]+/, 's=forged')), undefined, 'a wrong signature')
+  assert.equal(keyOfLink(link.replace(/^https?:\/\/[^/]+/, 'https://elsewhere.example')), undefined, 'another address')
+  assert.equal(keyOfLink('not a link'), undefined)
 })
 
 test('Ogg pages are written as the format says: checksum, numbering, first and last marks, positions', () => {

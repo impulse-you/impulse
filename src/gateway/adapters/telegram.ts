@@ -2,6 +2,7 @@
 // Outbound: sendMessage with reply_parameters, setMessageReaction, sendVoice,
 // sendPhoto/sendDocument. A threadId is the chat id.
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
+import { readMedia } from '../../storage/media.ts'
 
 type Json = Record<string, any>
 
@@ -50,15 +51,26 @@ export class TelegramChannel implements Channel {
   readonly capabilities = CAPABILITIES.telegram
   private readonly f: typeof fetch
   private readonly token: string
-  constructor(token: string, fetchImpl?: typeof fetch) {
+  /** Reads a file we send by upload: our own from storage, any other fetched. */
+  private readonly load: (url: string) => Promise<{ data: Uint8Array; mime: string }>
+  constructor(token: string, fetchImpl?: typeof fetch, load?: (url: string) => Promise<{ data: Uint8Array; mime: string }>) {
     this.token = token
     this.f = fetchImpl ?? fetch
+    this.load = load ?? ((url) => readMedia(url, this.f))
   }
 
   async call(method: string, body: Json): Promise<Json> {
     const r = await this.f(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const data = (await r.json()) as Json
     if (!data.ok) throw new Error(`Telegram ${method}${data.error_code ? ` ${data.error_code}` : ''}: ${data.description}`)
+    return data.result
+  }
+
+  /** The same with a file in the body, as multipart form data. */
+  async upload(method: string, form: FormData): Promise<Json> {
+    const r = await this.f(`https://api.telegram.org/bot${this.token}/${method}`, { method: 'POST', body: form })
+    const data = (await r.json()) as Json
+    if (!data.ok) throw new Error(`Telegram ${method}: ${data.description}`)
     return data.result
   }
 
@@ -81,7 +93,14 @@ export class TelegramChannel implements Channel {
         await this.call('setMessageReaction', { chat_id: threadId, message_id: telegramMessageId(m.target), reaction: [{ type: 'emoji', emoji: m.emoji }] })
         return { messageId: '' }
       case 'voice_note': {
-        const res = await this.call('sendVoice', { chat_id: threadId, voice: m.audio.url })
+        // Uploaded, not given as a link: Telegram keeps a voice note it fetches from a link only up to 1 MB and
+        // turns a bigger one into a file, while an uploaded one stays a voice note up to 50 MB (Bot API, "Sending files").
+        const { data } = await this.load(m.audio.url)
+        const form = new FormData()
+        form.set('chat_id', threadId)
+        form.set('voice', new Blob([new Uint8Array(data)], { type: m.audio.mime }), /mpeg|mp3/.test(m.audio.mime) ? 'voice.mp3' : 'voice.ogg')
+        if (m.audio.seconds) form.set('duration', String(Math.round(m.audio.seconds)))
+        const res = await this.upload('sendVoice', form)
         return { messageId: String(res.message_id) }
       }
       case 'contact_card':

@@ -91,15 +91,15 @@ export interface Channel {
 // Voice notes, as each provider documents them for a file given by its link, as ours are:
 // - WhatsApp: OGG/Opus sent as a voice message, up to 16 MB (its limit for audio). Up to 512 KB (about a minute)
 //   it shows a play button; past that, a download button first (developers.facebook.com, "Audio messages").
-// - Telegram: OGG/Opus, kept as a voice note up to 1 MB; from 1 to 20 MB it arrives as a file (Bot API, "Sending
-//   files").
+// - Telegram: OGG/Opus, uploaded, which stays a voice note up to 50 MB. Given as a link it would stay one only up to
+//   1 MB (Bot API, "Sending files").
 // - iMessage through Linq: MP3, which Linq turns into a real voice memo, up to 10 MB. Linq does not take OGG.
 // - The app: MP3, which an iPhone plays in a page, with no limit of a provider.
 export const CAPABILITIES: Record<ChannelKind, Capabilities> = {
   imessage: { reactions: true, threadedReplies: true, effects: true, voiceNotes: true, attachments: true, groups: true, maxText: 10_000, maxCaption: 10_000, voiceFormat: 'mp3', maxVoiceBytes: 10 * 1024 * 1024 },
   whatsapp: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, captionlessAudio: true, voiceFormat: 'ogg', maxVoiceBytes: 16 * 1024 * 1024 },
   sms: { reactions: false, threadedReplies: false, effects: false, voiceNotes: false, attachments: true, groups: false, maxText: 1600, maxCaption: 1600 },
-  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, voiceFormat: 'ogg', maxVoiceBytes: 1024 * 1024 },
+  telegram: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: false, maxText: 4096, maxCaption: 1024, voiceFormat: 'ogg', maxVoiceBytes: 50 * 1024 * 1024 },
   email: { reactions: false, threadedReplies: true, effects: false, voiceNotes: false, attachments: true, groups: false },
   app: { reactions: true, threadedReplies: true, effects: false, voiceNotes: true, attachments: true, groups: true, voiceFormat: 'mp3' },
 }

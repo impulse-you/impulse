@@ -314,10 +314,17 @@ test('Telegram: photos go as photos and other files as documents, with the capti
   assert.equal(calls[0]!.url, 'https://api.telegram.org/bot123:TEST/sendPhoto')
   assert.deepEqual(calls[0]!.body, { chat_id: '1111111', photo: 'https://files.impulse.you/p.jpg', caption: 'Here it is', reply_parameters: { message_id: 1365, allow_sending_without_reply: true } })
   assert.deepEqual([method(1), calls[1]!.body.document, calls[1]!.body.caption], ['sendDocument', 'https://files.impulse.you/b.pdf', 'Your bill'])
-  assert.deepEqual([method(2), calls[2]!.body], ['sendVoice', { chat_id: '1111111', voice: 'https://files.impulse.you/n.ogg' }])
-  assert.deepEqual([method(3), calls[3]!.body], ['sendMessage', { chat_id: '1111111', text: 'plain', link_preview_options: { is_disabled: false } }], 'an id Telegram would not know is not sent as a reply')
+  // A voice note is uploaded, not linked: Telegram keeps a linked one as a voice note only up to 1 MB.
+  assert.deepEqual([calls[2]!.url, calls[2]!.method], ['https://files.impulse.you/n.ogg', 'GET'], 'the file is read first')
+  assert.equal(method(3), 'sendVoice')
+  const form = calls[3]!.body as unknown as FormData
+  assert.equal(form.get('chat_id'), '1111111')
+  const voice = form.get('voice') as File
+  assert.deepEqual([voice.name, voice.type], ['voice.ogg', 'audio/ogg'])
+  assert.equal(await voice.text(), JSON.stringify({ ok: true, result: { message_id: 77 } }), 'the bytes it read')
+  assert.deepEqual([method(4), calls[4]!.body], ['sendMessage', { chat_id: '1111111', text: 'plain', link_preview_options: { is_disabled: false } }], 'an id Telegram would not know is not sent as a reply')
   assert.deepEqual(await ch.send('1111111', { kind: 'contact_card' }), { messageId: '' })
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 5)
 })
 
 test('Telegram: a reply longer than Telegram takes goes out in pieces it accepts', async () => {

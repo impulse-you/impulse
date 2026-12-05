@@ -5,6 +5,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config } from '../config.ts'
 import { appLink } from '../agent/outbox.ts'
+import { getObject } from './r2.ts'
 
 function sign(key: string): string {
   const secret = config.sessionSecret
@@ -23,4 +24,29 @@ export function verifyMedia(key: string, s: string): boolean {
   const want = Buffer.from(sign(key))
   const got = Buffer.from(s)
   return want.length === got.length && timingSafeEqual(want, got)
+}
+
+/** The storage key behind one of our own signed links, or undefined for any other address. */
+export function keyOfLink(url: string): string | undefined {
+  try {
+    const p = new URL(url)
+    if (p.host !== new URL(config.publicUrl).host || !p.pathname.startsWith('/m/')) return undefined
+    const key = decodeURIComponent(p.pathname.slice(3))
+    return verifyMedia(key, p.searchParams.get('s') ?? '') ? key : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The bytes a link points to: one of our own is read straight from storage, any other is fetched with `f`. */
+export async function readMedia(url: string, f: typeof fetch = fetch): Promise<{ data: Uint8Array; mime: string }> {
+  const key = keyOfLink(url)
+  if (key) {
+    const o = await getObject(key)
+    if (!o) throw new Error('the stored file is gone')
+    return { data: o.data, mime: o.contentType }
+  }
+  const r = await f(url)
+  if (!r.ok) throw new Error(`file download ${r.status}`)
+  return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' }
 }
