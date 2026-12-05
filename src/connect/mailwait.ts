@@ -125,8 +125,11 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
       fresh = []
     }
     const seen = [...w.seen, ...fresh.map((f) => f.id)].slice(-60)
-    await orm().update(t.schedules).set({ lastRunAt: now, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } }).where(eq(t.schedules.id, r.id))
-    if (!fresh.length) continue
+    // Recorded only if nobody else recorded a look since this one began: two looks at once (a job run twice, or
+    // two queued for the person while the lead moved) find the same mail, and only one of them tells the agent.
+    const mine = await orm().update(t.schedules).set({ lastRunAt: now, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } })
+      .where(and(eq(t.schedules.id, r.id), sql`(${t.schedules.payload}->'mail'->>'checkedAt')::bigint = ${w.checkedAt}`)).returning({ id: t.schedules.id })
+    if (!mine.length || !fresh.length) continue
     await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail: fresh })
     woke++
   }
@@ -143,9 +146,9 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
 export const MAIL_WAITS_PASS_MS = 60_000
 export const MAIL_WAITS_BATCH = 5_000
 
-/** Takes up to `limit` waits due a look and queues their people's looks. `taken` counts waits, `people` people. */
-async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number; queued: number; people: number }> {
-  const [r] = await q<{ taken: number; queued: number; people: number }>(`WITH taken AS (
+/** Takes up to `limit` waits due a look and queues their people's looks. `taken` counts waits, `queued` looks. */
+async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
+  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
       UPDATE schedules s SET next_check_at = $1::timestamp + $3 * interval '1 millisecond' WHERE s.id IN (
         SELECT id FROM schedules WHERE kind = 'mail' AND active AND next_check_at <= $1
         ORDER BY next_check_at LIMIT $2 FOR UPDATE SKIP LOCKED)
@@ -155,19 +158,14 @@ async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number
       SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'mail_wait' AND j.done_at IS NULL AND j.attempts < $4)),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, 'mail_wait', user_id, '{}', 1 FROM who RETURNING 1)
-    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued,
-      (SELECT count(DISTINCT user_id) FROM taken)::int AS people`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
-  return r ?? { taken: 0, queued: 0, people: 0 }
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
+  return r ?? { taken: 0, queued: 0 }
 }
 
-/** Queues a look for each person with a wait due. Returns how many people it took. */
+/**
+ * Queues a look for each person with a wait due. Returns how many looks it queued. Batches are counted in waits,
+ * so a full one means more may be due.
+ */
 export async function queueMailWaits(now = new Date(), batch = MAIL_WAITS_BATCH): Promise<number> {
-  // Batches are counted in waits, so a full one means more may be due; the answer is in people.
-  let people = 0
-  await drain('mail-waits', async (limit) => {
-    const r = await claimMailWaits(now, limit)
-    people += r.people
-    return r
-  }, batch)
-  return people
+  return (await drain('mail-waits', (limit) => claimMailWaits(now, limit), batch)).queued
 }

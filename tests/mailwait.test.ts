@@ -176,3 +176,14 @@ test('a wait whose Google account is gone ends quietly', opts, async () => {
   assert.equal(await checkMailWaits(u.id, new Date(t0 + HOUR + 60_000)), 0)
   assert.deepEqual(await schedules.active(u.id), [])
 })
+
+test('two looks at the same wait at once wake the agent once', opts, async () => {
+  const u = await person()
+  const t0 = Date.now()
+  assert.match(String(await tool(u.id, 'wait_for_email').run({ about: 'the refund', from: 'refunds@amazon.in', days: 1 })), /hour/)
+  inbox.push({ ...msg('d1', 'Amazon <refunds@amazon.in>', 'Your refund', 'Refund issued.'), threadId: 'd1' })
+  const at = new Date(t0 + HOUR + 60_000)
+  const [a, b] = await Promise.all([checkMailWaits(u.id, at), checkMailWaits(u.id, at)])
+  assert.equal(a + b, 1)
+  assert.equal((await events.pending(u.id)).filter((e) => e.kind === 'mail_reply').length, 1)
+})
