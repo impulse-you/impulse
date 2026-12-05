@@ -80,8 +80,21 @@ export async function wipe() {
   const rows = await q<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)
   const all = `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`
   for (let tries = 1; ; tries++) {
+    // What held up the TRUNCATE, read while it waits, so a case of it names its cause: each transaction in its way,
+    // what it is running, and the tables it holds.
+    let blockers: unknown[] = []
+    let look: ReturnType<typeof setTimeout> | undefined
     try {
       await tx(async (c) => {
+        const { rows: [me] } = await c.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)
+        look = setTimeout(() => {
+          void q(
+            `SELECT a.pid, a.state, left(a.query, 200) AS query,
+                    (SELECT string_agg(DISTINCT l.relation::regclass::text || ' ' || l.mode, ', ') FROM pg_locks l WHERE l.pid = a.pid AND l.relation IS NOT NULL AND l.granted) AS holds
+               FROM pg_stat_activity a WHERE a.pid = ANY(pg_blocking_pids($1))`,
+            [me!.pid],
+          ).then((r) => void (blockers = r)).catch(() => {})
+        }, 200)
         await c.query(`SET LOCAL lock_timeout = '300ms'`)
         await c.query(all)
       })
@@ -90,7 +103,10 @@ export async function wipe() {
       const code = (err as { code?: string }).code
       // 55P03 is the lock not given in time, 40P01 a deadlock all the same.
       if ((code !== '55P03' && code !== '40P01') || tries >= 20) throw err
+      console.error(`[wipe] ${code} on try ${tries}, held up by:`, JSON.stringify(blockers))
       await new Promise((r) => setTimeout(r, 50 * tries))
+    } finally {
+      clearTimeout(look)
     }
   }
   ;(await import('../../src/agent/spent.ts')).forgetSpent() // what was kept of the spend table is gone with it
