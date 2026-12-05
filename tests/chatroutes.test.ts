@@ -461,11 +461,12 @@ test("deleting takes only the person's own messages, and naming none of theirs i
   assert.equal((await api('/api/chat/star', a.cookie, { id: theirs })).status, 404)
 })
 
-test('a message named twice in one delete is deleted once', { ...opts, todo: 'src/web/chat.ts:573-575 passes duplicate ids to hide() (chatstate.ts:80), whose one INSERT ... ON CONFLICT DO UPDATE then touches a row twice: Postgres refuses it and the route answers 500' }, async () => {
+test('a message named twice in one delete is deleted once', opts, async () => {
   const { u, cookie } = await person()
   const mine = await row({ userId: u.id, body: 'twice', minutesAgo: 1 })
   const r = await api('/api/chat/delete', cookie, { ids: [mine, mine] })
   assert.equal(r.status, 200)
+  assert.deepEqual(r.data, { ok: true, deleted: 1 })
   assert.equal(find(await items(cookie), 'twice'), undefined)
 })
 

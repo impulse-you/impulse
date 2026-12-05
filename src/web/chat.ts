@@ -628,7 +628,9 @@ route('POST', '/api/chat/star', async (_req, res, ctx) => {
 route('POST', '/api/chat/delete', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = body<{ ids?: unknown }>(ctx)
-  const ids = Array.isArray(b.ids) ? b.ids.slice(0, 100) : []
+  // Each message once: hide() writes a row per id in a single statement, and Postgres refuses a statement that
+  // changes the same row twice.
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids)].slice(0, 100) : []
   const mine = (await Promise.all(ids.map((id) => ownMessage(u.id, id)))).filter((m): m is Row => !!m)
   if (!mine.length) throw new AuthError('Not found.', 404)
   await hide(u.id, mine.map((m) => m.id))
