@@ -16,6 +16,7 @@ import { putObject } from '../storage/r2.ts'
 import { extOf } from '../storage/keys.ts'
 import { randomUUID } from 'node:crypto'
 import { interpret, type SeenEvents } from './interpret.ts'
+import { stillHeld } from '../held.ts'
 import type { Attachment, Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
@@ -309,6 +310,9 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
       e = { ...note, audio: kept }
     }
   }
+  // A worker that stalled mid-job (a download that hung) and lost the job to another keeps nothing more: the other
+  // one keeps the message and tells the agent (held.ts). Outside a job this asks nothing.
+  await stillHeld()
   if (!kept) await messages.add({
     userId: user.id, groupId: null, channel: e.channel, direction: 'in', providerId: e.id,
     replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null, kind: e.kind, body: transcript ? `[voice note] ${transcript}` : bodyOf(e),
@@ -348,6 +352,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon }, e.auto)
     return { userId: user.id, action: 'noted' }
   }
+  await stillHeld()
   await users.touch(user.id, 'user')
   if (e.kind === 'location') await (await import('../place/places.ts')).onLocation(user.id, { lat: e.lat, lon: e.lon })
   if (e.profileName && !user.name) await users.update(user.id, { name: e.profileName })

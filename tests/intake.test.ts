@@ -197,3 +197,50 @@ test('a second try of a message the first kept but stopped before telling the ag
   assert.equal((await stored('wamid.T2')).length, 1)
   assert.deepEqual((await events.pending(u.id)).map((e) => (e.payload as { providerId: string }).providerId), ['wamid.T2'])
 })
+
+test('a copy that stops mid-webhook, before the message is stored, answers nothing and keeps nothing; the resend is taken', opts, async () => {
+  const u = await person()
+  const body = waBody([text('wamid.M1', 'is my parcel here?')])
+  // The store fails part way (the copy stops, the database goes): the transaction leaves nothing behind.
+  await q(`ALTER TABLE jobs ADD CONSTRAINT intake_test_stop CHECK (kind <> 'inbound') NOT VALID`)
+  try {
+    assert.equal(await post(body), 500, 'not told it arrived, so the provider sends it again')
+  } finally {
+    await q(`ALTER TABLE jobs DROP CONSTRAINT intake_test_stop`)
+  }
+  assert.equal((await q(`SELECT 1 FROM seen_events WHERE id = 'whatsapp:wamid.M1'`)).length, 0, 'not marked seen, so the resend is not taken for a duplicate')
+  assert.equal(await post(body), 200)
+  await until(async () => (await stored('wamid.M1')).length === 1, 'the resent message')
+  await settleInline()
+  assert.equal((await events.pending(u.id)).length, 1)
+})
+
+test('a copy that stops mid-job, part way through a download, loses nothing, and keeps nothing twice if it wakes', opts, async () => {
+  const u = await person()
+  const stop = standIn('api.openai.com', () => reply({ text: 'call the plumber' }))
+  let wake!: () => void
+  const asleep = new Promise<void>((r) => (wake = r))
+  let fetches = 0
+  // The first copy's download of the voice note hangs (the copy has stopped); the second's comes at once.
+  wa.media = async () => (++fetches === 1 && (await asleep), { data: new Uint8Array([1, 2, 3]), mime: 'audio/ogg' })
+  inline.on = false
+  try {
+    assert.equal(await post(waBody([voice('wamid.J1')])), 200)
+    const [job] = await inbound()
+    await q(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, attempts = 0 WHERE id = $1`, [job!.id])
+    const first = runJob((await jobs.claim('copy-a'))!)
+    await until(async () => fetches === 1, 'the first download to start')
+    // Two minutes without a heartbeat: another copy takes the job and handles the message.
+    await q(`UPDATE jobs SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [job!.id])
+    await runJob((await jobs.claim('copy-b'))!)
+    assert.equal((await stored('wamid.J1')).length, 1)
+    // The first copy was only stalled, and wakes: it keeps nothing and tells the agent nothing more.
+    wake()
+    await first
+    assert.equal((await stored('wamid.J1')).length, 1, 'kept once')
+    assert.deepEqual((await events.pending(u.id)).map((e) => (e.payload as { providerId: string }).providerId), ['wamid.J1'], 'told once')
+    assert.equal((await inbound())[0]!.done, true)
+  } finally {
+    stop()
+  }
+})
