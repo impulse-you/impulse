@@ -102,16 +102,19 @@ route('GET', '/api/chat/tile/:z/:x/:y', async (_req, res, ctx) => {
 
 /**
  * Asks of a free service at most once every `ms`: each request waits its turn, and one whose turn is more than 4 s
- * away is not made at all (an empty answer is better than a person kept waiting). The turns are kept in memory, so
- * the spacing holds for each copy of the server, not across them: two copies may each ask once a second.
+ * away is not made at all (an empty answer is better than a person kept waiting). A request refused takes no turn,
+ * so the queue only ever holds requests that are made: under steady demand the service is asked once every `ms`
+ * and the rest are refused, rather than every turn going to a request that is then refused. The turns are kept in
+ * memory, so the spacing holds for each copy of the server, not across them: two copies may each ask once a second.
  */
 function spaced(ms: number): () => Promise<boolean> {
   let last = 0
   return async () => {
-    const wait = last + ms - Date.now()
-    last = Math.max(Date.now(), last + ms)
-    if (wait > 4000) return false
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+    const now = Date.now()
+    const turn = Math.max(now, last + ms)
+    if (turn - now > 4000) return false
+    last = turn
+    if (turn > now) await new Promise((r) => setTimeout(r, turn - now))
     return true
   }
 }

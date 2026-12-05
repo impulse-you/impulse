@@ -491,7 +491,7 @@ test('more than four seconds of queued Photon requests: the rest are told none a
   for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= 950, `asked ${times[i]! - times[i - 1]!} ms after the one before`)
 })
 
-test('a refused request does not hold a place in the queue: a second after the last real ask, the next is served', { ...withR2, todo: 'src/web/chat.ts:825 (and 858 for /api/chat/place) moves the queue on for a request it then refuses, so under steady demand every request is refused' }, async () => {
+test('a refused request does not hold a place in the queue: a second after the last real ask, the next is served', withR2, async () => {
   const { cookie } = await person()
   await sleep(3000) // the previous test's queue has drained, refused slots included
   answer((url) => features([f('Queued Place', Number(url.searchParams.get('lat')), Number(url.searchParams.get('lon')))]))
