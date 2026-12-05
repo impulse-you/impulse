@@ -9,7 +9,8 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { events, identities, jobs, users, type User } from '../db/repo.ts'
+import { events, identities, jobs, messages, users, type User } from '../db/repo.ts'
+import { changed } from '../db/changes.ts'
 import type { Inbound } from '../gateway/types.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver } from '../gateway/deliver.ts'
@@ -80,7 +81,7 @@ export async function handleGroupEvent(e: Inbound) {
     const body = e.kind === 'text' ? e.text : e.kind === 'reaction' ? e.emoji : e.kind === 'location' ? `[location ${e.lat},${e.lon}]${e.label ? ` ${e.label}` : ''}` : '[voice note]'
     // Files and voice notes put in an app group are kept with the message, so the chat can show them.
     const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : e.kind === 'reaction' ? { target: e.target } : {}
-    await orm().insert(t.messages).values({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
+    await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   await wakeGroup(g!.id)
@@ -132,7 +133,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       input_schema: { type: 'object', properties: { text: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
         const { messageId } = await deliver(ch(), g.externalId, { kind: 'text', text: String(i.text), ...(i.reply_to ? { replyTo: String(i.reply_to) } : {}) })
-        await orm().insert(t.messages).values({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'text', body: String(i.text) })
+        await messages.put({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'text', body: String(i.text) })
         state.sent++
         return 'Sent.'
       },
@@ -144,7 +145,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
       async run(i) {
         const { messageId } = await deliver(ch(), g.externalId, { kind: 'reaction', emoji: String(i.emoji), target: String(i.message_id) })
         // The app's chat shows a reaction from the stored row.
-        if (g.channel === 'app') await orm().insert(t.messages).values({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'reaction', body: String(i.emoji), meta: { target: String(i.message_id) } })
+        if (g.channel === 'app') await messages.put({ groupId: g.id, channel: g.channel, direction: 'out', providerId: messageId || null, kind: 'reaction', body: String(i.emoji), meta: { target: String(i.message_id) } })
         return 'Reacted.'
       },
     },
@@ -156,6 +157,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         const linq = channels().linq
         if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, String(i.name), g.picture ? emojiImage(g.picture) : undefined)
         await orm().update(t.groups).set({ name: String(i.name) }).where(eq(t.groups.id, g.id))
+        changed.group(g.id)
         g.name = String(i.name)
         return 'Named.'
       },
@@ -171,6 +173,7 @@ export function groupTools(g: Group, state: { ended: boolean; sent: number }): T
         const linq = channels().linq
         if (g.channel === 'imessage' && linq) await linq.nameGroup(g.externalId, g.name ?? 'Group', emojiImage(emoji))
         await orm().update(t.groups).set({ picture: emoji }).where(eq(t.groups.id, g.id))
+        changed.group(g.id)
         g.picture = emoji
         return 'Set.'
       },
@@ -387,7 +390,7 @@ export async function answerGroup(owner: User, groupId: string, askedAt: string,
   const [m] = await orm().select().from(t.groupMembers).where(and(eq(t.groupMembers.groupId, groupId), eq(t.groupMembers.userId, owner.id)))
   if (!m?.trusted) throw new Error('The person does not trust this group any more.')
   if (g.lastJoinAt && g.lastJoinAt > new Date(askedAt)) throw new Error('Someone new joined the group after this was asked: check with the person again before answering.')
-  await orm().insert(t.messages).values({ groupId, channel: g.channel, direction: 'in', kind: 'member_agent', body: answer, meta: { from: m.externalId, userId: owner.id } })
+  await messages.put({ groupId, channel: g.channel, direction: 'in', kind: 'member_agent', body: answer, meta: { from: m.externalId, userId: owner.id } })
   await wakeGroup(groupId)
 }
 
@@ -397,7 +400,7 @@ export async function declineGroup(owner: User, groupId: string) {
   if (!m) throw new Error('They are not in that group.')
   await setGroupTrust(owner.id, groupId, false)
   const [g] = await orm().select().from(t.groups).where(eq(t.groups.id, groupId))
-  await orm().insert(t.messages).values({ groupId, channel: g!.channel, direction: 'in', kind: 'member_agent', body: `${owner.name?.split(' ')[0] ?? 'This member'} would rather not have this group reach their Impulse, so please ask them here.`, meta: { from: m.externalId, userId: owner.id } })
+  await messages.put({ groupId, channel: g!.channel, direction: 'in', kind: 'member_agent', body: `${owner.name?.split(' ')[0] ?? 'This member'} would rather not have this group reach their Impulse, so please ask them here.`, meta: { from: m.externalId, userId: owner.id } })
   await wakeGroup(groupId)
 }
 

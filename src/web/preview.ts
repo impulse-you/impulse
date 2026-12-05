@@ -14,10 +14,11 @@ import https from 'node:https'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { route, json, body } from '../server.ts'
 import { AuthError } from './auth.ts'
 import { orm } from '../db/pool.ts'
+import { messages } from '../db/repo.ts'
 import * as t from '../db/schema.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -355,6 +356,6 @@ route('POST', '/api/chat/preview', async (_req, res, ctx) => {
   if (!link) return json(res, 200, { preview: null })
   if (!(await allow(`preview:${u.id}`, ceilings.linkCardsPerPersonPerDay(), windows.DAY))) return json(res, 200, { preview: null })
   const p = await cardFor(link, u.id)
-  await orm().update(t.messages).set({ meta: { ...meta, preview: p ?? 'none' } }).where(and(eq(t.messages.id, m.id), m.groupId ? eq(t.messages.groupId, m.groupId) : isNull(t.messages.groupId)))
+  await messages.mergeMeta(m.id, { preview: p ?? 'none' })
   json(res, 200, { preview: p ? shownPreview(p) : null })
 })

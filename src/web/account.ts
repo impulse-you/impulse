@@ -7,6 +7,7 @@
 // contact's, with the person named only as a deleted account.
 import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
+import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
@@ -65,6 +66,8 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.spend).where(eq(t.spend.userId, userId))
   await db.delete(t.identities).where(eq(t.identities.userId, userId))
   await db.delete(t.sessions).where(eq(t.sessions.userId, userId))
+  // Its live Chat streams end on whichever copy holds them (web/live.ts).
+  changed.ended({ userId })
   await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
   await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
   await db.delete(t.openLoops).where(eq(t.openLoops.userId, userId))

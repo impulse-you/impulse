@@ -27,6 +27,7 @@ import { config, need } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { calls } from '../db/schema.ts'
 import { events, memory, users, type User } from '../db/repo.ts'
+import { changed } from '../db/changes.ts'
 import { runAgent, type Tool } from '../agent/claude.ts'
 import { mainTools, type TurnState } from '../agent/tools.ts'
 import { buildContext } from '../agent/context.ts'
@@ -209,7 +210,8 @@ export function personCallPlan(u: User, callId: string, medium: string, trusted 
       return 'Unknown tool.'
     },
     async finish(transcript) {
-      await orm().update(calls).set({ status: 'ended', endedAt: new Date(), summary: transcript.join('\n').slice(0, 8000) }).where(eq(calls.id, callId))
+      const [c] = await orm().update(calls).set({ status: 'ended', endedAt: new Date(), summary: transcript.join('\n').slice(0, 8000) }).where(eq(calls.id, callId)).returning({ userId: calls.userId })
+      if (c) changed.message(c)
     },
   }
 }
@@ -252,6 +254,7 @@ export function conciergePlan(u: User, callId: string, purpose: string, details:
     async finish(transcript) {
       const summary = outcome?.summary ?? 'The call ended before an outcome was reached.'
       await orm().update(calls).set({ status: outcome?.success ? 'done' : 'failed', endedAt: new Date(), summary: `${summary}\n\n${transcript.join('\n')}`.slice(0, 8000) }).where(eq(calls.id, callId))
+      changed.thread(u.id)
       await events.add(u.id, outcome?.success ? 'task_done' : 'task_failed', { taskId: callId, title: `Call: ${purpose}`, result: summary, error: summary, replyTo })
     },
   }
@@ -269,6 +272,7 @@ export async function callBusiness(u: User, phone: string, purpose: string, deta
   const refused = await callRefused(u)
   if (refused) throw new Error(`No call was placed: ${refused}.`)
   const [c] = await orm().insert(calls).values({ userId: u.id, medium: 'pstn', direction: 'out', peer: phone, purpose: JSON.stringify({ purpose, details, replyTo }), status: 'dialing' }).returning({ id: calls.id })
+  changed.thread(u.id)
   const twiml = streamTwiml(c!.id)
   const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
     method: 'POST',
@@ -356,6 +360,7 @@ export async function callPerson(u: User, reason: string): Promise<string> {
   if (refused) throw new Error(`No call was placed: ${refused}.`)
   const dial = async (medium: 'whatsapp' | 'pstn', peer: string, to: Record<string, string>) => {
     const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'out', peer, purpose: JSON.stringify({ person: true, reason }), status: 'dialing' }).returning({ id: calls.id })
+    changed.thread(u.id)
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${t.sid}/Calls.json`, {
       method: 'POST',
       headers: { authorization: 'Basic ' + Buffer.from(`${t.sid}:${t.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
@@ -363,6 +368,7 @@ export async function callPerson(u: User, reason: string): Promise<string> {
     })
     if (r.ok) return c!.id
     await orm().update(calls).set({ status: 'failed', endedAt: new Date() }).where(eq(calls.id, c!.id))
+    changed.thread(u.id)
     throw new Error(`Twilio call ${r.status}: ${(await r.text()).slice(0, 200)}`)
   }
   if (wa) {
@@ -465,6 +471,7 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
  */
 export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' | 'app' = 'pstn'): Promise<string> {
   const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
+  changed.thread(u.id)
   return c!.id
 }
 
@@ -477,6 +484,7 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   const [c] = await orm().update(calls).set({ status: 'connected' })
     .where(and(eq(calls.id, id), inArray(calls.status, ['dialing', 'ringing']), gt(calls.startedAt, new Date(Date.now() - 5 * 60_000))))
     .returning()
+  if (c) changed.message(c)
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean; accent?: string }
@@ -638,11 +646,13 @@ export function relay(
 export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, accept: (answer: string) => Promise<void>) {
   const id = randomUUID()
   await orm().insert(calls).values({ id, userId: u.id, medium: 'whatsapp', direction: 'in', peer: u.phone, status: 'connecting' })
+  changed.thread(u.id)
   // WhatsApp itself tells us who is calling, so the caller is trusted. Impulse answers first.
   const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)
   await accept(answer)
   await orm().update(calls).set({ status: 'connected', purpose: `wa:${waCallId} oa:${callId}` }).where(eq(calls.id, id))
+  changed.thread(u.id)
   console.log(`[voice] WhatsApp call ${id} connected (voice call ${callId})`)
   const began = Date.now()
   void control(callId, plan).then(async () => {
