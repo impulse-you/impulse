@@ -90,7 +90,7 @@ test('a confirmed order is written to the ledger once, with what was approved an
   const user = await person()
   const { task, tools, yes } = await paid(user)
   const by = inDays(10)
-  const model = new ScriptedModel([], [{ supported: true, missing: '', variant: '52 g', quantity: 2, reference: 'A-1029', return_by: by, cancel_by: '' }, { supported: true, missing: '' }]).install()
+  const model = new ScriptedModel([], [{ supported: true, missing: '', placed: true, variant: '52 g', quantity: 2, reference: 'A-1029', return_by: by, cancel_by: '' }, { supported: true, missing: '' }]).install()
   assert.equal(await tools.finish!.run({ result: 'Ordered 2 cream wafers from QuickMart, order A-1029.', success: true }), 'Done.')
   const check = model.decisions[0]!
   assert.match(String(check.system), /the order or booking number, and the last day to return it or cancel it free/, 'the check is asked to read the order off the page')
@@ -113,18 +113,40 @@ test('a confirmed order is written to the ledger once, with what was approved an
   assert.doesNotMatch(String(model.decisions[1]!.system), /last day to return it/, 'nothing left to record, so the check is not asked for it')
 })
 
-test('an order that does not show, or a task that failed, writes nothing', opts, async () => {
+test('an order the page does not show placed writes nothing, even when the task finishes again', opts, async () => {
   const user = await person()
   const { tools } = await paid(user)
-  const model = new ScriptedModel([], [{ supported: false, missing: 'no confirmation on the page', variant: '', quantity: 0, reference: '', return_by: '', cancel_by: '' }]).install()
+  const model = new ScriptedModel([], [
+    { supported: false, missing: 'no confirmation on the page', placed: false, variant: '', quantity: 0, reference: '', return_by: '', cancel_by: '' },
+    // The second finish is not checked again, so the page is read for the ledger alone.
+    { placed: false, variant: '', quantity: 0, reference: '', return_by: '', cancel_by: '' },
+  ]).install()
   assert.match(String(await tools.finish!.run({ result: 'Ordered the wafers.', success: true })), /^Not finished: the page does not show this yet/)
-  model.done()
   assert.equal((await ledger(user.id)).length, 0, 'not while the page does not show it')
-  // The payment then failed: the task ends without the order.
+  assert.equal(await tools.finish!.run({ result: 'Ordered the wafers.', success: true }), 'Done.')
+  model.done()
+  assert.equal(model.decisions[1]!.system, 'You read the web page an assistant ended on after placing an order or a booking for someone. Say whether the page shows the order placed or the booking confirmed (placed), and read off the page what it shows of it: its size or pack, how many, the order or booking number, and the last day to return it or cancel it free. Leave out what the page does not show; never guess.')
+  assert.equal((await ledger(user.id)).length, 0, 'the page still does not show it placed')
+})
+
+test('a task that failed writes nothing, and a ledger read that fails never holds the finish back', opts, async () => {
+  const user = await person()
+  const { tools } = await paid(user)
+  const model = new ScriptedModel([], [{ supported: true, missing: '' }]).install()
   assert.equal(await tools.finish!.run({ result: 'The bank declined the card, nothing was ordered.', success: false }), 'Done.')
+  model.done()
   assert.equal((await ledger(user.id)).length, 0, 'not for a task that failed')
   const [failed] = await doneEvents(user.id)
   assert.equal(failed!.kind, 'task_failed')
+  // Another task finishes well, but reading its page for the ledger fails: it still finishes, with nothing written.
+  await page.setContent(CHECKOUT)
+  const second = await paid(user)
+  // Resumed after the bank code, with no word of an order in its result: only the ledger's read runs, and fails.
+  const resumed = await toolsFor(user, (await tasks.byId(second.task.id))!)
+  new ScriptedModel([], []).install()
+  assert.equal(await resumed.tools.finish!.run({ result: 'All set, the wafers are on their way.', success: true }), 'Done.')
+  assert.equal((await ledger(user.id)).length, 0)
+  assert.equal((await tasks.byId(second.task.id))!.status, 'done')
 })
 
 test('an order whose run stopped for the bank code is still recorded when the resumed run finishes', opts, async () => {
@@ -133,9 +155,11 @@ test('an order whose run stopped for the bank code is still recorded when the re
   // The resumed run is a new one: it never pressed pay itself.
   const resumed = await toolsFor(user, (await tasks.byId(task.id))!)
   assert.equal(resumed.state.ordered, false)
-  const model = new ScriptedModel([], [{ supported: true, missing: '', variant: '', quantity: 0, reference: '', return_by: 'soon', cancel_by: inDays(1) }]).install()
-  assert.equal(await resumed.tools.finish!.run({ result: 'Ordered the wafers, the bank code went through.', success: true }), 'Done.')
+  // Its result has no word of an order, so the confirmation check does not run: the page is read for the ledger.
+  const model = new ScriptedModel([], [{ placed: true, variant: '', quantity: 0, reference: '', return_by: 'soon', cancel_by: inDays(1) }]).install()
+  assert.equal(await resumed.tools.finish!.run({ result: 'All set, the bank code went through and the wafers are on their way.', success: true }), 'Done.')
   model.done()
+  assert.match(String(model.decisions[0]!.messages[0]!.content), /^Result:\nAll set[\s\S]*Current page:\n[\s\S]*Order A-1029 placed/)
   const [row] = await ledger(user.id)
   assert.deepEqual([row!.item, row!.reference, row!.return_by, row!.offered_at], ['2 × Cream wafers 52 g', null, null, null], 'what the page did not show is left empty, never guessed')
   const [done] = await doneEvents(user.id)

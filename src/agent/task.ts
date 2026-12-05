@@ -13,7 +13,7 @@ import { leaving } from '../replica.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
-import { PAGE_DETAILS_ASK, PAGE_DETAILS_SCHEMA, pastOrdersText, recordPlaced, unrecorded, type PageDetails } from '../orders/ledger.ts'
+import { PAGE_DETAILS_ASK, PAGE_DETAILS_FULL_SCHEMA, PAGE_DETAILS_SCHEMA, PAGE_DETAILS_SYSTEM, pastOrdersText, recordPlaced, unrecorded, type PageDetails } from '../orders/ledger.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
@@ -745,8 +745,15 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           details = v
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
         }
-        // Recorded once the order shows (or the check had its one look): what "my usual" is read from.
-        const window = placed ? await recordPlaced(user, task, placed, details) : undefined
+        // Recorded only once the page shows the order placed: what "my usual" is read from. When the check above did
+        // not run on this finish (a second finish, or a result with no word of an order), the page is read for the
+        // ledger alone, which never holds the finish back.
+        if (placed && details.placed === undefined && session.open) {
+          details = await decide<PageDetails>({ userId: user.id, purpose: 'order_details', system: PAGE_DETAILS_SYSTEM, input: `Result:\n${result}\n\nCurrent page:\n${await outline(await session.page(), session.secrets, 10_000)}`, schema: PAGE_DETAILS_FULL_SCHEMA })
+            // The ledger is never a reason the task cannot finish: a read that failed records nothing.
+            .catch((err) => (console.error('[orders] page details', String(err).slice(0, 160)), {}))
+        }
+        const window = placed && details.placed ? await recordPlaced(user, task, placed, details) : undefined
         await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waitingFor: null })
         await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: worthSending(result, session.screenshots), ...(window ? { window } : {}) })
         s.stop = true
