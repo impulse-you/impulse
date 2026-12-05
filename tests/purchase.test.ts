@@ -105,7 +105,7 @@ test('nothing is bought until the person says yes; a yes works once, for its own
 test('a dropdown whose choice submits the order is held back without a yes, and chosen through place_order with one', opts, async () => {
   const { tools, state } = await setup()
   await page.setContent(`<html><head><title>Checkout</title></head><body><form onsubmit="event.preventDefault(); document.title='ORDERED'">
-    <select id="pay-with" onchange="this.form.requestSubmit()"><option>Choose how to pay</option><option>Wallet</option></select><button>Place order</button></form></body></html>`)
+    <p>Total ₹55</p><select id="pay-with" onchange="this.form.requestSubmit()"><option>Choose how to pay</option><option>Wallet</option></select><button>Place order</button></form></body></html>`)
   await assert.rejects(tools.browser_select!.run({ target: '#pay-with', option: 'Wallet' }), /request_purchase_approval/)
   await page.waitForTimeout(100)
   assert.equal(await page.title(), 'Checkout', 'nothing was ordered')
@@ -226,4 +226,69 @@ test('a room asks like any purchase: the dates, room and cancellation, the total
   assert.match(wa.transcript('+12025550184').at(-1)!, /\nTotal ₹28,000, down from ₹29,400 on your guide\n/)
   await b.tools.request_purchase_approval!.run({ ...stay, total: '₹29,400', payment: 'saved_at_merchant', saved_card: 'Visa ending 4242' })
   assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\. Your bank will text you a code for it, so send it to me when it comes\./)
+})
+
+test('the total on the page is read at the moment of paying: a higher one asks again, an unreadable one pays nothing', opts, async () => {
+  const { task, tools, state } = await setup()
+  const yes = approvalId(await tools.request_purchase_approval!.run(order))
+  await questions.answer(yes, true)
+  state.stop = false
+  // Delivery went up between the yes and the payment.
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>Subtotal ₹50</p><p>Delivery ₹10</p><p>Order total</p><p>₹60</p>
+    <button id="pay" onclick="document.title='ORDERED'">Place order</button></body></html>`)
+  const again = String(await tools.place_order!.run({ approval_id: yes, ...press }))
+  assert.match(again, /Approval [0-9a-f-]{36} requested/, 'it asks again')
+  assert.equal(await page.title(), 'Checkout', 'and pays nothing')
+  assert.equal(state.stop, true)
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹60, up from ₹55\n\n/)
+  assert.equal((await tasks.byId(task.id))!.status, 'waiting_on_user')
+  const [old] = await q<{ used: string | null }>(`SELECT meta->>'used' used FROM questions WHERE id = $1`, [yes])
+  assert.equal(old!.used, null)
+  await assert.rejects(tools.place_order!.run({ approval_id: yes, ...press }), /went up/, 'the old yes does not cover the new total')
+  const second = approvalId(again)
+  await questions.answer(second, true)
+  await tools.place_order!.run({ approval_id: second, ...press })
+  assert.equal(await page.title(), 'ORDERED', 'the yes to the new total pays it')
+
+  // A total the page does not show cannot be checked, so nothing is paid and the yes is kept for when it shows.
+  const b = await setup2({ autopayLimit: 0 })
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>2 × Cream wafers</p><button id="pay" onclick="document.title='ORDERED'">Place order</button></body></html>`)
+  const kept = approvalId(await b.tools.request_purchase_approval!.run(order))
+  await questions.answer(kept, true)
+  await assert.rejects(b.tools.place_order!.run({ approval_id: kept, ...press }), /could not read the order total/)
+  assert.equal(await page.title(), 'Checkout')
+  // A total in another currency is not a total it can check either.
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>Total $0.66</p><button id="pay" onclick="document.title='ORDERED'">Place order</button></body></html>`)
+  await assert.rejects(b.tools.place_order!.run({ approval_id: kept, ...press }), /could not read the order total/)
+  // Rounding is no rise, and a lower total is fine. The pay button's own amount counts as a total too.
+  await page.setContent(`<html><head><title>Checkout</title></head><body><button id="pay" onclick="document.title='ORDERED'">Pay ₹55.40</button></body></html>`)
+  await b.tools.place_order!.run({ approval_id: kept, ...press })
+  assert.equal(await page.title(), 'ORDERED')
+})
+
+test('a yes left unused for 30 minutes runs out, and the task asks again', opts, async () => {
+  const { tools, state } = await setup()
+  const yes = approvalId(await tools.request_purchase_approval!.run(order))
+  await questions.answer(yes, true)
+  await q(`UPDATE questions SET answered_at = now() - interval '31 minutes' WHERE id = $1`, [yes])
+  state.stop = false
+  const again = String(await tools.place_order!.run({ approval_id: yes, ...press }))
+  assert.match(again, /Approval [0-9a-f-]{36} requested/)
+  assert.equal(await page.title(), 'Checkout', 'nothing was paid')
+  assert.equal(state.stop, true)
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nYou said yes more than 30 minutes ago, so I'm checking again before I pay\. I'll pay with the card saved in your account there\. Reply 👍 to go ahead\.$/)
+  await assert.rejects(tools.place_order!.run({ approval_id: yes, ...press }), /more than 30 minutes ago/)
+  // Within the 30 minutes it pays.
+  const fresh = approvalId(again)
+  await questions.answer(fresh, true)
+  await q(`UPDATE questions SET answered_at = now() - interval '29 minutes' WHERE id = $1`, [fresh])
+  await tools.place_order!.run({ approval_id: fresh, ...press })
+  assert.equal(await page.title(), 'ORDERED 1')
+  for (const said of wa.transcript(PHONE)) assert.doesNotMatch(said.replace(/https?:\/\/\S+/g, ''), /[;—]|(?<!\d):|:(?!\d)/, said)
+})
+
+test('the total they are asked about must name its currency', opts, async () => {
+  const { tools } = await setup()
+  await assert.rejects(tools.request_purchase_approval!.run({ ...order, total: '55' }), /with its currency/)
+  assert.equal(wa.transcript(PHONE).length, 0, 'nothing was asked')
 })

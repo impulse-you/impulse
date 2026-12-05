@@ -33,7 +33,7 @@ import { captureListing, listingOf } from './listing.ts'
 import type { BrowserLease } from '../computer/e2b.ts'
 import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
-import { currencyOfCountry, limitCurrency, priceOf } from '../money.ts'
+import { currencyOfCountry, formatMoney, limitCurrency, moneyIn, priceOf } from '../money.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
 import { generalLessons, siteLessons } from '../improve/lessons.ts'
@@ -144,6 +144,39 @@ export function withinNoAskLimit(total: string, user: Pick<User, 'country' | 'au
   const p = priceOf(total, currency)
   return !!p && p.currency === currency && p.amount > 0 && p.amount <= user.autopayLimit
 }
+
+/** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
+export const APPROVAL_HOLDS_MS = 30 * 60_000
+
+// Words that name the amount to be paid, in English and Hindi, and words beside them that name some other sum.
+const TOTAL_WORD = /\b(total|amount (payable|due|to pay)|to pay|you pay|payable)\b|कुल/gi
+const NOT_TOTAL = /\b(sub-?\s?total|savings?|you save|saved|discount|mrp)\b/i
+
+/**
+ * The totals a checkout page shows, in one currency: the amount written after each word that names a total, on its
+ * line or on the next two (a summary often puts the amount in a column of its own), and any amount on the pay
+ * button itself. A subtotal, a saving or a list price is not a total.
+ */
+export function totalsIn(text: string, currency: string): number[] {
+  const out: number[] = []
+  const lines = text.split('\n')
+  lines.forEach((line, k) => {
+    for (const m of line.matchAll(TOTAL_WORD)) {
+      const start = m.index ?? 0
+      const after = [line.slice(start + m[0].length), lines[k + 1] ?? '', lines[k + 2] ?? '']
+      const at = after.findIndex((l) => moneyIn(l, currency).length)
+      if (at < 0) continue
+      const near = at === 0 ? line.slice(Math.max(0, start - 12)) : line
+      if (NOT_TOTAL.test(near.slice(0, 40))) continue
+      const [first] = moneyIn(after[at]!, currency)
+      if (first!.currency === currency) out.push(first!.amount)
+    }
+  })
+  return out
+}
+
+/** An amount with its currency, as the person reads it: "₹60", "€95.50", or "$45" for a dollar of no one country. */
+const moneyText = (amount: number, currency: string) => (/^[A-Z]{3}$/.test(currency) ? formatMoney(amount, currency) : `${currency}${amount}`)
 
 // A stay's last button may only ask the host or reserve the room ("Request to book", "Confirm reservation"):
 // it still books.
@@ -407,6 +440,36 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     const abroad = at.country && at.home && at.country !== at.home ? `, browser online from ${at.country}` : ''
     await tasks.note(task.id, `[paused${where ? ` at ${where}` : ''}${abroad}] waiting for: ${waitingFor}`)
   }
+  /**
+   * Shows the person a purchase and waits for their yes: the item, the seller, the total and how it will be paid,
+   * one thing a line and no colons, as everything Impulse writes. A stay reads as a booking, with its dates, room
+   * and cancellation, and its total against the guide's. `upFrom` is the total they said yes to before, when the
+   * page now shows more; `lead` says why they are asked again.
+   */
+  const ask = async (i: Record<string, unknown>, again: { upFrom?: string; lead?: string } = {}) => {
+    const summary = `${i.item} from ${i.seller}, total ${i.total}`
+    const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
+    const terms = typeof i.terms === 'string' && i.terms.trim() ? i.terms.trim().replace(/\.$/, '') : undefined
+    const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
+    const own = currencyOfCountry(user.country)
+    const moved = again.upFrom ? `, up from ${again.upFrom}` : was ? `, ${(priceOf(String(i.total), own)?.amount ?? 0) < (priceOf(was, own)?.amount ?? 0) ? 'down' : 'up'} from ${was} on your guide` : ''
+    let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n${again.lead ? `${again.lead} ` : ''}`
+    let link: string | undefined
+    if (i.payment === 'vault_card') {
+      const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
+      link = l.url
+      text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
+    } else {
+      text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : i.payment === 'nothing_now' ? 'Nothing is charged now. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+    }
+    const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+    const id = await route(user, r.channel)
+    const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null, ...(savedCard ? { saved_card: savedCard } : {}), ...(terms ? { terms } : {}) } })
+    await savePlace(`approval of ${summary}`)
+    await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
+    s.stop = true
+    return `Approval ${qid} requested (${r.sent ? 'sent' : 'NOT sent: ' + JSON.stringify(r.blocked)}). Stop now; you will be resumed with the answer.`
+  }
   const tools: Tool[] = [
     ...guarded,
     // What the person said about themselves, their people and their past requests, as the assistant has it.
@@ -430,6 +493,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         additionalProperties: false,
       },
       async run(i) {
+        // The total is checked against the page when paying, so it must say which currency it is in.
+        // A booking that charges nothing now has no total to check.
+        if (i.payment !== 'nothing_now' && !priceOf(String(i.total), currencyOfCountry(user.country))) throw new Error('Give the total with its currency, as the page shows it (₹412, $28.40, €95, THB 2,535).')
         const summary = `${i.item} from ${i.seller}, total ${i.total}`
         // From here on the task is about money: when it resumes, it runs on the careful model.
         if (!task.careful) await tasks.update(task.id, { careful: true })
@@ -443,29 +509,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           await sendToUser(user, { kind: 'text', text: `Paying ${i.total} from your ${i.seller} wallet for ${String(i.item).replace(/\.$/, '')}, within your no-ask limit.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
           return `Approved without asking: within their limit for prepaid balances. Approval id ${qid}. Complete it with place_order now.`
         }
-        const savedCard = typeof i.saved_card === 'string' && i.saved_card.trim() ? i.saved_card.trim() : undefined
-        const terms = typeof i.terms === 'string' && i.terms.trim() ? i.terms.trim().replace(/\.$/, '') : undefined
-        const was = typeof i.was === 'string' && i.was.trim() && i.was.trim() !== String(i.total).trim() ? i.was.trim() : undefined
-        const own = currencyOfCountry(user.country)
-        const moved = was ? `, ${(priceOf(String(i.total), own)?.amount ?? 0) < (priceOf(was, own)?.amount ?? 0) ? 'down' : 'up'} from ${was} on your guide` : ''
-        // What they are agreeing to, one thing a line and no colons, as everything Impulse writes. A stay reads as
-        // a booking, with its dates, room and cancellation, and its total against the guide's.
-        let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n`
-        let link: string | undefined
-        if (i.payment === 'vault_card') {
-          const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
-          link = l.url
-          text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
-        } else {
-          text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : i.payment === 'nothing_now' ? 'Nothing is charged now. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
-        }
-        const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
-        const id = await route(user, r.channel)
-        const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null, ...(terms ? { terms } : {}) } })
-        await savePlace(`approval of ${summary}`)
-        await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
-        s.stop = true
-        return `Approval ${qid} requested (${r.sent ? 'sent' : 'NOT sent: ' + JSON.stringify(r.blocked)}). Stop now; you will be resumed with the answer.`
+        return ask(i)
       },
     },
     {
@@ -482,9 +526,30 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           s.stop = true
           return 'Stop now. Placing the order runs on the careful model, which carries on from this page.'
         }
-        if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
+        const meta = (a.meta ?? {}) as Record<string, unknown>
+        if (meta.used) throw new Error('This approval was already used. A new purchase needs a new approval.')
+        if (meta.replaced) throw new Error(`This yes no longer holds: ${meta.replaced}. Wait for their answer to the new approval.`)
+        const asked = { item: meta.item, seller: meta.seller, total: meta.total, payment: meta.payment, card_item_id: meta.cardItemId ?? undefined, saved_card: meta.saved_card, terms: meta.terms }
+        // A yes is for a purchase as it stood then: after half an hour the person is asked again.
+        if (Date.now() - (a.answeredAt ?? a.createdAt).getTime() > APPROVAL_HOLDS_MS) {
+          await questions.merge(a.id, { replaced: 'they said yes more than 30 minutes ago' })
+          return ask(asked, { lead: 'You said yes more than 30 minutes ago, so I\'m checking again before I pay.' })
+        }
         const page = await session.page()
         const el = locate(page, String(i.target))
+        // The total is read off the page at the moment of paying. One higher than they said yes to is asked again,
+        // and one that cannot be read is not paid: a total nobody checked is a total nobody approved.
+        const approved = priceOf(String(meta.total), currencyOfCountry(user.country))
+        const totals = approved ? [...totalsIn(await outline(page, session.secrets, 60_000), approved.currency), ...moneyIn(await controlLabel(el, false), approved.currency).filter((m) => m.currency === approved.currency).map((m) => m.amount)] : []
+        if (!approved || !totals.length) throw new Error(`Not placed. Impulse could not read the order total on this page, so it cannot check it against the ${meta.total} they said yes to. Show the order summary with its total (scroll to it, or open the step that shows it), then call place_order again. If the site shows no total at all, do not pay: finish and tell them you could not confirm the total on the payment page.`)
+        const now = Math.max(...totals)
+        // Within a unit of the currency is rounding, not a rise.
+        if (now > approved.amount + 1) {
+          const was = moneyText(approved.amount, approved.currency)
+          await questions.merge(a.id, { replaced: `the total went up from ${was} to ${moneyText(now, approved.currency)}` })
+          return ask({ ...asked, total: moneyText(now, approved.currency) }, { upFrom: was })
+        }
+        if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
         if (typeof i.option === 'string' && i.option) await el.selectOption({ label: i.option }, { timeout: 20_000 })
         else await el.click({ timeout: 20_000 })
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
