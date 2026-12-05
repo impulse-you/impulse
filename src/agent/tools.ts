@@ -488,7 +488,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_voice',
-      description: `Choose the voice your voice notes to the person are read in, when they ask for one ("use a deeper voice", "a female British voice", "go back to your usual voice"). It is used for every voice note to them, not for calls. voice is one of: ${voices().map((v) => `${v.id} (${v.gender === 'male' ? "a man's" : "a woman's"}, ${v.sound})`).join(', ')}; "default" goes back to the usual one. accent sets how English is spoken in their notes: ${ACCENT_NAMES.join(', ')}; "default" goes back to the accent where they live. Leave out what they did not ask to change. They can also pick a voice, with a sample of each, in Settings.`,
+      description: `Choose the voice Impulse speaks to the person in, on calls with them and in voice notes, when they ask for one ("use a deeper voice", "a female British voice", "go back to your usual voice"). It is used for every call with them and every voice note to them (calls to businesses keep the usual voice). voice is one of: ${voices().map((v) => `${v.id} (${v.gender === 'male' ? "a man's" : "a woman's"}, ${v.sound})`).join(', ')}; "default" goes back to the usual one. accent sets how English is spoken in their notes: ${ACCENT_NAMES.join(', ')}; "default" goes back to the accent where they live. Leave out what they did not ask to change. They can also pick a voice, with a sample of each, in Settings.`,
       input_schema: { type: 'object', properties: { voice: { type: 'string' }, accent: { type: 'string' } }, additionalProperties: false },
       async run(i) {
         if (i.voice === undefined && i.accent === undefined) return 'Nothing to change: give a voice, an accent, or both.'

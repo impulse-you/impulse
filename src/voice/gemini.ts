@@ -105,6 +105,8 @@ export function startGemini(
   let resolveDone!: () => void
   const done = new Promise<void>((r) => (resolveDone = r))
   const send = (x: unknown) => { if (!over) ws?.send(JSON.stringify(x)) }
+  // The person's own choice on a call with them ("kore" in Settings is Gemini's "Kore"), else the call voice.
+  const voice = plan.voice ? plan.voice[0]!.toUpperCase() + plan.voice.slice(1) : geminiVoice()
 
   const minutes = plan.maxMinutes ?? ceilings.callMinutes()
   const cap = setTimeout(() => {
@@ -140,10 +142,10 @@ export function startGemini(
         model,
         generationConfig: {
           responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: geminiVoice() } }, ...(plan.language ? { languageCode: plan.language } : {}) },
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, ...(plan.language ? { languageCode: plan.language } : {}) },
         },
         // How it speaks of itself follows the voice it speaks in (see persona.ts).
-        systemInstruction: { parts: [{ text: plan.instructions + genderLine(geminiVoice()) }] },
+        systemInstruction: { parts: [{ text: plan.instructions + genderLine(voice) }] },
         tools: plan.tools.length ? [{ functionDeclarations: plan.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] : [],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
