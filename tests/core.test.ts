@@ -553,3 +553,11 @@ test('one person\'s tasks hold at most two workers at once, so other people\'s w
   assert.equal((await jobs.claim('w'))?.id, a4)
 })
 
+
+test('Impulse never books several places, slots or tables to cancel all but one, in chat or in a task (as Instinct)', async () => {
+  const { MAIN_SYSTEM, TASK_SYSTEM } = await import('../src/agent/prompts.ts')
+  for (const p of [MAIN_SYSTEM, TASK_SYSTEM]) {
+    const rules = p.slice(p.indexOf('What you will not be used for'), p.indexOf('One doubtful request is a no'))
+    assert.match(rules, /book several restaurants, slots or tables to hold them and cancel all but one/)
+  }
+})
