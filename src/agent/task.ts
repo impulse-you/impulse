@@ -13,6 +13,7 @@ import { leaving } from '../replica.ts'
 import { allow, ceilings, commandRefused, windows } from '../safety/limits.ts'
 import type { Tool } from './claude.ts'
 import { decide, runAgent } from './claude.ts'
+import { PAGE_DETAILS_ASK, PAGE_DETAILS_FULL_SCHEMA, PAGE_DETAILS_SCHEMA, PAGE_DETAILS_SYSTEM, pastOrdersText, recordPlaced, unrecorded, type PageDetails } from '../orders/ledger.ts'
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
@@ -723,23 +724,38 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
           return 'Not finished: the page changed since you last looked at it. Look now (browser_read, browser_find or a screenshot), check it shows exactly what you are about to report, then finish with what it shows.'
         }
         s.finishAttempts++
+        // An order this task pressed pay for with their yes, not in the ledger yet (orders/ledger.ts).
+        const placed = i.success ? await unrecorded(task) : undefined
+        let details: PageDetails = {}
         // Did it happen? Check a claim of a booking or order against the page.
         if ((s.ordered || CLAIMS_DONE.test(result)) && session.open && s.finishAttempts === 1) {
           const page = await session.page()
           const seen = await outline(page, session.secrets, 10_000)
-          const v = await decide<{ supported: boolean; missing: string }>({
+          const v = await decide<{ supported: boolean; missing: string } & PageDetails>({
             userId: user.id,
             purpose: 'did_it_happen',
             // A search that says "nothing is booked" has nothing to prove. Once an order was actually placed in
             // this run, there is no such let-off: "ordered, nothing paid yet" must still be on the page.
-            system: `You check an assistant's claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.${s.ordered ? '' : ' If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.'}`,
+            system: `You check an assistant's claim against the web page it is on. Answer whether the page shows the claimed outcome (an order placed, a booking confirmed, a payment made). A checkout or cart page does not count as done.${s.ordered ? '' : ' If the claim says that nothing was ordered, booked or paid (a search, a shortlist, a price check, a sign-in), there is nothing to check: answer supported=true.'}${placed ? PAGE_DETAILS_ASK : ''}`,
             input: `Claim:\n${result}\n\nCurrent page:\n${seen}`,
-            schema: { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
+            schema: placed
+              ? { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' }, ...PAGE_DETAILS_SCHEMA }, required: ['supported', 'missing', ...Object.keys(PAGE_DETAILS_SCHEMA)], additionalProperties: false }
+              : { type: 'object', properties: { supported: { type: 'boolean' }, missing: { type: 'string' } }, required: ['supported', 'missing'], additionalProperties: false },
           })
+          details = v
           if (!v.supported) return `Not finished: the page does not show this yet (${v.missing}). Check the order or booking (e.g. the site's orders page or a confirmation email), then finish again with what you actually see.`
         }
+        // Recorded only once the page shows the order placed: what "my usual" is read from. When the check above did
+        // not run on this finish (a second finish, or a result with no word of an order), the page is read for the
+        // ledger alone, which never holds the finish back.
+        if (placed && details.placed === undefined && session.open) {
+          details = await decide<PageDetails>({ userId: user.id, purpose: 'order_details', system: PAGE_DETAILS_SYSTEM, input: `Result:\n${result}\n\nCurrent page:\n${await outline(await session.page(), session.secrets, 10_000)}`, schema: PAGE_DETAILS_FULL_SCHEMA })
+            // The ledger is never a reason the task cannot finish: a read that failed records nothing.
+            .catch((err) => (console.error('[orders] page details', String(err).slice(0, 160)), {}))
+        }
+        const window = placed && details.placed ? await recordPlaced(user, task, placed, details) : undefined
         await tasks.update(task.id, { status: i.success ? 'done' : 'failed', result, waitingFor: null })
-        await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: worthSending(result, session.screenshots) })
+        await events.add(user.id, i.success ? 'task_done' : 'task_failed', { taskId: task.id, title: task.title, result, error: i.success ? undefined : result, replyTo: task.startedBy, screenshots: worthSending(result, session.screenshots), ...(window ? { window } : {}) })
         s.stop = true
         return 'Done.'
       },
@@ -775,6 +791,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
   const related = (await memory.search(user.id, about, 12 + shown.size, { except: ['rule', 'howto'] })).filter((m) => !shown.has(m.id)).slice(0, 12)
   const sites = await memory.howToSites(user.id)
+  const bought = await pastOrdersText(user, about)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date())
   return [
     `Task: ${task.title}`,
@@ -786,6 +803,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
     ...knownNow.groups.map((g) => `\n${g.title}:\n${g.notes.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}`),
     related.length ? `\nWhat else is known that may help:\n${related.map((m) => `- ${m.subject ? `${m.subject}: ` : ''}${m.text}`).join('\n')}` : '',
     knownNow.more ? `(${knownNow.more} more notes about them are not shown here; recall finds them.)` : '',
+    bought ? `\nWhat they bought before (their usual first; past_orders finds the rest):\n${bought}` : '',
     vault ? `\nVault (use fill_from_vault with these ids):\n${await vault.list(user.id)}` : '',
     sites.length ? `\nYou have saved know-how for these sites (read it with site_know_how before working on one): ${sites.join(', ')}` : '',
     task.notes ? `\nYour notes so far:\n${task.notes}` : '',

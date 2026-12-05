@@ -14,6 +14,8 @@
 //   rest is what the person said and what was done for them, and is theirs.
 // - spend: rolled up into spend_days, one row per person per day, after 30 whole days.
 // - messages and memory_notes: the person's, never removed by age.
+// - orders: the person's record of what they bought and booked, one row per order, never removed by age. Erased
+//   with the account, and the rows read from their mail with "Delete imported data".
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
@@ -726,4 +728,56 @@ export const chatVersions = pgTable("chat_versions", {
 	v: integer().default(0).notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.owner, table.thread], name: "chat_versions_pkey" }),
+]);
+
+/**
+ * What the person bought or booked (src/orders/ledger.ts): one row per order, from a task that placed it with their
+ * yes (source "task") or from a confirmation email (source "mail"). It is what "my usual" is read from, and what
+ * return windows and promised refunds are followed up from. Every field the source did not show is left empty.
+ */
+export const orders = pgTable("orders", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	/** What was bought, as the seller names it ("Amul butter", "Lakend, family room for 4"). */
+	item: text().notNull(),
+	/** The size, pack or room ("1 kg", "UK 9", "Deluxe double"). */
+	variant: text(),
+	quantity: integer(),
+	seller: text(),
+	/** The total as it was shown ("₹560 incl. delivery"), and read as a number and an ISO currency. */
+	total: text(),
+	amount: doublePrecision(),
+	currency: text(),
+	orderedAt: timestamp("ordered_at", { precision: 3, mode: 'date' }).notNull(),
+	/** The seller's order or booking number. */
+	reference: text(),
+	returnBy: date("return_by"),
+	cancelBy: date("cancel_by"),
+	/** placed, delivered, cancelled, returned, refund_promised or refunded. */
+	status: text().default('placed').notNull(),
+	/** For a refund the seller promised: how much, and the day it said it would arrive by. */
+	refund: text(),
+	refundBy: date("refund_by"),
+	source: text().notNull(),
+	taskId: text("task_id"),
+	/** The person's yes this order was placed with (a purchase question), for a task's order. */
+	approvalId: text("approval_id"),
+	/** When Impulse offered a reminder before the return or cancel window closes. */
+	offeredAt: timestamp("offered_at", { precision: 3, mode: 'date' }),
+	/** When Impulse raised a promised refund that had not arrived by its day. */
+	chasedAt: timestamp("chased_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+}, (table) => [
+	// A person's orders, newest first: "the usual", past_orders, the refunds check and the export all read this way.
+	index("orders_user_id_ordered_at").on(table.userId, table.orderedAt),
+	// One row for each yes, however often the task's finish runs.
+	uniqueIndex("orders_approval_id").on(table.approvalId).where(sql`${table.approvalId} is not null`),
+	// One row for each of a seller's order numbers, however many emails speak of it.
+	uniqueIndex("orders_user_seller_reference").on(table.userId, sql`lower(${table.seller})`, table.reference).where(sql`${table.reference} is not null`),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "orders_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
 ]);

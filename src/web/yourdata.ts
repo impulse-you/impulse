@@ -55,8 +55,8 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 
 /**
  * Everything Impulse keeps for the person, as one file they can take away: their account, what it remembers,
- * the house rules, every schedule (stopped ones too, marked so), the pages it made, the connected accounts and
- * the habits they asked it to forget.
+ * the house rules, every schedule (stopped ones too, marked so), the pages it made, the connected accounts, what
+ * they bought and booked, and the habits they asked it to forget.
  * Vault items are listed by name and kind only. Their contents, and even the hint shown beside one in the
  * Vault (a username, the last four digits of a card, a city), are values, so they are never read here.
  */
@@ -67,6 +67,7 @@ export async function exportFor(u: User, now = new Date()) {
   const vaulted = await orm().select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt))
   const accounts = [...(await connectedAccounts(u.id))].map(([service, list]) => ({ service, accounts: list.filter(Boolean) }))
   const forgotten = await memory.forgottenHabits(u.id)
+  const bought = await orm().select().from(t.orders).where(eq(t.orders.userId, u.id)).orderBy(asc(t.orders.orderedAt))
   const rules = notes.filter((n) => n.kind === 'rule')
   const kept = notes.filter((n) => n.kind !== 'rule')
   const running = scheds.filter((s) => s.active)
@@ -79,6 +80,7 @@ export async function exportFor(u: User, now = new Date()) {
       `${count(made.length, 'page')} Impulse made for you.`,
       `${count(vaulted.length, 'item')} in your vault, by name only.`,
       `${count(accounts.reduce((n, a) => n + Math.max(1, a.accounts.length), 0), 'connected account')}.`,
+      ...(bought.length ? [`${count(bought.length, 'order or booking', 'orders and bookings')} Impulse knows of, from what it placed for you and your order emails.`] : []),
       ...(forgotten.length ? [`${count(forgotten.length, 'habit')} you asked Impulse to forget, kept only so it does not learn ${forgotten.length === 1 ? 'it' : 'them'} again.`] : []),
     ],
     account: { name: u.name, phone: u.phone, email: u.email, impulseEmail: u.agentEmail, timeZone: u.timeZone, country: u.country, language: u.language, joined: u.createdAt },
@@ -97,6 +99,12 @@ export async function exportFor(u: User, now = new Date()) {
     pages: made.map((p) => ({ title: p.title, summary: p.summary, link: pageLink(p), public: p.isPublic, made: p.createdAt, changed: p.updatedAt })),
     vault: vaulted.map((v) => ({ kind: v.section, name: v.label, added: v.createdAt })),
     connectedAccounts: accounts,
+    // What they bought and booked, from which "my usual" is read (orders/ledger.ts).
+    orders: bought.map((o) => ({
+      item: o.item, size: o.variant, quantity: o.quantity, seller: o.seller, total: o.total, ordered: o.orderedAt, orderNumber: o.reference,
+      returnBy: o.returnBy, cancelBy: o.cancelBy, status: o.status, refund: o.refund, refundBy: o.refundBy,
+      from: o.source === 'task' ? 'placed by Impulse' : 'your email',
+    })),
     // A habit they deleted is kept as one sentence, so the daily pass does not learn it again (see memory.forget).
     forgottenHabits: forgotten.map((f) => ({ habit: f.text, forgotten: f.at })),
   }
