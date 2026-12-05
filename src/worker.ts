@@ -159,11 +159,12 @@ export async function fireDue(ids: string[], now = new Date()) {
       kind: 'timer',
       payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions },
     })), c)
+    // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
+    // kept under. Queued in the same transaction, so a firing whose turn could not be queued is not moved on.
+    const { groupDue } = await import('./groups/groups.ts')
+    for (const s of fired.filter((s) => s.kind === 'group')) await groupDue(s, c)
     return fired
   })
-  // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
-  // kept under.
-  for (const s of fired.filter((s) => s.kind === 'group')) await (await import('./groups/groups.ts')).groupDue(s)
   return fired.length
 }
 

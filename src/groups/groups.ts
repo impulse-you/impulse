@@ -9,7 +9,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { events, identities, jobs, messages, seenEvents, users, type User } from '../db/repo.ts'
+import { events, identities, jobs, messages, seenEvents, users, type User, type Querier } from '../db/repo.ts'
 import { changed } from '../db/changes.ts'
 import type { Inbound } from '../gateway/types.ts'
 import { channels } from '../gateway/channels.ts'
@@ -112,7 +112,7 @@ async function groupOwner(g: Group): Promise<User | undefined> {
 const ofGroup = (g: Group) => and(eq(t.schedules.kind, 'group'), eq(t.schedules.active, true), sql`${t.schedules.payload}->>'groupId' = ${g.id}`)
 
 /** A group's set time has come: its turn in that chat, with what was set, within the group's daily turns. */
-export async function groupDue(s: { id: string; title: string; payload: unknown }) {
+export async function groupDue(s: { id: string; title: string; payload: unknown }, c?: Querier) {
   const p = (s.payload ?? {}) as { groupId?: string; instructions?: string }
   const [g] = p.groupId ? await orm().select().from(t.groups).where(eq(t.groups.id, p.groupId)) : []
   if (!g) return
@@ -120,7 +120,8 @@ export async function groupDue(s: { id: string; title: string; payload: unknown 
     console.warn(`[groups] ${g.id.slice(0, 8)}: "${s.title}" came past the group's turns for the day`)
     return
   }
-  await jobs.add('group_turn', null, { groupId: g.id, due: { scheduleId: s.id, title: s.title, instructions: p.instructions ?? s.title } })
+  // In the firing's transaction when given one (worker.ts fireDue): the schedule moves on only with its turn queued.
+  await jobs.add('group_turn', null, { groupId: g.id, due: { scheduleId: s.id, title: s.title, instructions: p.instructions ?? s.title } }, undefined, 0, c)
 }
 
 export function groupTools(g: Group, state: { ended: boolean; sent: number }): Tool[] {

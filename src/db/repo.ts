@@ -42,7 +42,7 @@ const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.
 
 const first = <T>(rows: T[]): T | undefined => rows[0]
 /** The pool, or one connection holding a transaction open. */
-type Querier = Pick<ReturnType<typeof db>, 'query'>
+export type Querier = Pick<ReturnType<typeof db>, 'query'>
 
 // ---- Users -----------------------------------------------------------------
 
@@ -398,7 +398,9 @@ const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_b
        RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`
 
 export const jobs = {
-  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0): Promise<string> {
+  /** Queues a job. In the caller's transaction when given one (`c`), so it is queued only if the rest is written. */
+  async add(kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0, c?: Querier): Promise<string> {
+    if (c) return (await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id`, [kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])).rows[0]!.id
     const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date(), priority }).returning({ id: t.jobs.id })
     return r!.id
   },
