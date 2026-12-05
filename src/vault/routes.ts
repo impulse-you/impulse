@@ -7,7 +7,10 @@ import { ADDED_BY_PERSON, describeVault, dropCvv, holdCvv, vault, VaultError, ty
 import { findLink, useLink } from '../agent/links.ts'
 import { setTaskVault } from '../agent/task.ts'
 import { applyAnswer } from '../agent/answers.ts'
+import { addMainTools } from '../agent/turn.ts'
+import { setTravelSaver } from '../memory/learn.ts'
 import { events, jobs, questions, tasks, type User } from '../db/repo.ts'
+import { travelTool } from './traveller.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -92,3 +95,7 @@ setTaskVault({
   forgetCvv: dropCvv,
   saveTotp: (userId, itemId, secret) => vault.setFields(userId, itemId, { totp_secret: secret }),
 })
+
+// What they say about how they travel is kept in their travel profile, where every booking reads it.
+setTravelSaver((userId, fields) => vault.saveProfile(userId, 'travel', 'Me', fields))
+addMainTools((user) => [travelTool(user)])

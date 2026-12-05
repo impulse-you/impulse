@@ -2,7 +2,7 @@
 // connected account's tools for the main agent and for tasks.
 import { addMainTools } from '../agent/turn.ts'
 import { addTaskTools } from '../agent/task.ts'
-import { connectedProviders, connectLink, providers } from './oauth.ts'
+import { connectedProviders, connectLink, currentAccount, providers } from './oauth.ts'
 import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
 import { emailApprovalTool } from './approval.ts'
@@ -55,7 +55,13 @@ addTaskTools(async (user, task, run) => accountTools(user.id, {
 
 onJob('observe', observeJob)
 onJob('observe_backfill', async (job) => {
-  if (job.userId) await backfill(job.userId, (job.payload as { account?: string }).account)
+  if (!job.userId) return
+  const account = (job.payload as { account?: string }).account
+  await backfill(job.userId, account)
+  // Their travel profile from the same year of mail. A failure here must not run the year's read again, so it
+  // is only logged: the profile is still filled from what they say and type.
+  const { travellerFromMail } = await import('../vault/traveller.ts')
+  await currentAccount.run(account, () => travellerFromMail(job.userId!)).catch((e) => console.error('[traveller] mail', String(e).slice(0, 160)))
 })
 onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
