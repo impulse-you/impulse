@@ -4,10 +4,15 @@
 // address to no one. Impulse's own links need no fetch: their cards are known here.
 //
 // The address is someone else's choice, so the fetch is strict: http(s) on the usual ports only, every host
-// looked up and refused if any of its addresses is private or local, each redirect checked the same way (at
+// looked up and refused if any of its addresses is private or local, the connection made to the very address
+// that was checked (a name can answer differently a moment later), each redirect checked the same way (at
 // most 3), and the page and picture held to a size and a time while they stream in.
 import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { isIP, type LookupFunction } from 'node:net'
+import http, { type IncomingHttpHeaders } from 'node:http'
+import https from 'node:https'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import type { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { route, json } from '../server.ts'
@@ -41,32 +46,64 @@ export type Resolver = (host: string) => Promise<string[]>
 let resolve: Resolver = async (host) => (await lookup(host, { all: true, verbatim: true })).map((r) => r.address)
 export const setResolver = (r: Resolver) => void (resolve = r)
 
-/** Throws unless the address is a public web address on a usual port. */
-export async function checkAddress(raw: string): Promise<URL> {
+/** Throws unless the address is a public web address on a usual port. Answers it with the address to connect to. */
+export async function checked(raw: string): Promise<{ url: URL; address: string }> {
   const u = new URL(raw)
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error('not a web address')
   if (u.port && !['80', '443', '8080', '8443'].includes(u.port)) throw new Error('unusual port')
   const host = u.hostname.replace(/^\[|\]$/g, '')
   const addresses = isIP(host) ? [host] : await resolve(host)
   if (!addresses.length || addresses.some(privateAddress)) throw new Error('private address')
-  return u
+  return { url: u, address: addresses[0]! }
+}
+export const checkAddress = async (raw: string): Promise<URL> => (await checked(raw)).url
+
+/** One answer from another site: its status, its headers, and its body as it comes (still packed, if it was). */
+export interface Answer { status: number; headers: IncomingHttpHeaders; body: Readable }
+/** What asks another site for an address, connecting to `address` whatever the name says by then. Replaced in tests. */
+export type Transport = (url: URL, address: string, o: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Answer>
+
+/**
+ * Asks over a connection made to `address`, the one that was checked. A plain fetch looks the name up again when it
+ * connects, and a name set up for it can answer with a public address for the check and a private one a moment
+ * later (DNS rebinding), which would let a link reach machines inside our own network. The name is still what the
+ * site's certificate is checked against.
+ */
+export const pinnedGet: Transport = (url, address, o) =>
+  new Promise((done, fail) => {
+    const family = isIP(address) === 6 ? 6 : 4
+    const pinned: LookupFunction = (_host, options, cb) => {
+      const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all
+      if (all) (cb as unknown as (e: null, list: Array<{ address: string; family: number }>) => void)(null, [{ address, family }])
+      else (cb as unknown as (e: null, a: string, f: number) => void)(null, address, family)
+    }
+    const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'GET', headers: o.headers, signal: o.signal, agent: false, lookup: pinned }, (res) => done({ status: res.statusCode ?? 0, headers: res.headers, body: res }))
+    req.once('error', fail)
+    req.end()
+  })
+let transport: Transport = pinnedGet
+export const setTransport = (t: Transport) => void (transport = t)
+
+/** The body unpacked, when the site packed it. */
+function unpacked(a: Answer): Readable {
+  const how = String(a.headers['content-encoding'] ?? '').trim().toLowerCase()
+  const un = how === 'gzip' || how === 'x-gzip' ? createGunzip() : how === 'deflate' ? createInflate() : how === 'br' ? createBrotliDecompress() : undefined
+  if (!un) return a.body
+  a.body.once('error', (e) => un.destroy(e))
+  return a.body.pipe(un)
 }
 
-/** Reads at most `limit` bytes of a response, within the time left. */
-async function readCapped(r: Response, limit: number): Promise<Buffer> {
-  const reader = r.body?.getReader()
-  if (!reader) return Buffer.alloc(0)
-  const chunks: Uint8Array[] = []
+/** Reads at most `limit` bytes of a body (as unpacked: a small packed file cannot grow past it), within the time left. */
+async function readCapped(body: Readable, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = []
   let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.length
+  for await (const c of body) {
+    size += (c as Buffer).length
     if (size > limit) {
-      void reader.cancel().catch(() => {})
+      body.destroy()
       throw new Error('too large')
     }
-    chunks.push(value)
+    chunks.push(c as Buffer)
   }
   return Buffer.concat(chunks)
 }
@@ -76,23 +113,72 @@ export async function safeFetch(url: string, o: { limit: number; accept: string;
   const deadline = AbortSignal.timeout(o.ms ?? 5000)
   let at = url
   for (let hop = 0; hop <= 3; hop++) {
-    const u = await checkAddress(at)
-    const r = await fetch(u, { redirect: 'manual', signal: deadline, headers: { accept: o.accept, 'user-agent': 'Mozilla/5.0 (compatible; ImpulseLinkPreview/1.0; +https://impulse.you)' } })
+    const to = await checked(at)
+    const r = await transport(to.url, to.address, { signal: deadline, headers: { accept: o.accept, 'accept-encoding': 'gzip, deflate, br', 'user-agent': 'Mozilla/5.0 (compatible; ImpulseLinkPreview/1.0; +https://impulse.you)' } })
     if (r.status >= 300 && r.status < 400) {
-      const next = r.headers.get('location')
-      void r.body?.cancel().catch(() => {})
+      const next = r.headers.location
+      r.body.destroy()
       if (!next) throw new Error('redirect without a place')
-      at = new URL(next, u).toString()
+      at = new URL(next, to.url).toString()
       continue
     }
-    if (!r.ok) throw new Error(`status ${r.status}`)
-    if (Number(r.headers.get('content-length') ?? 0) > o.limit) throw new Error('too large')
-    return { data: await readCapped(r, o.limit), type: (r.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(), url: at }
+    if (r.status < 200 || r.status >= 300) {
+      r.body.destroy()
+      throw new Error(`status ${r.status}`)
+    }
+    if (Number(r.headers['content-length'] ?? 0) > o.limit) {
+      r.body.destroy()
+      throw new Error('too large')
+    }
+    return { data: await readCapped(unpacked(r), o.limit), type: String(r.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase(), url: at }
   }
   throw new Error('too many redirects')
 }
 
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ').trim()
+
+/** The longest a tag in a page's head is read to: a real one is a few hundred characters. */
+const TAG = 4096
+
+/**
+ * A page with its scripts cut out, in one pass. Never a pattern here: on a megabyte of "<script>" with no end, one
+ * that looks for the nearest end starts again at every tag, and the whole server waits for half a minute (review of
+ * PR #243). A script that never ends takes the rest of the page with it.
+ */
+export function withoutScripts(html: string): string {
+  const low = html.toLowerCase()
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = low.indexOf('<script', at)
+    if (open < 0) return out + html.slice(at)
+    out += html.slice(at, open)
+    const close = low.indexOf('</script', open)
+    if (close < 0) return out
+    const end = low.indexOf('>', close)
+    if (end < 0) return out
+    at = end + 1
+  }
+}
+
+/** Every `<name ...>` tag of a page, in one pass: a tag with no end, or longer than a real one, is passed over. */
+export function tagsOf(html: string, name: string): string[] {
+  const low = html.toLowerCase()
+  const start = `<${name}`
+  const out: string[] = []
+  let at = 0
+  for (;;) {
+    const open = low.indexOf(start, at)
+    if (open < 0) return out
+    at = open + start.length
+    // "<meta" and "<link", not "<metadata".
+    if (/[a-z0-9-]/.test(low[at] ?? '')) continue
+    const end = low.indexOf('>', at)
+    if (end < 0) return out
+    if (end - open <= TAG) out.push(html.slice(open, end + 1))
+    at = end + 1
+  }
+}
 
 /** The card's words and picture from a page's tags (Open Graph, falling back to the title). */
 export function readTags(html: string, base: string): { title?: string; site?: string; image?: string; description?: string; icon?: string } {
@@ -100,18 +186,23 @@ export function readTags(html: string, base: string): { title?: string; site?: s
   // scripts), so a fixed slice missed them and the link went without a card (issue #242). The fetch is already
   // capped at 1 MB.
   // Scripts go first: one may hold the text "</head>" well before the tags.
-  const page = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  const page = withoutScripts(html)
   const end = page.search(/<\/head>/i)
   const head = end > 0 ? page.slice(0, end) : page
-  const meta = (name: string) => {
-    for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
-      const tag = m[0]
-      const key = /(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase()
-      if (key === name) return decode(/content\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] ?? '') || undefined
-    }
-    return undefined
+  // Each kind of tag is gathered once; the first of a name is the one that counts.
+  const metas = new Map<string, string>()
+  for (const tag of tagsOf(head, 'meta')) {
+    const key = /(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase()
+    if (key && !metas.has(key)) metas.set(key, decode(/content\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] ?? ''))
   }
-  const title = meta('og:title') ?? meta('twitter:title') ?? decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? '')
+  const meta = (name: string) => metas.get(name) || undefined
+  const plainTitle = () => {
+    const open = tagsOf(head, 'title')[0]
+    const from = open ? head.indexOf(open) + open.length : -1
+    const to = from < 0 ? -1 : head.toLowerCase().indexOf('</title', from)
+    return to < 0 ? '' : decode(head.slice(from, Math.min(to, from + TAG)))
+  }
+  const title = meta('og:title') ?? meta('twitter:title') ?? plainTitle()
   const image = meta('og:image') ?? meta('og:image:url') ?? meta('twitter:image')
   let abs: string | undefined
   try {
@@ -121,9 +212,9 @@ export function readTags(html: string, base: string): { title?: string; site?: s
   }
   // The site's icon: its own <link rel="icon">, else the usual /favicon.ico.
   let icon: string | undefined
-  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = /rel\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1]?.toLowerCase() ?? ''
-    const href = /href\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1]
+  for (const tag of tagsOf(head, 'link')) {
+    const rel = /rel\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase() ?? ''
+    const href = /href\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]
     if (href && /(^|\s)(shortcut\s+)?icon(\s|$)/.test(rel)) {
       icon = decode(href)
       break
@@ -243,6 +334,7 @@ const firstLink = (text: string) => text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?
 route('POST', '/api/chat/card', async (_req, res, ctx) => {
   const u = ctx.user
   if (!u) throw new AuthError('Please sign in.', 401)
+  if (u.status !== 'active') throw new AuthError('This opens when your spot on the waitlist does.', 403)
   const b = JSON.parse(ctx.raw || '{}') as { url?: unknown }
   const link = typeof b.url === 'string' ? firstLink(b.url.slice(0, 2000)) : undefined
   if (!link) throw new AuthError('Bad request.')
