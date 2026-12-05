@@ -237,6 +237,22 @@ test('a kept square older than a week is replaced when the map has a new one', w
   assert.equal(kept!.meta.etag, '"v2"')
 })
 
+test('a kept square with no note of when it was fetched counts as old; a 304 then starts its week', withR2, async () => {
+  const { cookie } = await person()
+  const t = square()
+  const key = tileKey(t)
+  const old = new Uint8Array([...PNG, 8])
+  await putObject(key, old, 'image/png')
+  answer(() => new Response(null, { status: 304 }))
+  const r = await tile(t, cookie)
+  assert.deepEqual(r.bytes, old)
+  assert.equal(asked.length, 1, 'asked: its age is not known')
+  assert.equal(asked[0]!.headers.get('if-none-match'), null)
+  const kept = await getObject(key)
+  assert.ok(Date.now() - Number(kept!.meta.fetched) < 60_000)
+  assert.equal(kept!.meta.etag, undefined, 'no etag is made up')
+})
+
 test('when the map fails or answers with something else, a kept square is served as it is', withR2, async () => {
   const { cookie } = await person()
   const t = square()
@@ -350,6 +366,7 @@ test('places around a point are asked of Photon by our server, kept a week, and 
       { geometry: {}, properties: { name: 'Nowhere' } },
       f('   ', la, lo, { osm_key: 'amenity' }),
       f('corner shop', la + 0.0004, lo),
+      { geometry: { coordinates: [lo, la] } },
     ])
   })
   const r = await places(at, who.cookie)
@@ -417,6 +434,11 @@ test('places around a point kept more than a week ago are asked again and replac
   answer(() => features([f('New Cafe', at.lat, at.lon, { osm_key: 'amenity', osm_value: 'cafe' })]))
   assert.deepEqual(listed((await places(at, cookie)).data.places), ['New Cafe'])
   assert.deepEqual(listed(JSON.parse(Buffer.from((await getObject(key))!.data).toString())), ['New Cafe'])
+  // Kept with no note of when: counted as old.
+  const unknown = somewhere()
+  await putObject(nearKey(unknown), JSON.stringify([{ lat: unknown.lat, lon: unknown.lon, label: 'Undated Cafe', address: '', kind: 'cafe' }]), 'application/json')
+  assert.deepEqual(listed((await places(unknown, cookie)).data.places), ['New Cafe'])
+  assert.equal(asked.length, 2)
 })
 
 test('when Photon fails, the list is empty and nothing is kept; past the day\'s allowance kept places are still served', withR2, async () => {

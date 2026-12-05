@@ -482,6 +482,7 @@ test('a forward carries files kept in our storage, by key or by their link, and 
     { url: mediaUrl(shared), name: 'b.pdf' },
     { url: 'https://cdn.example/c.png', mime: 'image/png' },
     { url: 'not a link', mime: 'image/png' },
+    { mime: 'image/png', name: 'no link at all' },
   ] } })
   const r = await api('/api/chat/forward', cookie, { id, to: ['impulse'] })
   assert.deepEqual(r.data, { ok: true, sent: 1 })
@@ -673,6 +674,143 @@ test('a keyboard report longer than 20,000 characters is written cut short, not 
     const r = await logged(() => api('/api/chat/diag', owner.cookie, { samples: 'x'.repeat(25_000) }))
     assert.equal(r.result.status, 200)
     assert.equal(r.lines.length, 1)
+  } finally {
+    if (admins === undefined) delete process.env.IMPULSE_ADMIN_PHONES
+    else process.env.IMPULSE_ADMIN_PHONES = admins
+  }
+})
+
+// ---- Edges: empty bodies, empty rows, names left out -------------------------------------------------------------
+
+test('a POST with an empty body is answered as one that names nothing', opts, async () => {
+  const { u, cookie } = await person()
+  const want: Record<string, [number, Record<string, unknown>]> = {
+    send: [400, { error: 'Bad request.' }],
+    react: [400, { error: 'That message cannot take a reaction.' }],
+    read: [200, { ok: true }],
+    state: [400, { error: 'Bad request.' }],
+    star: [404, { error: 'Not found.' }],
+    delete: [404, { error: 'Not found.' }],
+    forward: [404, { error: 'Not found.' }],
+    groups: [400, { error: 'Give the group a name.' }],
+    join: [404, { error: 'This invite link is not valid.' }],
+    leave: [404, { error: 'Not found.' }],
+  }
+  for (const [path, [status, data]] of Object.entries(want)) {
+    const r = await api(`/api/chat/${path}`, cookie, '')
+    assert.deepEqual([r.status, r.data], [status, data], path)
+  }
+  assert.equal(await count('messages'), 0)
+  assert.deepEqual(await q(`SELECT thread FROM chat_state WHERE user_id = $1`, [u.id]), [{ thread: 'impulse' }], 'read with no thread: their chat with Impulse')
+})
+
+test('a row stored with no words and no details shows as an empty message and cannot be forwarded', opts, async () => {
+  const { u, cookie } = await person()
+  const id = await row({ userId: u.id, body: null, meta: null, minutesAgo: 1 })
+  const shown = (await items(cookie)).find((i) => i.id === id)!
+  assert.deepEqual({ ...shown, at: undefined }, { id, at: undefined, from: 'me', channel: 'whatsapp', kind: 'text', text: '' })
+  const r = await api('/api/chat/forward', cookie, { id, to: ['impulse'] })
+  assert.deepEqual([r.status, r.data], [400, { error: 'That message cannot be forwarded.' }])
+  // A card with no address, or with no picture or site, and a file with no link.
+  await row({ userId: u.id, direction: 'out', body: 'card one', minutesAgo: 0, meta: { preview: { title: 'No address' }, attachments: [{ mime: 'image/png' }] } })
+  await row({ userId: u.id, direction: 'out', body: 'card two', minutesAgo: 0, meta: { preview: { url: 'https://plain.example/', title: 'Plain', image: 42 } } })
+  const list = await items(cookie)
+  assert.equal(find(list, 'card one')!.preview, null)
+  assert.ok(!('files' in find(list, 'card one')!))
+  assert.deepEqual(find(list, 'card two')!.preview, { url: 'https://plain.example/', title: 'Plain', site: '' })
+})
+
+test('calls show how they went: on WhatsApp or by phone, still going, unanswered, or rung by Impulse for something urgent', opts, async () => {
+  const { u, cookie } = await person()
+  const call = (medium: string, direction: string, status: string, startedMinutesAgo: number, endedMinutesAgo: number | null, purpose = '{}', summary: string | null = null) =>
+    q(`INSERT INTO calls (id, user_id, medium, direction, peer, purpose, status, summary, started_at, ended_at) VALUES ($1, $2, $3, $4, 'x', $5, $6, $7, $8, $9)`, [uuid(), u.id, medium, direction, purpose, status, summary, at(startedMinutesAgo), endedMinutesAgo === null ? null : at(endedMinutesAgo)])
+  await call('whatsapp', 'in', 'ended', 40, 38, '{}', '  Them: hi  ')
+  await call('pstn', 'out', 'no-answer', 30, null, '{"person":true}')
+  await call('pstn', 'out', 'ended', 25, 20, '{"purpose":"book a table"}')
+  await call('sip', 'in', 'ended', 22, 21)
+  await call('app', 'in', 'connected', 2, null)
+  await call('app', 'in', 'ringing', 1, null)
+  const calls = (await items(cookie)).filter((i) => i.kind === 'call').map((i) => ({ from: i.from, ...i.call! }))
+  assert.deepEqual(calls.map((c) => [c.medium, c.from, c.theyCalled, c.answered, c.transcript]), [
+    ['whatsapp', 'me', true, true, 'Them: hi'],
+    ['phone', 'impulse', false, false, ''],
+    ['app', 'me', true, true, ''],
+    ['app', 'me', true, false, ''],
+  ], 'a call to a business, and one on another line, are not calls with the person')
+  assert.deepEqual(calls.map((c) => c.seconds), [120, 0, 120, 0], 'one still going counts up to now; one never answered is no time')
+})
+
+test('a person with no name is "Someone" in notes and the last four digits of their number among members', opts, async () => {
+  const nameless = await person(null)
+  const b = await person('Ben Cole')
+  const g = await group('Trip', nameless, b)
+  const c = await person(null)
+  await api('/api/chat/join', c.cookie, { code: g.code })
+  await api('/api/chat/leave', c.cookie, { thread: g.id })
+  const seen = await api(`/api/chat?thread=${g.id}`, b.cookie)
+  const notes = (seen.data.items as Item[]).filter((i) => i.kind === 'note').map((i) => i.text)
+  assert.deepEqual(notes, ['Someone created the group "Trip"', 'Ben joined', 'Someone joined', 'Someone left'])
+  assert.deepEqual(seen.data.info.members.map((m: { name: string }) => m.name), [`…${nameless.u.phone.slice(-4)}`, 'Ben Cole'])
+})
+
+test('a group without a name is called "Group" wherever it is named', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Ben Cole')
+  const g = await group('Soon nameless', a)
+  await q(`UPDATE groups SET name = NULL WHERE id = $1`, [g.id])
+  assert.deepEqual((await api('/api/chat/join', b.cookie, { code: g.code })).data, { id: g.id, name: 'Group' })
+  await subscribe(b.cookie)
+  await api('/api/chat/send', a.cookie, { id: uuid(), text: 'unnamed hello', thread: g.id })
+  assert.equal(pushed.at(-1)!.body.title, 'Group')
+  assert.equal((await api(`/api/chat?thread=${g.id}`, a.cookie)).data.info.title, 'Group')
+  assert.equal((await api('/api/chats', a.cookie)).data.chats[1].name, 'Group')
+  assert.equal((await api('/api/chat/search?q=unnamed', a.cookie)).data.items[0].chat, 'Group')
+  await api('/api/chat/star', a.cookie, { id: find(await items(a.cookie, g.id), 'unnamed hello')!.id })
+  assert.equal((await api('/api/chat/starred', a.cookie)).data.items[0].chat, 'Group')
+  // An alert whose writer is not known carries the words alone.
+  const { alertGroup } = await import('../src/web/chat.ts')
+  const [row0] = await q<{ id: string; channel: string; external_id: string; name: string | null }>(`SELECT id, channel, external_id, name FROM groups WHERE id = $1`, [g.id])
+  await alertGroup({ id: row0!.id, channel: 'app', externalId: row0!.external_id, name: null, notes: null, picture: null, lastJoinAt: null, createdAt: new Date() }, undefined, 'from nowhere')
+  assert.deepEqual([pushed.at(-1)!.body.title, pushed.at(-1)!.body.body], ['Group', 'from nowhere'])
+})
+
+test('a reaction with no emoji given takes the person’s away; a search with nothing typed finds nothing', opts, async () => {
+  const { u, cookie } = await person()
+  const id = await row({ userId: u.id, direction: 'out', body: 'Shall I?', providerId: 'e-1', minutesAgo: 1 })
+  await api('/api/chat/react', cookie, { id, emoji: '❤️' })
+  assert.deepEqual(find(await items(cookie), 'Shall I?')!.reactions, [{ emoji: '❤️', from: 'me' }])
+  assert.equal((await api('/api/chat/react', cookie, { id })).status, 200)
+  assert.equal(find(await items(cookie), 'Shall I?')!.reactions, undefined)
+  assert.deepEqual((await api('/api/chat/search', cookie)).data, { items: [] })
+})
+
+test('a group with nothing said yet sits below the groups with messages, and a sent picture keeps its tiny preview', opts, async () => {
+  const a = await person('Asha Rao')
+  const quiet = await group('Quiet', a)
+  const busy = await group('Busy', a)
+  const thumb = `data:image/jpeg;base64,${'Q'.repeat(60)}`
+  await api('/api/chat/send', a.cookie, { id: uuid(), thread: busy.id, files: [{ key: ownKey(a.u.id, 'jpg'), mime: 'image/jpeg', thumb }] })
+  const chats = (await api('/api/chats', a.cookie)).data.chats as Array<Record<string, any>>
+  assert.deepEqual(chats.map((c) => [c.name, c.last?.kind]), [['Impulse', undefined], ['Busy', 'photo'], ['Quiet', undefined]])
+  assert.equal(quiet.id, chats[2]!.id)
+  const [m] = await q<{ meta: { attachments: Array<{ thumb?: string }> } }>(`SELECT meta FROM messages WHERE group_id = $1 AND kind = 'text'`, [busy.id])
+  assert.equal(m!.meta.attachments[0]!.thumb, thumb)
+})
+
+test('a keyboard report from a phone that sends no browser name is still written', opts, async () => {
+  const owner = await person('Owner')
+  const admins = process.env.IMPULSE_ADMIN_PHONES
+  process.env.IMPULSE_ADMIN_PHONES = owner.u.phone
+  try {
+    const { request } = await import('node:http')
+    const { base } = await import('./helpers/chat.ts')
+    const { result, lines } = await logged(() => new Promise<number>((resolve, reject) => {
+      const r = request(`${base}/api/chat/diag`, { method: 'POST', headers: { cookie: owner.cookie, 'content-type': 'application/json' } }, (res) => (res.resume(), resolve(res.statusCode ?? 0)))
+      r.on('error', reject)
+      r.end('{"h":1}')
+    }))
+    assert.equal(result, 200)
+    assert.deepEqual(lines, ['[chat-diag] {"ua":"","h":1}'])
   } finally {
     if (admins === undefined) delete process.env.IMPULSE_ADMIN_PHONES
     else process.env.IMPULSE_ADMIN_PHONES = admins

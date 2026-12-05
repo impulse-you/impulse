@@ -72,6 +72,9 @@ test('a device subscribes only with a push service browsers use and keys of the 
     ['a look-alike host', { endpoint: 'https://fcm.googleapis.com.evil.example/x', keys: KEYS }],
     ['too long', { endpoint: `https://fcm.googleapis.com/${'x'.repeat(1000)}`, keys: KEYS }],
     ['no keys', { endpoint: endpoint() }],
+    ['no endpoint', { keys: KEYS }],
+    ['nothing', ''],
+    ['a key that is a number', { endpoint: endpoint(), keys: { ...KEYS, p256dh: 1234567890123456789012 } }],
     ['a short key', { endpoint: endpoint(), keys: { ...KEYS, p256dh: 'short' } }],
     ['a key with other characters', { endpoint: endpoint(), keys: { ...KEYS, auth: 'tBHItJI5+vbpez7K/I4CCXg=' } }],
     ['a key not a string', { endpoint: endpoint(), keys: { ...KEYS, auth: 12345678 } }],
@@ -102,6 +105,7 @@ test('a device signed in as someone else since takes its subscription over; unsu
   // Ben cannot turn off Asha's device; an unsubscribe without an endpoint does nothing.
   assert.equal((await api('/api/push/unsubscribe', b.cookie, { endpoint: hers })).status, 200)
   assert.equal((await api('/api/push/unsubscribe', b.cookie, {})).status, 200)
+  assert.equal((await api('/api/push/unsubscribe', b.cookie, '')).status, 200)
   assert.equal((await subs()).length, 2)
   await api('/api/push/unsubscribe', a.cookie, { endpoint: hers })
   await api('/api/push/unsubscribe', a.cookie, { endpoint: shared })
