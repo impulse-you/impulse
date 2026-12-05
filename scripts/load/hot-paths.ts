@@ -251,6 +251,9 @@ await time('limits allow (every sign-in code, API call)', () => allow(`load:${Ma
 await time('tasks.needingNudge (leader)', () => repo.tasks.needingNudge(30 * 60_000), 10)
 await time('loops.needingNudge (leader)', () => repo.loops.needingNudge(30 * 60_000), 10)
 await time('quietUsers, one batch of 1000 (initiative)', () => repo.quietUsers(new Date(Date.now() - 4 * 3600_000), new Date(), 1000), 3)
+const chatScreen = await import('../../src/web/chat.ts')
+await time('Chat screen history, the heaviest person', () => chatScreen.history(heavy), 10)
+await time('the question a quoted reply answers, the heaviest person (inbound)', () => repo.pendingQuestions.findForUser!(heavy, 'wamid.1'), 20)
 await time('sendNudges, one pass (leader)', () => worker.sendNudges(), 3)
 await time('letGo, one pass (leader)', () => worker.letGo(), 3)
 
