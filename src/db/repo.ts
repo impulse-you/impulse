@@ -301,11 +301,16 @@ export const messages = {
 
 // ---- Jobs ------------------------------------------------------------------
 
-export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number }
+/** `holder` is the claim that holds the job (see jobs.claim); a job's completion counts only from its holder. */
+export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string }
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
 /** How many tries a job has (a task has one: see jobs.claim). */
 export const TRIES = 5
+/** The tries a job of this kind has, in SQL over the jobs row `j`. A task gets one: it may have paid before it stopped. */
+const TRIES_OF = (j: string) => `CASE WHEN ${j}.kind = 'task_run' THEN 1 ELSE ${TRIES} END`
+/** Only the claim that holds a job may end it or put it back: one that stalled and lost it changes nothing ($n is the holder, or null). */
+const HELD = (n: number) => `AND ($${n}::text IS NULL OR locked_by = $${n})`
 
 /**
  * Which jobs a free worker could take right now ($1 is the copy asking, $2 how many tasks one person may have
@@ -315,7 +320,7 @@ export const TRIES = 5
  */
 const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
            AND (j.locked_at IS NULL OR j.heartbeat_at < now() - interval '2 minutes')
-           AND j.attempts < CASE WHEN j.kind = 'task_run' THEN 1 ELSE ${TRIES} END
+           AND j.attempts < ${TRIES_OF('j')}
            AND NOT (j.kind = 'agent_turn' AND EXISTS (
              SELECT 1 FROM jobs o WHERE o.user_id = j.user_id AND o.kind = 'agent_turn' AND o.done_at IS NULL
                AND o.locked_at IS NOT NULL AND o.heartbeat_at >= now() - interval '2 minutes' AND o.id <> j.id))
@@ -344,15 +349,17 @@ export const jobs = {
    */
   async claim(worker: string, tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), o: { tasks?: boolean } = {}): Promise<Job | undefined> {
     // `tasks: false` when this copy's task slots are full: a reply or any other job, but not a task.
+    // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
+    // that takes over a job its own stalled worker lost.
     return one<Job>(
-      `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1, attempts = attempts + 1
+      `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
        WHERE id = (
          SELECT j.id FROM jobs j
          WHERE ${CLAIMABLE} AND ($3 OR j.kind <> 'task_run')
          ORDER BY j.priority, j.run_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
-       RETURNING id, kind, user_id as "userId", payload, attempts`,
+       RETURNING id, kind, user_id as "userId", payload, attempts, locked_by AS holder`,
       [worker, tasksAtOnce, o.tasks !== false],
     )
   },
@@ -362,11 +369,30 @@ export const jobs = {
     const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority = 0`, ['-', tasksAtOnce])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
-  heartbeat: (id: string) => orm().update(t.jobs).set({ heartbeatAt: sql`now()` }).where(eq(t.jobs.id, id)),
+  /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
+  async heartbeat(id: string, holder?: string): Promise<boolean> {
+    return (await q(`UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+  },
+  /** Whether this claim still holds the job: what a send asks before it goes (held.ts). */
+  async holds(id: string, holder: string): Promise<boolean> {
+    return !!(await one(`SELECT 1 FROM jobs WHERE id = $1 AND locked_by = $2`, [id, holder]))
+  },
   /** task_run jobs whose worker died mid-task (never retried; the runner reports them). */
   orphanedTasks: async () =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.kind, 'task_run'), isNull(t.jobs.doneAt), isNotNull(t.jobs.lockedAt), lt(t.jobs.heartbeatAt, STALE)))) as Job[],
-  done: (id: string) => orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(eq(t.jobs.id, id)),
+  /**
+   * Closes other jobs whose worker died on their last try: nothing can claim them again, and open they would stay
+   * in the index of open work for ever. A batch at a time. Returns them, so a reply's person can be told.
+   */
+  closeDead: async (limit = 500) =>
+    q<Job & { createdAt: Date }>(`UPDATE jobs SET done_at = now(), locked_at = NULL, error = coalesce(error, 'its worker stopped on its last try')
+       WHERE id IN (SELECT id FROM jobs j WHERE done_at IS NULL AND kind <> 'task_run' AND locked_at IS NOT NULL
+         AND heartbeat_at < now() - interval '2 minutes' AND attempts >= ${TRIES_OF('j')} LIMIT $1 FOR UPDATE SKIP LOCKED)
+       RETURNING id, kind, user_id AS "userId", payload, attempts, created_at AS "createdAt"`, [limit]),
+  /** Ends a job. With its holder, only if that claim still holds it: true when this call closed it. */
+  async done(id: string, holder?: string): Promise<boolean> {
+    return (await q(`UPDATE jobs SET done_at = now(), locked_at = NULL WHERE id = $1 AND done_at IS NULL ${HELD(2)} RETURNING id`, [id, holder ?? null])).length > 0
+  },
   /** Closes a job, but only if it is still open: true for the one caller that did. */
   async close(id: string): Promise<boolean> {
     const rows = await orm().update(t.jobs).set({ doneAt: sql`now()`, lockedAt: null }).where(and(eq(t.jobs.id, id), isNull(t.jobs.doneAt))).returning({ id: t.jobs.id })
@@ -375,16 +401,22 @@ export const jobs = {
   /**
    * A provider said "slow down" (a rate limit, an overloaded model): put the job back to run after a pause,
    * without counting the try. A busy spell must not use up the tries a reply has and leave someone unanswered.
+   * Returns the tries the job has used, counting this one or not, or undefined when this claim no longer held it.
+   * A job left with no tries is closed.
    */
-  /** Returns the tries the job has used, counting this one or not. */
-  later: async (id: string, error: string, retryInMs: number): Promise<number> =>
+  later: async (id: string, error: string, retryInMs: number, holder?: string): Promise<number | undefined> =>
     // For half an hour after a job was made, tries spent waiting out a provider are not counted. After that they
     // are, so a provider that stays down for good ends the job like any other failure, not in a loop for ever.
-    Number((await q<{ attempts: number }>(`UPDATE jobs SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
+    (await q<{ attempts: number }>(`UPDATE jobs j SET locked_at = NULL, locked_by = NULL, heartbeat_at = NULL,
          attempts = CASE WHEN created_at > now() - interval '30 minutes' THEN greatest(attempts - 1, 0) ELSE attempts END,
-         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 RETURNING attempts`, [id, error.slice(0, 2000), retryInMs]))[0]?.attempts ?? 0),
-  failed: (id: string, error: string, retryInMs: number) =>
-    orm().update(t.jobs).set({ lockedAt: null, error: error.slice(0, 2000), runAt: new Date(Date.now() + retryInMs) }).where(eq(t.jobs.id, id)),
+         done_at = CASE WHEN created_at <= now() - interval '30 minutes' AND attempts >= ${TRIES_OF('j')} THEN now() END,
+         error = $2, run_at = now() + $3 * interval '1 millisecond' WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING attempts`, [id, error.slice(0, 2000), retryInMs, holder ?? null]))[0]?.attempts,
+  /** A try failed: it runs again after `retryInMs`, or, with no tries left, it is closed. False when not held. */
+  failed: async (id: string, error: string, retryInMs: number, holder?: string): Promise<boolean> => {
+    return (await q(`UPDATE jobs j SET locked_at = NULL, error = $2, run_at = now() + $3 * interval '1 millisecond',
+       done_at = CASE WHEN attempts >= ${TRIES_OF('j')} THEN now() END
+       WHERE id = $1 AND done_at IS NULL ${HELD(4)} RETURNING id`, [id, error.slice(0, 2000), retryInMs, holder ?? null])).length > 0
+  },
   pending: async (userId: string, kind: string) =>
     (await orm().select(JOB).from(t.jobs).where(and(eq(t.jobs.userId, userId), eq(t.jobs.kind, kind), isNull(t.jobs.doneAt)))) as Job[],
 }

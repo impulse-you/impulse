@@ -14,6 +14,7 @@ import { claimSchedule } from './agent/tools.ts'
 import { decide, SpendCapReached } from './agent/claude.ts'
 import { localHour, MAIL_WORTH_RAISING } from './agent/policy.ts'
 import { config } from './config.ts'
+import { endedJob, holding, JobLost, lostJob } from './held.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -58,7 +59,15 @@ export async function runJob(job: Job): Promise<void> {
   const last = async (tries: number) => {
     if (job.kind === 'agent_turn' && job.userId && tries >= TRIES) await gaveUp(job.userId, started)
   }
-  const beat = () => jobs.heartbeat(job.id).then(() => {})
+  // Every send made for this job first checks the job is still this claim's (held.ts): one that stalled and lost
+  // it to another worker must not send again what that worker sends.
+  return holding(job.id, async () => !job.holder || (await jobs.holds(job.id, job.holder)), () => runHeld(job, started, last))
+}
+
+async function runHeld(job: Job, started: Date, last: (tries: number) => Promise<void>): Promise<void> {
+  const beat = async () => {
+    if (!(await jobs.heartbeat(job.id, job.holder))) lostJob()
+  }
   const timer = setInterval(() => void beat().catch((e) => console.warn('[worker] heartbeat', String(e).slice(0, 160))), 30_000)
   // While a reply is being worked on, the chat shows Impulse typing: its screens hear when that starts and stops.
   const typing = () => (job.kind === 'agent_turn' ? changed.typing({ userId: job.userId }) : job.kind === 'group_turn' ? changed.typing({ groupId: String((job.payload as { groupId?: unknown } | null)?.groupId ?? '') }) : undefined)
@@ -71,22 +80,26 @@ export async function runJob(job: Job): Promise<void> {
       if (!h) throw new Error(`no handler for job ${job.kind}`)
       await h(job, beat)
     }
-    await jobs.done(job.id)
+    if (!(await jobs.done(job.id, job.holder))) console.warn(`[worker] ${job.kind} ${job.id} finished after another worker took it over; its finish is not counted`)
   } catch (err) {
+    // Another worker holds the job now: it decides how the job ends, not this one.
+    if (err instanceof JobLost) return void console.warn(`[worker] ${job.kind} ${job.id}: ${err.message}`)
     const pause = pauseFor(job, err)
     if (pause !== undefined) {
       // Not a failure: a provider asked us to slow down. Back in the queue, the try not counted.
       console.warn(`[worker] ${job.kind} ${job.id} put back for ${Math.round(pause / 1000)} s: ${String(err instanceof Error ? err.message : err).slice(0, 140)}`)
-      await last(await jobs.later(job.id, String(err), pause))
+      const tries = await jobs.later(job.id, String(err), pause, job.holder)
+      if (tries === undefined) return
+      endedJob()
+      await last(tries)
       return
     }
     console.error(`[worker] ${job.kind} ${job.id} failed:`, err)
-    if (err instanceof SpendCapReached) {
-      await jobs.failed(job.id, String(err), 3600_000)
-      // Not silence: one plain line a day, sent without a model, so they know it is us and not them.
-      if (job.userId && (job.kind === 'agent_turn' || job.kind === 'task_run')) await busyNotice(job.userId)
-    }
-    else await jobs.failed(job.id, String(err), 30_000 * 2 ** job.attempts)
+    const capped = err instanceof SpendCapReached
+    if (!(await jobs.failed(job.id, String(err), capped ? 3600_000 : 30_000 * 2 ** job.attempts, job.holder))) return
+    endedJob()
+    // Not silence: one plain line a day, sent without a model, so they know it is us and not them.
+    if (capped && job.userId && (job.kind === 'agent_turn' || job.kind === 'task_run')) await busyNotice(job.userId)
     await last(job.attempts)
   } finally {
     clearInterval(timer)
@@ -183,6 +196,11 @@ export async function reportOrphans() {
   for (const job of await jobs.orphanedTasks()) {
     // Closed first, and only by one caller, so the person is told once.
     if (await jobs.close(job.id)) await reportOrphan(job)
+  }
+  // Any other job whose worker died on its last try is closed too. A reply that ends that way leaves the person
+  // who wrote with nothing, so they are told, as when the last try fails (see gaveUp).
+  for (const job of await jobs.closeDead()) {
+    if (job.kind === 'agent_turn' && job.userId) await gaveUp(job.userId, job.createdAt).catch((e) => console.error('[worker] gave up', String(e).slice(0, 160)))
   }
 }
 
