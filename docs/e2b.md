@@ -15,7 +15,9 @@ Each user has up to two long-lived sandboxes, found by metadata
   Paused sandboxes are kept indefinitely and are not billed for compute.
 - **Private:** `network.allowPublicTraffic: false`. Every request to a sandbox
   URL carries the `e2b-traffic-access-token` header. The token is stored at
-  create (`SandboxRegistry`), because a later connect may not return it.
+  create (`SandboxRegistry`), because a later connect may not return it. The
+  database holds it sealed as the vault is, for that sandbox only, so opening
+  one the first time in a process needs KMS.
 - **Pinned primary:** the registry also records each user's primary sandbox
   id. A fork may carry the same metadata, so a metadata search alone could
   return a fork; it is only the fallback (oldest first).

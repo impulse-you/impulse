@@ -1,16 +1,26 @@
 // The cloud computer: the person's signed-in browser and their computer sandbox at E2B. No test here starts a
 // sandbox or calls E2B: each one stands in for the service.
-import { after, before, test } from 'node:test'
+import { hasDb, wipe } from './helpers/testdb.ts'
+import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { browserTools, type BrowserSession } from '../src/agent/browser.ts'
 import { R2ProfileStore } from '../src/storage/r2.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
+import { closeDb, q } from '../src/db/pool.ts'
+import { PgSandboxRegistry } from '../src/db/repo.ts'
 
 // Nothing here may reach real storage either: where a test stands in for it, a mistake fails instead.
 for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) delete process.env[k]
+const db = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 before(() => setKek(new LocalKek()))
-after(() => setKek(undefined))
+beforeEach(async () => {
+  if (hasDb) await wipe()
+})
+after(async () => {
+  setKek(undefined)
+  if (hasDb) await closeDb()
+})
 
 /** Storage that keeps objects in memory, in the shape r2.ts reads and writes them. */
 function memoryObjects() {
@@ -83,4 +93,18 @@ test('the browser opens web links only: never a file on the sandbox, nor any oth
   assert.equal(s.pages(), 0, 'and no browser was taken for it')
   for (const url of ['https://shop.example/a?b=1', 'http://shop.example/']) await assert.rejects(s.open.run({ url }), /stopped here/)
   assert.deepEqual(s.went, ['https://shop.example/a?b=1', 'http://shop.example/'])
+})
+
+test('a sandbox\'s traffic token is sealed in the database, and one stored before sealing is still read', db, async () => {
+  // With the sandbox's id, the token drives the person's signed-in browser.
+  await new PgSandboxRegistry().setToken('sbx-a', 'tok-7c1d-secret')
+  const [row] = await q<{ token: string }>(`SELECT token FROM sandboxes WHERE id = 'sbx-a'`)
+  assert.ok(!row!.token.includes('tok-7c1d-secret'), 'the token is not stored as it is')
+  assert.equal(await new PgSandboxRegistry().token('sbx-a'), 'tok-7c1d-secret', 'read back from the database, not from memory')
+  // Sealed for its own sandbox: copied onto another row, it does not open.
+  await q(`INSERT INTO sandboxes (id, token) VALUES ('sbx-b', $1)`, [row!.token])
+  await assert.rejects(new PgSandboxRegistry().token('sbx-b'))
+  await q(`INSERT INTO sandboxes (id, token) VALUES ('sbx-old', 'plain-old-token')`)
+  assert.equal(await new PgSandboxRegistry().token('sbx-old'), 'plain-old-token')
+  assert.equal(await new PgSandboxRegistry().token('sbx-none'), undefined)
 })

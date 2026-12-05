@@ -7,6 +7,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
+import { seal, unseal } from '../vault/kms.ts'
 import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
 
 /**
@@ -461,13 +462,35 @@ export const seenEvents: SeenEvents = {
 
 // ---- E2B sandboxes ---------------------------------------------------------
 
+/**
+ * A sandbox's traffic token at rest. With the sandbox's id it drives the person's signed-in browser, so it is sealed
+ * as the vault is, for that sandbox only, and kept as this prefix and base64 in the same text column. A value without
+ * the prefix was stored before sealing and is read as it is.
+ */
+const SEALED_TOKEN = 'sealed:'
+const tokenContext = (sandboxId: string) => `sandbox-token:${sandboxId}`
+
 /** E2B sandbox registry in Postgres (src/computer/e2b.ts SandboxRegistry). */
 export class PgSandboxRegistry implements SandboxRegistry {
+  /** Tokens already opened in this process: a token never changes, and each opening is a call to KMS. */
+  private readonly opened = new Map<string, string>()
+  private keep(sandboxId: string, token: string) {
+    if (this.opened.size >= 1000) this.opened.clear()
+    this.opened.set(sandboxId, token)
+  }
   async token(sandboxId: string) {
-    return first(await orm().select({ token: t.sandboxes.token }).from(t.sandboxes).where(eq(t.sandboxes.id, sandboxId)))?.token ?? undefined
+    const known = this.opened.get(sandboxId)
+    if (known) return known
+    const stored = first(await orm().select({ token: t.sandboxes.token }).from(t.sandboxes).where(eq(t.sandboxes.id, sandboxId)))?.token
+    if (!stored) return undefined
+    const token = stored.startsWith(SEALED_TOKEN) ? await unseal<string>(Buffer.from(stored.slice(SEALED_TOKEN.length), 'base64'), tokenContext(sandboxId)) : stored
+    this.keep(sandboxId, token)
+    return token
   }
   async setToken(sandboxId: string, token: string) {
-    await orm().insert(t.sandboxes).values({ id: sandboxId, token }).onConflictDoUpdate({ target: t.sandboxes.id, set: { token } })
+    const sealed = SEALED_TOKEN + Buffer.from(await seal(token, tokenContext(sandboxId))).toString('base64')
+    await orm().insert(t.sandboxes).values({ id: sandboxId, token: sealed }).onConflictDoUpdate({ target: t.sandboxes.id, set: { token: sealed } })
+    this.keep(sandboxId, token)
   }
   async primary(userId: string, kind: MachineKind) {
     return first(await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(and(eq(t.sandboxes.userId, userId), eq(t.sandboxes.kind, kind), eq(t.sandboxes.primary, true))).orderBy(desc(t.sandboxes.createdAt)).limit(1))?.id
