@@ -13,7 +13,8 @@ import { config } from './config.ts'
 import { parseWhatsApp } from './gateway/adapters/whatsapp.ts'
 import { parseTelegram } from './gateway/adapters/telegram.ts'
 import { parseTwilio } from './gateway/adapters/twilio.ts'
-import { parseLinq } from './gateway/adapters/linq.ts'
+import { linqPlaces, parseLinq } from './gateway/adapters/linq.ts'
+import { channels } from './gateway/channels.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from './gateway/adapters/email.ts'
 import { verifyMeta, verifyStandardWebhook, verifyTelegram, verifyTwilio } from './gateway/verify.ts'
 import { handleInbound, keepAttachments } from './gateway/inbound.ts'
@@ -139,10 +140,27 @@ route('POST', '/api/webhooks/linq', async (req, res, { raw }) => {
   if (!config.linq.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.linq.secret)) return refuse(req, res)
   json(res, 200, { ok: true })
   const body = JSON.parse(raw) as { event_type?: string; type?: string }
-  const parsed = parseLinq(body)
+  // A place can come as a location card to be read, or as someone starting to share their location with the line,
+  // which is read from Linq: both after the webhook has had its answer.
+  const linq = channels().linq
+  const parsed = await (body.event_type === 'location.sharing.started' ? (linq ? linqShare(linq, body as Record<string, any>) : Promise.resolve([])) : linqPlaces(parseLinq(body))).catch((err) => {
+    console.warn('[webhook] linq: place not read', String(err).slice(0, 160))
+    return parseLinq(body)
+  })
   if (!parsed.length) console.log(`[webhook] linq: ${body.event_type ?? body.type ?? 'unknown event'} (nothing to act on)`)
   later(parsed)
 })
+
+/**
+ * A location share counts only in the chat the person already writes to Impulse in. Linq does not say whether the
+ * chat is a group, and a share into a group would otherwise make that group their line to Impulse.
+ */
+async function linqShare(linq: NonNullable<ReturnType<typeof channels>['linq']>, body: Record<string, any>): Promise<Inbound[]> {
+  const d = body.data ?? {}
+  const them = await identities.find('imessage', String(d.shared_by ?? ''))
+  if (!them || !d.chat_id || them.agentAddr !== String(d.chat_id)) return []
+  return linq.sharedLocation(body)
+}
 
 route('POST', '/api/webhooks/resend', async (req, res, { raw }) => {
   if (!config.resend.secret || !verifyStandardWebhook(raw, standardHeaders(req), config.resend.secret)) return refuse(req, res)

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { parseWhatsApp, WhatsAppChannel } from '../src/gateway/adapters/whatsapp.ts'
 import { parseTelegram, TelegramChannel, telegramMessageId } from '../src/gateway/adapters/telegram.ts'
 import { parseTwilio, TwilioChannel } from '../src/gateway/adapters/twilio.ts'
-import { parseLinq, LinqChannel } from '../src/gateway/adapters/linq.ts'
+import { parseLinq, linqPlaces, LinqChannel } from '../src/gateway/adapters/linq.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from '../src/gateway/adapters/email.ts'
 import type { Inbound } from '../src/gateway/types.ts'
 import { deliver } from '../src/gateway/deliver.ts'
@@ -259,6 +259,10 @@ test('Telegram: voice notes, locations and venues; a sticker alone is an empty t
   assert.deepEqual(loc.kind === 'location' && [loc.lat, loc.lon], [12.9716, 77.5946])
   const venue = tgOne(tgMessage({ venue: { location: { latitude: 1, longitude: 2 }, title: 'Cafe', address: 'MG Road' }, location: { latitude: 1, longitude: 2 } }))
   assert.equal(venue.kind, 'location')
+  // A live location moving on: Telegram sends each new point as an edit. Sent by the phone, not the person.
+  const moved = tgOne(tgMessage({ location: { latitude: 12.98, longitude: 77.6, live_period: 900 }, edit_date: 1441645600 }, 'edited_message'))
+  assert.deepEqual(moved.kind === 'location' && [moved.lat, moved.auto], [12.98, 'update'])
+  assert.equal(loc.kind === 'location' && loc.auto, undefined, 'a location the person sends is theirs')
   const sticker = tgOne(tgMessage({ sticker: { file_id: 's1', type: 'regular', width: 512, height: 512 } }))
   assert.deepEqual(sticker.kind === 'text' && [sticker.text, sticker.attachments], ['', undefined])
 })
@@ -471,6 +475,63 @@ test('Linq: tapbacks become their emoji, a custom emoji stays itself, and a grou
   assert.equal(byChatId.threadId, 'chat_9')
 })
 
+test('Linq: a place sent as a map link, or by an iPhone arrive or leave automation, is a location; a map link among words stays text', () => {
+  const pin = lqOne(lqReceived({ parts: [{ type: 'link', value: 'https://maps.apple.com/?ll=12.9716,77.5946&q=Dropped%20Pin' }] }))
+  assert.deepEqual(pin.kind === 'location' && [pin.lat, pin.lon, pin.label, pin.auto, pin.id, pin.threadId], [12.9716, 77.5946, 'Dropped Pin', undefined, 'msg_1', 'chat_1'])
+  const google = lqOne(lqReceived({ parts: [{ type: 'text', value: 'https://www.google.com/maps/search/?api=1&query=18.5362,73.8939' }] }))
+  assert.deepEqual(google.kind === 'location' && [google.lat, google.lon], [18.5362, 73.8939])
+  const at = lqOne(lqReceived({ parts: [{ type: 'link', value: 'https://www.google.com/maps/place/Cafe/@18.5204,73.8567,17z' }] }))
+  assert.deepEqual(at.kind === 'location' && [at.lat, at.lon], [18.5204, 73.8567])
+  // What the automation on the /shortcut page sends: a word, then the latitude and longitude.
+  const arrived = lqOne(lqReceived({ parts: [{ type: 'text', value: 'Arrived 18.5363,73.8940' }] }))
+  assert.deepEqual(arrived.kind === 'location' && [arrived.lat, arrived.lon, arrived.auto, arrived.label], [18.5363, 73.894, 'arrive', 'Arrived'])
+  const left = lqOne(lqReceived({ parts: [{ type: 'text', value: 'left 18.5363, 73.8940' }] }))
+  assert.deepEqual(left.kind === 'location' && [left.auto, left.label], ['leave', 'Left'])
+  const comma = lqOne(lqReceived({ parts: [{ type: 'text', value: 'Arrived 18,5363,73,8940' }] }))
+  assert.deepEqual(comma.kind === 'location' && [comma.lat, comma.lon], [18.5363, 73.894], 'an iPhone that writes a decimal comma')
+  const parked = lqOne(lqReceived({ parts: [{ type: 'text', value: 'Parked -33.8568,151.2153' }] }))
+  assert.deepEqual(parked.kind === 'location' && [parked.auto, parked.lat, parked.lon], ['update', -33.8568, 151.2153])
+  const inGroup = lqOne(lqReceived({ chat: { id: 'grp_1', is_group: true }, parts: [{ type: 'link', value: 'https://maps.apple.com/?ll=12.9716,77.5946' }] }))
+  assert.deepEqual([inGroup.kind, inGroup.groupId], ['location', 'grp_1'])
+  // Not a place: words with the link, a link with no coordinates in it, numbers off the globe.
+  assert.equal(lqOne(lqReceived({ parts: [{ type: 'text', value: 'meet here?' }, { type: 'link', value: 'https://maps.apple.com/?ll=12.9716,77.5946' }] })).kind, 'text')
+  assert.equal(lqOne(lqReceived({ parts: [{ type: 'link', value: 'https://maps.apple.com/?address=MG%20Road' }] })).kind, 'text')
+  assert.equal(lqOne(lqReceived({ parts: [{ type: 'text', value: 'Arrived 123,456' }] })).kind, 'text')
+  assert.equal(lqOne(lqReceived({ parts: [{ type: 'text', value: 'https://example.com/?ll=12.9716,77.5946' }] })).kind, 'text')
+})
+
+test('Linq: a location card (iMessage\'s .loc.vcf) is read for its place; one that cannot be read stays the file it was', async () => {
+  const card = 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:;Current Location;;;\r\nFN:Current Location\r\nitem1.URL;type=pref:http://maps.apple.com/?ll=12.971600\\,77.594600&q=12.971600\\,77.594600\r\nitem1.X-ABLabel:map url\r\nEND:VCARD\r\n'
+  const sent = (filename = 'CL.loc.vcf') => parseLinq(lqReceived({ parts: [{ type: 'media', url: `https://cdn.linqapp.com/${filename}`, mime_type: 'text/vcard', filename }] }) as never)
+  const { f, calls } = provider(() => new Response(card, { headers: { 'content-type': 'text/vcard' } }))
+  const [e] = await linqPlaces(sent(), f)
+  assert.deepEqual(e!.kind === 'location' && [e!.lat, e!.lon, e!.id, e!.threadId, e!.from], [12.9716, 77.5946, 'msg_1', 'chat_1', '+15550001111'])
+  assert.equal(calls[0]!.url, 'https://cdn.linqapp.com/CL.loc.vcf')
+  const { f: gone } = provider(() => new Response('', { status: 404 }))
+  const [kept] = await linqPlaces(sent(), gone)
+  assert.deepEqual(kept!.kind === 'text' && kept!.attachments?.[0]?.name, 'CL.loc.vcf', 'a card that cannot be fetched is kept as the file')
+  // A contact card, a photo or a text is not fetched at all.
+  const { f: none, calls: asked } = provider()
+  await linqPlaces([...sent('Asha.vcf'), ...parseLinq(lqReceived({ parts: [{ type: 'media', url: 'https://cdn.linqapp.com/a.heic', mime_type: 'image/heic' }] }) as never), ...parseLinq(lqReceived({}) as never)], none)
+  assert.equal(asked.length, 0)
+})
+
+test('Linq: someone starting to share their location with Impulse is read once as where they are', async () => {
+  const started = { event_type: 'location.sharing.started', event_id: 'evt_loc', created_at: '2026-12-01T10:00:00Z', data: { shared_by: '+15550001111', shared_with: '+12052611117', began_at: '2026-12-01T10:00:00Z', ends_at: null, chat_id: 'chat_1' } }
+  const where = (features: unknown[]) => Response.json({ success: true, data: { type: 'FeatureCollection', features } })
+  const them = { type: 'Feature', geometry: { type: 'Point', coordinates: [77.5946, 12.9716] }, properties: { handle: '+15550001111', address: '1 MG Road', locality: 'Bengaluru', updated_at: '2026-12-01T10:00:01Z' } }
+  const other = { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { handle: '+15559990000' } }
+  const { ch, path } = lqOut(() => where([other, them]))
+  const [e] = await ch.sharedLocation(started)
+  assert.deepEqual(path(0), ['GET', '/chats/chat_1/location'])
+  assert.deepEqual(e && { ...e, at: e.at.toISOString() }, { id: 'evt_loc', channel: 'imessage', from: '+15550001111', threadId: 'chat_1', at: '2026-12-01T10:00:00.000Z', kind: 'location', lat: 12.9716, lon: 77.5946, address: '1 MG Road', label: 'Bengaluru' })
+  const { ch: nobody } = lqOut(() => where([]))
+  assert.deepEqual(await nobody.sharedLocation(started), [])
+  const { ch: sub, calls } = lqOut(() => Response.json({ signing_secret: 'whsec_x' }))
+  await sub.subscribe('https://app.impulse.you/api/webhooks/linq')
+  assert.ok(calls[0]!.body.subscribed_events.includes('location.sharing.started'))
+})
+
 const lqOut = (answer?: Parameters<typeof provider>[0]) => {
   const p = provider(answer ?? (() => Response.json({ message: { id: 'out_9' } })))
   return { ...p, ch: new LinqChannel('lq-key', p.f), path: (i: number) => [p.calls[i]!.method, p.calls[i]!.url.replace('https://api.linqapp.com/api/partner/v3', '')] }
@@ -505,7 +566,7 @@ test('Linq: opening a chat, typing, naming a group and subscribing; a refusal ca
   await ch.nameGroup('grp_1', 'Goa trip', 'https://files.impulse.you/icon.png')
   assert.deepEqual([path(2), calls[2]!.body], [['PUT', '/chats/grp_1'], { display_name: 'Goa trip', group_chat_icon: 'https://files.impulse.you/icon.png' }])
   assert.equal(await ch.subscribe('https://app.impulse.you/api/webhooks/linq'), 'whsec_abc')
-  assert.deepEqual(calls[3]!.body.subscribed_events, ['message.received', 'reaction.added', 'participant.added', 'participant.removed', 'message.failed'])
+  assert.deepEqual(calls[3]!.body.subscribed_events, ['message.received', 'reaction.added', 'participant.added', 'participant.removed', 'message.failed', 'location.sharing.started'])
   const { ch: bad } = lqOut(() => Response.json({ error: { message: 'chat not found' } }, { status: 404 }))
   await assert.rejects(bad.send('chat_x', { kind: 'text', text: 'hi' }), { message: 'Linq POST /chats/chat_x/messages 404: chat not found' })
   const { ch: rude } = lqOut(() => new Response('', { status: 500 }))

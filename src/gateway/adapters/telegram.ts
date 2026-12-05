@@ -20,7 +20,8 @@ export function parseTelegram(update: Json): Inbound[] {
     }
     const replyTo = m.reply_to_message ? String(m.reply_to_message.message_id) : undefined
     if (m.voice) return [{ ...base, kind: 'voice_note', audio: { url: `tg-file:${m.voice.file_id}`, mime: m.voice.mime_type ?? 'audio/ogg' }, ...(replyTo ? { replyTo } : {}) }]
-    if (m.location) return [{ ...base, kind: 'location', lat: m.location.latitude, lon: m.location.longitude }]
+    // A live location moving on arrives as an edit of the first: sent by the phone, not by the person.
+    if (m.location) return [{ ...base, kind: 'location', lat: m.location.latitude, lon: m.location.longitude, ...(update.edited_message ? { auto: 'update' as const } : {}) }]
     const attachments = [
       ...(m.photo?.length ? [{ url: `tg-file:${m.photo[m.photo.length - 1].file_id}`, mime: 'image/jpeg' }] : []),
       ...(m.document ? [{ url: `tg-file:${m.document.file_id}`, mime: m.document.mime_type ?? 'application/octet-stream', name: m.document.file_name }] : []),

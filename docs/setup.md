@@ -48,6 +48,20 @@ Then put the API key the CLI prints into `LINQ_API_KEY`. The free tier gives a
 shared line and up to 20 contacts who must text first, enough to build against.
 Production lines need the Business plan and a Linq rep (see the plan, Phase 0).
 
+The webhook subscription must include `location.sharing.started` (someone sharing
+their location with the line is read once as where they are). To add an event to
+a live subscription, update it in place: that keeps its signing secret, so
+`LINQ_WEBHOOK_SECRET` stays as it is. A PUT replaces the whole list, so send the
+events it has now plus the new one:
+
+```bash
+API=https://api.linqapp.com/api/partner/v3
+curl -s -H "Authorization: Bearer $LINQ_API_KEY" $API/webhook-subscriptions   # note the id and its subscribed_events
+curl -s -X PUT -H "Authorization: Bearer $LINQ_API_KEY" -H 'content-type: application/json' \
+  $API/webhook-subscriptions/<id> \
+  -d '{"subscribed_events":["message.received","reaction.added","participant.added","participant.removed","message.failed","location.sharing.started"]}'
+```
+
 ## Phase 2: when the build gets there
 
 | Key | Where | Needs the company? |
