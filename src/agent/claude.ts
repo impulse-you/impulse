@@ -338,27 +338,28 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
 /** Anthropic's web search, for quick lookups by agents without a browser at hand. */
 export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max_uses: 5 }
 
+/** The most a one-shot decision's answer may take, thinking included. 16000 still answers well inside the request timeout. */
+export const DECIDE_MAX_TOKENS = 16000
+
 /** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
 export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
   await checkCap()
   const model = o.model ?? config.models.fast
-  // Most answers are a line or two. One that does not fit (a year of mail distilled into observations) came
-  // back cut off mid-sentence and could not be read, and the job that asked failed the same way every time
-  // it was retried. So an answer that runs out of room is asked for again with four times as much.
-  let r!: Anthropic.Message
-  for (const max of [2000, 8000]) {
-    r = (await modelCall(anthropic().messages.create({
-      model,
-      max_tokens: max,
-      system: o.system,
-      messages: [{ role: 'user', content: o.input }],
-      output_config: { format: { type: 'json_schema', schema: o.schema } },
-    } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
-    const cost = costOf(model, r.usage)
-    await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
-    if (r.stop_reason !== 'max_tokens') break
-  }
-  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in 8000 tokens`)
+  // The room an answer may take is a backstop, not a length the model aims at (it never sees it), and thinking
+  // counts against it. It was once 2000 tokens, then 8000 for an answer that did not fit: a day's habits pass
+  // ran out at 2000 every time, so each one paid for its whole input twice to throw the first answer away. So
+  // every decision gets room enough at once, and one that still runs out fails clearly rather than being read
+  // half-finished (a year of mail cut off mid-sentence once failed every retry the same way).
+  const r = (await modelCall(anthropic().messages.create({
+    model,
+    max_tokens: DECIDE_MAX_TOKENS,
+    system: o.system,
+    messages: [{ role: 'user', content: o.input }],
+    output_config: { format: { type: 'json_schema', schema: o.schema } },
+  } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
+  const cost = costOf(model, r.usage)
+  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in ${DECIDE_MAX_TOKENS} tokens`)
   if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
   const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   return JSON.parse(text) as T
