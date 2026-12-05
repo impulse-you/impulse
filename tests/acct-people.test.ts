@@ -275,7 +275,7 @@ test('a file sent to a contact’s Impulse is sealed for that pair, and opens on
   // Not for anyone else, and not for the sender either.
   await assert.rejects((await tools(c.u)).open_contact_file!.run({ message_id: messageId }) as Promise<unknown>, /No file in that message/)
   await assert.rejects(ta.open_contact_file!.run({ message_id: messageId }) as Promise<unknown>, /No file in that message/)
-  await assert.rejects(ta.send_file_to_contact!.run({ person: 'Vikram', file_key: 'shots/none.pdf' }) as Promise<unknown>, /No such file/)
+  await assert.rejects(ta.send_file_to_contact!.run({ person: 'Vikram', file_key: `shots/${a.u.id}/none.pdf` }) as Promise<unknown>, /No such file/)
   // Sealed for the pair: the same bytes under another pair's name do not open.
   r2.set(stored![0], { ...stored![1], data: await seal({ data: 'eA==', type: 'text/plain', name: 'x' }, `share:${c.u.id}:${b.u.id}`) })
   await assert.rejects((await tools(b.u)).open_contact_file!.run({ message_id: messageId }) as Promise<unknown>)
