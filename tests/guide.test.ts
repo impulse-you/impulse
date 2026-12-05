@@ -320,6 +320,10 @@ test('a guide is open to anyone with the link until check-in day, then only to i
   const html = await r.text()
   assert.equal(html.match(/<a class="book" href="https:\/\/wa\.me\/15550100200\?text=Book%20option%20\d%20from%20my%20Udaipur%20guide/g)?.length, 3, 'a Book link on each card, to the owner’s WhatsApp chat')
 
+  // Its Share page says it closes at check-in, and once it has, that it is the owner's alone.
+  const share = async (id: string) => (await fetch(`${base}/api/pages/${id}`, { headers: { cookie: `imp_s=${token}` } })).json() as Promise<Record<string, unknown>>
+  assert.deepEqual(await share(soon.id), { title: 'Udaipur stays for 12 to 15 Dec', public: true, link: soon.url, closesAt: (await pages.byId(soon.id))!.publicUntil!.toISOString(), closed: false })
+  assert.equal((await share(begun.id)).closed, true)
   const closed = await open(begun.id)
   assert.equal(closed.status, 302, 'from check-in day a stranger is sent to sign in')
   assert.match(closed.headers.get('location')!, /^\/signin\?next=/)
@@ -457,6 +461,7 @@ test('a guide copies its listings’ pictures beside it, shows the pick on its c
   assert.deepEqual(await photos(), [`pages/${id}/listing-${ids[0]}.jpg`])
   await deleteAccount(u.id)
   assert.deepEqual(await listKeys(`pages/${id}/`), [], 'erased with the account')
+  assert.deepEqual(await listKeys(`shots/${u.id}/`), [], 'and so is what capture_listing kept')
 })
 
 test('a Book link on Messages texts the number Settings shows them, held back on a shared line until they have texted it', db, async () => {
