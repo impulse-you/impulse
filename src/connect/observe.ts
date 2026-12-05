@@ -23,8 +23,10 @@ interface Distilled {
 }
 
 /** The digest of every connected Google account (or one), each under its address when there are several. */
-async function googleDigest(userId: string, account?: string): Promise<string> {
-  const all = account ? [account] : await accountsOf(userId, 'google')
+async function googleDigest(userId: string, account?: string): Promise<string | undefined> {
+  // An account that no longer lets Impulse in is left out until it is connected again.
+  const all = account ? [account] : await accountsOf(userId, 'google', { working: true })
+  if (!all.length) return undefined
   if (all.length < 2) return currentAccount.run(all[0], () => oneDigest(userId))
   return (await Promise.all(all.map((a) => currentAccount.run(a, () => oneDigest(userId)).then((d) => `### ${a}\n${d}`)))).join('\n\n')
 }
@@ -47,6 +49,7 @@ export async function observe(userId: string, provider: string, announce = false
   if (!user || provider !== 'google') return undefined
   // Just connected: that account. Otherwise every Google account they have connected.
   const digest = await googleDigest(userId, announce ? account : undefined)
+  if (digest === undefined) return undefined
   const known = (await memory.observations(userId, 80)).map((o) => `- ${o.text}`).join('\n')
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full' }).format(new Date())
   const out = await decide<Distilled>({
@@ -144,8 +147,9 @@ async function claimObservations(now: Date, limit: number): Promise<{ taken: num
       UPDATE connectors c SET indexed_at = $1 WHERE c.id IN (
         SELECT id FROM connectors WHERE provider = 'google' AND coalesce(indexed_at, '-infinity'::timestamp) < $1::timestamp - $3 * interval '1 millisecond'
         ORDER BY coalesce(indexed_at, '-infinity'::timestamp) LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING c.user_id),
-    who AS (SELECT DISTINCT user_id FROM taken t WHERE NOT EXISTS (
+      RETURNING c.user_id, c.broken_at),
+    -- A broken account is taken (so it moves along the index like any other) but reads nothing until reconnected.
+    who AS (SELECT DISTINCT user_id FROM taken t WHERE t.broken_at IS NULL AND NOT EXISTS (
       SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'observe' AND j.done_at IS NULL AND j.attempts < $4)),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT gen_random_uuid()::text, 'observe', user_id, '{"provider":"google"}', $5 FROM who RETURNING 1)

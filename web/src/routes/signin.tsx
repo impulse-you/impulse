@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js'
 import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
+import { codeSentLine } from '@/lib/phone'
 import type { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -117,6 +118,8 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [wait, setWait] = useState(0)
+  // Which way the last code went, and whether it is a second one, for the line under the title.
+  const [sent, setSent] = useState<{ via?: string; again: boolean }>()
   const ts = useTurnstile(cfg.data?.turnstileSiteKey)
 
   useEffect(() => {
@@ -133,7 +136,8 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
     setBusy(true)
     setError(undefined)
     try {
-      await api('/auth/code', { phone: e164, turnstile: ts.token })
+      const r = await api<{ via?: string }>('/auth/code', { phone: e164, turnstile: ts.token })
+      setSent({ via: r.via, again: step === 'code' })
       track('code_requested')
       setStep('code')
       setWait(30)
@@ -179,7 +183,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   if (signedIn) return null
   const waitingForCheck = ts.needed && !ts.token
   return (
-    <AuthShell title={title} subtitle={step === 'code' ? `We sent a 6-digit code to ${phone?.formatInternational() ?? e164}.` : "Enter your phone number and we'll send you a code."}>
+    <AuthShell title={title} subtitle={step === 'code' ? codeSentLine(sent?.via, phone?.formatInternational() ?? e164 ?? '', sent?.again) : "Enter your phone number and we'll send you a code."}>
       {step === 'phone' ? (
         <form
           className="space-y-4"

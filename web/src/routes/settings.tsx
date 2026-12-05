@@ -35,6 +35,8 @@ interface Connector {
   accounts?: string[]
   /** For each account, the parts of it the person allowed Impulse to use (Google: mail, calendar and so on). */
   access?: Record<string, string[]>
+  /** Accounts that no longer let Impulse in (access removed, password changed), to be connected again. */
+  broken?: string[]
   beta: boolean
   available: boolean
   connected: boolean
@@ -263,11 +265,21 @@ export function Settings() {
                 </Row>
                 {c.connected ? (
                   <ul className="pb-2 pl-16 pr-4" aria-label={`Connected ${c.name} accounts`}>
-                    {(c.accounts?.length ? c.accounts : ['']).map((a, n) => (
+                    {(c.accounts?.length ? c.accounts : ['']).map((a, n) => {
+                      const broken = c.broken?.includes(a) ?? false
+                      return (
                       <li key={a || n} className="flex min-h-11 items-center justify-between gap-3 border-t border-line/70 first:border-t-0">
-                        <div className="min-w-0 py-2">
-                          <span className="break-words text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
-                          <Access services={c.access?.[a] ?? []} />
+                        <div className="min-w-0 flex-1 py-2">
+                          <span className="break-words text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : broken ? null : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
+                          {broken ? (
+                            // Under the address, so a phone keeps the whole address on one line beside the menu.
+                            <>
+                              <p className="text-sm text-bad">Impulse can no longer reach this account. Connect it again to keep using it.</p>
+                              <Button size="sm" variant="outline" className="mt-2" asChild>
+                                <a href={`/api/connect/${c.id}`} aria-label={`Reconnect ${a || c.name}`}>Reconnect</a>
+                              </Button>
+                            </>
+                          ) : <Access services={c.access?.[a] ?? []} />}
                         </div>
                         {/* Removing an account is rare and final for that account: it sits behind a menu, not beside the name. */}
                         <MenuRoot>
@@ -279,7 +291,8 @@ export function Settings() {
                           </MenuContent>
                         </MenuRoot>
                       </li>
-                    ))}
+                      )
+                    })}
                   </ul>
                 ) : null}
               </div>

@@ -223,6 +223,9 @@ export const connectors = pgTable("connectors", {
 	scopes: text().array().default(sql`ARRAY[]::text[]`),
 	sealed: bytea("sealed").notNull(),
 	indexedAt: timestamp("indexed_at", { precision: 3, mode: 'date' }),
+	// When the provider stopped letting Impulse in (a refresh refused with invalid_grant). Set once, cleared when the
+	// person connects the account again. Nothing reads or waits on a broken account until then.
+	brokenAt: timestamp("broken_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.

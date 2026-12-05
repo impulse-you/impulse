@@ -346,6 +346,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
       ...(e.kind === 'voice_note' ? { audio: e.audio } : {}),
       ...(e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : {}),
       ...(e.forwarded ? { forwarded: true } : {}),
+      ...(e.kind === 'text' && e.noCard ? { preview: 'none' } : {}),
       // What a reaction was put on, so the chat can show it on that message.
       ...(e.kind === 'reaction' ? { target: e.target } : {}),
       ...(e.profileName ? { profileName: e.profileName } : {}),

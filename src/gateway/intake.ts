@@ -123,6 +123,16 @@ export function runHere(list: Job[]) {
   }
 }
 
+/**
+ * After a message of a chat was handled in a request (the app's own send), the chat's next waiting message is taken
+ * at once, as runHere does, rather than at the workers' next look.
+ */
+export async function nextInChat(thread: string): Promise<void> {
+  if (leaving.now) return
+  const next = await jobs.claimThread(thread, REPLICA)
+  if (next) runHere([next])
+}
+
 /** How many inbound jobs this copy is running in-process now. */
 export const inlineRunning = () => running.size
 /** Waits for this copy's in-process inbound jobs to finish (shutdown, tests). */
@@ -164,6 +174,10 @@ export async function runInbound(job: Job): Promise<void> {
       await receiveEmail(p.id, { retry })
       return
     case 'failure': {
+      // A sign-in code from the sign-in line: the person is waiting on that page, so the code goes again by text.
+      const f = p.failure
+      const { config } = await import('../config.ts')
+      if (p.channel === 'whatsapp' && f.to && f.line && f.line === config.whatsapp.signinPhoneNumberId) await (await import('../web/auth.ts')).codeUndelivered(f.to)
       const { failedLater } = await import('../agent/outbox.ts')
       await failedLater(p.channel, p.failure.providerId, p.failure.code, p.failure.why)
       return

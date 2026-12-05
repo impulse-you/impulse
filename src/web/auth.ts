@@ -1,6 +1,8 @@
 // Sign-in with a phone number and a 6-digit code (R1.2). The code goes by
 // SMS to US/Canada numbers and by WhatsApp elsewhere (from the separate
-// "Impulse Sign-in" number), falling back to SMS; no channel picker. Only
+// "Impulse Sign-in" number), falling back to SMS; no channel picker. Asking
+// again while a code is still good sends it by SMS, and a WhatsApp code Meta
+// reports as never delivered is sent once by SMS (codeUndelivered). Only
 // hashes of codes and session tokens are stored.
 import { isIP } from 'node:net'
 import { codeEntered } from '../safety/limits.ts'
@@ -54,9 +56,14 @@ export async function verifyTurnstile(token: string | undefined, ip?: string): P
   return ((await r.json()) as { success?: boolean }).success === true
 }
 
-export type Sender = (phone: string, code: string) => Promise<'sms' | 'whatsapp' | 'dev'>
+/**
+ * `prefer: 'sms'` tries a text first: someone asking again did not get the first code, which outside North America
+ * went by WhatsApp. `only` tries nothing else.
+ */
+export type SendHow = { prefer?: 'sms'; only?: boolean }
+export type Sender = (phone: string, code: string, how?: SendHow) => Promise<'sms' | 'whatsapp' | 'dev'>
 
-export const liveSender: Sender = async (phone, code) => {
+export const liveSender: Sender = async (phone, code, how = {}) => {
   const ch = channels()
   const text = `Your Impulse code is ${code}. It expires in 10 minutes. Don't share it with anyone.`
   const tryWhatsApp = async () => {
@@ -71,8 +78,8 @@ export const liveSender: Sender = async (phone, code) => {
   }
   // In development the code is also written to the server log, in case the SMS never arrives.
   if (config.devCodes) console.log(`[auth] DEV sign-in code for ${phone}: ${code}`)
-  const northAmerica = phone.startsWith('+1')
-  const order = northAmerica ? [trySms, tryWhatsApp] : [tryWhatsApp, trySms]
+  const smsFirst = how.prefer === 'sms' || phone.startsWith('+1')
+  const order = (smsFirst ? [trySms, tryWhatsApp] : [tryWhatsApp, trySms]).slice(0, how.only ? 1 : 2)
   for (const f of order) {
     try {
       if (await f()) return f === trySms ? 'sms' : 'whatsapp'
@@ -85,13 +92,30 @@ export const liveSender: Sender = async (phone, code) => {
 }
 
 export async function sendCode(phone: string, send: Sender = liveSender): Promise<{ via: string }> {
-  const [prev] = await orm().select({ sentAt: signInCodes.sentAt }).from(signInCodes).where(eq(signInCodes.phone, phone))
+  const [prev] = await orm().select({ sentAt: signInCodes.sentAt, expiresAt: signInCodes.expiresAt }).from(signInCodes).where(eq(signInCodes.phone, phone))
   if (prev && Date.now() - prev.sentAt.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
   const code = newCode()
-  const via = await send(phone, code)
+  // A code still good means the person is asking again: the first did not reach them, so this one tries a text.
+  const via = await send(phone, code, prev && prev.expiresAt > new Date() ? { prefer: 'sms' } : {})
   const row = { codeHash: hashToken(`${phone}:${code}`), attempts: 0, sentAt: new Date(), expiresAt: new Date(Date.now() + CODE_TTL_MS), via }
   await orm().insert(signInCodes).values({ phone, ...row }).onConflictDoUpdate({ target: signInCodes.phone, set: row })
   return { via }
+}
+
+/**
+ * Meta reported that the WhatsApp message carrying a number's code never arrived. A new code goes by SMS, once:
+ * only a code still waiting that went by WhatsApp is replaced, so a report that comes twice, or one for a code the
+ * person has since asked for again, sends nothing. True when a text went.
+ */
+export async function codeUndelivered(phone: string, send: Sender = liveSender): Promise<boolean> {
+  const code = newCode()
+  const now = new Date()
+  const [taken] = await orm().update(signInCodes)
+    .set({ codeHash: hashToken(`${phone}:${code}`), attempts: 0, sentAt: now, expiresAt: new Date(now.getTime() + CODE_TTL_MS), via: 'sms' })
+    .where(and(eq(signInCodes.phone, phone), eq(signInCodes.via, 'whatsapp'), gt(signInCodes.expiresAt, now))).returning({ phone: signInCodes.phone })
+  if (!taken) return false
+  await send(phone, code, { prefer: 'sms', only: true })
+  return true
 }
 
 async function uniqueMailbox(): Promise<string> {

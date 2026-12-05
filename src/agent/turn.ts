@@ -44,7 +44,7 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   // Things the person just did themselves (a message, an answer, linking a chat or connecting an account) are replies.
   if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection')) return { origin: 'reply', userScheduled: false }
   if (kinds.has('nudge') || kinds.has('let_go')) return { origin: 'nudge', userScheduled: false }
-  const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply']
+  const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
   if (timer && (timer.payload as { kind?: string }).kind === 'anticipate') return { origin: 'reminder', userScheduled: false }

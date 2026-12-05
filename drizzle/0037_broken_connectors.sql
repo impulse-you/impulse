@@ -1,0 +1,1 @@
+ALTER TABLE "connectors" ADD COLUMN "broken_at" timestamp (3);

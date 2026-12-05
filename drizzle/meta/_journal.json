@@ -260,6 +260,13 @@
       "when": 1796484392727,
       "tag": "0036_live_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796485218361,
+      "tag": "0037_broken_connectors",
+      "breakpoints": true
     }
   ]
 }

@@ -13,7 +13,7 @@ import { drain } from '../passes.ts'
 import * as t from '../db/schema.ts'
 import { events, TRIES } from '../db/repo.ts'
 import { GMAIL, gapi, header } from './google.ts'
-import { accountsOf, currentAccount } from './oauth.ts'
+import { accountsOf, ConnectorBroken, currentAccount } from './oauth.ts'
 
 export const MAIL_WAIT_EVERY_MS = 3600_000
 const DAY = 86400_000
@@ -89,8 +89,12 @@ async function newMail(userId: string, w: MailWait): Promise<Found[]> {
   }))
 }
 
-/** The account is no longer connected, or Google no longer lets Impulse in: nothing to wait on any more. */
-const gone = (err: unknown) => (err as { status?: number })?.status === 401 || /not connected|not one of their connected|connect again|invalid_grant/i.test(String(err))
+/**
+ * The account is no longer connected: nothing to wait on any more. A 401 from Gmail is not this. Access just removed
+ * answers 401 until the token runs out, and then the refresh is refused and the account marked broken, which pauses
+ * the wait until it is connected again (ConnectorBroken below).
+ */
+const gone = (err: unknown) => /not connected|not one of their connected|connect again|invalid_grant/i.test(String(err))
 
 /**
  * Looks at each of a person's open waits that is due (an hour since the last look). Wakes the agent once for each
@@ -116,13 +120,17 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
     try {
       fresh = await currentAccount.run(w.account, () => newMail(userId, w))
     } catch (err) {
-      if (gone(err)) {
+      // The account no longer lets Impulse in: the wait is kept and looked at again each hour, which asks Google
+      // nothing until the person connects it again, and then finds what came meanwhile.
+      if (err instanceof ConnectorBroken) fresh = []
+      else if (gone(err)) {
         await end()
         continue
+      } else {
+        // Anything else (Gmail busy, a network fault) is tried again at the next hour.
+        console.warn(`[mailwait] ${r.id.slice(0, 8)}:`, String(err).slice(0, 160))
+        fresh = []
       }
-      // Anything else (Gmail busy, a network fault) is tried again at the next hour.
-      console.warn(`[mailwait] ${r.id.slice(0, 8)}:`, String(err).slice(0, 160))
-      fresh = []
     }
     const seen = [...w.seen, ...fresh.map((f) => f.id)].slice(-60)
     // Recorded only if nobody else recorded a look since this one began: two looks at once (a job run twice, or

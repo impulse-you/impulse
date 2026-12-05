@@ -479,17 +479,17 @@ export function Conversation({ thread }: { thread: string }) {
   /**
    * Photos, videos and documents: each is made ready (a picture made smaller, with its size and a tiny preview),
    * shown at once in the conversation with a ring that fills as it goes up, and the message is sent once all
-   * are stored. The ring's cross stops it; a failure can be tried again from the start.
+   * are stored. The ring's cross stops it; a failure can be tried again from the start, under the same id, so a first
+   * try that did arrive after all is not stored a second time.
    */
-  const sendFiles = async (caption: string, files: File[], asDocument = false, quote = reply) => {
+  const sendFiles = async (caption: string, files: File[], asDocument = false, quote = reply, cid = newId()) => {
     setPicked(undefined)
     setReply(undefined)
-    const cid = newId()
     const replyBody = quote ? { replyTo: quote.id } : {}
     const ready: Prepared[] = await Promise.all(files.map((f) => (asDocument ? Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }) : /^image\//.test(f.type) ? prepareImage(f) : /^video\//.test(f.type) ? prepareVideo(f) : Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }))))
     const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(x.seconds !== undefined ? { seconds: x.seconds } : {}), ...(asDocument ? { doc: true } : {}) })
     const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n), ...(x.poster ? { poster: URL.createObjectURL(x.poster) } : {}) }))
-    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote, cid)) }
     chat.hold(p)
     setAtBottom(true)
     const stop = new AbortController()
@@ -513,7 +513,11 @@ export function Conversation({ thread }: { thread: string }) {
       )
       going.current.delete(cid)
       const body = { id: cid, text: caption, files: keys.map(({ url: _u, ...k }) => k), ...replyBody }
-      await chat.deliver({ ...p, progress: 1, body })
+      // Up now: a retry sends this same body, and it is kept on the phone with the stored copies' addresses.
+      const kept = { files: keys.map(({ url, key: _k, poster: _p, ...k }) => ({ ...k, url })) }
+      const sendable = { ...p, progress: undefined, again: undefined, body, kept }
+      chat.hold(sendable)
+      await chat.deliver(sendable)
     } catch (e) {
       going.current.delete(cid)
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -522,18 +526,19 @@ export function Conversation({ thread }: { thread: string }) {
     }
   }
 
-  const sendVoice = async (r: Recording, quote = reply) => {
-    const cid = newId()
+  const sendVoice = async (r: Recording, quote = reply, cid = newId()) => {
     const replyBody = quote ? { replyTo: quote.id } : {}
     const url = URL.createObjectURL(r.blob)
-    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote, cid)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
     try {
       const ext = r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'
       const up = await upload(r.blob, `voice-note.${ext}`)
-      await chat.deliver({ ...p, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...replyBody } })
+      const sendable = { ...p, again: undefined, body: { id: cid, voice: { key: up.key, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...replyBody }, kept: { audio: { ...p.audio!, url: up.url } } }
+      chat.hold(sendable)
+      await chat.deliver(sendable)
     } catch (e) {
       chat.hold({ ...p, failed: true })
       toast(e instanceof Error ? e.message : "That voice note didn't go through.", 'bad')
