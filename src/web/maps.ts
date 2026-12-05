@@ -170,7 +170,10 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
   const kept = await getObject(key).catch(() => undefined)
   if (kept && Date.now() - Number(kept.meta.fetched ?? 0) < fresh) {
     const list = JSON.parse(Buffer.from(kept.data).toString('utf8')) as NamedPlace[]
-    return json(res, 200, { places: list.map((p) => ({ ...p, metres: metresBetween(p, near) })) })
+    // Measured from where this person is, and around a point put nearest first again: the list was kept in the
+    // order of whoever asked first, up to about 110 m away. A search keeps Photon's order.
+    const measured = list.map((p) => ({ ...p, metres: metresBetween(p, near) }))
+    return json(res, 200, { places: words ? measured : measured.sort((a, b) => a.metres - b.metres) })
   }
   const none = () => json(res, 200, { places: [] })
   if (!(await allow(`places:${u.id}`, ceilings.placesPerPersonPerDay(), windows.DAY))) return none()

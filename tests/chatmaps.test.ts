@@ -405,6 +405,7 @@ test('places around a point are asked of Photon by our server, kept a week, and 
   assert.equal(asked.length, 1, 'kept: asked once')
   const from = Object.fromEntries(again.data.places.map((p: { label: string; metres: number }) => [p.label, p.metres]))
   assert.deepEqual(from, { 'Corner Shop': 11, Bengaluru: 0, 'Lake Park': 11 }, 'measured from where the person is now')
+  assert.deepEqual(listed(again.data.places), ['Bengaluru', 'Corner Shop', 'Lake Park'], 'and nearest first from there')
 })
 
 test('a search near a point keeps what Photon found in its order, eight at most, and is kept a day', withR2, async () => {
