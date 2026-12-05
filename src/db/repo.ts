@@ -226,6 +226,14 @@ export const messages = {
   async acked(userId: string, providerId: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'in'), sql`${t.messages.meta}->>'ack' IS NOT NULL`)).limit(1))
   },
+  /**
+   * Marks a message Impulse sent on a channel as never delivered, with the provider's code: only the first report
+   * of it gets the row back, so it is never sent on twice.
+   */
+  async failedLater(channel: string, providerId: string, code: string): Promise<StoredMessage | undefined> {
+    return first(await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify({ failed: code })}::jsonb` })
+      .where(and(eq(t.messages.channel, channel), eq(t.messages.providerId, providerId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'failed' IS NULL`)).returning()) as StoredMessage | undefined
+  },
   /** When a notice of this kind last went to the person (e.g. a progress line from any of their tasks). */
   async lastNoticeAt(userId: string, notice: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), sql`${t.messages.meta}->>'notice' = ${notice}`)).orderBy(desc(t.messages.createdAt)).limit(1))?.at

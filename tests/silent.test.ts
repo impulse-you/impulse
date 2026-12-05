@@ -397,3 +397,16 @@ test('nothing is kept when another app carries it, and a reply is never kept', o
   assert.equal(reply.sent, false)
   assert.equal((await keptFor(u.id)).length, 0)
 })
+
+test('a message reported failed later shows in the conversation as never reaching them, and their question as unanswered', opts, async () => {
+  const { failedLater } = await import('../src/agent/outbox.ts')
+  const { buildContext } = await import('../src/agent/context.ts')
+  const u = await person()
+  await sendToUser(u, { kind: 'text', text: 'Your dentist is at 4 on Friday.' }, { origin: 'reply', channel: 'whatsapp' })
+  const [row] = await q<{ provider_id: string }>(`SELECT provider_id FROM messages WHERE user_id = $1 AND direction = 'out'`, [u.id])
+  await failedLater('whatsapp', row!.provider_id, '131042', 'Business eligibility payment issue')
+  const shown = await buildContext(u, [])
+  assert.match(shown, /Your dentist is at 4 on Friday\.[^\n]*never reached them[^\n]*131042/)
+  assert.match(shown, /What time is my dentist on Friday\?/)
+  assert.match(shown, /\[NEW, not answered yet\]: What time is my dentist/)
+})

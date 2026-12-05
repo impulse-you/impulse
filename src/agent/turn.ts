@@ -9,7 +9,8 @@ import { buildContext, describeEvent } from './context.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
-import { sendToUser } from './outbox.ts'
+import { GAVE_UP, sendToUser } from './outbox.ts'
+export { GAVE_UP }
 import { ON_ITS_OWN, type Origin } from './policy.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
@@ -185,12 +186,9 @@ export { slowReplyMs }
 /** How long what is held for the person (a new connection's news, a follow-up nothing could carry) waits for them to write before it is dropped as stale. */
 const HOLD_NEWS_MS = 7 * 86400_000
 
-/** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
-export const GAVE_UP = "Sorry, something went wrong on my side and I couldn't finish that. Could you send it again?"
-
 /** Sends GAVE_UP on the channel they wrote on, else whatever reaches them, email included (it is asked for). */
 async function sayGaveUp(user: User, channel: string | undefined): Promise<void> {
-  await sendToUser(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, ...(channel ? { channel } : {}) })
+  await sendToUser(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, notice: 'gave_up', ...(channel ? { channel } : {}) })
     .catch((e) => console.error(`[turn] ${user.id.slice(0, 8)} could not be told their message failed:`, String(e).slice(0, 200)))
 }
 

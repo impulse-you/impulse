@@ -5,7 +5,7 @@ import { events, identities, messages, users, type Identity, type User } from '.
 import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver, errorCode, tooFast } from '../gateway/deliver.ts'
-import type { Channel, ChannelKind, Outbound } from '../gateway/types.ts'
+import type { Attachment, Channel, ChannelKind, Outbound } from '../gateway/types.ts'
 import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.ts'
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
@@ -92,7 +92,7 @@ async function another(user: User, message: Outbound, o: SendOptions, tried: str
   const next = others ? await nextWay(user, tried, now) : undefined
   if (next) return sendVia(user, moved, { ...instead, channel: next }, tried)
   if (!tried.includes('app') && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendVia(user, moved, { ...instead, channel: 'app' }, tried)
-  if ((o.asked || o.userScheduled) && !tried.includes('email')) return byEmail(user, moved, instead)
+  if ((o.asked || o.userScheduled) && !tried.includes('email')) return byEmail(user, moved, instead, tried)
   return undefined
 }
 
@@ -102,7 +102,7 @@ async function another(user: User, message: Outbound, o: SendOptions, tried: str
  * people forward things to it, so nothing else Impulse says goes there; a follow-up it sends unprompted never does.
  * It goes from their Impulse address to the one they signed up with.
  */
-async function byEmail(user: User, message: Outbound, o: SendOptions): Promise<SendResult | undefined> {
+async function byEmail(user: User, message: Outbound, o: SendOptions, tried: string[]): Promise<SendResult | undefined> {
   const to = (await identities.forUser(user.id)).find((i) => i.channel === 'email')?.externalId
   const ch = to && user.agentEmail ? channels().get('email', { emailFrom: fromAddress(user) }) : undefined
   if (!to || !ch || (message.kind !== 'text' && message.kind !== 'voice_note')) return undefined
@@ -111,7 +111,7 @@ async function byEmail(user: User, message: Outbound, o: SendOptions): Promise<S
   const words = plain(message.kind === 'voice_note' ? message.transcript : [message.text, ...(message.attachments ?? []).map((a) => a.url)].filter(Boolean).join('\n\n'))
   try {
     const { messageId } = await deliver(ch, to, { kind: 'text', text: `Subject: A message from your Impulse\n${words}` })
-    await messages.add({ userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}) }, taskId: o.taskId ?? null })
+    await messages.add({ userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { ...recorded(o, tried) }, taskId: o.taskId ?? null })
     await users.touch(user.id, 'agent')
     return { sent: true, messageId, channel: 'email' }
   } catch (err) {
@@ -123,19 +123,66 @@ async function byEmail(user: User, message: Outbound, o: SendOptions): Promise<S
 }
 
 /**
+ * What is kept with a message Impulse sent, so that if its provider reports later that it never arrived, it can be
+ * sent on the same way (failedLater): why it was sent, whether email may carry it, and the channels already tried,
+ * so it never goes back to one that refused it.
+ */
+const recorded = (o: SendOptions, tried: string[]) => ({
+  origin: o.origin,
+  ...(o.notice ? { notice: o.notice } : {}),
+  ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}),
+  ...(tried.length ? { tried } : {}),
+  ...(o.asked || o.userScheduled ? { asked: true } : {}),
+})
+
+/** What a person who wrote is told when Impulse could not answer: plain, sent without a model. */
+export const GAVE_UP = "Sorry, something went wrong on my side and I couldn't finish that. Could you send it again?"
+
+/**
+ * A provider took a message and reported later that it never reached the person. WhatsApp reports its billing
+ * error 131042 this way, as a "failed" status, not as an error on the send; Linq and Twilio report theirs the same
+ * way. The owner hears of the code, and the message goes by the next way that reaches them, as a refused send does.
+ * The row is marked first, so a report that comes twice never sends it twice. When nothing carries it, a reply is
+ * followed by the one line saying so (email allowed, once an hour), and anything else is kept for when they write.
+ */
+export async function failedLater(kind: ChannelKind, providerId: string, code: string, why: string): Promise<void> {
+  const row = await messages.failedLater(kind, providerId, code)
+  const meta = (row?.meta ?? {}) as { origin?: Origin; notice?: string; tried?: string[]; asked?: boolean; attachments?: Attachment[]; audio?: { url: string; mime: string } }
+  const o: SendOptions = { origin: meta.origin ?? 'reply', ...(row?.taskId ? { taskId: row.taskId } : {}), ...(meta.notice ? { notice: meta.notice } : {}), ...(meta.asked ? { asked: true } : {}) }
+  const user = row?.userId && !row.groupId ? await users.byId(row.userId) : undefined
+  // Before anything else, and even for a message not on record (a sign-in code): the owner needs to know.
+  await alertRefused(user, kind, `${why} (#${code})`, why, o)
+  if (!user || user.status === 'deleted') return
+  const message: Outbound | undefined = row!.kind === 'text' ? { kind: 'text', text: row!.body ?? '', ...(meta.attachments?.length ? { attachments: meta.attachments } : {}) }
+    : row!.kind === 'voice_note' && meta.audio ? { kind: 'voice_note', audio: meta.audio, transcript: row!.body ?? '' } : undefined
+  if (!message) return // a reaction stays with its message
+  const tried = [...(meta.tried ?? []), kind]
+  const now = new Date()
+  const r = await another(user, message, o, tried, now).catch(() => undefined)
+  if (r?.sent) return
+  if (o.origin !== 'reply') {
+    if (keepable(message, o)) await keep(user, message, o)
+    return
+  }
+  const lastLine = await messages.lastNoticeAt(user.id, 'gave_up')
+  if (o.notice === 'gave_up' || (lastLine && now.getTime() - lastLine.getTime() < 3600_000)) return
+  await another(user, { kind: 'text', text: GAVE_UP }, { origin: 'reply', asked: true, notice: 'gave_up' }, tried, now).catch(() => undefined)
+}
+
+/**
  * Tells the people who run Impulse that a channel refused a message: once an hour for each code on each channel,
  * since one account problem (a WhatsApp billing error) refuses every message and is news once, not once per
  * person. It names the channel and code, never what was sent. WhatsApp's test number is the exception: each person
  * it refuses is a separate fix in Meta's dashboard. An alert that could not be sent is not alerted about, or a
  * broken channel would loop on itself.
  */
-async function alertRefused(user: User, kind: ChannelKind, why: string, err: unknown, o: SendOptions): Promise<void> {
+async function alertRefused(user: User | undefined, kind: ChannelKind, why: string, err: unknown, o: SendOptions): Promise<void> {
   if (o.notice === 'alert' || tooFast(err)) return
   const code = errorCode(why)
   const { alertOwner } = await import('../safety/alerts.ts')
-  const test = kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
-  await alertOwner(test ? `whatsapp-recipient:${user.id}` : `refused:${kind}:${code}`, test
-    ? `Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
+  const test = !!user && kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
+  await alertOwner(test ? `whatsapp-recipient:${user!.id}` : `refused:${kind}:${code}`, test
+    ? `Impulse could not reply on WhatsApp to a new person (number ending ${user!.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
     : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
 }
 
@@ -278,7 +325,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
-      meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
+      meta: { ...recorded(o, tried), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
     })
   }
   lastSent.set(user.id, Date.now())

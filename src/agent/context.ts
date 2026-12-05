@@ -184,15 +184,17 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
   if (recent.length) {
-    // Everything up to your last message has been dealt with; what came after is what to answer now.
-    const chat = recent.filter((m) => m.channel !== 'email')
+    // Everything up to your last message has been dealt with; what came after is what to answer now. A message
+    // its provider reported later as never delivered (outbox.ts failedLater) answered nothing, and says so.
+    const failed = (m: (typeof recent)[number]) => (m.meta as { failed?: string } | null)?.failed
+    const chat = recent.filter((m) => m.channel !== 'email' && !failed(m))
     const lastOut = chat.map((m) => m.direction).lastIndexOf('out')
     const unanswered = new Set(chat.slice(lastOut + 1).filter((m) => m.direction === 'in'))
     lines.push(`\n## Recent conversation (oldest first). Everything up to your last message is already answered: don't answer it again or repeat what you said.`)
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
       const sent = ((m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
   }
   // The task's own latest note is all that is known of how it is going: without it, a question like "why is it

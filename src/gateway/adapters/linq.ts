@@ -12,6 +12,14 @@ type Json = Record<string, any>
 const TAPBACK: Record<string, string> = { love: '❤️', like: '👍', dislike: '👎', laugh: '😂', emphasize: '‼️', question: '❓' }
 const TO_TAPBACK: Record<string, string> = Object.fromEntries(Object.entries(TAPBACK).map(([k, v]) => [v, k]))
 
+/** A message Linq took and reported as failed (message.failed): its id, Linq's code and its reason. */
+export function linqFailure(body: Json): { providerId: string; code: string; why: string } | undefined {
+  if (body.event_type !== 'message.failed') return undefined
+  const d = body.data ?? {}
+  const id = d.message_id ?? d.id
+  return id ? { providerId: String(id), code: String(d.code ?? 'unknown'), why: String(d.reason ?? d.error ?? 'failed') } : undefined
+}
+
 export function parseLinq(body: Json): Inbound[] {
   const d = body.data ?? {}
   const at = new Date(d.sent_at ?? body.created_at ?? Date.now())

@@ -28,7 +28,8 @@ export function channels(): Channels {
   const whatsappSignin = wa.token && wa.signinPhoneNumberId ? new WhatsAppChannel({ token: wa.token, phoneNumberId: wa.signinPhoneNumberId }) : undefined
   const telegram = config.telegram.token ? new TelegramChannel(config.telegram.token) : undefined
   const t = config.twilio
-  const sms = t.sid && t.token && t.from ? new TwilioChannel({ sid: t.sid, token: t.token, from: t.from }) : undefined
+  // Twilio reports a text that failed after it was taken to the status webhook (server.ts), so it can go another way.
+  const sms = t.sid && t.token && t.from ? new TwilioChannel({ sid: t.sid, token: t.token, from: t.from, statusCallback: `${config.publicUrl.replace(/\/$/, '')}/api/webhooks/twilio/status` }) : undefined
   const linq = config.linq.key ? new LinqChannel(config.linq.key) : undefined
   // The app's own chat needs no keys: it is always there.
   const app = new AppChannel()

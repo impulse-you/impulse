@@ -18,7 +18,29 @@ export interface WhatsAppConfig {
 
 type Json = Record<string, any>
 
-/** Turns one webhook body into inbound events (statuses are ignored). */
+/** A message a provider took and reported later as never delivered: its id, the provider's code and words. */
+export interface LateFailure { providerId: string; code: string; why: string }
+
+/**
+ * The "failed" statuses in one webhook body. Meta takes some messages and only then reports that they never
+ * arrived (its billing error 131042 among them), as a status with the error's code and title.
+ */
+export function failedStatuses(body: Json): LateFailure[] {
+  const out: LateFailure[] = []
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== 'messages') continue
+      for (const s of change.value?.statuses ?? []) {
+        if (s.status !== 'failed' || !s.id) continue
+        const e = s.errors?.[0] ?? {}
+        out.push({ providerId: String(s.id), code: String(e.code ?? 'unknown'), why: String(e.title ?? e.message ?? 'failed') })
+      }
+    }
+  }
+  return out
+}
+
+/** Turns one webhook body into inbound events (statuses are read by failedStatuses). */
 export function parseWhatsApp(body: Json): Inbound[] {
   const out: Inbound[] = []
   for (const entry of body.entry ?? []) {
