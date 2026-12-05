@@ -155,8 +155,12 @@ export class WhatsAppChannel implements Channel {
   /** Downloads inbound media (wa-media:<id>) with the access token. */
   async media(ref: string): Promise<{ data: Uint8Array; mime: string }> {
     const id = ref.replace(/^wa-media:/, '')
-    const meta = (await (await this.f(`${GRAPH}/${id}`, { headers: { authorization: `Bearer ${this.cfg.token}` } })).json()) as Json
+    const found = await this.f(`${GRAPH}/${id}`, { headers: { authorization: `Bearer ${this.cfg.token}` } })
+    // A refusal is an error, not the file: its error page would otherwise be kept as the photo or voice note.
+    if (!found.ok) throw new Error(`media lookup ${found.status}`)
+    const meta = (await found.json()) as Json
     const r = await this.f(meta.url, { headers: { authorization: `Bearer ${this.cfg.token}` } })
+    if (!r.ok) throw new Error(`media download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: meta.mime_type ?? 'application/octet-stream' }
   }
 

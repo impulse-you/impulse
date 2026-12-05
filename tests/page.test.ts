@@ -1,5 +1,6 @@
 // A page of the app, as the server sends it: the right address at once, and a signed-in page with its data in it.
 import { hasDb, wipe } from './helpers/testdb.ts'
+import './helpers/no-numbers.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'

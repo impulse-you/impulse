@@ -56,6 +56,8 @@ export class TwilioChannel implements Channel {
   /** Twilio media URLs need the account's credentials. */
   async media(url: string): Promise<{ data: Uint8Array; mime: string }> {
     const r = await this.f(url, { headers: { authorization: this.auth() } })
+    // A refusal is an error, not the file: its error page would otherwise be kept as the picture.
+    if (!r.ok) throw new Error(`media download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' }
   }
 

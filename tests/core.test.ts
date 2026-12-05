@@ -355,7 +355,7 @@ test('a connect code is found after a greeting, and a plain greeting from the ac
   const { createLink } = await import('../src/agent/links.ts')
   const u = await users.create('+12025550181', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'wa1@mail.impulse.you' })
   const sent: string[] = []
-  const deps = { channel: () => ({ kind: 'whatsapp', send: async (_t: string, m: { text?: string }) => (sent.push(m.text ?? ''), { messageId: 'x' }) }) } as never
+  const deps = { channel: () => ({ kind: 'whatsapp', capabilities: {}, send: async (_t: string, m: { text?: string }) => (sent.push(m.text ?? ''), { messageId: 'x' }) }) } as never
   const a = await handleInbound({ id: 'w1', channel: 'whatsapp', from: '+12025550181', threadId: '+12025550181', at: new Date(), kind: 'text', text: 'Hey Impulse!' }, deps)
   assert.equal(a.userId, u.id)
   const token = (await createLink(u.id, 'connect_channel', { channel: 'whatsapp' }, { ttlMs: 60_000 })).token
