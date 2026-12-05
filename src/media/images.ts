@@ -10,6 +10,7 @@ import { spend as spendLedger, type User } from '../db/repo.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { localMidnight } from '../agent/usage.ts'
 import type { Tool } from '../agent/claude.ts'
+import { fetchWith } from '../http.ts'
 
 export const IMAGE_MODEL = process.env.IMPULSE_IMAGE_MODEL ?? 'gpt-image-2'
 export const IMAGES_PER_DAY = 50
@@ -37,7 +38,7 @@ export function imageTools(u: User): Tool[] {
       input_schema: { type: 'object', properties: { prompt: { type: 'string' }, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] } }, required: ['prompt'], additionalProperties: false },
       async run(i) {
         if ((await madeToday(u)) >= IMAGES_PER_DAY) return `Today's ${IMAGES_PER_DAY} images are used; more tomorrow.`
-        const r = await fetch('https://api.openai.com/v1/images/generations', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify({ model: IMAGE_MODEL, prompt: String(i.prompt), size: String(i.size ?? '1024x1024'), n: 1 }) })
+        const r = await fetchWith('images', 'https://api.openai.com/v1/images/generations', { method: 'POST', headers: { ...headers(), 'content-type': 'application/json' }, body: JSON.stringify({ model: IMAGE_MODEL, prompt: String(i.prompt), size: String(i.size ?? '1024x1024'), n: 1 }) })
         const d = (await r.json()) as { data?: Array<{ b64_json: string }>; error?: { message: string } }
         if (!r.ok || !d.data?.[0]) throw new Error(`image: ${d.error?.message ?? r.status}`)
         return `Image id: ${await keep(u, d.data[0].b64_json)}`
@@ -57,7 +58,7 @@ export function imageTools(u: User): Tool[] {
         form.set('model', IMAGE_MODEL)
         form.set('prompt', String(i.instructions))
         form.set('image', new Blob([Buffer.from(src.data)], { type: src.contentType }), key.split('/').pop())
-        const r = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: headers(), body: form })
+        const r = await fetchWith('images', 'https://api.openai.com/v1/images/edits', { method: 'POST', headers: headers(), body: form })
         const d = (await r.json()) as { data?: Array<{ b64_json: string }>; error?: { message: string } }
         if (!r.ok || !d.data?.[0]) throw new Error(`image edit: ${d.error?.message ?? r.status}`)
         return `Image id: ${await keep(u, d.data[0].b64_json)}`

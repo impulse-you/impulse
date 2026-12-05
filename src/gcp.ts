@@ -2,6 +2,7 @@
 // token for its own APIs, used by the vault (KMS) and by calls (Gemini Live).
 import { createSign } from 'node:crypto'
 import { config } from './config.ts'
+import { fetchWith } from './http.ts'
 
 interface ServiceAccount {
   client_email: string
@@ -27,7 +28,7 @@ export async function accessToken(): Promise<string> {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/cloud-platform', aud: sa.token_uri, iat: now, exp: now + 3600 })}`
   const sig = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url')
-  const r = await fetch(sa.token_uri, {
+  const r = await fetchWith('google', sa.token_uri, {
     method: 'POST',
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
   })

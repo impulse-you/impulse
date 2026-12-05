@@ -9,6 +9,7 @@
 import { q } from './db/pool.ts'
 import { config } from './config.ts'
 import { knobs as scaleKnobs } from './autoscaler.ts'
+import { fetchWith } from './http.ts'
 
 export interface Reading {
   /** How much is in use, and the most there can be, in the same unit. */
@@ -49,7 +50,7 @@ export function noteClaudeHeaders(h: Headers) {
 }
 
 const fetchJson = async (url: string, init: RequestInit = {}) => {
-  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) })
+  const r = await fetchWith('capacity', url, { ...init, timeoutMs: 15_000 })
   if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`)
   return r.json() as Promise<Record<string, any>>
 }

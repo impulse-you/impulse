@@ -4,12 +4,13 @@
 import type { Tool } from '../agent/claude.ts'
 import { accessToken } from './oauth.ts'
 import { approvedEmail, givenOf, sendFailed, spendEmailYes } from './consent.ts'
+import { fetchWith } from '../http.ts'
 
 type Json = Record<string, any>
 
 async function call(userId: string, provider: string, url: string, init: RequestInit & { json?: unknown } = {}, extra: Record<string, string> = {}): Promise<Json> {
   const token = await accessToken(userId, provider)
-  const r = await fetch(url, {
+  const r = await fetchWith('oauth', url, {
     ...init,
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...extra },
     ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),

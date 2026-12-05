@@ -21,6 +21,7 @@ import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
 import { findLink, useLink } from '../agent/links.ts'
+import { fetchWith } from '../http.ts'
 
 export interface InboundResult {
   userId?: string
@@ -162,7 +163,7 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
       continue
     }
     try {
-      const got = ch?.media ? await ch.media(a.url) : await fetch(a.url).then(async (r) => {
+      const got = ch?.media ? await ch.media(a.url) : await fetchWith('media', a.url).then(async (r) => {
         // A refused download (a link that expired) is an error page, not the file: the link is left as it came.
         if (!r.ok) throw new Error(`attachment download ${r.status}`)
         if (Number(r.headers.get('content-length') ?? 0) > ceilings.attachmentMb() * 1024 * 1024) throw new Error('attachment too large')
@@ -186,7 +187,7 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
 /** A voice note's sound, fetched once: it is transcribed and it is kept. */
 async function noteSound(e: Inbound & { kind: 'voice_note' }, deps: InboundDeps): Promise<{ data: Uint8Array; mime: string }> {
   const ch = deps.channel(e.channel) as (Channel & { media?: (ref: string) => Promise<{ data: Uint8Array; mime: string }> }) | undefined
-  const media = ch?.media ? await ch.media(e.audio.url) : await fetch(e.audio.url).then(async (r) => {
+  const media = ch?.media ? await ch.media(e.audio.url) : await fetchWith('media', e.audio.url).then(async (r) => {
     // A refused download is an error page: it must not be put into words or kept as the voice note.
     if (!r.ok) throw new Error(`voice note download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? e.audio.mime }

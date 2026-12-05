@@ -6,6 +6,7 @@ import { accessToken, accountsOf, currentAccount } from './oauth.ts'
 import { approvedEmail, emailOf, givenOf, hashOf, sendFailed, spendEmailYes, type Email } from './consent.ts'
 import { randomUUID } from 'node:crypto'
 import { putObject } from '../storage/r2.ts'
+import { fetchWith } from '../http.ts'
 
 type Json = Record<string, any>
 
@@ -36,7 +37,7 @@ export async function patiently<T>(request: () => Promise<T>): Promise<T> {
 export async function gapi(userId: string, url: string, init: RequestInit & { json?: unknown } = {}): Promise<Json> {
   return patiently(async () => {
     const token = await accessToken(userId, 'google')
-    const r = await fetch(url, {
+    const r = await fetchWith('google', url, {
       ...init,
       headers: { authorization: `Bearer ${token}`, ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}) },
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),

@@ -3,6 +3,7 @@
 // are read by the engine in tts.ts (Google's Gemini TTS); OpenAI's, here, is
 // the other engine it can use until that model shuts down.
 import { config, need } from '../config.ts'
+import { fetchWith } from '../http.ts'
 
 const API = 'https://api.openai.com/v1'
 export const STT_MODEL = process.env.IMPULSE_STT_MODEL ?? 'gpt-4o-transcribe'
@@ -18,7 +19,7 @@ export async function transcribe(audio: Uint8Array, mime: string): Promise<{ tex
   form.set('file', new Blob([Buffer.from(audio)], { type: mime }), `note.${ext}`)
   form.set('model', STT_MODEL)
   form.set('response_format', 'json')
-  const r = await fetch(`${API}/audio/transcriptions`, { method: 'POST', headers: headers(), body: form })
+  const r = await fetchWith('speech', `${API}/audio/transcriptions`, { method: 'POST', headers: headers(), body: form })
   const d = (await r.json()) as { text?: string; language?: string; error?: { message: string } }
   if (!r.ok) throw new Error(`transcription ${r.status}: ${d.error?.message}`)
   return { text: d.text ?? '', ...(d.language ? { language: d.language } : {}) }
@@ -26,7 +27,7 @@ export async function transcribe(audio: Uint8Array, mime: string): Promise<{ tex
 
 /** Speech as OGG/Opus. `style` steers language, accent and tone, e.g. "Hindi, warm, an Indian accent". */
 export async function speak(text: string, style?: string, voice = 'alloy', format: 'opus' | 'mp3' = 'opus'): Promise<Uint8Array> {
-  const r = await fetch(`${API}/audio/speech`, {
+  const r = await fetchWith('tts', `${API}/audio/speech`, {
     method: 'POST',
     headers: { ...headers(), 'content-type': 'application/json' },
     body: JSON.stringify({ model: TTS_MODEL, voice, input: text, response_format: format, ...(style ? { instructions: `Speak naturally, like a friendly assistant leaving a voice note. ${style}` } : {}) }),

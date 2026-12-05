@@ -9,6 +9,7 @@ import { getObject, putObject } from '../storage/r2.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { me, open } from './chat.ts'
 import { keptTile, metresBetween, OSM_AGENT, photonBase, photonTurn, spaced, TileRefused } from '../place/osm.ts'
+import { fetchWith } from '../http.ts'
 
 /**
  * A date or time tapped in a message, as a calendar event (lib/when.ts in the app): a standard calendar file, which
@@ -126,7 +127,7 @@ route('GET', '/api/chat/places', async (_req, res, ctx) => {
   const url = words
     ? `${photonBase()}/api/?q=${encodeURIComponent(words)}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&limit=8&lang=en`
     : `${photonBase()}/reverse?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=0.3&limit=20&lang=en`
-  const r = await fetch(url, { headers: { 'user-agent': OSM_AGENT }, signal: AbortSignal.timeout(5000) }).catch(() => undefined)
+  const r = await fetchWith('maps', url, { headers: { 'user-agent': OSM_AGENT }, timeoutMs: 5000 }).catch(() => undefined)
   if (!r?.ok) return none()
   // An answer that cannot be read is no answer: nothing is kept, so the spot is asked again next time rather than
   // listing nothing for a week. A readable answer with no places is kept like any other.
@@ -164,7 +165,7 @@ route('GET', '/api/chat/place', async (_req, res, ctx) => {
   const none = () => json(res, 200, keptName ?? { label: '', address: '' })
   if (!(await allow(`place:${u.id}`, ceilings.placeNamesPerPersonPerDay(), windows.DAY))) return none()
   if (!(await nominatimTurn())) return none()
-  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, signal: AbortSignal.timeout(6000) }).catch(() => undefined)
+  const r = await fetchWith('maps', `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { headers: { 'user-agent': OSM_AGENT, 'accept-language': 'en' }, timeoutMs: 6000 }).catch(() => undefined)
   if (!r?.ok) return none()
   // An answer that cannot be read is no answer: nothing is kept, so the point is named when it is next picked. A
   // readable answer with no name (a point in the sea) is kept like any other.

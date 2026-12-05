@@ -15,6 +15,7 @@ import { config, need } from '../config.ts'
 import { spend } from '../db/repo.ts'
 import { noteClaudeHeaders } from '../capacity.ts'
 import { everyoneSince } from './spent.ts'
+import { fetchWith, timeoutOf } from '../http.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
@@ -23,9 +24,11 @@ function anthropic(): Anthropic {
   client ??= new Anthropic({
     apiKey: need('ANTHROPIC_API_KEY'),
     maxRetries: 4,
+    // Each try gives up in the end, so a hung connection cannot hold a worker for good.
+    timeout: timeoutOf('anthropic'),
     // Every response says how much of the rate limit is in use: the capacity watch keeps the latest.
     fetch: async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-      const r = await fetch(url, init)
+      const r = await fetchWith('anthropic', url, init)
       noteClaudeHeaders(r.headers)
       return r
     },

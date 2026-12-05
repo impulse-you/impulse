@@ -3,6 +3,7 @@
 // sendPhoto/sendDocument. A threadId is the chat id.
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
 import { readMedia } from '../../storage/media.ts'
+import { timed, timeoutOf, type TimedFetch } from '../../http.ts'
 
 type Json = Record<string, any>
 
@@ -49,13 +50,13 @@ export function telegramMessageId(id: string): number {
 export class TelegramChannel implements Channel {
   readonly kind = 'telegram' as const
   readonly capabilities = CAPABILITIES.telegram
-  private readonly f: typeof fetch
+  private readonly f: TimedFetch
   private readonly token: string
   /** Reads a file we send by upload: our own from storage, any other fetched. */
   private readonly load: (url: string) => Promise<{ data: Uint8Array; mime: string }>
   constructor(token: string, fetchImpl?: typeof fetch, load?: (url: string) => Promise<{ data: Uint8Array; mime: string }>) {
     this.token = token
-    this.f = fetchImpl ?? fetch
+    this.f = timed('telegram', fetchImpl)
     this.load = load ?? ((url) => readMedia(url, this.f))
   }
 
@@ -114,7 +115,7 @@ export class TelegramChannel implements Channel {
 
   async media(ref: string): Promise<{ data: Uint8Array; mime: string }> {
     const file = await this.call('getFile', { file_id: ref.replace(/^tg-file:/, '') })
-    const r = await this.f(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`)
+    const r = await this.f(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { timeoutMs: timeoutOf('media') })
     // A refusal is an error, not the file. Only the status is said: the address carries the bot's token.
     if (!r.ok) throw new Error(`file download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' }

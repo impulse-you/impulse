@@ -7,6 +7,7 @@
 // the number for users with WhatsApp usernames. A threadId is the user's
 // number, or "bsuid:<BSUID>" when no number was shared.
 import { CAPABILITIES, type Attachment, type Channel, type Inbound, type Outbound } from '../types.ts'
+import { timed, timeoutOf, type TimedFetch } from '../../http.ts'
 
 const GRAPH = 'https://graph.facebook.com/v23.0'
 
@@ -126,11 +127,11 @@ function recipient(threadId: string): Json {
 export class WhatsAppChannel implements Channel {
   readonly kind = 'whatsapp' as const
   readonly capabilities = CAPABILITIES.whatsapp
-  private readonly f: typeof fetch
+  private readonly f: TimedFetch
   private readonly cfg: WhatsAppConfig
   constructor(cfg: WhatsAppConfig) {
     this.cfg = cfg
-    this.f = cfg.fetch ?? fetch
+    this.f = timed('whatsapp', cfg.fetch)
   }
 
   private async post(path: string, body: Json): Promise<Json> {
@@ -185,7 +186,7 @@ export class WhatsAppChannel implements Channel {
     // A refusal is an error, not the file: its error page would otherwise be kept as the photo or voice note.
     if (!found.ok) throw new Error(`media lookup ${found.status}`)
     const meta = (await found.json()) as Json
-    const r = await this.f(meta.url, { headers: { authorization: `Bearer ${this.cfg.token}` } })
+    const r = await this.f(meta.url, { headers: { authorization: `Bearer ${this.cfg.token}` }, timeoutMs: timeoutOf('media') })
     if (!r.ok) throw new Error(`media download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: meta.mime_type ?? 'application/octet-stream' }
   }

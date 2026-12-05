@@ -5,6 +5,7 @@
 // is opened with POST /v3/messages, letting Linq choose the line (its own rule).
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
 import { placeInCard, placeInText } from '../../place/maplink.ts'
+import { fetchWith, timed, type TimedFetch } from '../../http.ts'
 
 const API = 'https://api.linqapp.com/api/partner/v3'
 type Json = Record<string, any>
@@ -64,7 +65,7 @@ export async function linqPlaces(list: Inbound[], fetchImpl: typeof fetch = fetc
   return Promise.all(list.map(async (e) => {
     if (e.kind !== 'text' || e.text.trim() || e.attachments?.length !== 1 || !isCard(e.attachments[0]!)) return e
     try {
-      const r = await fetchImpl(e.attachments[0]!.url, { signal: AbortSignal.timeout(10_000) })
+      const r = await fetchWith('linq', e.attachments[0]!.url, { timeoutMs: 10_000 }, fetchImpl)
       if (!r.ok) throw new Error(`location card ${r.status}`)
       const place = placeInCard((await r.text()).slice(0, 64_000))
       if (!place) return e
@@ -80,11 +81,11 @@ export async function linqPlaces(list: Inbound[], fetchImpl: typeof fetch = fetc
 export class LinqChannel implements Channel {
   readonly kind = 'imessage' as const
   readonly capabilities = CAPABILITIES.imessage
-  private readonly f: typeof fetch
+  private readonly f: TimedFetch
   private readonly key: string
   constructor(key: string, fetchImpl?: typeof fetch) {
     this.key = key
-    this.f = fetchImpl ?? fetch
+    this.f = timed('linq', fetchImpl)
   }
 
   async call(method: string, path: string, body?: Json): Promise<Json> {

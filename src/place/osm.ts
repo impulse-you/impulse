@@ -3,6 +3,7 @@
 // the chat follows. Our server asks and keeps the answers; who asked is never sent.
 import { getObject, putObject } from '../storage/r2.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
+import { fetchWith } from '../http.ts'
 
 /** How we name ourselves to OpenStreetMap, as its rules ask: the app, and where to reach us. */
 export const OSM_AGENT = 'Impulse/1.0 (https://impulse.you; ops@impulse.you)'
@@ -51,7 +52,7 @@ export async function keptTile(userId: string, z: number, x: number, y: number):
     if (kept) return kept.data
     throw new TileRefused('limit')
   }
-  const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': OSM_AGENT, referer: 'https://app.impulse.you/', ...(kept?.meta.etag ? { 'if-none-match': kept.meta.etag } : {}) }, signal: AbortSignal.timeout(8000) }).catch(() => undefined)
+  const r = await fetchWith('maps', `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { 'user-agent': OSM_AGENT, referer: 'https://app.impulse.you/', ...(kept?.meta.etag ? { 'if-none-match': kept.meta.etag } : {}) }, timeoutMs: 8000 }).catch(() => undefined)
   if (kept && r?.status === 304) {
     await putObject(key, kept.data, 'image/png', { fetched: String(Date.now()), ...(kept.meta.etag ? { etag: kept.meta.etag } : {}) }).catch(() => {})
     return kept.data
@@ -105,7 +106,7 @@ export async function findPlace(userId: string, words: string, near?: { lat: num
   if (!(await allow(`places:${userId}`, ceilings.placesPerPersonPerDay(), windows.DAY))) return undefined
   if (!(await photonTurn())) return undefined
   const bias = near ? `&lat=${near.lat.toFixed(4)}&lon=${near.lon.toFixed(4)}` : ''
-  const r = await fetch(`${photonBase()}/api/?q=${encodeURIComponent(words.slice(0, 120))}${bias}&limit=1&lang=en`, { headers: { 'user-agent': OSM_AGENT }, signal: AbortSignal.timeout(5000) }).catch(() => undefined)
+  const r = await fetchWith('maps', `${photonBase()}/api/?q=${encodeURIComponent(words.slice(0, 120))}${bias}&limit=1&lang=en`, { headers: { 'user-agent': OSM_AGENT }, timeoutMs: 5000 }).catch(() => undefined)
   if (!r?.ok) return undefined
   const d = (await r.json().catch(() => ({}))) as { features?: Array<{ geometry?: { coordinates?: [number, number] } }> }
   const [lon, lat] = d.features?.[0]?.geometry?.coordinates ?? []

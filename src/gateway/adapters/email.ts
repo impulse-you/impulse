@@ -3,6 +3,7 @@
 // POST /emails from the user's agent address, threaded with In-Reply-To.
 // A threadId is the other party's address.
 import { CAPABILITIES, type Channel, type Inbound, type Outbound } from '../types.ts'
+import { timed, timeoutOf, type TimedFetch } from '../../http.ts'
 
 type Json = Record<string, any>
 
@@ -43,14 +44,14 @@ export function emailToInbound(e: ReceivedEmail, owner: string): Inbound {
 export class EmailChannel implements Channel {
   readonly kind = 'email' as const
   readonly capabilities = CAPABILITIES.email
-  private readonly f: typeof fetch
+  private readonly f: TimedFetch
   /** `from` is the user's agent address with display name, e.g. "Sam's Impulse <ab12cd@mail.impulse.you>". */
   private readonly key: string
   private readonly from: string
   constructor(key: string, from: string, fetchImpl?: typeof fetch) {
     this.key = key
     this.from = from
-    this.f = fetchImpl ?? fetch
+    this.f = timed('resend', fetchImpl)
   }
 
   async api(method: string, path: string, body?: Json): Promise<Json> {
@@ -87,7 +88,7 @@ export class EmailChannel implements Channel {
     const [, emailId, attId] = ref.match(/^resend-att:([^:]+):(.+)$/) ?? []
     if (!emailId || !attId) throw new Error('not an email attachment')
     const d = await this.api('GET', `/emails/receiving/${emailId}/attachments/${attId}`)
-    const r = await this.f(String(d.download_url))
+    const r = await this.f(String(d.download_url), { timeoutMs: timeoutOf('media') })
     if (!r.ok) throw new Error(`attachment download ${r.status}`)
     return { data: new Uint8Array(await r.arrayBuffer()), mime: String(d.content_type ?? r.headers.get('content-type') ?? 'application/octet-stream') }
   }

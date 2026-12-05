@@ -19,6 +19,7 @@ import { config } from '../config.ts'
 import { PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { localTime } from '../agent/context.ts'
 import { nextRun } from '../schedule/cron.ts'
+import { fetchWith } from '../http.ts'
 
 export type Group = typeof t.groups.$inferSelect
 
@@ -317,7 +318,7 @@ export async function readPublicPage(url: string): Promise<string> {
   if (privateHost && process.env.IMPULSE_ALLOW_PRIVATE_FETCH !== '1') throw new Error('That address is not public.')
   // Every address on the way, redirects included, is checked as the link previews' are (web/preview.ts).
   const html = privateHost
-    ? (await (await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })).text()).slice(0, 400_000)
+    ? (await (await fetchWith('web', u, { redirect: 'follow', timeoutMs: 15_000, headers: { 'user-agent': 'Mozilla/5.0 (compatible; ImpulseBot/1.0)' } })).text()).slice(0, 400_000)
     : (await (await import('../web/preview.ts')).safeFetch(url, { limit: 2 * 1024 * 1024, accept: 'text/html,*/*', ms: 15_000 })).data.toString('utf8').slice(0, 400_000)
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<a [^>]*href="([^"]+)"[^>]*>/gi, ' [$1] ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
   return `<page url="${url}">\n${text.slice(0, 12_000)}\n</page>`

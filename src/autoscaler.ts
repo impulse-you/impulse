@@ -32,6 +32,7 @@ import { scaling } from './db/schema.ts'
 import { jobs } from './db/repo.ts'
 import { alive } from './replicas.ts'
 import { q } from './db/pool.ts'
+import { fetchWith } from './http.ts'
 
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
@@ -136,11 +137,11 @@ function place() {
 
 /** One call to Railway's Public API with the project token. An answer with errors in it is a failure, whatever its status. */
 async function ask<T>(token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-  const r = await fetch('https://backboard.railway.com/graphql/v2', {
+  const r = await fetchWith('railway', 'https://backboard.railway.com/graphql/v2', {
     method: 'POST',
     headers: { 'project-access-token': token, 'content-type': 'application/json' },
     body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(20_000),
+    timeoutMs: 20_000,
   })
   const d = (await r.json().catch(() => ({}))) as { data?: T; errors?: Array<{ message: string }> }
   if (!r.ok || d.errors?.length || !d.data) throw new Error(`the host refused (${r.status}): ${d.errors?.map((e) => e.message).join('; ') ?? 'no reason given'}`)
