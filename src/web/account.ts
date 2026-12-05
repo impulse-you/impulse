@@ -2,13 +2,14 @@
 // what Impulse holds about the person: messages, memory, vault, connections,
 // pages, files and the browser profile; the row stays only as a tombstone so
 // the phone number can sign up again.
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, notInArray, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
+import { e2b, hasMachines } from '../computer/machines.ts'
 
 export async function deleteImportedData(userId: string) {
   await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation')))
@@ -20,19 +21,20 @@ export async function deleteAccount(userId: string) {
   await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
   // Every file the person ever sent (photos, documents, voice notes, mail attachments).
   if (config.r2.bucket) await deletePrefix(`inbound/${userId}/`).catch((err) => console.error('[delete] attachments', err))
-  // Destroy the person's sandboxes (browser, computer, forks) at E2B.
-  const sandboxIds = await new PgSandboxRegistry().all(userId)
-  if (config.e2bKey) {
-    const { Sandbox } = await import('e2b')
-    for (const id of sandboxIds) await Sandbox.kill(id, { apiKey: config.e2bKey }).catch(() => false)
-  }
+  // Destroy the person's sandboxes (browser, computer, forks) at E2B. One whose kill failed is still running, so
+  // it keeps a row under the person, and the sweep (computer/machines.ts) kills it later: nothing protects the
+  // sandboxes of a deleted account. If it all fails, every row is kept.
+  const registry = new PgSandboxRegistry()
+  const known = await registry.all(userId)
+  const alive = hasMachines() ? await e2b().destroyAll(userId, known).catch((err) => (console.error('[delete] sandboxes', err), known)) : []
+  for (const id of alive) await registry.remember(id, userId)
   const db = orm()
   await db.delete(t.messages).where(eq(t.messages.userId, userId))
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
   await db.delete(t.jobs).where(eq(t.jobs.userId, userId))
   await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
-  await db.delete(t.sandboxes).where(eq(t.sandboxes.userId, userId))
+  await db.delete(t.sandboxes).where(alive.length ? and(eq(t.sandboxes.userId, userId), notInArray(t.sandboxes.id, alive)) : eq(t.sandboxes.userId, userId))
   await db.delete(t.spend).where(eq(t.spend.userId, userId))
   await db.delete(t.identities).where(eq(t.identities.userId, userId))
   await db.delete(t.sessions).where(eq(t.sessions.userId, userId))

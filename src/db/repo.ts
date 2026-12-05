@@ -6,7 +6,8 @@ import { canonicalZone } from '../zones.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
-import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
+import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
+import { seal, unseal } from '../vault/kms.ts'
 import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
 
 /**
@@ -461,13 +462,36 @@ export const seenEvents: SeenEvents = {
 
 // ---- E2B sandboxes ---------------------------------------------------------
 
+/**
+ * A sandbox's traffic token at rest. With the sandbox's id it drives the person's signed-in browser, so it is sealed
+ * as the vault is, for that sandbox only, and kept as this prefix and base64 in the same text column. A value without
+ * the prefix was stored before sealing and is read as it is.
+ */
+const SEALED_TOKEN = 'sealed:'
+const tokenContext = (sandboxId: string) => `sandbox-token:${sandboxId}`
+
 /** E2B sandbox registry in Postgres (src/computer/e2b.ts SandboxRegistry). */
-export class PgSandboxRegistry implements SandboxRegistry {
-  async token(sandboxId: string) {
-    return first(await orm().select({ token: t.sandboxes.token }).from(t.sandboxes).where(eq(t.sandboxes.id, sandboxId)))?.token ?? undefined
+export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
+  /** Tokens already opened in this process: a token never changes, and each opening is a call to KMS. */
+  private readonly opened = new Map<string, string>()
+  private keep(sandboxId: string, token: string) {
+    if (this.opened.size >= 1000) this.opened.clear()
+    this.opened.set(sandboxId, token)
   }
-  async setToken(sandboxId: string, token: string) {
-    await orm().insert(t.sandboxes).values({ id: sandboxId, token }).onConflictDoUpdate({ target: t.sandboxes.id, set: { token } })
+  async token(sandboxId: string) {
+    const known = this.opened.get(sandboxId)
+    if (known) return known
+    const stored = first(await orm().select({ token: t.sandboxes.token }).from(t.sandboxes).where(eq(t.sandboxes.id, sandboxId)))?.token
+    if (!stored) return undefined
+    const token = stored.startsWith(SEALED_TOKEN) ? await unseal<string>(Buffer.from(stored.slice(SEALED_TOKEN.length), 'base64'), tokenContext(sandboxId)) : stored
+    this.keep(sandboxId, token)
+    return token
+  }
+  async setToken(sandboxId: string, token: string, userId?: string) {
+    const sealed = SEALED_TOKEN + Buffer.from(await seal(token, tokenContext(sandboxId))).toString('base64')
+    const set = { token: sealed, ...(userId ? { userId } : {}) }
+    await orm().insert(t.sandboxes).values({ id: sandboxId, ...set }).onConflictDoUpdate({ target: t.sandboxes.id, set })
+    this.keep(sandboxId, token)
   }
   async primary(userId: string, kind: MachineKind) {
     return first(await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(and(eq(t.sandboxes.userId, userId), eq(t.sandboxes.kind, kind), eq(t.sandboxes.primary, true))).orderBy(desc(t.sandboxes.createdAt)).limit(1))?.id
@@ -493,6 +517,30 @@ export class PgSandboxRegistry implements SandboxRegistry {
   /** Every sandbox a person has had (to destroy them when the account is deleted). */
   async all(userId: string) {
     return (await orm().select({ id: t.sandboxes.id }).from(t.sandboxes).where(eq(t.sandboxes.userId, userId))).map((r) => r.id)
+  }
+  /** Records a sandbox as this person's: one that would not die when their account was deleted. */
+  async remember(sandboxId: string, userId: string) {
+    await orm().insert(t.sandboxes).values({ id: sandboxId, userId }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId } })
+  }
+  async people(userIds: string[]) {
+    const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
+    if (!userIds.length) return out
+    for (const u of await orm().select({ id: t.users.id, status: t.users.status }).from(t.users).where(inArray(t.users.id, userIds))) {
+      out.set(u.id, { live: u.status !== 'deleted', pinned: [], leased: false })
+    }
+    const pins = await orm().select({ id: t.sandboxes.id, userId: t.sandboxes.userId, kind: t.sandboxes.kind }).from(t.sandboxes).where(and(inArray(t.sandboxes.userId, userIds), eq(t.sandboxes.primary, true)))
+    for (const p of pins) out.get(p.userId!)?.pinned.push({ id: p.id, kind: p.kind })
+    // Held now: renewed within the last five minutes (a holder renews every minute or so).
+    const held = await orm().select({ userId: t.browserLeases.userId }).from(t.browserLeases).where(and(inArray(t.browserLeases.userId, userIds), sql`${t.browserLeases.heartbeatAt} > now() - interval '5 minutes'`))
+    for (const h of held) {
+      const p = out.get(h.userId)
+      if (p) p.leased = true
+    }
+    return out
+  }
+  async forget(sandboxId: string) {
+    await orm().delete(t.sandboxes).where(eq(t.sandboxes.id, sandboxId))
+    this.opened.delete(sandboxId)
   }
 }
 

@@ -6,6 +6,8 @@
 import type { Tool } from '../agent/claude.ts'
 import { e2b } from '../computer/machines.ts'
 import { getObject } from '../storage/r2.ts'
+import { extOf } from '../storage/keys.ts'
+import { shq } from '../computer/shell.ts'
 import { transcribe } from '../voice/speech.ts'
 
 type Run = { stdout: string; stderr: string; exitCode: number }
@@ -20,14 +22,9 @@ export function videoTools(userId: string): Tool[] {
       async run(i) {
         const source = String(i.source)
         const sbx = await e2b().ensure(userId, 'computer')
-        const sh = async (cmd: string, timeoutMs = 300_000) => {
-          try {
-            return (await sbx.commands.run(cmd, { timeoutMs })) as Run
-          } catch (err) {
-            const e = err as Partial<Run> & { message?: string }
-            return { stdout: e.stdout ?? '', stderr: e.stderr ?? e.message ?? '', exitCode: e.exitCode ?? 1 }
-          }
-        }
+        // A step that could not finish (a long video's ffmpeg out of time) is read as a failed one, and the rest goes
+        // on with what there is.
+        const sh = (cmd: string, timeoutMs = 300_000): Promise<Run> => e2b().run(sbx, cmd, { timeoutMs }).catch((err: Error) => ({ stdout: '', stderr: err.message, exitCode: 1 }))
         await sh('rm -rf /home/user/video && mkdir -p /home/user/video')
         let meta = ''
         if (source.startsWith('r2:')) {
@@ -35,11 +32,11 @@ export function videoTools(userId: string): Tool[] {
           if (!key.startsWith(`inbound/${userId}/`)) throw new Error('No such video for this person.')
           const o = await getObject(key)
           if (!o) throw new Error('The video is gone.')
-          await sbx.files.write(`/home/user/video/v.${key.split('.').pop() ?? 'mp4'}`, new Blob([Buffer.from(o.data)]))
+          await sbx.files.write(`/home/user/video/v.${extOf(key, 'mp4')}`, new Blob([Buffer.from(o.data)]))
         } else {
           if (!/^https?:\/\//.test(source)) throw new Error('Give a link or an attachment id.')
           const ytdlp = 'command -v yt-dlp >/dev/null || python3 -m pip install --quiet --user --break-system-packages -U yt-dlp >/dev/null 2>&1; export PATH="$HOME/.local/bin:$PATH"'
-          const dl = await sh(`${ytdlp}; cd /home/user/video && yt-dlp --no-playlist -f "b[height<=720]/bv*[height<=720]+ba/b" -o "v.%(ext)s" --print-to-file "%(title)s\n%(uploader)s\n%(description).2000s" meta.txt ${JSON.stringify(source)} 2>&1 | tail -5`, 600_000)
+          const dl = await sh(`${ytdlp}; cd /home/user/video && yt-dlp --no-playlist -f "b[height<=720]/bv*[height<=720]+ba/b" -o "v.%(ext)s" --print-to-file "%(title)s\n%(uploader)s\n%(description).2000s" meta.txt ${shq(source)} 2>&1 | tail -5`, 600_000)
           if (!(await sh('ls /home/user/video/v.* 2>/dev/null')).stdout.trim()) throw new Error(`Couldn't download that video: ${dl.stdout.slice(-300)}`)
           meta = (await sh('cat /home/user/video/meta.txt 2>/dev/null')).stdout.trim()
         }

@@ -2,6 +2,8 @@
 // generated pages and encrypted files between agents.
 import { AwsClient } from 'aws4fetch'
 import { config, need } from '../config.ts'
+import { safeKey } from './keys.ts'
+import { seal, unseal } from '../vault/kms.ts'
 import type { ProfileStore } from '../computer/e2b.ts'
 
 let client: AwsClient | undefined
@@ -17,6 +19,8 @@ function r2(): AwsClient {
 }
 
 function url(key: string): string {
+  // A key that steps out of its folder ("..") is read as a path and reaches another key: never here (storage/keys.ts).
+  if (!safeKey(key)) throw new Error('bad storage key')
   return `https://${need('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${config.r2.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
@@ -47,12 +51,16 @@ export function openObject(key: string, o: { range?: string; signal?: AbortSigna
   return r2().fetch(url(key), { headers: o.range ? { range: o.range } : {}, ...(o.signal ? { signal: o.signal } : {}) })
 }
 
-/** A file's size and type without its bytes. */
-export async function headObject(key: string): Promise<{ size: number; contentType: string } | undefined> {
+/** A file's size, type and metadata without its bytes (an S3 HEAD): nothing of its body is downloaded. */
+export async function headObject(key: string): Promise<{ size: number; contentType: string; meta: Record<string, string> } | undefined> {
   const r = await r2().fetch(url(key), { method: 'HEAD' })
   if (r.status === 404) return undefined
   if (!r.ok) throw new Error(`R2 head ${key} failed: ${r.status}`)
-  return { size: Number(r.headers.get('content-length') ?? 0), contentType: r.headers.get('content-type') ?? 'application/octet-stream' }
+  const meta: Record<string, string> = {}
+  r.headers.forEach((v, k) => {
+    if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
+  })
+  return { size: Number(r.headers.get('content-length') ?? 0), contentType: r.headers.get('content-type') ?? 'application/octet-stream', meta }
 }
 
 /**
@@ -97,14 +105,32 @@ export async function deletePrefix(prefix: string): Promise<number> {
   return keys.length
 }
 
-/** Chrome profiles of each user's primary browser, kept in R2. */
+/**
+ * Chrome profiles of each user's primary browser, kept in R2. A profile is every site the person is signed in to,
+ * with the live cookies as plain JSON inside (computer/e2b.ts), so it is sealed as the vault is (vault/kms.ts),
+ * for this person only. A profile saved before sealing is a plain gzip archive (it starts 1f 8b): it is read as it
+ * is, and the next save seals it.
+ */
 export class R2ProfileStore implements ProfileStore {
+  private readonly objects: { get: typeof getObject; put: typeof putObject; head: typeof headObject }
+  /** `objects` stands in for R2 in tests. */
+  constructor(objects = { get: getObject, put: putObject, head: headObject }) {
+    this.objects = objects
+  }
+  /** When the profile was last saved, from its metadata alone: nothing is downloaded or unsealed. */
+  async savedAt(userId: string) {
+    const o = await this.objects.head(`profiles/${userId}.tgz`)
+    return o ? new Date(Number(o.meta['saved-at'] ?? 0)) : undefined
+  }
   async get(userId: string) {
-    const o = await getObject(`profiles/${userId}.tgz`)
+    const o = await this.objects.get(`profiles/${userId}.tgz`)
     if (!o) return undefined
-    return { data: o.data, savedAt: new Date(Number(o.meta['saved-at'] ?? 0)) }
+    const plain = o.data[0] === 0x1f && o.data[1] === 0x8b
+    const data = plain ? o.data : new Uint8Array(Buffer.from((await unseal<{ data: string }>(o.data, `profile:${userId}`)).data, 'base64'))
+    return { data, savedAt: new Date(Number(o.meta['saved-at'] ?? 0)) }
   }
   async put(userId: string, data: Uint8Array, savedAt: Date) {
-    await putObject(`profiles/${userId}.tgz`, data, 'application/gzip', { 'saved-at': String(savedAt.getTime()) })
+    const sealed = await seal({ data: Buffer.from(data).toString('base64') }, `profile:${userId}`)
+    await this.objects.put(`profiles/${userId}.tgz`, sealed, 'application/octet-stream', { 'saved-at': String(savedAt.getTime()) })
   }
 }

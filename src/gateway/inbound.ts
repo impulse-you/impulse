@@ -13,6 +13,7 @@ import { events, identities, messages, pendingQuestions, seenEvents, users, type
 import { applyAnswer } from '../agent/answers.ts'
 import { transcribe } from '../voice/speech.ts'
 import { putObject } from '../storage/r2.ts'
+import { extOf } from '../storage/keys.ts'
 import { randomUUID } from 'node:crypto'
 import { interpret } from './interpret.ts'
 import type { Attachment, Channel, Inbound } from './types.ts'
@@ -168,7 +169,8 @@ export async function keepAttachments(userId: string, list: Attachment[], deps: 
       // Very large files are not kept: they would fill storage and memory.
       if (got.data.length > ceilings.attachmentMb() * 1024 * 1024) throw new Error(`attachment too large (${Math.round(got.data.length / 1048576)} MB)`)
       const mime = (got.mime || a.mime).split(';')[0]!
-      const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? a.name?.split('.').pop() ?? 'bin'}`
+      // The extension is the sender's choice: letters and digits only, never what a shell would run (storage/keys.ts).
+      const key = `inbound/${userId}/${randomUUID()}.${EXT[mime] ?? extOf(a.name)}`
       await putObject(key, got.data, mime)
       out.push({ url: `r2:${key}`, mime, ...(a.name ? { name: a.name } : {}) })
     } catch (err) {
