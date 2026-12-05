@@ -6,8 +6,28 @@ process.env.IMPULSE_LEARN ??= '0' // no model call to learn from what the person
 process.env.IMPULSE_SANDBOX_SWEEP = '0' // never in tests, whatever .env says: the worker's loop runs here and the key is real
 // Import first in any test that touches Postgres: points the app at the test
 // database (never the dev one) and gives a wipe helper.
-const url = process.env.TEST_DATABASE_URL
+let url = process.env.TEST_DATABASE_URL
 export const hasDb = !!url && !url.includes('REPLACE_ME')
+// Under npm test, files run side by side and each process takes its own copy of the run's migrated database
+// (global-setup.ts), so one file emptying its tables never touches another's. Run without that setup (a
+// script, or node --test on its own), this uses TEST_DATABASE_URL itself, as one file at a time always could.
+const template = process.env.IMPULSE_TEST_TEMPLATE
+if (hasDb && template) {
+  const copy = `${template}_${process.pid}`
+  const { default: pg } = await import('pg')
+  const c = new pg.Client({ connectionString: url })
+  await c.connect()
+  try {
+    await c.query(`CREATE DATABASE "${copy}" TEMPLATE "${template}"`)
+  } finally {
+    await c.end()
+  }
+  const u = new URL(url!)
+  u.pathname = `/${encodeURIComponent(copy)}`
+  // TEST_DATABASE_URL too, and the template forgotten: a process a test starts of its own works on this copy.
+  url = process.env.TEST_DATABASE_URL = u.toString()
+  delete process.env.IMPULSE_TEST_TEMPLATE
+}
 if (hasDb) process.env.DATABASE_URL = url
 else delete process.env.DATABASE_URL
 

@@ -7,7 +7,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
-    "test": "node --env-file-if-exists=.env --test --test-concurrency=1 'src/**/*.test.ts' 'tests/*.test.ts'",
+    "test": "node --env-file-if-exists=.env --test --test-global-setup=tests/helpers/global-setup.ts --test-concurrency=10 'src/**/*.test.ts' 'tests/*.test.ts'",
+    "test:serial": "node --env-file-if-exists=.env --test --test-global-setup=tests/helpers/global-setup.ts --test-concurrency=1 'src/**/*.test.ts' 'tests/*.test.ts'",
+    "test:file": "node --env-file-if-exists=.env --test --test-global-setup=tests/helpers/global-setup.ts",
     "test:live": "IMPULSE_LIVE=1 node --env-file-if-exists=.env --test 'src/**/*.live.test.ts'",
     "e2b:templates": "node --env-file-if-exists=.env e2b/build.ts",
     "e2b:spike": "node --env-file-if-exists=.env scripts/e2b-spike.ts",
