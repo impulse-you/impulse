@@ -19,8 +19,12 @@ export interface WhatsAppConfig {
 
 type Json = Record<string, any>
 
-/** A message a provider took and reported later as never delivered: its id, the provider's code and words. */
-export interface LateFailure { providerId: string; code: string; why: string }
+/**
+ * A message a provider took and reported later as never delivered: its id, the provider's code and words. WhatsApp
+ * also says the number it was for (`to`) and which of Impulse's lines sent it (`line`, its phone number id), which
+ * tells a sign-in code, sent from the sign-in line and kept nowhere else, from a message on record.
+ */
+export interface LateFailure { providerId: string; code: string; why: string; to?: string; line?: string }
 
 /**
  * The "failed" statuses in one webhook body. Meta takes some messages and only then reports that they never
@@ -34,7 +38,9 @@ export function failedStatuses(body: Json): LateFailure[] {
       for (const s of change.value?.statuses ?? []) {
         if (s.status !== 'failed' || !s.id) continue
         const e = s.errors?.[0] ?? {}
-        out.push({ providerId: String(s.id), code: String(e.code ?? 'unknown'), why: String(e.title ?? e.message ?? 'failed') })
+        const to = /^\d{6,15}$/.test(String(s.recipient_id ?? '')) ? { to: `+${s.recipient_id}` } : {}
+        const line = change.value?.metadata?.phone_number_id ? { line: String(change.value.metadata.phone_number_id) } : {}
+        out.push({ providerId: String(s.id), code: String(e.code ?? 'unknown'), why: String(e.title ?? e.message ?? 'failed'), ...to, ...line })
       }
     }
   }

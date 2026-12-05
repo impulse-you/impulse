@@ -5,3 +5,13 @@ export function formatPhone(n?: string | null): string {
   if (!n) return '—'
   return parsePhoneNumberFromString(n)?.formatInternational() ?? n
 }
+
+/**
+ * The line under "Enter your code": where the code went, so someone waiting on a text knows to look in WhatsApp
+ * (and the other way round). `via` is what the server says it used. A second code says it is a new one.
+ */
+export function codeSentLine(via: string | undefined, to: string, again = false): string {
+  const how = via === 'whatsapp' ? ' on WhatsApp' : via === 'sms' ? ' by text message' : ''
+  // The number never breaks across two lines.
+  return `We sent ${again ? 'a new' : 'a'} 6-digit code${how} to ${to.replace(/ /g, '\u00a0')}.`
+}

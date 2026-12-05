@@ -5,7 +5,7 @@
 import { REPLICA, STARTED_AT } from './replica.ts'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { allow, apiAllowed, ceilings, clientAddress, takeSlot, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged, uncount } from './safety/limits.ts'
+import { allow, apiAllowed, ceilings, clientAddress, takeSlot, codeRefused, windows, edgeOnly, fromEdge, codeEnteredBy, newAccountCounted, newAccountRefused, forgedBlocked, noteForged, uncount, codeNotSent } from './safety/limits.ts'
 import { DEVICE_COOKIE, deviceCookie, newDevice, readDevice } from './safety/device.ts'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -219,7 +219,11 @@ route('POST', '/api/auth/code', async (req, res, ctx) => {
   if (!(await verifyTurnstile(b.turnstile, from))) throw new AuthError('Please complete the check and try again.', 403)
   const refused = await codeRefused(from, phone, readDevice(cookies(req)[DEVICE_COOKIE]) ?? null)
   if (refused) throw new AuthError(refused.message, refused.status)
-  json(res, 200, await sendCode(phone))
+  json(res, 200, await sendCode(phone).catch(async (err) => {
+    // Nothing went: what was counted for it is given back, so the person can ask again when sending works.
+    await codeNotSent(phone)
+    throw err
+  }))
 })
 
 route('POST', '/api/auth/verify', async (req, res, ctx) => {

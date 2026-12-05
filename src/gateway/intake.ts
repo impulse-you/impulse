@@ -164,6 +164,10 @@ export async function runInbound(job: Job): Promise<void> {
       await receiveEmail(p.id, { retry })
       return
     case 'failure': {
+      // A sign-in code from the sign-in line: the person is waiting on that page, so the code goes again by text.
+      const f = p.failure
+      const { config } = await import('../config.ts')
+      if (p.channel === 'whatsapp' && f.to && f.line && f.line === config.whatsapp.signinPhoneNumberId) await (await import('../web/auth.ts')).codeUndelivered(f.to)
       const { failedLater } = await import('../agent/outbox.ts')
       await failedLater(p.channel, p.failure.providerId, p.failure.code, p.failure.why)
       return

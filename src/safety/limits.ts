@@ -265,6 +265,18 @@ export async function codeRefused(address: string, phone: string, device?: { id:
 }
 
 /**
+ * A code that codeRefused let through could not be sent (every channel refused it): what it counted for the number
+ * is given back, so a provider outage does not use up a person's codes for the day or count toward a country's
+ * breaker as a code nobody entered. The browser's and the network's counts stay, so a script asking for numbers
+ * that cannot be sent to is still stopped.
+ */
+export async function codeNotSent(phone: string): Promise<void> {
+  const cc = callingCodeOf(phone)
+  const keys = [`code:phone:${phone}`, `code:block:${phone.replace(/\D/g, '').slice(0, -3)}`, 'code:all', `code:sent:${cc}`, `code:fresh:${cc}`]
+  await Promise.all(keys.map((k) => uncount(k).catch((e) => console.error('[limits] give back', k, e))))
+}
+
+/**
  * The checks on who is asking, as opposed to which number is asked for. They are what catch a script in a
  * loop: it is too quick, it has no cookie or a brand-new one each time, it asks for number after number, and
  * the codes it asks for are never entered.
