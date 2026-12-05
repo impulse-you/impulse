@@ -12,7 +12,7 @@ import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
 import { backfill, observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
-import { checkMailWaits, queueMailWaits } from './mailwait.ts'
+import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -62,7 +62,7 @@ onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)
 })
-onTick('mail-waits', 10 * 60_000, () => queueMailWaits())
+onTick('mail-waits', MAIL_WAITS_PASS_MS, () => queueMailWaits())
 // Every minute, a batch at a time (see HABITS_EVERY_MS in patterns.ts for the sizing).
 onTick('habits', 60_000, async () => (await import('../memory/patterns.ts')).queueHabitJobs())
 onJob('habits', async (job) => {

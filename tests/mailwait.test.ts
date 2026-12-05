@@ -147,9 +147,9 @@ test('a wait on a sender is looked for by search, ends on its own, and is queued
   assert.equal(await queueMailWaits(new Date(t0 + HOUR + 60_000)), 1)
   await queueMailWaits(new Date(t0 + HOUR + 60_000))
   assert.equal((await jobs.pending(u.id, 'mail_wait')).length, 1)
-  // A look that failed for good does not stop the next from being queued.
+  // A look that failed for good does not stop the next from being queued, an hour on.
   await q(`UPDATE jobs SET attempts = 5 WHERE kind = 'mail_wait'`)
-  await queueMailWaits(new Date(t0 + HOUR + 60_000))
+  await queueMailWaits(new Date(t0 + 2 * HOUR + 2 * 60_000))
   assert.equal((await jobs.pending(u.id, 'mail_wait')).filter((j) => j.attempts < 5).length, 1)
 
   calls.length = 0

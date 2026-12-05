@@ -388,11 +388,15 @@ export const schedules = pgTable("schedules", {
 	 * its job moves next_run_at on, queued_at is at or after next_run_at and the pass leaves it alone.
 	 */
 	queuedAt: timestamp("queued_at", { precision: 3, mode: 'date' }),
+	/** For a mail wait (kind "mail"): when its thread or sender is next looked at (connect/mailwait.ts). */
+	nextCheckAt: timestamp("next_check_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	// Serves the schedules pass: what is due, soonest first.
 	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),
 	// A person's own schedules, listed every turn.
 	index("schedules_user_id").on(table.userId),
+	// Serves the mail-waits pass: open waits in the order they are due a look.
+	index("schedules_mail_next_check").on(table.nextCheckAt).where(sql`kind = 'mail' AND active`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],

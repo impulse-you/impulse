@@ -8,9 +8,10 @@
 // gmail_send sends are waited for without the agent asking, since it often forgets to file a wait
 // (followthrough.ts).
 import { and, eq, sql } from 'drizzle-orm'
-import { orm } from '../db/pool.ts'
+import { orm, q } from '../db/pool.ts'
+import { drain } from '../passes.ts'
 import * as t from '../db/schema.ts'
-import { events, jobs } from '../db/repo.ts'
+import { events, TRIES } from '../db/repo.ts'
 import { GMAIL, gapi, header } from './google.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
 
@@ -53,7 +54,7 @@ export async function openMailWait(userId: string, w: { about: string; thread?: 
     return open.id
   }
   const mail: MailWait = { about: w.about, ...(thread ? { thread } : {}), ...(from ? { from } : {}), ...(account ? { account } : {}), seen: w.seen ?? [], since: now.getTime(), checkedAt: now.getTime(), until }
-  const [row] = await orm().insert(t.schedules).values({ userId, kind: 'mail', title: (w.about.charAt(0).toUpperCase() + w.about.slice(1)).slice(0, 160), nextRunAt: null, payload: { instructions: w.about, mail } }).returning({ id: t.schedules.id })
+  const [row] = await orm().insert(t.schedules).values({ userId, kind: 'mail', title: (w.about.charAt(0).toUpperCase() + w.about.slice(1)).slice(0, 160), nextRunAt: null, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail } }).returning({ id: t.schedules.id })
   return row!.id
 }
 
@@ -106,7 +107,11 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
       await end()
       continue
     }
-    if (now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) continue
+    if (now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) {
+      // Not yet: the pass comes back for it an hour after its last look.
+      await orm().update(t.schedules).set({ nextCheckAt: new Date(w.checkedAt + MAIL_WAIT_EVERY_MS) }).where(eq(t.schedules.id, r.id))
+      continue
+    }
     let fresh: Found[]
     try {
       fresh = await currentAccount.run(w.account, () => newMail(userId, w))
@@ -120,7 +125,7 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
       fresh = []
     }
     const seen = [...w.seen, ...fresh.map((f) => f.id)].slice(-60)
-    await orm().update(t.schedules).set({ lastRunAt: now, payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } }).where(eq(t.schedules.id, r.id))
+    await orm().update(t.schedules).set({ lastRunAt: now, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } }).where(eq(t.schedules.id, r.id))
     if (!fresh.length) continue
     await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail: fresh })
     woke++
@@ -128,14 +133,32 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
   return woke
 }
 
-/** Queues a look for each person with a wait due (called by the worker every few minutes). Returns how many. */
-export async function queueMailWaits(now = new Date()): Promise<number> {
-  const due = await orm().selectDistinct({ userId: t.schedules.userId }).from(t.schedules)
-    .where(and(eq(t.schedules.kind, 'mail'), eq(t.schedules.active, true), sql`(${t.schedules.payload}->'mail'->>'checkedAt')::bigint <= ${now.getTime() - MAIL_WAIT_EVERY_MS}`))
-  for (const d of due) {
-    // A look that failed five times never runs again, so it does not hold up the next.
-    if ((await jobs.pending(d.userId, 'mail_wait')).some((j) => j.attempts < 5)) continue
-    await jobs.add('mail_wait', d.userId, {})
-  }
-  return due.length
+/**
+ * The mail-waits pass. Each open wait is looked at hourly; at a million people with a wait or two each, about
+ * 300 to 600 a second. The leader takes 5,000 waits at a time every minute (one batch alone is 83 a second),
+ * more while batches come back full for up to 10 s, which is well over that. One statement moves each wait it
+ * takes on by an hour and queues a job for each person with no look already waiting, so two copies never take
+ * the same wait and a pass never reads them all. A look needs no model: one Gmail request when nothing is new.
+ */
+export const MAIL_WAITS_PASS_MS = 60_000
+export const MAIL_WAITS_BATCH = 5_000
+
+async function claimMailWaits(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
+  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
+      UPDATE schedules s SET next_check_at = $1::timestamp + $3 * interval '1 millisecond' WHERE s.id IN (
+        SELECT id FROM schedules WHERE kind = 'mail' AND active AND (next_check_at IS NULL OR next_check_at <= $1)
+        ORDER BY next_check_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+      RETURNING s.user_id),
+    who AS (SELECT DISTINCT user_id FROM taken t WHERE NOT EXISTS (
+      -- A look that failed five times never runs again, so it does not hold up the next.
+      SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'mail_wait' AND j.done_at IS NULL AND j.attempts < $4)),
+    queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+      SELECT gen_random_uuid()::text, 'mail_wait', user_id, '{}', 1 FROM who RETURNING 1)
+    SELECT (SELECT count(DISTINCT user_id) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, MAIL_WAIT_EVERY_MS, TRIES])
+  return r ?? { taken: 0, queued: 0 }
+}
+
+/** Queues a look for each person with a wait due. Returns how many people it took. */
+export async function queueMailWaits(now = new Date(), batch = MAIL_WAITS_BATCH): Promise<number> {
+  return (await drain('mail-waits', (limit) => claimMailWaits(now, limit), batch)).taken
 }

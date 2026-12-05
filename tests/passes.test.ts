@@ -333,3 +333,33 @@ test('observations: accounts due a read are taken in bounded batches, one job a 
   const [p] = await q<{ priority: number }>(`SELECT DISTINCT priority FROM jobs WHERE kind = 'observe'`)
   assert.equal(p!.priority, 1, 'behind replies')
 })
+
+test('mail waits: the waits due a look are taken in bounded batches, one job a person, and come round hourly', opts, async () => {
+  const { queueMailWaits, MAIL_WAIT_EVERY_MS } = await import('../src/connect/mailwait.ts')
+  const ids = await people(3000)
+  // Two waits each, opened two hours ago, and one more already closed.
+  const mail = (n: number) => `jsonb_build_object('instructions', 'a reply', 'mail', jsonb_build_object('about', 'a reply', 'from', 'shop${n}@example.com', 'seen', '[]'::jsonb, 'since', ${Date.now() - 2 * 3600_000}, 'checkedAt', ${Date.now() - 2 * 3600_000}, 'until', ${Date.now() + 86400_000}))`
+  for (const n of [1, 2]) await q(`INSERT INTO schedules (id, user_id, kind, title, payload, next_check_at) SELECT gen_random_uuid()::text, id, 'mail', 'A reply', ${mail(n)}, now() - interval '1 hour' FROM unnest($1::text[]) id`, [ids])
+  await q(`INSERT INTO schedules (id, user_id, kind, title, payload, active) SELECT gen_random_uuid()::text, id, 'mail', 'Old', ${mail(3)}, false FROM unnest($1::text[]) id`, [ids])
+  await analyse()
+  await Promise.all([queueMailWaits(new Date(), 500), queueMailWaits(new Date(), 500)])
+  const [r] = await q<{ n: string; people: string }>(`SELECT count(*) AS n, count(DISTINCT user_id) AS people FROM jobs WHERE kind = 'mail_wait'`)
+  assert.deepEqual([Number(r!.n), Number(r!.people)], [3000, 3000], 'one look a person, both waits in it')
+  assert.equal(await queueMailWaits(), 0, 'not again within the hour')
+  await queueMailWaits(new Date(Date.now() + MAIL_WAIT_EVERY_MS + 60_000))
+  assert.equal(await waiting('mail_wait'), 3000, 'an hour on, a look still waiting is not queued twice')
+  await q(`UPDATE jobs SET done_at = now() WHERE kind = 'mail_wait'`)
+  assert.equal(await queueMailWaits(new Date(Date.now() + 2 * MAIL_WAIT_EVERY_MS + 60_000)), 3000)
+})
+
+test('mail waits: a look that finds a wait too fresh sets it to come round an hour after its last look', opts, async () => {
+  const { checkMailWaits, openMailWait } = await import('../src/connect/mailwait.ts')
+  const [id] = await people(1)
+  const t0 = new Date()
+  const wait = await openMailWait(id!, { about: 'a reply', from: 'shop@example.com', account: 'a@gmail.com' }, t0)
+  const at = async () => (await q<{ next_check_at: Date }>(`SELECT next_check_at FROM schedules WHERE id = $1`, [wait]))[0]!.next_check_at.getTime()
+  assert.equal(await at(), t0.getTime() + 3600_000, 'a new wait is first looked at an hour on')
+  await q(`UPDATE schedules SET next_check_at = now() - interval '1 minute' WHERE id = $1`, [wait])
+  assert.equal(await checkMailWaits(id!, new Date(t0.getTime() + 30 * 60_000)), 0)
+  assert.equal(await at(), t0.getTime() + 3600_000, 'too fresh: an hour after the last look, not later')
+})
