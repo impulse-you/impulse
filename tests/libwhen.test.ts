@@ -54,7 +54,7 @@ test('a 24-hour time is never moved into the evening', () => {
   assert.deepEqual(read('Tonight at 8 PM, the film at 10:30.'), ['Tonight at 8 PM 12/3 20:00', '10:30 12/3 22:30'])
 })
 
-test('"0:30" after an evening time is half past midnight, never half past noon', { todo: 'when.ts:78 treats only a "0" followed by another digit as 24-hour, so "0:30" after "8 PM" is moved 12 hours to 12:30' }, () => {
+test('"0:30" after an evening time is half past midnight, never half past noon', () => {
   assert.deepEqual(read('Dinner at 8 PM, the last train at 0:30.'), ['8 PM 12/4 20:00', '0:30 12/4 00:30'])
 })
 
