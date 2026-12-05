@@ -9,14 +9,15 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { handOff, listBeneath, useBackClose } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, Copy, Forward, MoreVertical, Phone, Search, Star, StarOff, Trash2, UserPlus, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
-import { dayLabel, merge, newId, placeAll, presence, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, MyFace, RichText, SenderPicture, Tail, type Status } from '@/components/chat/bubble'
+import { dayLabel, merge, newId, placeAll, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { Bubble, memberSlots, MyFace, SenderPicture, Tail, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
-import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo, Panel } from '@/components/chat/sheets'
+import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
 import { MiniPlayer } from '@/components/chat/mini-player'
+import { ChatTitle, DeskSearch, JumpButton, MessageSelectionBar } from '@/components/chat/conversation-parts'
 import { useChatState } from '@/components/chat/row'
 import { setOrder } from '@/lib/voice-player'
 import { ForwardPicker } from '@/components/chat/forward'
@@ -29,7 +30,7 @@ import { useBottomAnchor, useVisibleFrame, useFloatingDates, useTopColour } from
 import { useSwipeToReply } from '@/lib/swipe'
 import { ReactionsSheet } from '@/components/chat/reactions'
 import { WhenSheet, type WhenTap } from '@/components/chat/when-sheet'
-import { hapticTap, tick, tickAtLift } from '@/lib/haptics'
+import { tickAtLift } from '@/lib/haptics'
 import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
 import { useMe } from '@/components/shell'
@@ -39,39 +40,13 @@ import { PushAsk } from '@/components/chat/push-card'
 import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { toast } from '@/components/ui/toast'
-import { ImpulseAvatar, GroupFace, SymbolArrowDownRounded, SymbolDoubleDown } from '@/components/chat/wa-icons'
+import { ImpulseAvatar } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from '@/lib/keys'
 import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
-
-/** Sends a file's bytes; answers the stored key. Progress is reported as it goes. */
-export function upload(file: Blob, name: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<{ key: string; url: string }> {
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest()
-    x.open('POST', '/api/chat/upload')
-    x.withCredentials = true
-    x.setRequestHeader('content-type', file.type || 'application/octet-stream')
-    x.setRequestHeader('x-file-name', encodeURIComponent(name))
-    x.upload.onprogress = (e) => onProgress?.(e.loaded)
-    signal?.addEventListener('abort', () => x.abort())
-    x.onabort = () => reject(new DOMException('Stopped', 'AbortError'))
-    x.onload = () => {
-      const data = (() => {
-        try {
-          return JSON.parse(x.responseText) as { key?: string; url?: string; error?: string }
-        } catch {
-          return {}
-        }
-      })()
-      if (x.status >= 200 && x.status < 300 && data.key) resolve({ key: data.key, url: data.url ?? '' })
-      else reject(new Error(data.error ?? "That file didn't go through."))
-    }
-    x.onerror = () => reject(new Error("That file didn't go through. Check your connection."))
-    x.send(file)
-  })
-}
+import { upload } from '@/lib/upload'
 
 export function Conversation({ thread }: { thread: string }) {
   const chat = useChat(thread)
@@ -685,17 +660,7 @@ export function Conversation({ thread }: { thread: string }) {
           <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
             <ChevronLeft className="size-6" />
           </button>
-          <button type="button" onClick={() => setPanel({ kind: 'about' })} className="chat-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
-            <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
-              {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-              <span className={cn('block truncate text-[12.5px] leading-tight', chat.busy ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
-                {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
-              </span>
-            </span>
-          </button>
+          <ChatTitle pill title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
           <span className="flex-1" />
           {isGroup ? null : (
             <button type="button" onClick={() => setCalling(true)} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
@@ -727,17 +692,7 @@ export function Conversation({ thread }: { thread: string }) {
             <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <button type="button" onClick={() => setPanel({ kind: 'about' })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
-              <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
-                {isGroup ? <GroupFace picture={chat.info?.picture} size="sm" /> : <ImpulseAvatar className="size-full" />}
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[16px] font-semibold leading-tight">{title}<span className="sr-only">, open info</span></span>
-                <span className={cn('block truncate text-[13px] leading-tight', chat.busy || habits() === 'android' ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
-                  {isGroup ? (chat.busy ? 'Impulse is typing…' : (chat.info?.members?.map((m) => m.name).join(', ') ?? '')) : presence(chat.busy)}
-                </span>
-              </span>
-            </button>
+            <ChatTitle pill={false} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
             {isGroup ? null : (
               <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
                 <Phone className="size-[21px]" strokeWidth={1.75} />
@@ -892,62 +847,13 @@ export function Conversation({ thread }: { thread: string }) {
         {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-bad">{chat.error}</div> : null}
       </div>
 
-      {!atBottom || landing ? (
-        // The press does not take focus, so an open keyboard stays open while it scrolls, as Send does (the owner). A
-        // tick under the finger as it goes down, on Android and on an iPhone (the owner, 2026-12-05).
-        <button ref={hapticTap} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => (tick(20), toBottom())} className={cn(
-            'absolute z-20 flex items-center justify-center rounded-full after:absolute after:-inset-2',
-            // Each as its WhatsApp draws it, measured from the owner's Android screenshots and his WhatsApp Web (2026-12-05):
-            // Android's 32 across, nearly white and a little see-through, with a soft shadow and no outline, 12 from the
-            // edge and 19 over the field; WhatsApp Web's 44, white (dark #242626) with its own shadow, 15 from the edge
-            // and 17 over the field, unchanged under the mouse.
-            habits() === 'android'
-              ? 'right-3 size-8 bg-[var(--chat-jump)] text-[var(--chat-icon)] shadow-[0_1px_2px_rgb(0_0_0/0.14),0_1px_5px_rgb(0_0_0/0.08)]'
-              : habits() === 'web'
-                ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] shadow-[0_1px_1px_rgb(10_10_10/0.06),0_2px_5px_rgb(10_10_10/0.2)]', docked ? 'sm:right-[calc(24rem+15px)]' : '')
-                : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
-            newCount ? 'chat-pulse' : '',
-            landing ? 'pointer-events-none opacity-0 transition-opacity duration-150' : '',
-          )}
-          style={{ bottom: barHeight + (habits() === 'android' ? 13 : habits() === 'web' ? 11 : 12) }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
-          {habits() === 'android' ? <SymbolDoubleDown className="size-[22px]" /> : habits() === 'web' ? <SymbolArrowDownRounded className="size-6" /> : <ChevronDown className="size-5" strokeWidth={2} />}
-          {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
-        </button>
-      ) : null}
+      {!atBottom || landing ? <JumpButton onJump={toBottom} newCount={newCount} landing={landing} docked={docked} bottom={barHeight} /> : null}
 
       {/* Everything under the conversation (the field with its reply, link and picked files, or the selection bar),
           measured so the jump-down button always floats just above it. */}
       <div ref={bottomBar} className="relative z-10 shrink-0">
       {selecting ? (
-        // WhatsApp's bar for picked messages, in place of the field: how many, then Star, Copy, Forward and Delete.
-        <div role="toolbar" aria-label={`${selecting.length} selected`} className="z-10 flex items-center gap-1 border-t border-[var(--chat-line)] bg-[var(--chat-bg)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
-          <button type="button" onClick={() => setSelecting(undefined)} className="chat-hover-ring flex size-11 items-center justify-center rounded-full" aria-label="Cancel selection">
-            <X className="size-5" />
-          </button>
-          <span className="flex-1 text-[15px] font-medium" aria-live="polite">{selecting.length} selected</span>
-          {(() => {
-            const picked = all.filter((i) => selecting.includes(i.id))
-            const allStarred = picked.every((i) => i.starred)
-            const btn = 'chat-hover-ring flex size-11 items-center justify-center rounded-full text-[var(--chat-ink)]'
-            return (
-              <>
-                <button type="button" onClick={() => (picked.forEach((i) => star(i.id, !allStarred)), setSelecting(undefined))} className={btn} aria-label={allStarred ? 'Unstar' : 'Star'}>
-                  {allStarred ? <StarOff className="size-5" /> : <Star className="size-5" />}
-                </button>
-                {/* Copy only when there are words to copy: photos alone would empty the clipboard and still say copied. */}
-                <button type="button" disabled={!picked.some((i) => i.text)} onClick={() => void navigator.clipboard?.writeText(picked.map((i) => i.text).filter(Boolean).join('\n\n')).then(() => (toast(picked.length > 1 ? `${picked.length} messages copied` : 'Copied'), setSelecting(undefined)))} className={cn(btn, 'disabled:opacity-30')} aria-label="Copy">
-                  <Copy className="size-5" />
-                </button>
-                <button type="button" onClick={() => setForwarding(picked.map((i) => i.id))} className={btn} aria-label="Forward">
-                  <Forward className="size-5" />
-                </button>
-                <button type="button" onClick={() => setDeleting(picked.map((i) => i.id))} className={cn(btn, 'text-bad')} aria-label="Delete">
-                  <Trash2 className="size-5" />
-                </button>
-              </>
-            )
-          })()}
-        </div>
+        <MessageSelectionBar selected={selecting} items={all} onClear={() => setSelecting(undefined)} onStar={(ids, on) => (ids.forEach((id) => star(id, on)), setSelecting(undefined))} onForward={setForwarding} onDelete={setDeleting} />
       ) : (
         <Composer
         reply={reply}
@@ -1053,37 +959,7 @@ export function Conversation({ thread }: { thread: string }) {
         />
       ) : null}
       {find !== undefined && desk && !panel ? (
-        // On a computer, as WhatsApp Web: the search opens beside the conversation and lists what it finds, newest
-        // first; a click goes to the message.
-        <Panel title="Search messages" onClose={() => (setFind(undefined), setFindAt(0))}>
-          <div className="p-3">
-            <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
-              <Search className="size-[18px] shrink-0" aria-hidden />
-              <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
-            </label>
-          </div>
-          {find.length > 1 ? (
-            matches.length ? (
-              <ul aria-label={`${matches.length} found`}>
-                {[...matches].reverse().map((m, n) => (
-                  <li key={m.id}>
-                    <button type="button" onClick={() => (findAt === n ? jump(m.id) : setFindAt(n))} aria-current={findAt === n ? 'true' : undefined} className={cn('block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left hover:bg-[var(--chat-press)]', findAt === n ? 'bg-[var(--chat-selected)]' : '')}>
-                      <span className="block text-[12px] text-[var(--chat-meta)]">{dayLabel(m.at)}, {timeLabel(m.at)}</span>
-                      <span className="line-clamp-2 block text-[14px] leading-snug text-[var(--chat-ink)]">
-                        {m.from === 'me' ? 'You: ' : isGroup ? `${names(m.from)}: ` : ''}
-                        <RichText text={m.text} find={find} />
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">No messages found</p>
-            )
-          ) : (
-            <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">Search for messages in {title}</p>
-          )}
-        </Panel>
+        <DeskSearch find={find} matches={matches} at={findAt} title={title} isGroup={isGroup} names={names} onFind={(q) => (setFind(q), setFindAt(0))} onPick={(n, id) => (findAt === n ? jump(id) : setFindAt(n))} onClose={() => (setFind(undefined), setFindAt(0))} />
       ) : null}
       {panel?.kind === 'starred' ? <StarredPanel onClose={() => setPanel(undefined)} /> : null}
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
