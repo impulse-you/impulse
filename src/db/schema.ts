@@ -172,10 +172,24 @@ export const users = pgTable("users", {
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
 	/** When the evening pass (the night-before note, the Thursday weekend check-in) last looked at them. */
 	eveningAt: timestamp("evening_at", { precision: 3, mode: 'date' }),
+	/**
+	 * The earliest the check-in pass could find them due (quiet, not considered lately, in their daytime): it
+	 * looks only at people whose moment has come, never at everyone. A hint, not the rule: the pass checks the
+	 * rule itself when it takes them, and anything that makes them due later (writing to Impulse) only makes it
+	 * early. Never null, so the pass reads it as a plain range of the index. 'epoch' (1970) is "look now".
+	 */
+	nextInitiativeAt: timestamp("next_initiative_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
+	/** When the evening pass next looks at them: their next 20:00, once it has looked once. */
+	nextEveningAt: timestamp("next_evening_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
+	/** When the habits pass next looks at them (learning habits daily, planning offers every 6 hours). */
+	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
 }, (table) => [
-	index("users_initiative_due").on(table.initiativeAt).where(sql`status = 'active'`),
+	// The check-in and evening passes take people in the order they fall due.
+	index("users_next_initiative").on(table.nextInitiativeAt).where(sql`status = 'active'`),
+	index("users_next_evening").on(table.nextEveningAt).where(sql`status = 'active'`),
+	index("users_next_habits").on(table.nextHabitsAt).where(sql`status = 'active'`),
 	uniqueIndex("users_agent_email_key").on(table.agentEmail),
 	uniqueIndex("users_phone_key").on(table.phone),
 ]);
@@ -211,6 +225,9 @@ export const connectors = pgTable("connectors", {
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
 	uniqueIndex("connectors_user_provider_account_key").on(table.userId, table.provider, table.account),
+	// The observations pass takes Google accounts in the order they were last read, never-read first: one range
+	// of this index, so a pass that finds nothing due reads nothing.
+	index("connectors_google_read").on(sql`coalesce(${table.indexedAt}, '-infinity'::timestamp)`).where(sql`provider = 'google'`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -367,10 +384,20 @@ export const schedules = pgTable("schedules", {
 	active: boolean().default(true).notNull(),
 	lastRunAt: timestamp("last_run_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/**
+	 * When the schedules pass last queued it to fire. A schedule is queued once for each time it falls due: until
+	 * its job moves next_run_at on, queued_at is at or after next_run_at and the pass leaves it alone.
+	 */
+	queuedAt: timestamp("queued_at", { precision: 3, mode: 'date' }),
+	/** For a mail wait (kind "mail"): when its thread or sender is next looked at (connect/mailwait.ts). */
+	nextCheckAt: timestamp("next_check_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 }, (table) => [
+	// Serves the schedules pass: what is due, soonest first.
 	index("schedules_active_next_run_at_idx").on(table.active, table.nextRunAt),
 	// A person's own schedules, listed every turn.
 	index("schedules_user_id").on(table.userId),
+	// Serves the mail-waits pass: open waits in the order they are due a look.
+	index("schedules_mail_next_check").on(table.nextCheckAt).where(sql`kind = 'mail' AND active`),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],

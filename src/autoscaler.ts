@@ -29,7 +29,7 @@
 import { eq } from 'drizzle-orm'
 import { orm } from './db/pool.ts'
 import { scaling } from './db/schema.ts'
-import { jobs } from './db/repo.ts'
+import { jobs, TIMELY } from './db/repo.ts'
 import { alive } from './replicas.ts'
 import { q } from './db/pool.ts'
 import { fetchWith } from './http.ts'
@@ -181,7 +181,9 @@ async function alert(key: string, text: string) {
 /** What is seen now: the copies that are alive and not on their way out, and the work. */
 export async function look(now = new Date()): Promise<Sight> {
   const here = (await alive(now)).filter((r) => !r.draining)
-  const w = await jobs.waiting()
+  // Check-ins and evening notes count too: they have an hour to keep, and without copies for them they miss it.
+  // Bulk work (habits, reading mail) does not add copies; it runs when workers are free.
+  const w = await jobs.waiting(undefined, TIMELY)
   return {
     copies: here.length,
     perCopy: Math.max(1, ...here.map((r) => r.capacity)),

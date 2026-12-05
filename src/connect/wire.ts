@@ -11,8 +11,8 @@ import type { Where } from './consent.ts'
 import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
-import { backfill, observeJob, queueObservations } from './observe.ts'
-import { checkMailWaits, queueMailWaits } from './mailwait.ts'
+import { backfill, observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
+import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -57,10 +57,14 @@ onJob('observe', observeJob)
 onJob('observe_backfill', async (job) => {
   if (job.userId) await backfill(job.userId, (job.payload as { account?: string }).account)
 })
-onTick('observations', 10 * 60_000, () => queueObservations())
+onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
 onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)
 })
-onTick('mail-waits', 10 * 60_000, () => queueMailWaits())
-onTick('habits', 30 * 60_000, async () => (await import('../memory/patterns.ts')).habitTick())
+onTick('mail-waits', MAIL_WAITS_PASS_MS, () => queueMailWaits())
+// Every minute, a batch at a time (see HABITS_EVERY_MS in patterns.ts for the sizing).
+onTick('habits', 60_000, async () => (await import('../memory/patterns.ts')).queueHabitJobs())
+onJob('habits', async (job) => {
+  if (job.userId) await (await import('../memory/patterns.ts')).habitsFor(job.userId)
+})

@@ -2,9 +2,8 @@
 // in schema.ts). One periodic pass on the leading copy does it, a bounded batch at a time: each batch is one
 // statement that takes its rows with SKIP LOCKED and removes them, so it never holds a table and never waits on
 // work in flight. A pass takes at most `maxBatches` per rule, so a large backlog (the first pass in production)
-// is worked off over several passes instead of in one long one. Only one pass runs at a time across every copy:
-// it holds an advisory lock on its own connection for as long as it runs, and a pass that cannot take it does
-// nothing.
+// is worked off over several passes instead of in one long one. The worker runs it as one of its periodic passes
+// (passes.ts), so only one runs at a time across every copy, as for the others.
 //
 // It runs every hour rather than once a night: Impulse's people are spread over every time zone, so there is no
 // quiet hour to wait for, and small regular passes are gentler on the database than one large one.
@@ -13,8 +12,6 @@ import { TRIES } from './repo.ts'
 
 /** Days each kind of row is kept. */
 export const RETENTION = { jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30 }
-/** The advisory lock a pass holds (any number no other lock uses). */
-export const RETENTION_LOCK = 7274002
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
 
@@ -44,31 +41,21 @@ const RULES = {
     SELECT count(*)::int AS n FROM gone`,
 } as const
 
-export type PassResult = Record<keyof typeof RULES, number> & { skipped: boolean }
+export type PassResult = Record<keyof typeof RULES, number>
 
 /** One pass of every rule. */
 export async function retentionPass(o: { batch?: number; maxBatches?: number } = {}): Promise<PassResult> {
   const batch = o.batch ?? BATCH()
   const maxBatches = o.maxBatches ?? BATCHES()
-  const out: PassResult = { jobs: 0, deadJobs: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0, skipped: false }
-  const c = await db().connect()
-  try {
-    if (!(await c.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [RETENTION_LOCK])).rows[0]?.ok) return { ...out, skipped: true }
-    try {
-      for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {
-        for (let i = 0; i < maxBatches; i++) {
-          const r = await c.query<{ n: number }>(statement, [batch])
-          // The roll-up says how many calls it took; a delete, how many rows it removed.
-          const took = rule === 'spendRolledUp' ? Number(r.rows[0]?.n ?? 0) : r.rowCount ?? 0
-          out[rule] += took
-          if (took < batch) break
-        }
-      }
-    } finally {
-      await c.query('SELECT pg_advisory_unlock($1)', [RETENTION_LOCK])
+  const out: PassResult = { jobs: 0, deadJobs: 0, seenEvents: 0, initiativeChecks: 0, spendRolledUp: 0 }
+  for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {
+    for (let i = 0; i < maxBatches; i++) {
+      const r = await db().query<{ n: number }>(statement, [batch])
+      // The roll-up says how many calls it took; a delete, how many rows it removed.
+      const took = rule === 'spendRolledUp' ? Number(r.rows[0]?.n ?? 0) : r.rowCount ?? 0
+      out[rule] += took
+      if (took < batch) break
     }
-  } finally {
-    c.release()
   }
   return out
 }
@@ -97,7 +84,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (!r.skipped && r.jobs + r.deadJobs + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
+    if (r.jobs + r.deadJobs + r.seenEvents + r.initiativeChecks + r.spendRolledUp > 0) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

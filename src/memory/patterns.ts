@@ -15,7 +15,7 @@ import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { events, memory, users } from '../db/repo.ts'
+import { events, memory, queueHabits, users } from '../db/repo.ts'
 
 const DAY = 24 * 3600_000
 
@@ -159,14 +159,35 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   return made
 }
 
-/** Runs both passes for people due: patterns daily, offers every 6 hours. */
-export async function habitTick(now = new Date()) {
-  const people = await orm().select({ id: t.users.id }).from(t.users).where(eq(t.users.status, 'active'))
-  for (const p of people) {
-    const last = async (kind: string) => (await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, p.id), inArray(t.events.kind, [kind]))))[0]?.at ?? null
-    const learned = await last('patterns_learned')
-    if (!learned || now.getTime() - learned.getTime() > DAY) await learnPatterns(p.id).catch((e) => console.error('[patterns]', e))
-    const planned = await last('anticipated')
-    if (!planned || now.getTime() - planned.getTime() > 6 * 3600_000) await anticipate(p.id, now).catch((e) => console.error('[anticipate]', e))
-  }
+/**
+ * The habits pass. Everyone active is looked at every 6 hours: at a million people that is about 46 a second.
+ * The leader takes one batch of 5,000 every minute, 83 a second, marking each and queueing a job for them in one
+ * statement. Each job is one person: their habits
+ * relearned once a day and their offers planned (a main-model call each, made only when they have enough
+ * history, or something dated coming up). Those jobs wait behind replies and run on every copy's workers.
+ */
+export const HABITS_EVERY_MS = 6 * 3600_000
+export const HABITS_BATCH = 5_000
+
+/** Queues a habits job for each person due one. Returns how many. */
+export async function queueHabitJobs(now = new Date(), batch = HABITS_BATCH) {
+  const { drain } = await import('../passes.ts')
+  // One batch a pass: everyone is due the day this ships, and their jobs must not bury the ones with a moment to keep.
+  return (await drain('habits', (limit) => queueHabits(now, limit, HABITS_EVERY_MS), batch, 0)).queued
+}
+
+/**
+ * One person's habits job: patterns once a day, offers every 6 hours. Running it twice does each at most once.
+ * A failure (a model that is busy, say) fails the job, so it is tried again later as any job is.
+ */
+export async function habitsFor(userId: string, now = new Date()) {
+  const last = async (kind: string) => (await orm().select({ at: sql<Date | null>`max(${t.events.createdAt})`.mapWith(t.events.createdAt) }).from(t.events).where(and(eq(t.events.userId, userId), inArray(t.events.kind, [kind]))))[0]?.at ?? null
+  // Each is tried whether or not the other failed, as before; then the job fails if either did, to be tried again.
+  const failures: unknown[] = []
+  const attempt = (f: () => Promise<unknown>) => f().then(() => {}, (e: unknown) => void failures.push(e))
+  const learned = await last('patterns_learned')
+  if (!learned || now.getTime() - learned.getTime() > DAY) await attempt(() => learnPatterns(userId))
+  const planned = await last('anticipated')
+  if (!planned || now.getTime() - planned.getTime() > HABITS_EVERY_MS) await attempt(() => anticipate(userId, now))
+  if (failures.length) throw failures[0]
 }

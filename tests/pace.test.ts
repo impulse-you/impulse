@@ -74,7 +74,7 @@ test('"less", "only urgent" and turning one kind off are saved at once and can b
 test('what the unprompted check finds is held back when the person chose not to hear that kind', opts, async () => {
   const u = await person()
   const noon = new Date('2026-11-26T06:30:00Z') // 12:00 in India
-  const again = () => q(`UPDATE users SET initiative_at = NULL, last_user_msg_at = $1::timestamptz - interval '7 hours', last_agent_msg_at = $1::timestamptz - interval '7 hours'`, [noon])
+  const again = () => q(`UPDATE users SET initiative_at = NULL, next_initiative_at = 'epoch', last_user_msg_at = $1::timestamptz - interval '7 hours', last_agent_msg_at = $1::timestamptz - interval '7 hours'`, [noon])
   await again()
   await users.update(u.id, { proactive: { pace: 'urgent' } })
   assert.equal(await initiative(noon, async () => ({ worth: true, kind: 'follow_up', reason: 'Welcome back' })), 0)
@@ -97,7 +97,7 @@ test('once, a person who has used Impulse for a few days is told they can bring 
   const u = await person()
   const { tasks } = await import('../src/db/repo.ts')
   const noon = new Date('2026-11-26T06:30:00Z') // 12:00 in India
-  const again = () => q(`UPDATE users SET initiative_at = NULL, last_user_msg_at = $1::timestamptz - interval '7 hours', last_agent_msg_at = $1::timestamptz - interval '7 hours'`, [noon])
+  const again = () => q(`UPDATE users SET initiative_at = NULL, next_initiative_at = 'epoch', last_user_msg_at = $1::timestamptz - interval '7 hours', last_agent_msg_at = $1::timestamptz - interval '7 hours'`, [noon])
   const nothing = async () => ({ worth: false, reason: 'nothing to raise' })
   const said = async () => (await events.take(u.id)).filter((e) => e.kind === 'initiative').map((e) => e.payload as { kind?: string; reason?: string })
   // A new account, with nothing asked of it yet: not the moment.
@@ -187,6 +187,8 @@ test('the evening pass: once a night at their 8pm, the weekend only on a Thursda
   const friday8pm = new Date('2026-11-27T14:40:00Z')
   const friday3pm = new Date('2026-11-27T09:40:00Z')
   assert.deepEqual(await eveningUsers(friday3pm), [], 'not in the afternoon')
+  // The test's clock goes back a day from here: what the pass set for Friday evening is forgotten.
+  await q(`UPDATE users SET next_evening_at = 'epoch'`)
   let asked = 0
   assert.equal(await evening(thursday8pm, async () => (asked++, { worth: true, kind: 'weekend', reason: 'Any plans for the weekend?' })), 1)
   assert.equal(await evening(thursday8pm, async () => (asked++, { worth: true, kind: 'weekend', reason: 'again' })), 0, 'once a night')
@@ -195,18 +197,18 @@ test('the evening pass: once a night at their 8pm, the weekend only on a Thursda
   // The model may not make every evening a Thursday.
   assert.equal(await evening(friday8pm, async () => ({ worth: true, kind: 'weekend', reason: 'Any plans?' })), 0)
   // The note the night before something is on.
-  await q(`UPDATE users SET evening_at = NULL`)
+  await q(`UPDATE users SET evening_at = NULL, next_evening_at = 'epoch'`)
   assert.equal(await evening(friday8pm, async () => ({ worth: true, kind: 'night_before', reason: 'Dentist at 10 tomorrow' })), 1)
   // Turned off: they are not even looked at.
-  await q(`UPDATE users SET evening_at = NULL`)
+  await q(`UPDATE users SET evening_at = NULL, next_evening_at = 'epoch'`)
   await users.update(u.id, { proactive: { off: ['nightly', 'thursday'] } })
   asked = 0
   assert.equal(await evening(thursday8pm, async () => (asked++, { worth: true, kind: 'night_before', reason: 'x' })), 0)
   assert.equal(asked, 0)
-  await q(`UPDATE users SET evening_at = NULL`)
+  await q(`UPDATE users SET evening_at = NULL, next_evening_at = 'epoch'`)
   await users.update(u.id, { proactive: { off: ['nightly'] } })
   assert.equal(await evening(thursday8pm, async () => ({ worth: true, kind: 'night_before', reason: 'x' })), 0, 'the nightly note is off')
-  await q(`UPDATE users SET evening_at = NULL`)
+  await q(`UPDATE users SET evening_at = NULL, next_evening_at = 'epoch'`)
   assert.equal(await evening(thursday8pm, async () => ({ worth: true, kind: 'weekend', reason: 'Weekend?' })), 1, 'the Thursday one is still on')
 })
 

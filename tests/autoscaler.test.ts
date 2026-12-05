@@ -221,3 +221,18 @@ test('two copies side by side during a deploy raise no alert; a mismatch that la
     forgetMismatch()
   }
 })
+
+test('check-ins and evening notes waiting add copies; bulk background work does not, and replies are still claimed first', opts, async () => {
+  const p = await users.create('+12025550971', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'scp1@mail.impulse.you' })
+  const r = await users.create('+12025550972', { country: 'US', timeZone: 'UTC', status: 'active', agentEmail: 'scp2@mail.impulse.you' })
+  await beat({ running: 4, capacity: 4, calls: 0, draining: false }, 'copy-a')
+  const old = new Date(Date.now() - 60_000)
+  await jobs.add('evening', p.id, { at: Date.now() }, old, 1)
+  await jobs.add('initiative', p.id, { at: Date.now() }, old, 1)
+  await jobs.add('habits', p.id, { at: Date.now() }, old, 2)
+  await jobs.add('observe', p.id, { provider: 'google' }, old, 2)
+  assert.equal((await look()).waiting, 2, 'the two with an hour to keep')
+  // A reply that arrives after them is still the first taken.
+  const reply = await jobs.add('agent_turn', r.id, {}, new Date(Date.now() - 1000))
+  assert.equal((await jobs.claim('copy-a'))?.id, reply)
+})

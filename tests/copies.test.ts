@@ -7,6 +7,7 @@ import pg from 'pg'
 import { closeDb, q } from '../src/db/pool.ts'
 import { PgSandboxRegistry, events, identities, jobs, schedules, tasks, users } from '../src/db/repo.ts'
 import { leading, stopLeading } from '../src/leader.ts'
+import { LEADER_LOCK } from '../src/db/locks.ts'
 import { alive, beat, leave } from '../src/replicas.ts'
 import { fireSchedules, reportOrphans, sendNudges, NUDGE_AFTER_MS } from '../src/worker.ts'
 import { leaving } from '../src/replica.ts'
@@ -33,7 +34,7 @@ test('one copy leads at a time, and another takes over the moment it lets go or 
   // Another copy of the app, as far as the database can tell: a separate connection wanting the same lock.
   const other = new pg.Client({ connectionString: process.env.DATABASE_URL })
   await other.connect()
-  const otherLeads = async () => (await other.query<{ got: boolean }>('SELECT pg_try_advisory_lock(7274002) AS got')).rows[0]!.got
+  const otherLeads = async () => (await other.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [LEADER_LOCK])).rows[0]!.got
   try {
     assert.equal(await leading(), true)
     assert.equal(await leading(), true, 'asked again, it still leads')
@@ -111,7 +112,8 @@ test('a task goes to the copy that holds the person\'s card security code; if th
   await holdCvv(u.id, 'card-1', '123')
   const [row] = await q<Record<string, unknown>>(`SELECT * FROM cvv_holders WHERE user_id = $1`, [u.id])
   assert.deepEqual(Object.keys(row!).sort(), ['card_id', 'replica', 'until', 'user_id'])
-  assert.ok(!JSON.stringify(row).includes('123'))
+  // The text fields are the only ones that could hold it (until is a time, and its digits can read 123).
+  for (const field of ['card_id', 'replica', 'user_id']) assert.ok(!String(row![field]).includes('123'), field)
   await q(`UPDATE cvv_holders SET replica = 'copy-a' WHERE user_id = $1`, [u.id]) // as if copy-a had received it
   const mine = await jobs.add('task_run', u.id, { taskId: 't1' }, new Date(Date.now() - 2000))
   const theirs = await jobs.add('task_run', other.id, { taskId: 't2' }, new Date(Date.now() - 1000))

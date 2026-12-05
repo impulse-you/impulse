@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
-import { one, orm, q, tx } from './pool.ts'
+import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
+import { THREAD_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -17,6 +18,16 @@ import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
  * check-ins. Their wakes are claimed after everyone else's, so a busy spell delays them, not replies.
  */
 const BACKGROUND = new Set(['nudge', 'let_go', 'initiative'])
+/**
+ * The priority of Impulse's own work that has a moment to keep: check-ins, the evening note, and the wakes they
+ * lead to. Claimed after replies (0), and counted by the autoscaler, so it never misses its hour for want of copies.
+ */
+export const TIMELY = 1
+/**
+ * The priority of bulk background jobs (habits, reading mail and calendars): claimed after replies (0) and after
+ * the check-ins that have a moment to keep (1), so a backlog of them never makes an evening note miss its hour.
+ */
+export const BULK = 2
 /** How many rows a background pass takes at once. The next pass, seconds later, takes the next ones. */
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
@@ -30,6 +41,8 @@ export async function unknownZones(): Promise<Array<{ id: string; timeZone: stri
 const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between 9 and 20`
 
 const first = <T>(rows: T[]): T | undefined => rows[0]
+/** The pool, or one connection holding a transaction open. */
+type Querier = Pick<ReturnType<typeof db>, 'query'>
 
 // ---- Users -----------------------------------------------------------------
 
@@ -56,7 +69,10 @@ export const users = {
       else { const { timeZone: _, ...rest } = fields; fields = rest }
       if (!Object.keys(fields).length) return
     }
-    await orm().update(t.users).set(fields).where(eq(t.users.id, id))
+    // Their next check-in and evening were worked out on their old clock (or while they were not active): the
+    // passes look again at once and work them out afresh.
+    const again = fields.timeZone !== undefined || fields.status !== undefined ? { nextInitiativeAt: sql`'epoch'`, nextEveningAt: sql`'epoch'` } : {}
+    await orm().update(t.users).set({ ...fields, ...again }).where(eq(t.users.id, id))
   },
   /**
    * Changes some of the person's preferences (the `proactive` JSON, which holds the pace they set and the voice
@@ -357,7 +373,7 @@ const CLAIMABLE = `j.done_at IS NULL AND j.run_at <= now()
  * The lock one chat's inbound messages are stored and taken in turn under (gateway/intake.ts). In the two-number
  * form, whose keys never meet the one-number lock the leading copy holds (leader.ts).
  */
-export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(7301, hashtext($1))`
+export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(${THREAD_LOCKS}, hashtext($1))`
 
 /** The claim of the next due job ($1 the copy, $2 tasks one person may run at once, $3 whether a task may be taken, $4 one chat only). */
 const CLAIM = `UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = $1 || '/' || gen_random_uuid(), attempts = attempts + 1
@@ -397,10 +413,12 @@ export const jobs = {
       return (await c.query<Job>(CLAIM, [worker, Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), false, thread])).rows[0]
     }),
 
-  /** How much work is waiting that a free worker could take now, and how long the oldest of it has waited. */
-  async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)): Promise<{ count: number; oldestMs: number }> {
-    // Only what people are waiting on: Impulse's own follow-ups and check-ins can wait, and must not add copies.
-    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority = 0`, ['-', tasksAtOnce])
+  /**
+   * How much work is waiting that a free worker could take now, of priority `upTo` or more pressing, and how long
+   * the oldest of it has waited. By default only what people are waiting on.
+   */
+  async waiting(tasksAtOnce = Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2), upTo = 0): Promise<{ count: number; oldestMs: number }> {
+    const r = await one<{ n: string; oldest: string | null }>(`SELECT count(*) AS n, extract(epoch FROM now() - min(j.run_at)) * 1000 AS oldest FROM jobs j WHERE ${CLAIMABLE} AND j.priority <= $3`, ['-', tasksAtOnce, upTo])
     return { count: Number(r?.n ?? 0), oldestMs: Math.max(0, Number(r?.oldest ?? 0)) }
   },
   /** Says this claim is still at work on the job. False when it no longer holds it (another worker took it over). */
@@ -535,14 +553,23 @@ export const loops = {
        ORDER BY l.opened_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
   /**
    * A note beside a task that waits on the same person is the same wait said twice: the task is followed up,
-   * and the note is closed. All at once, in one statement.
+   * and the note is closed. A batch at a time, taken with SKIP LOCKED like every pass.
+   *
+   * Only notes opened in the last hour are read. A note and a task are beside each other when the task last
+   * changed within five minutes of the note opening, and a task's last change only ever moves to now, so a note
+   * can only come to be beside a task within five minutes of being opened. A pass every 15 s sees each such note
+   * long before it is an hour old, and reading the older ones too (every open note, on every pass) would find
+   * nothing more.
    */
-  closeBesideTasks: async (now = new Date()) =>
+  closeBesideTasks: async (now = new Date(), limit = BATCH) =>
     // Only a note made in the same exchange as the task's question (within five minutes of it) is the same wait;
     // a note about something else stays open and is followed up on its own.
-    (await q<{ id: string }>(`UPDATE open_loops l SET closed_at = $1, outcome = 'replaced'
-       WHERE l.closed_at IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = l.user_id AND t.status = 'waiting_on_user'
-         AND t.updated_at BETWEEN l.opened_at - interval '5 minutes' AND l.opened_at + interval '5 minutes') RETURNING l.id`, [now])).length,
+    (await q<{ id: string }>(`UPDATE open_loops l SET closed_at = $1, outcome = 'replaced' WHERE l.id IN (
+         SELECT o.id FROM open_loops o WHERE o.closed_at IS NULL AND o.opened_at >= $1::timestamp - interval '1 hour'
+           AND EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = o.user_id AND t.status = 'waiting_on_user'
+             AND t.updated_at BETWEEN o.opened_at - interval '5 minutes' AND o.opened_at + interval '5 minutes')
+         ORDER BY o.opened_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       RETURNING l.id`, [now, limit])).length,
   /** Marks it reminded. True for exactly one caller. */
   async claimNudge(id: string, now = new Date()): Promise<boolean> {
     return (await orm().update(t.openLoops).set({ nudgedAt: now }).where(and(eq(t.openLoops.id, id), isNull(t.openLoops.nudgedAt), isNull(t.openLoops.closedAt))).returning({ id: t.openLoops.id })).length > 0
@@ -851,8 +878,24 @@ export const events = {
    */
   async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
     const [r] = await orm().insert(t.events).values({ userId, kind, payload }).returning({ id: t.events.id })
-    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? 1 : 0)
+    await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0)
     return r!.id
+  },
+  /**
+   * add, for many people at once (schedules firing at the morning peak): their events in one statement and
+   * their wakes in another, by the same rule as wake. Not for background kinds, whose wakes wait behind replies.
+   */
+  async addMany(items: Array<{ userId: string; kind: string; payload: Record<string, unknown> }>, c: Querier = db()): Promise<void> {
+    if (!items.length) return
+    if (items.some((i) => BACKGROUND.has(i.kind))) throw new Error('addMany is for events a person is waiting on')
+    await c.query(`INSERT INTO events (id, user_id, kind, payload) SELECT gen_random_uuid()::text, u, k, p FROM unnest($1::text[], $2::text[], $3::jsonb[]) AS x(u, k, p)`,
+      [items.map((i) => i.userId), items.map((i) => i.kind), items.map((i) => JSON.stringify(i.payload))])
+    await c.query(`WITH who AS (SELECT DISTINCT unnest($1::text[]) AS id),
+        waiting AS (SELECT j.id, j.user_id FROM jobs j JOIN who ON who.id = j.user_id
+          WHERE j.kind = 'agent_turn' AND j.done_at IS NULL AND j.locked_at IS NULL AND j.attempts < $2 AND j.run_at <= now()),
+        raised AS (UPDATE jobs SET priority = 0 WHERE id IN (SELECT id FROM waiting) AND priority <> 0 RETURNING 1)
+      INSERT INTO jobs (id, kind, user_id, payload, priority)
+        SELECT gen_random_uuid()::text, 'agent_turn', who.id, '{}', 0 FROM who WHERE who.id NOT IN (SELECT user_id FROM waiting)`, [items.map((i) => i.userId), TRIES])
   },
   /** Records something kept for the person without waking their agent: it waits, unconsumed, for a wake that shows it (turn.ts). */
   async keep(userId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
@@ -947,57 +990,153 @@ export const schedules = {
   /** Records a run and sets the next one (a one-off ends). */
   advance: (id: string, next: Date | undefined) => orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(eq(t.schedules.id, id)),
   /**
-   * Moves a due schedule on, but only if nobody else has: true for the one caller that did. Two copies of
-   * the app that both saw it due cannot both fire it.
+   * Moves due schedules on to their next run (none ends it), each only if nobody else has: where it is still due
+   * at the time it was seen due. Two copies that both saw one due cannot both fire it. Returns the ids this
+   * caller moved on, which are the ones it may fire.
    */
-  async claim(id: string, wasDueAt: Date, next: Date | undefined): Promise<boolean> {
-    const rows = await orm().update(t.schedules).set({ lastRunAt: new Date(), nextRunAt: next ?? null, active: !!next }).where(and(eq(t.schedules.id, id), eq(t.schedules.active, true), eq(t.schedules.nextRunAt, wasDueAt))).returning({ id: t.schedules.id })
-    return rows.length > 0
+  async claimMany(items: Array<{ id: string; wasDueAt: Date; next: Date | undefined }>, c: Querier = db()): Promise<Set<string>> {
+    if (!items.length) return new Set()
+    const { rows } = await c.query<{ id: string }>(`UPDATE schedules s SET last_run_at = now(), next_run_at = v.next, active = v.next IS NOT NULL
+      FROM (SELECT unnest($1::text[]) AS id, unnest($2::timestamp[]) AS was, unnest($3::timestamp[]) AS next) v
+      WHERE s.id = v.id AND s.active AND s.next_run_at = v.was RETURNING s.id`, [items.map((i) => i.id), items.map((i) => i.wasDueAt), items.map((i) => i.next ?? null)])
+    return new Set(rows.map((r) => r.id))
   },
   active: (userId: string, limit = 15) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true), ne(t.schedules.kind, 'group'))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(limit),
   /** Every schedule still to go off (the context shows only the soonest few). */
   all: (userId: string) =>
     orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.active, true), ne(t.schedules.kind, 'group'))).orderBy(sql`${t.schedules.nextRunAt} asc nulls last`).limit(1000),
-  /** Schedules due now, of active people, with their time zone. */
-  due: (now: Date) =>
-    orm()
-      .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone, nextRunAt: t.schedules.nextRunAt })
-      .from(t.schedules)
-      .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
-      .where(and(eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))
-      .orderBy(asc(t.schedules.nextRunAt))
-      .limit(100),
+  /** These schedules, if they are still due at `now` and their person is active, with their time zone. */
+  dueOf: (ids: string[], now: Date) =>
+    ids.length
+      ? orm()
+          .select({ id: t.schedules.id, userId: t.schedules.userId, kind: t.schedules.kind, title: t.schedules.title, cron: t.schedules.cron, payload: t.schedules.payload, timeZone: t.users.timeZone, nextRunAt: t.schedules.nextRunAt })
+          .from(t.schedules)
+          .innerJoin(t.users, eq(t.users.id, t.schedules.userId))
+          .where(and(inArray(t.schedules.id, ids), eq(t.schedules.active, true), sql`${t.schedules.nextRunAt} <= ${now}`, eq(t.users.status, 'active')))
+          .orderBy(asc(t.schedules.nextRunAt))
+      : Promise.resolve([]),
+  /**
+   * Takes up to `limit` due schedules, soonest first, and marks them queued in the same statement, so two copies
+   * never take the same one and a pass never loads everything that is due. With `perJob`, the same statement
+   * also queues a job for each `perJob` of them; without, it returns their ids for the caller to fire itself.
+   * One that was queued ten minutes ago and is still due is taken again (its job was lost): firing compares
+   * next_run_at, so it still goes off once.
+   */
+  async claimDue(now: Date, limit: number, perJob?: number): Promise<{ taken: number; queued: number; ids: string[] }> {
+    const taken = `UPDATE schedules s SET queued_at = $1 WHERE s.id IN (
+        SELECT d.id FROM schedules d JOIN users u ON u.id = d.user_id
+        WHERE d.active AND d.next_run_at <= $1 AND u.status = 'active'
+          AND (d.queued_at IS NULL OR d.queued_at < d.next_run_at OR d.queued_at < $1::timestamp - interval '10 minutes')
+        ORDER BY d.next_run_at LIMIT $2 FOR UPDATE OF d SKIP LOCKED)
+      RETURNING s.id, s.next_run_at`
+    if (!perJob) {
+      const ids = (await q<{ id: string }>(taken, [now, limit])).map((r) => r.id)
+      return { taken: ids.length, queued: 0, ids }
+    }
+    const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (${taken}),
+      queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+        SELECT gen_random_uuid()::text, 'schedules', NULL, jsonb_build_object('ids', jsonb_agg(id ORDER BY next_run_at)), 0
+        FROM (SELECT id, next_run_at, (row_number() OVER (ORDER BY next_run_at) - 1) / $3 AS g FROM taken) x GROUP BY g
+        RETURNING 1)
+      SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, perJob])
+    return { taken: r?.taken ?? 0, queued: r?.queued ?? 0, ids: [] }
+  },
 }
 
-/** Quiet people who may hear from their agent first (R9.9): active, nothing either way since `before`. */
+/** The zone the database judges a person's local time by (an unknown zone counts as UTC). `u` is their row. */
+const ZONE = `(case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end)`
+/** The first `hour`:00 in `zone` strictly after `at` (SQL expressions), as a UTC timestamp. */
+const nextLocal = (at: string, zone: string, hour: number) =>
+  `((date_trunc('day', (${at}::timestamptz at time zone ${zone}) - interval '${hour} hours') + interval '1 day ${hour} hours') at time zone ${zone})`
+
 /**
- * The next people to consider for an unprompted message: quiet since `before`, not considered since `before`,
- * in their daytime, longest-waiting first, at most `limit`. They are marked considered in the same statement,
- * so two copies never take the same person and a pass never loads everyone (it used to load every quiet
- * person into memory with a query each, which ran the process out of memory at 10 lakh people).
+ * Runs a claim and, in the same statement, queues a job of `kind` for each person it took. `claim` is SQL for
+ * a CTE named `taken` with columns id, time_zone and take (true for those to act on); the job carries `at`,
+ * the moment of the claim. Without `kind`, returns the people to act on instead, for the caller to act itself.
  */
+async function claimPeople(claim: string, params: unknown[], o: { kind: string; at: Date; priority: number }): Promise<{ taken: number; queued: number }>
+async function claimPeople(claim: string, params: unknown[]): Promise<Array<{ id: string; timeZone: string }>>
+async function claimPeople(claim: string, params: unknown[], o?: { kind: string; at: Date; priority: number }) {
+  if (!o) return q<{ id: string; timeZone: string }>(`WITH ${claim} SELECT id, time_zone AS "timeZone" FROM taken WHERE take`, params)
+  const n = params.length
+  const [r] = await q<{ taken: number; queued: number }>(`WITH ${claim},
+    queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
+      SELECT gen_random_uuid()::text, $${n + 1}, id, jsonb_build_object('at', $${n + 2}::bigint), $${n + 3} FROM taken WHERE take RETURNING 1)
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [...params, o.kind, o.at.getTime(), o.priority])
+  return r ?? { taken: 0, queued: 0 }
+}
+
 /**
- * People whose evening it is (20:00 to 20:59 their time) and who have not had tonight's pass: taken and
- * marked in one step, so however many copies run, each person is looked at once a night.
+ * The evening pass's claim: people whose next 20:00 has come, at most `limit`, in the order it came. Each is
+ * moved on to their following 20:00 in the same statement, so two copies never take the same person and a pass
+ * never reads everyone. Those for whom it is 20:00 to 20:59 now, who have written to Impulse and have not had
+ * tonight's look (evening_at, twelve hours) are the ones to look at. Anyone taken late (a backlog that ran past
+ * their hour) is moved on with nothing done, as before: the evening note belongs to the evening.
  */
+const EVENING = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        extract(hour from ($1::timestamptz at time zone ${ZONE})) = 20
+          AND u.last_user_msg_at IS NOT NULL AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
+      FROM users u WHERE u.status = 'active' AND u.next_evening_at <= $1
+      ORDER BY u.next_evening_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END, next_evening_at = ${nextLocal('$1', 'd.zone', 20)}
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
+
+/** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
 export async function eveningUsers(now = new Date(), limit = 500) {
-  return q<{ id: string; timeZone: string }>(`UPDATE users SET evening_at = $1 WHERE id IN (
-      SELECT u.id FROM users u
-      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL
-        AND (u.evening_at IS NULL OR u.evening_at < $1::timestamptz - interval '12 hours')
-        AND extract(hour from ($1::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) = 20
-      ORDER BY u.evening_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
-    RETURNING id, time_zone AS "timeZone"`, [now, limit])
+  return claimPeople(EVENING, [now, limit])
 }
 
+/** The evening claim, queueing an `evening` job for each person to look at. */
+export async function queueEvening(now: Date, limit: number) {
+  return claimPeople(EVENING, [now, limit], { kind: 'evening', at: now, priority: TIMELY })
+}
+
+/**
+ * The check-in pass's claim. The people to consider for an unprompted message are quiet since `before` ($1),
+ * not considered since `before`, and in their daytime at `now` ($2), longest-waiting first. Only people whose
+ * next_initiative_at has come are read, at most `limit` ($3), so a pass never walks everyone (it used to load
+ * every quiet person, and later walked past everyone at night on each pass). In the same statement each is moved
+ * on: those taken are marked considered and come round again a quiet spell later. Someone at night comes round
+ * at their next 09:00, and someone who has spoken since comes round a quiet spell after they last did.
+ */
+const QUIET = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        extract(hour from ($2::timestamptz at time zone ${ZONE})) between 9 and 20 AS day,
+        u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
+          AND (u.initiative_at IS NULL OR u.initiative_at < $1) AS quiet
+      FROM users u WHERE u.status = 'active' AND u.next_initiative_at <= $2
+      ORDER BY u.next_initiative_at LIMIT $3 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET
+        initiative_at = CASE WHEN d.day AND d.quiet THEN $2 ELSE u.initiative_at END,
+        next_initiative_at = CASE
+          WHEN NOT d.day THEN ${nextLocal('$2', 'd.zone', 9)}
+          WHEN d.quiet OR u.last_user_msg_at IS NULL THEN $2::timestamp + ($2::timestamp - $1::timestamp)
+          ELSE greatest(u.last_user_msg_at, u.last_agent_msg_at, u.initiative_at) + ($2::timestamp - $1::timestamp)
+        END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AS take)`
+
+/**
+ * The next people to consider for an unprompted message (see QUIET), taken and marked so two copies never take
+ * the same person.
+ */
 export async function quietUsers(before: Date, now = new Date(), limit = 1000) {
-  return q<{ id: string; timeZone: string }>(`UPDATE users SET initiative_at = $2 WHERE id IN (
-      SELECT u.id FROM users u
-      WHERE u.status = 'active' AND u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1
-        AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
-        AND (u.initiative_at IS NULL OR u.initiative_at < $1)
-        AND ${DAYTIME.replace('$NOW', '$2')}
-      ORDER BY u.initiative_at NULLS FIRST LIMIT $3 FOR UPDATE SKIP LOCKED)
-    RETURNING id, time_zone AS "timeZone"`, [before, now, limit])
+  return claimPeople(QUIET, [before, now, limit])
+}
+
+/** The check-in claim, queueing an `initiative` job for each person to consider. */
+export async function queueQuiet(before: Date, now: Date, limit: number) {
+  return claimPeople(QUIET, [before, now, limit], { kind: 'initiative', at: now, priority: TIMELY })
+}
+
+/**
+ * The habits pass's claim: people whose next look has come, at most `limit`, each moved on by `everyMs` and
+ * queued a `habits` job in the same statement.
+ */
+export async function queueHabits(now: Date, limit: number, everyMs: number) {
+  return claimPeople(`taken AS (UPDATE users u SET next_habits_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
+      SELECT id FROM users WHERE status = 'active' AND next_habits_at <= $1
+      ORDER BY next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
 }

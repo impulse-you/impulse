@@ -147,9 +147,9 @@ test('a wait on a sender is looked for by search, ends on its own, and is queued
   assert.equal(await queueMailWaits(new Date(t0 + HOUR + 60_000)), 1)
   await queueMailWaits(new Date(t0 + HOUR + 60_000))
   assert.equal((await jobs.pending(u.id, 'mail_wait')).length, 1)
-  // A look that failed for good does not stop the next from being queued.
+  // A look that failed for good does not stop the next from being queued, an hour on.
   await q(`UPDATE jobs SET attempts = 5 WHERE kind = 'mail_wait'`)
-  await queueMailWaits(new Date(t0 + HOUR + 60_000))
+  await queueMailWaits(new Date(t0 + 2 * HOUR + 2 * 60_000))
   assert.equal((await jobs.pending(u.id, 'mail_wait')).filter((j) => j.attempts < 5).length, 1)
 
   calls.length = 0
@@ -175,4 +175,15 @@ test('a wait whose Google account is gone ends quietly', opts, async () => {
   await q(`DELETE FROM connectors WHERE user_id = $1`, [u.id])
   assert.equal(await checkMailWaits(u.id, new Date(t0 + HOUR + 60_000)), 0)
   assert.deepEqual(await schedules.active(u.id), [])
+})
+
+test('two looks at the same wait at once wake the agent once', opts, async () => {
+  const u = await person()
+  const t0 = Date.now()
+  assert.match(String(await tool(u.id, 'wait_for_email').run({ about: 'the refund', from: 'refunds@amazon.in', days: 1 })), /hour/)
+  inbox.push({ ...msg('d1', 'Amazon <refunds@amazon.in>', 'Your refund', 'Refund issued.'), threadId: 'd1' })
+  const at = new Date(t0 + HOUR + 60_000)
+  const [a, b] = await Promise.all([checkMailWaits(u.id, at), checkMailWaits(u.id, at)])
+  assert.equal(a + b, 1)
+  assert.equal((await events.pending(u.id)).filter((e) => e.kind === 'mail_reply').length, 1)
 })
