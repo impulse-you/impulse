@@ -5,13 +5,15 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, messages, users } from '../src/db/repo.ts'
+import { events, identities, messages, tasks, users } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import type { ChannelKind, Outbound } from '../src/gateway/types.ts'
 import { sendToUser } from '../src/agent/outbox.ts'
 import { mainTools } from '../src/agent/tools.ts'
-import { uninstall } from './helpers/model.ts'
+import { agentTurn } from '../src/agent/turn.ts'
+import { ON_ITS_OWN } from '../src/agent/policy.ts'
+import { ScriptedModel, uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -189,4 +191,58 @@ test('an alert that cannot be delivered is not itself alerted about', opts, asyn
   } finally {
     delete process.env.IMPULSE_ADMIN_PHONES
   }
+})
+
+// ---- Email, the last resort, only for what they asked for ---------------------------------------------------------
+
+/** A WhatsApp-only person who last wrote 30 hours ago, so WhatsApp will not carry anything to them now. */
+async function quietOnWhatsApp(also: Array<'app' | 'email'> = ['email']) {
+  const u = await person(also)
+  await q(`UPDATE messages SET created_at = now() - interval '30 hours' WHERE user_id = $1`, [u.id])
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '30 hours' WHERE id = $1`, [u.id])
+  return (await users.byId(u.id))!
+}
+
+test('a reminder they set, due past WhatsApp\'s 24 hours, reaches a WhatsApp-only person by email', opts, async () => {
+  const u = await quietOnWhatsApp()
+  const r = await sendToUser(u, { kind: 'text', text: 'Time to take your evening medicine.' }, { origin: 'reminder', userScheduled: true })
+  assert.deepEqual([r.sent, r.channel], [true, 'email'])
+  assert.equal(mail.sent.length, 1)
+  assert.equal(mail.sent[0]!.threadId, 'asha@example.com', 'to the address they signed up with')
+  const sent = mail.sent[0]!.message
+  assert.ok(sent.kind === 'text' && /^Subject: /.test(sent.text) && sent.text.includes('Time to take your evening medicine.'))
+  assert.equal(wa.sent.length, 0)
+  const [row] = await q<{ channel: string }>(`SELECT channel FROM messages WHERE user_id = $1 AND direction = 'out'`, [u.id])
+  assert.equal(row!.channel, 'email', 'recorded as sent by email')
+})
+
+test('a follow-up Impulse sends unprompted never goes by email, in the same case', opts, async () => {
+  const u = await quietOnWhatsApp()
+  for (const origin of ['nudge', 'checkin', 'finding', 'reminder'] as const) {
+    // A 'reminder' that is not userScheduled is one Impulse planned ahead on its own.
+    const r = await sendToUser(u, { kind: 'text', text: "Whenever you're ready, send the address." }, { origin })
+    assert.equal(r.sent, false, origin)
+  }
+  assert.equal(mail.sent.length, 0)
+})
+
+test('the result of a task they started reaches them by email when no chat app can; one Impulse began by itself does not', opts, async () => {
+  const u = await quietOnWhatsApp()
+  const theirs = await tasks.create(u.id, 'Book the dentist', 'wamid.q1', 'whatsapp', 'Book a cleaning at Smile Dental.')
+  await events.add(u.id, 'task_done', { taskId: theirs.id, title: theirs.title, result: 'Booked for Friday at 4.' })
+  new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'Booked your cleaning for Friday at 4.' } }, { name: 'end_turn' }] }]).install()
+  await agentTurn(u.id)
+  assert.equal(mail.sent.length, 1)
+  const own = await tasks.create(u.id, 'Renew the passport', null, null, `Fill in the renewal form.\n\n${ON_ITS_OWN}`)
+  await events.add(u.id, 'task_done', { taskId: own.id, title: own.title, result: 'Form filled in.' })
+  new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'I filled in your passport renewal form.' } }, { name: 'end_turn' }] }]).install()
+  await agentTurn(u.id)
+  assert.equal(mail.sent.length, 1, 'nothing more by email')
+})
+
+test('a WhatsApp refusal of a reminder they set goes by email when nothing else reaches them', opts, async () => {
+  use(new Refusing('whatsapp', BILLING))
+  const u = await person(['email'])
+  const r = await sendToUser(u, { kind: 'text', text: 'Time to take your evening medicine.' }, { origin: 'reminder', userScheduled: true })
+  assert.deepEqual([r.sent, r.channel, r.refused?.code], [true, 'email', '131042'])
 })

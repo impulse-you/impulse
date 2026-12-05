@@ -10,7 +10,8 @@ import { localDay, mayDeliver, type Origin, type PolicyResult } from './policy.t
 import { plain, typingPause } from './humanize.ts'
 import { config } from '../config.ts'
 import { appReachable } from '../gateway/adapters/app.ts'
-import { windows } from '../safety/limits.ts'
+import { emailRefused, windows } from '../safety/limits.ts'
+import { fromAddress } from '../mail/agent-mail.ts'
 
 /**
  * The identity to reach a user on. A reply goes where they wrote (prefer). Anything Impulse starts goes to the
@@ -78,8 +79,8 @@ async function nextWay(user: User, tried: string[], now: Date): Promise<string |
 
 /**
  * Sends what one channel could not carry by the next way that reaches the person (`others`), else keeps it in the
- * Impulse app when they have it (the app has no 24-hour rule, and it is read when they open it). Undefined when
- * there is no way left.
+ * Impulse app when they have it (the app has no 24-hour rule, and it is read when they open it), else, for what
+ * they asked for, by email. Undefined when there is no way left.
  */
 async function another(user: User, message: Outbound, o: SendOptions, tried: string[], now: Date, others = true): Promise<SendResult | undefined> {
   // Their message's id means nothing on another channel.
@@ -89,10 +90,67 @@ async function another(user: User, message: Outbound, o: SendOptions, tried: str
   const next = others ? await nextWay(user, tried, now) : undefined
   if (next) return sendVia(user, moved, { ...instead, channel: next }, tried)
   if (!tried.includes('app') && (await identities.forUser(user.id)).some((i) => i.channel === 'app')) return sendVia(user, moved, { ...instead, channel: 'app' }, tried)
+  if ((o.asked || o.userScheduled) && !tried.includes('email')) return byEmail(user, moved, instead)
   return undefined
 }
 
-type SendOptions = { origin: Origin; channel?: string; taskId?: string | null; userScheduled?: boolean; now?: Date; notice?: string; pinned?: boolean; insteadOf?: string | undefined }
+/**
+ * The last resort, and only for what the person asked for: a reminder or schedule they set, the outcome of a task
+ * they started, the line saying a turn failed. Impulse is used from messaging apps first, and its email is where
+ * people forward things to it, so nothing else Impulse says goes there; a follow-up it sends unprompted never does.
+ * It goes from their Impulse address to the one they signed up with.
+ */
+async function byEmail(user: User, message: Outbound, o: SendOptions): Promise<SendResult | undefined> {
+  const to = (await identities.forUser(user.id)).find((i) => i.channel === 'email')?.externalId
+  const ch = to && user.agentEmail ? channels().get('email', { emailFrom: fromAddress(user) }) : undefined
+  if (!to || !ch || (message.kind !== 'text' && message.kind !== 'voice_note')) return undefined
+  if (await emailRefused(user.id, [to])) return undefined
+  // An email carries no files of ours: their links go in the words.
+  const words = plain(message.kind === 'voice_note' ? message.transcript : [message.text, ...(message.attachments ?? []).map((a) => a.url)].filter(Boolean).join('\n\n'))
+  try {
+    const { messageId } = await deliver(ch, to, { kind: 'text', text: `Subject: A message from your Impulse\n${words}` })
+    await messages.add({ userId: user.id, groupId: null, channel: 'email', direction: 'out', providerId: messageId || null, replyTo: null, kind: 'text', body: words, meta: { origin: o.origin, ...(o.notice ? { notice: o.notice } : {}), ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}) }, taskId: o.taskId ?? null })
+    await users.touch(user.id, 'agent')
+    return { sent: true, messageId, channel: 'email' }
+  } catch (err) {
+    const why = String(err instanceof Error ? err.message : err).slice(0, 300)
+    console.error(`[outbox] could not email ${user.id} (${o.origin}):`, why)
+    await alertRefused(user, 'email', why, err, o)
+    return undefined
+  }
+}
+
+/**
+ * Tells the people who run Impulse that a channel refused a message: once an hour for each code on each channel,
+ * since one account problem (a WhatsApp billing error) refuses every message and is news once, not once per
+ * person. It names the channel and code, never what was sent. WhatsApp's test number is the exception: each person
+ * it refuses is a separate fix in Meta's dashboard. An alert that could not be sent is not alerted about, or a
+ * broken channel would loop on itself.
+ */
+async function alertRefused(user: User, kind: ChannelKind, why: string, err: unknown, o: SendOptions): Promise<void> {
+  if (o.notice === 'alert' || tooFast(err)) return
+  const code = errorCode(why)
+  const { alertOwner } = await import('../safety/alerts.ts')
+  const test = kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
+  await alertOwner(test ? `whatsapp-recipient:${user.id}` : `refused:${kind}:${code}`, test
+    ? `Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
+    : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
+}
+
+type SendOptions = {
+  origin: Origin
+  channel?: string
+  taskId?: string | null
+  /** A reminder or brief they set: it may go at night, and by email as the last resort. */
+  userScheduled?: boolean
+  /** The person asked for this (the outcome of a task they started, the line saying a turn failed): it may go by email as the last resort. */
+  asked?: boolean
+  now?: Date
+  notice?: string
+  pinned?: boolean
+  /** The channel it was meant for, when it goes another way. */
+  insteadOf?: string | undefined
+}
 
 /** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */
 export function splitReference(text: string, channel: string): string[] {
@@ -182,24 +240,14 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       // Never silent: a message that could not be delivered is logged, and the people who run Impulse hear of it.
       const why = String(err instanceof Error ? err.message : err).slice(0, 300)
       console.error(`[outbox] could not send to ${user.id} on ${kind} (${o.origin}):`, why)
-      const code = errorCode(why)
-      // Once an hour for each code on each channel: one account problem (a WhatsApp billing error) refuses every
-      // message, and is news once, not once per person. The alert names the channel and code, never what was
-      // sent. WhatsApp's test number is the exception: each person it refuses is a separate fix in Meta's
-      // dashboard. An alert that could not be sent is not alerted about, or a broken channel would loop on itself.
-      if (o.notice !== 'alert' && !tooFast(err)) {
-        const { alertOwner } = await import('../safety/alerts.ts')
-        const test = kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
-        await alertOwner(test ? `whatsapp-recipient:${user.id}` : `refused:${kind}:${code}`, test
-          ? `Impulse could not reply on WhatsApp to a new person (number ending ${user.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
-          : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
-      }
+      await alertRefused(user, kind, why, err, o)
       // "Too fast" is not a refusal: the job that sent it tries again later, on the same channel (busyFor in
       // worker.ts). A reaction belongs to its message, which is on this channel only.
       if (tooFast(err) || message.kind === 'reaction' || message.kind === 'contact_card') throw err
       // Never silent: what this channel refused goes by the next way that reaches them, from the part it stopped
       // at. A billing problem once stopped every WhatsApp text from Instinct for days while people waited.
       const rest: Outbound = n === 0 ? message : { kind: 'text', text: parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n') }
+      const code = errorCode(why)
       const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
       if (r?.sent) return { ...r, refused: { channel: kind, code } }
       throw new Error(`Not delivered: ${kind} refused it (error ${code}: ${why.slice(0, 160)}) and nothing else reaches them, so they have not seen it.`, { cause: err })

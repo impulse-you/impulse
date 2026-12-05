@@ -34,6 +34,8 @@ export interface TurnState {
   channel?: string | undefined
   /** A reminder or brief the person asked for may go out at night. */
   userScheduled?: boolean
+  /** This wake carries the outcome of a task the person started: what it sends may go by email as the last resort. */
+  asked?: boolean
   /** Links in what woke the agent (messages, group requests): passed to any task it starts. */
   links?: string[]
   /** The latest group request this work may be for, so its result goes back to the group. */
@@ -115,7 +117,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     return r
   }
   const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
-    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...extra }).then((r) => {
+    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
     })
@@ -473,7 +475,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const audio = await speak(String(i.text), str(i.style) ?? voiceNoteStyle(user.country, user.phone), noteVoice(), mp3 ? 'mp3' : 'opus')
         const key = `voice/${user.id}/${randomUUID()}.${mp3 ? 'mp3' : 'ogg'}`
         await putObject(key, audio, mp3 ? 'audio/mpeg' : 'audio/ogg')
-        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
+        return sentText(await sendToUser(user, { kind: 'voice_note', audio: { url: mediaUrl(key), mime: mp3 ? 'audio/mpeg' : 'audio/ogg' }, transcript: String(i.text) }, { origin: state.origin, ...(to ? { channel: to } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.asked ? { asked: true } : {}) }).then((r) => (r.sent && state.sent++, r)))
       },
     },
     {

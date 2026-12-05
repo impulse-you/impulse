@@ -10,7 +10,7 @@ import { guardFor } from '../safety/monitor.ts'
 import { MAIN_SYSTEM } from './prompts.ts'
 import { mainTools, type TurnState } from './tools.ts'
 import { sendToUser } from './outbox.ts'
-import type { Origin } from './policy.ts'
+import { ON_ITS_OWN, type Origin } from './policy.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
 import { and, desc, eq, gte, inArray } from 'drizzle-orm'
@@ -240,7 +240,11 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // A group's request is asked where the group is: an app group's in the app, unless they wrote since.
   const grNow = evs.find((e) => e.kind === 'group_request')?.payload as { channel?: string } | undefined
   const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' ? 'app' : undefined)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  // The outcome of a task they started may go by email when no chat app reaches them (byEmail in outbox.ts);
+  // that of one Impulse began by itself may not.
+  const results = evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed').map((e) => String((e.payload as { taskId?: string }).taskId ?? ''))
+  const asked = (await Promise.all(results.map(async (id) => { const task = await tasks.byId(id).catch(() => undefined); return !!task && !String(task.instructions ?? '').includes(ON_ITS_OWN) }))).some(Boolean)
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])
