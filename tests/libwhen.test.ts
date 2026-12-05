@@ -21,11 +21,11 @@ test('an abbreviation’s full stop is not a sentence’s end: "8 a.m. on Friday
   assert.deepEqual([renew!.start.getMonth(), renew!.start.getDate(), renew!.allDay], [11, 10, false])
 })
 
-test('"8 a.m. Friday" is one phrase: Friday at 8 in the morning', { todo: 'when.ts:49 ends a sentence at "a.m. F" (a full stop before a capital), giving "8 a.m" (tomorrow) and "Friday" (all day)' }, () => {
+test('"8 a.m. Friday" is one phrase: Friday at 8 in the morning', () => {
   assert.deepEqual(read('Breakfast at 8 a.m. Friday.'), ['8 a.m. Friday 12/4 08:00'])
 })
 
-test('"8 a.m." is underlined with its own last full stop', { todo: 'when.ts:19 TRAIL takes the last "." off "8 a.m.", so "8 a.m" is marked and the stop is left out' }, () => {
+test('"8 a.m." is underlined with its own last full stop', () => {
   assert.deepEqual(read('Breakfast at 8 a.m., then the gym.').map((x) => x.split(' 12/')[0]), ['8 a.m.'])
 })
 

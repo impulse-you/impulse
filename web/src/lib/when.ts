@@ -17,6 +17,12 @@ export interface When {
 
 const LEAD = /^(?:(?:at|on|by|from|until|till|before|after|around|about)\s+|[(["'])/i
 const TRAIL = /[)\].,;:!?"']+$/
+/** A word written with full stops inside it ("a.m", "p.m"): its last stop is its own. */
+const DOTTED = /\p{L}\.\p{L}$/u
+/** A month or weekday with a capital: SHORT ends a word cut short ("Dec", "Thurs"), NAME starts one ("Friday"). */
+const NAMES = 'Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun'
+const SHORT = new RegExp(`(?:^|\\P{L})(?:${NAMES})\\p{Ll}{0,2}$`, 'u')
+const NAME = new RegExp(`^(?:${NAMES})`, 'u')
 /** A length of time ("delayed by 45 minutes"), not a date. */
 const DURATION = /^(?:a|an|\d+(?:\.\d+)?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)$/i
 
@@ -43,10 +49,13 @@ function readWhens(text: string, sent: Date): When[] {
   // without looking ahead, for those. A bare weekday or time ("Friday", "at 5") still means the next one.
   // Read sentence by sentence: chrono joins a time and a day across a full stop ("8 PM. On Friday at 10:00"), giving the
   // first the second's day (review of PR #243). A sentence ends at . ! or ? before a capital letter, so "Dec. 10" and
-  // "8 a.m. on Friday" stay whole.
+  // "8 a.m. on Friday" stay whole. An abbreviation's stop before a month or weekday is no end either: "8 a.m. Friday" is
+  // one time, while "8 p.m. On Friday" is still two sentences.
   const parts: Array<[number, string]> = []
   let from = 0
   for (const m of text.matchAll(/[.!?]\s+(?=\p{Lu})/gu)) {
+    const before = text.slice(0, m.index)
+    if (m[0][0] === '.' && (DOTTED.test(before) || SHORT.test(before)) && NAME.test(text.slice(m.index + m[0].length))) continue
     parts.push([from, text.slice(from, m.index + 1)])
     from = m.index + m[0].length
   }
@@ -57,7 +66,10 @@ function readWhens(text: string, sent: Date): When[] {
     let phrase = r.text
     let at = off + r.index
     for (let m = LEAD.exec(phrase); m; m = LEAD.exec(phrase)) (at += m[0].length), (phrase = phrase.slice(m[0].length))
-    phrase = phrase.replace(TRAIL, '')
+    // The stop that ends "8 a.m." is the abbreviation's own and is kept; a sentence's own ("at 5 PM.") is not.
+    const trail = phrase.match(TRAIL)?.[0] ?? ''
+    phrase = phrase.slice(0, phrase.length - trail.length)
+    if (trail[0] === '.' && DOTTED.test(phrase)) phrase += '.'
     // Bare numbers ("5", "5 to 6") are left alone, as WhatsApp leaves them: a time needs a colon, AM or PM, or a day.
     if (!phrase || /^(?:now|in\b)/i.test(phrase) || /^\d{1,2}(?:\s*(?:to|-|–|and)\s*\d{1,2})?$/i.test(phrase) || DURATION.test(phrase)) continue
     // Part of a longer word ("today's prices"): not a date to keep, and half a word underlined looks broken.
