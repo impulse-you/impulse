@@ -18,5 +18,5 @@ const span = (ms: number) => {
 export function lateLine(dueAt: string | Date | undefined | null, now = new Date()): string {
   const due = dueAt ? new Date(dueAt).getTime() : NaN
   if (!Number.isFinite(due) || now.getTime() - due <= LATE_AFTER_MS) return ''
-  return ` This comes late: it was due ${span(now.getTime() - due)} ago. Say so in a few words ("Sorry, this is late"), and if the moment has passed, say what can still be done.`
+  return ` This comes late: it was due ${span(now.getTime() - due)} ago. If you tell them about it, say so in a few words ("Sorry, this is late"), and if the moment has passed, say what can still be done.`
 }

@@ -25,6 +25,6 @@ test('a reminder that fires late carries when it was due, and the agent is told 
   const train = evs.find((e) => (e.payload as { title: string }).title === 'Train')!
   const tea = evs.find((e) => (e.payload as { title: string }).title === 'Tea')!
   assert.equal((train.payload as { dueAt: string }).dueAt, new Date(now - 2 * 3600_000).toISOString())
-  assert.match(describeEvent(train, 'UTC'), /Scheduled reminder "Train" is due .* This comes late: it was due 2 hours ago\. Say so in a few words \("Sorry, this is late"\)/)
+  assert.match(describeEvent(train, 'UTC'), /Scheduled reminder "Train" is due .* This comes late: it was due 2 hours ago\. If you tell them about it, say so in a few words \("Sorry, this is late"\)/)
   assert.doesNotMatch(describeEvent(tea, 'UTC'), /late/, 'a minute behind is on time')
 })

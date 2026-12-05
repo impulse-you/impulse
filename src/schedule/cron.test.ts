@@ -58,7 +58,10 @@ function runs(expr: string, zone: string, from: string, to: string): string[] {
 test('finding the next run never holds up the process, even for a time that comes once a year or never', () => {
   // Searched minute by minute, a time that can never come took about 4 s, and a yearly one a quarter of a second,
   // with every reply and call on the copy waiting behind it.
-  for (const [expr, zone] of [['0 0 31 2 *', 'UTC'], ['0 9 5 3 *', 'Asia/Kolkata'], ['0 9 29 2 *', 'America/New_York'], ['*/5 * 31 12 *', 'Australia/Lord_Howe'], ['0 0 * * *', 'America/Santiago']]) {
+  const cases = [['0 0 31 2 *', 'UTC'], ['0 9 5 3 *', 'Asia/Kolkata'], ['0 9 29 2 *', 'America/New_York'], ['*/5 * 31 12 *', 'Australia/Lord_Howe'], ['0 0 * * *', 'America/Santiago']]
+  // Each zone's formatter is made once per process; that is not what is timed.
+  for (const [, zone] of cases) nextRun('0 0 * * *', zone!, new Date('2026-03-06T00:00:00Z'))
+  for (const [expr, zone] of cases) {
     const t = performance.now()
     nextRun(expr!, zone!, new Date('2026-03-06T00:00:00Z'))
     const ms = performance.now() - t
