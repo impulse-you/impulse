@@ -277,6 +277,17 @@ export class MemorySandboxRegistry implements SandboxRegistry {
   }
 }
 
+/** What the sweep (E2BMachines.sweep) needs to know about the people whose sandboxes E2B lists. */
+export interface SweepFacts {
+  /**
+   * The people with these ids that this database knows; anyone else is left out. For each: whether their account
+   * is live (not deleted), the sandboxes pinned as their primaries, and whether their browser is leased right now.
+   */
+  people(userIds: string[]): Promise<Map<string, { live: boolean; pinned: Array<{ id: string; kind: string | null }>; leased: boolean }>>
+  /** Forgets a sandbox that was killed. */
+  forget(sandboxId: string): Promise<void>
+}
+
 /** Durable copies of each user's Chrome profile. Production backs this with S3. */
 export interface ProfileStore {
   get(userId: string): Promise<{ data: Uint8Array; savedAt: Date } | undefined>
@@ -617,6 +628,48 @@ export class E2BMachines {
       })
     }
     return alive
+  }
+
+  /**
+   * Kills sandboxes nobody will use again: a fork whose task died with its copy of the app (it pauses, and stays
+   * paused, signed in as the person, for ever), a deleted account's whose kill failed, a second one a race made.
+   * A sandbox is killed only when all of these hold, and anything in doubt is left:
+   * - It is paused. A running one may be in a task's hands: a fork's lease is kept in its own process only, and
+   *   only a holder's keep-alive keeps a sandbox running past its idle timeout.
+   * - It started over `olderThanMs` ago.
+   * - Its person is in this database. Another copy of Impulse (a preview, a developer's) may use the same E2B
+   *   account with people of its own, and their sandboxes are not this one's to judge.
+   * - Their browser is not leased right now.
+   * - It is not the pinned primary of a live account, and that person has a primary of its kind pinned: if not,
+   *   there is no telling which of their sandboxes is the one to keep.
+   * A listing or a lookup that fails throws, and nothing is killed. Returns what was killed and why, and how many
+   * sandboxes belonged to people this database does not know.
+   */
+  async sweep(facts: SweepFacts, olderThanMs = 60 * 60_000): Promise<{ killed: Array<{ sandboxId: string; userId: string; why: string }>; unknown: number }> {
+    const listed = await this.api.list({ app: 'impulse' })
+    const people = await facts.people([...new Set(listed.map((s) => s.metadata.userId).filter((u): u is string => !!u))])
+    const doomed: Array<{ sandboxId: string; userId: string; why: string }> = []
+    let unknown = 0
+    for (const s of listed) {
+      const userId = s.metadata.userId ?? ''
+      const p = people.get(userId)
+      if (!p) unknown++
+      if (!p || p.leased || s.state !== 'paused' || this.now() - s.startedAt.getTime() < olderThanMs) continue
+      if (!p.live) doomed.push({ sandboxId: s.sandboxId, userId, why: 'the account is deleted' })
+      else if (!p.pinned.some((x) => x.id === s.sandboxId) && p.pinned.some((x) => x.kind === s.metadata.kind)) doomed.push({ sandboxId: s.sandboxId, userId, why: `not their pinned ${s.metadata.kind}` })
+    }
+    const killed: typeof doomed = []
+    for (const d of doomed) {
+      try {
+        await this.api.kill(d.sandboxId)
+        await facts.forget(d.sandboxId)
+        killed.push(d)
+      } catch (err) {
+        // Its row stays, and the next sweep tries again.
+        this.warn(`could not kill sandbox ${d.sandboxId} of ${d.userId}`, err)
+      }
+    }
+    return { killed, unknown }
   }
 
   /** Runs a command in the user's computer. */

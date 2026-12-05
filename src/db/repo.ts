@@ -6,7 +6,7 @@ import { canonicalZone } from '../zones.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, sql, lte } from 'drizzle-orm'
 import { one, orm, q } from './pool.ts'
 import * as t from './schema.ts'
-import type { MachineKind, SandboxRegistry } from '../computer/e2b.ts'
+import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
 import type { PendingQuestions, SeenEvents } from '../gateway/interpret.ts'
 
@@ -471,7 +471,7 @@ const SEALED_TOKEN = 'sealed:'
 const tokenContext = (sandboxId: string) => `sandbox-token:${sandboxId}`
 
 /** E2B sandbox registry in Postgres (src/computer/e2b.ts SandboxRegistry). */
-export class PgSandboxRegistry implements SandboxRegistry {
+export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
   /** Tokens already opened in this process: a token never changes, and each opening is a call to KMS. */
   private readonly opened = new Map<string, string>()
   private keep(sandboxId: string, token: string) {
@@ -521,6 +521,26 @@ export class PgSandboxRegistry implements SandboxRegistry {
   /** Records a sandbox as this person's: one that would not die when their account was deleted. */
   async remember(sandboxId: string, userId: string) {
     await orm().insert(t.sandboxes).values({ id: sandboxId, userId }).onConflictDoUpdate({ target: t.sandboxes.id, set: { userId } })
+  }
+  async people(userIds: string[]) {
+    const out: Awaited<ReturnType<SweepFacts['people']>> = new Map()
+    if (!userIds.length) return out
+    for (const u of await orm().select({ id: t.users.id, status: t.users.status }).from(t.users).where(inArray(t.users.id, userIds))) {
+      out.set(u.id, { live: u.status !== 'deleted', pinned: [], leased: false })
+    }
+    const pins = await orm().select({ id: t.sandboxes.id, userId: t.sandboxes.userId, kind: t.sandboxes.kind }).from(t.sandboxes).where(and(inArray(t.sandboxes.userId, userIds), eq(t.sandboxes.primary, true)))
+    for (const p of pins) out.get(p.userId!)?.pinned.push({ id: p.id, kind: p.kind })
+    // Held now: renewed within the last five minutes (a holder renews every minute or so).
+    const held = await orm().select({ userId: t.browserLeases.userId }).from(t.browserLeases).where(and(inArray(t.browserLeases.userId, userIds), sql`${t.browserLeases.heartbeatAt} > now() - interval '5 minutes'`))
+    for (const h of held) {
+      const p = out.get(h.userId)
+      if (p) p.leased = true
+    }
+    return out
+  }
+  async forget(sandboxId: string) {
+    await orm().delete(t.sandboxes).where(eq(t.sandboxes.id, sandboxId))
+    this.opened.delete(sandboxId)
   }
 }
 

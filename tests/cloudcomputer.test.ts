@@ -8,7 +8,8 @@ import { browserTools, type BrowserSession } from '../src/agent/browser.ts'
 import { R2ProfileStore } from '../src/storage/r2.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
 import { closeDb, q } from '../src/db/pool.ts'
-import { PgSandboxRegistry } from '../src/db/repo.ts'
+import { PgSandboxRegistry, users } from '../src/db/repo.ts'
+import { E2BMachines, type ListedSandbox, type SandboxApi } from '../src/computer/e2b.ts'
 
 // Nothing here may reach real storage either: where a test stands in for it, a mistake fails instead.
 for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) delete process.env[k]
@@ -107,4 +108,84 @@ test('a sandbox\'s traffic token is sealed in the database, and one stored befor
   await q(`INSERT INTO sandboxes (id, token) VALUES ('sbx-old', 'plain-old-token')`)
   assert.equal(await new PgSandboxRegistry().token('sbx-old'), 'plain-old-token')
   assert.equal(await new PgSandboxRegistry().token('sbx-none'), undefined)
+})
+
+/** A stand-in for E2B's listing and kills; anything else is not wanted here. */
+function e2bListing(listed: ListedSandbox[] | Error, refuse = new Set<string>()) {
+  const killed: string[] = []
+  const no = async () => { throw new Error('not in these tests') }
+  const api: SandboxApi = {
+    create: no, connect: no, find: no, fork: no, setProxy: no, proxyOf: no,
+    list: async (metadata) => {
+      if (listed instanceof Error) throw listed
+      return listed.filter((x) => Object.entries(metadata).every(([k, v]) => x.metadata[k] === v))
+    },
+    kill: async (id) => {
+      if (refuse.has(id)) throw new Error('503: service busy')
+      killed.push(id)
+      return true
+    },
+  }
+  return { api, killed }
+}
+
+const NOW = Date.parse('2026-12-05T12:00:00Z')
+const HOUR = 3600_000
+
+test('the sweep kills orphaned sandboxes, and never a live person\'s own, one in use, or one it cannot place', db, async () => {
+  const person = async (phone: string, status = 'active') => (await users.create(phone, { status, agentEmail: `${phone.slice(-6)}@mail.impulse.you` })).id
+  const alive = await person('+15550020001')
+  const gone = await person('+15550020002', 'deleted')
+  const busy = await person('+15550020003')
+  const unpinned = await person('+15550020004')
+  const registry = new PgSandboxRegistry()
+  await registry.setPrimary(alive, 'browser', 'a-browser')
+  await registry.setPrimary(alive, 'computer', 'a-computer')
+  await registry.setToken('a-fork', 'ftok', alive)
+  await registry.setPrimary(gone, 'browser', 'g-browser')
+  await registry.setPrimary(busy, 'browser', 'b-browser')
+  assert.equal(await registry.lease(busy, 'copy-1:task', 60_000), true)
+  const sbx = (sandboxId: string, userId: string | undefined, kind: string, state: 'running' | 'paused' = 'paused', age = 2 * HOUR): ListedSandbox =>
+    ({ sandboxId, metadata: { app: 'impulse', ...(userId ? { userId } : {}), kind }, state, startedAt: new Date(NOW - age) })
+  const e = e2bListing([
+    sbx('a-browser', alive, 'browser'),
+    sbx('a-computer', alive, 'computer'),
+    sbx('a-fork', alive, 'browser'), // a fork whose task died with its copy of the app
+    sbx('a-twin', alive, 'computer'), // a second computer, from a race
+    sbx('a-fork-running', alive, 'browser', 'running'), // may be in a task's hands right now
+    sbx('a-fork-new', alive, 'browser', 'paused', 10 * 60_000),
+    sbx('g-browser', gone, 'browser'), // the account was deleted and the kill failed then
+    sbx('b-fork', busy, 'browser'), // their browser is leased right now
+    sbx('u-computer', unpinned, 'computer'), // nothing pinned: no telling which is theirs
+    sbx('x-browser', 'someone-from-another-database', 'browser'),
+    sbx('no-person', undefined, 'browser'),
+  ])
+  const machines = new E2BMachines({ apiKey: 'not-a-key', api: e.api, now: () => NOW, warn: () => {} })
+  const swept = await machines.sweep(registry)
+  assert.deepEqual([...e.killed].sort(), ['a-fork', 'a-twin', 'g-browser'])
+  assert.deepEqual(swept.killed.map((k) => k.sandboxId).sort(), ['a-fork', 'a-twin', 'g-browser'])
+  assert.equal(swept.unknown, 2, 'sandboxes of people this database does not know are counted, and left')
+  // What was killed is forgotten; the rest keep their rows.
+  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM sandboxes ORDER BY id`)).map((r) => r.id), ['a-browser', 'a-computer', 'b-browser'])
+})
+
+test('the sweep kills nothing when the listing or what it knows of people cannot be had, and a failed kill keeps its row', db, async () => {
+  const gone = (await users.create('+15550020005', { status: 'deleted', agentEmail: '020005@mail.impulse.you' })).id
+  const registry = new PgSandboxRegistry()
+  await registry.setPrimary(gone, 'browser', 'g-browser')
+  await registry.setPrimary(gone, 'computer', 'g-computer')
+  const orphans: ListedSandbox[] = ['g-browser', 'g-computer'].map((sandboxId) => ({ sandboxId, metadata: { app: 'impulse', userId: gone, kind: sandboxId.slice(2) }, state: 'paused', startedAt: new Date(NOW - 2 * HOUR) }))
+  // The listing fails (a page of it, say): nothing is killed.
+  const failed = e2bListing(new Error('500: listing failed'))
+  await assert.rejects(new E2BMachines({ apiKey: 'not-a-key', api: failed.api, now: () => NOW, warn: () => {} }).sweep(registry))
+  assert.deepEqual(failed.killed, [])
+  // The database cannot say who these people are: nothing is killed.
+  const blind = e2bListing(orphans)
+  await assert.rejects(new E2BMachines({ apiKey: 'not-a-key', api: blind.api, now: () => NOW, warn: () => {} }).sweep({ people: async () => { throw new Error('database gone') }, forget: async () => {} }))
+  assert.deepEqual(blind.killed, [])
+  // One kill fails: the other goes ahead, and the one still alive keeps its row for the next sweep.
+  const stuck = e2bListing(orphans, new Set(['g-computer']))
+  const swept = await new E2BMachines({ apiKey: 'not-a-key', api: stuck.api, now: () => NOW, warn: () => {} }).sweep(registry)
+  assert.deepEqual(swept.killed.map((k) => k.sandboxId), ['g-browser'])
+  assert.deepEqual((await q<{ id: string }>(`SELECT id FROM sandboxes ORDER BY id`)).map((r) => r.id), ['g-computer'])
 })

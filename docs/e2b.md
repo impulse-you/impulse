@@ -38,6 +38,18 @@ Each user has up to two long-lived sandboxes, found by metadata
 - **Parallel browsing:** `Sandbox.fork` copies the browser sandbox as it is,
   logins included. A fork is destroyed when its lease ends, so only the
   primary ever saves new logins. Five browsers per user at most.
+- **Orphans:** a fork whose copy of the app died before its lease ended
+  pauses and stays paused, signed in. Every 15 minutes the leading copy
+  lists `{ app: 'impulse' }` and kills a sandbox only when it is paused,
+  started over an hour ago, belongs to a person in this database whose
+  browser is not leased, and is not the pinned primary of a live account
+  (a deleted account's are all killed). A live person with no primary of
+  that kind pinned is left alone, as is anyone the database does not know
+  (another copy of Impulse may share the E2B account). A failed listing or
+  lookup kills nothing. Tests turn it off with `IMPULSE_SANDBOX_SWEEP=0`.
+- **Account deletion** kills the person's registry rows and everything E2B
+  lists under their id (forks carry it). A sandbox whose kill fails keeps
+  its row, and the sweep kills it later.
 - **Per-user IP (later):** `network.egressProxy` takes a SOCKS5 proxy with
   credentials, so each user's sandboxes can leave from an address in their
   own country.

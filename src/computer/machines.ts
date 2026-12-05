@@ -6,6 +6,7 @@ import { PgSandboxRegistry, users } from '../db/repo.ts'
 import { R2ProfileStore } from '../storage/r2.ts'
 import { homeCountry, proxyFor } from './egress.ts'
 import { alertOwner } from '../safety/alerts.ts'
+import { onTick } from '../ticks.ts'
 
 let machines: E2BMachines | undefined
 
@@ -28,3 +29,12 @@ export function setMachines(m: E2BMachines | undefined) {
 
 /** Whether there are machines to reach: E2B is configured, or something stands in for it (tests). */
 export const hasMachines = () => !!machines || !!config.e2bKey
+
+// Orphaned sandboxes (E2BMachines.sweep) are killed by the leading copy every quarter of an hour. Tests turn this
+// off (tests/helpers/testdb.ts): it lists the E2B account the key belongs to, and the worker's loop runs in tests.
+onTick('sandboxes', 15 * 60_000, async () => {
+  if (!config.e2bKey || process.env.IMPULSE_SANDBOX_SWEEP === '0') return
+  const { killed, unknown } = await e2b().sweep(new PgSandboxRegistry())
+  for (const k of killed) console.log(`[sandboxes] killed ${k.sandboxId} of ${k.userId}: ${k.why}`)
+  if (unknown) console.log(`[sandboxes] left ${unknown} sandboxes of people this database does not know`)
+})
