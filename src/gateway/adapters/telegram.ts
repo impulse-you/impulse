@@ -10,7 +10,8 @@ export function parseTelegram(update: Json): Inbound[] {
   if (m) {
     const chat = String(m.chat.id)
     const base = {
-      id: `${chat}:${m.message_id}${update.edited_message ? ':e' : ''}`,
+      // Each edit is its own event: the time of the edit tells a second edit from a repeat of the first.
+      id: `${chat}:${m.message_id}${update.edited_message ? `:e${m.edit_date ?? ''}` : ''}`,
       channel: 'telegram' as const,
       from: chat,
       ...(m.from?.first_name ? { profileName: [m.from.first_name, m.from.last_name].filter(Boolean).join(' ') } : {}),
@@ -38,9 +39,9 @@ export function parseTelegram(update: Json): Inbound[] {
   return []
 }
 
-/** Telegram's own message number from an id we stored ("<chat>:<message>" for inbound, "<message>" for ours). */
+/** Telegram's own message number from an id we stored ("<chat>:<message>" for inbound, "<message>" for ours, an edit with ":e<time>" after it). */
 export function telegramMessageId(id: string): number {
-  return Number(String(id).split(':').filter((p) => p !== 'e').pop())
+  return Number(String(id).split(':').filter((p) => !/^e\d*$/.test(p)).pop())
 }
 
 export class TelegramChannel implements Channel {

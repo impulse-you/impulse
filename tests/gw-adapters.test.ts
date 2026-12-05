@@ -5,7 +5,7 @@ import { blocked } from './helpers/offline.ts'
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseWhatsApp, WhatsAppChannel } from '../src/gateway/adapters/whatsapp.ts'
-import { parseTelegram, TelegramChannel } from '../src/gateway/adapters/telegram.ts'
+import { parseTelegram, TelegramChannel, telegramMessageId } from '../src/gateway/adapters/telegram.ts'
 import { parseTwilio, TwilioChannel } from '../src/gateway/adapters/twilio.ts'
 import { parseLinq, LinqChannel } from '../src/gateway/adapters/linq.ts'
 import { agentRecipients, bareAddress, emailToInbound, EmailChannel } from '../src/gateway/adapters/email.ts'
@@ -262,15 +262,17 @@ test('Telegram: voice notes, locations and venues; a sticker alone is an empty t
 test('Telegram: an edit is a new event, apart from the message it changes', () => {
   const first = tgOne(tgMessage({ text: 'book for 7' }))
   const edit = tgOne(tgMessage({ text: 'book for 8', edit_date: 1441645600 }, 'edited_message'))
-  assert.equal(edit.id, '1111111:1365:e')
+  assert.equal(edit.id, '1111111:1365:e1441645600')
   assert.notEqual(edit.id, first.id)
   assert.equal(edit.kind === 'text' && edit.text, 'book for 8')
 })
 
-test('Telegram: a second edit of the same message is not taken for a repeat of the first', { todo: 'telegram.ts parseTelegram() gives every edit of a message the same id ("<chat>:<message>:e"), so interpret() drops a second edit as a duplicate webhook; edited_message carries edit_date, which would tell them apart' }, () => {
+test('Telegram: a second edit of the same message is not taken for a repeat of the first', () => {
   const a = tgOne(tgMessage({ text: 'book for 8', edit_date: 1441645600 }, 'edited_message'))
   const b = tgOne(tgMessage({ text: 'book for 9', edit_date: 1441645700 }, 'edited_message'))
   assert.notEqual(a.id, b.id)
+  // A reply or a reaction to an edited message still finds the message itself.
+  assert.deepEqual([telegramMessageId(a.id), telegramMessageId(b.id), telegramMessageId('1111111:1365:e')], [1365, 1365, 1365])
 })
 
 test('Telegram: a reaction is read from its new emoji; one taken back, or a custom or paid one, is nothing', () => {
