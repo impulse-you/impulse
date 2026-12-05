@@ -26,6 +26,14 @@ import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
 import { Edit, useChange } from './settings-pages'
 import { shownMoney } from '@/lib/money'
+import { atBreak } from '@/lib/address'
+
+
+/** An account name or address, wrapping after its @ when it has one (lib/address.ts). */
+function Address({ value }: { value: string }) {
+  const parts = atBreak(value)
+  return parts ? <>{parts[0]}<wbr />{parts[1]}</> : <>{value}</>
+}
 
 export { AccountManagementPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
 
@@ -204,7 +212,7 @@ export function Settings() {
           </Row>
         ) : null}
         {user.agentEmail ? (
-          <Row icon={<Mail />} title="Email" detail={<>{user.agentEmail.split('@')[0]}@<wbr />{user.agentEmail.split('@')[1]}</>}>
+          <Row icon={<Mail />} title="Email" detail={<Address value={user.agentEmail} />}>
             <CopyButton value={user.agentEmail} what="email address" />
             <Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email"><Opens /></a></Button>
           </Row>
@@ -270,7 +278,7 @@ export function Settings() {
                       return (
                       <li key={a || n} className="flex min-h-11 items-center justify-between gap-3 border-t border-line/70 first:border-t-0">
                         <div className="min-w-0 flex-1 py-2">
-                          <span className="break-words text-sm">{a ? <>{a.split('@')[0]}@<wbr />{a.split('@')[1]}</> : broken ? null : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
+                          <span className="break-words text-sm">{a ? <Address value={a} /> : broken ? null : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
                           {broken ? (
                             // Under the address, so a phone keeps the whole address on one line beside the menu.
                             <>
