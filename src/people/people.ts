@@ -76,6 +76,9 @@ export async function requestConnection(from: User, phone: string, name?: string
   // If they had already asked us, this completes the link.
   if (theirs?.status === 'requested') {
     await accept(to, c!.id)
+    // accept() tells this asker. The other asked first and was told they would hear once it was accepted, so
+    // they hear it too: this request is that answer.
+    await events.add(to.id, 'connection_accepted', { byName: from.name ?? from.phone, byUserId: from.id })
     return { status: 'sent', connectionId: c!.id }
   }
   await events.add(to.id, 'connection_request', {
