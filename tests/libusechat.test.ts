@@ -23,7 +23,7 @@ function server(t: TestContext) {
     info: undefined as { title: string } | undefined,
     version: 1,
     /** How the next answers go: as normal, refused, signed out, or unreachable. */
-    mode: 'ok' as 'ok' | 'error' | 'signed-out' | 'down',
+    mode: 'ok' as 'ok' | 'error' | 'proxy' | 'signed-out' | 'down',
     sendFails: false,
     calls: [] as Array<{ url: string; method: string; tag?: string; body?: Record<string, unknown> }>,
     assigned: [] as string[],
@@ -46,6 +46,7 @@ function server(t: TestContext) {
         if (/^\/api\/chat(\?|$)/.test(url)) {
           if (s.mode === 'signed-out') return Response.json({ error: 'Sign in again.' }, { status: 401 })
           if (s.mode === 'error') return Response.json({ error: 'Chat is resting.' }, { status: 503 })
+          if (s.mode === 'proxy') return new Response('<html>502 Bad Gateway</html>', { status: 502 })
           const etag = `"v${s.version}"`
           if (tag === etag) return new Response(null, { status: 304 })
           return Response.json({ items: s.items, more: s.more, busy: s.busy, ...(s.info ? { info: s.info } : {}) }, { headers: { etag } })
@@ -177,10 +178,20 @@ test('signed out, refused, or unreachable: the chat says why, and clears it once
   time.tick(2500)
   await settle()
   assert.equal(h.result.error, 'Chat is resting.')
+  s.mode = 'proxy'
+  time.tick(2500)
+  await settle()
+  assert.equal(h.result.error, 'Something went wrong.', 'an error page that is not the server’s own')
   s.mode = 'down'
   time.tick(2500)
   await settle()
   assert.equal(h.result.error, "Can't reach Impulse. Check your connection.")
+  // Put away while offline: telling the server fails, quietly.
+  const doc = document as unknown as EventTarget & { visibilityState: string }
+  doc.visibilityState = 'hidden'
+  doc.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  doc.visibilityState = 'visible'
   s.mode = 'ok'
   time.tick(2500)
   await settle()

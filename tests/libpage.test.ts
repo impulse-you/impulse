@@ -252,12 +252,15 @@ test('an open page behind the server’s build reloads, at most one ask a minute
  * A browser with notifications. push.ts registers its worker once for the life of the page, so the registration is
  * one object for the whole file; what it answers is the current test's (`now`).
  */
-const now = { log: [] as string[], current: null as ReturnType<typeof sub> | null }
+const now = { log: [] as string[], current: null as ReturnType<typeof sub> | null, unsubscribeFails: false }
 const toKey = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0)).buffer
 const sub = (key: string) => ({
   endpoint: `https://push.example/${key}`,
   options: { applicationServerKey: toKey(key) },
-  unsubscribe: async () => void now.log.push(`unsubscribe ${key}`),
+  unsubscribe: async () => {
+    now.log.push(`unsubscribe ${key}`)
+    if (now.unsubscribeFails) throw new Error('already gone')
+  },
   toJSON: () => ({ endpoint: `https://push.example/${key}` }),
 })
 const registration = {
@@ -270,18 +273,20 @@ const registration = {
     },
   },
 }
-function phoneWithPush(t: TestContext, o: { permission?: string; grant?: string; existing?: { key: string } | null; serverKey?: string | null } = {}) {
+function phoneWithPush(t: TestContext, o: { permission?: string; grant?: string; existing?: { key: string } | null; serverKey?: string | null; serverDown?: boolean; noRegistration?: boolean; unsubscribeFails?: boolean } = {}) {
   const log: string[] = []
   now.log = log
+  now.unsubscribeFails = !!o.unsubscribeFails
   now.current = o.existing ? sub(o.existing.key) : null
   const Notification = { permission: o.permission ?? 'default', requestPermission: async () => (log.push('asked'), (Notification.permission = o.grant ?? 'granted')) }
   t.after(
     put({
       window: Object.assign(win(), { PushManager: {}, Notification }),
       Notification,
-      navigator: { serviceWorker: { register: async (url: string) => (log.push(`register ${url}`), registration), getRegistration: async () => registration }, userAgent: '' },
+      navigator: { serviceWorker: { register: async (url: string) => (log.push(`register ${url}`), registration), getRegistration: async () => (o.noRegistration ? Promise.reject(new Error('blocked')) : registration) }, userAgent: '' },
       fetch: async (url: string, init?: RequestInit) => {
         log.push(`${init?.method ?? 'GET'} ${url}${init?.body ? ` ${init.body}` : ''}`)
+        if (o.serverDown && url.endsWith('/push/unsubscribe')) throw new TypeError('fetch failed')
         return new Response(url.endsWith('/push/key') ? JSON.stringify({ key: o.serverKey === undefined ? 'BOrLKyMi' : o.serverKey }) : '{}', { status: 200 })
       },
     }),
@@ -320,6 +325,18 @@ test('this browser stops getting notifications: the server is told, then the sub
   log.length = 0
   phoneWithPush(t, { permission: 'granted' })
   await push.dropHere()
+})
+
+test('an unreachable server, or a subscription already gone, still ends notifications here, quietly', async (t) => {
+  const log = phoneWithPush(t, { permission: 'granted', existing: { key: 'BOrLKyMi' }, serverDown: true, unsubscribeFails: true })
+  await push.dropHere()
+  assert.deepEqual(log, ['POST /api/push/unsubscribe {"endpoint":"https://push.example/BOrLKyMi"}', 'unsubscribe BOrLKyMi'])
+  const old = phoneWithPush(t, { permission: 'granted', existing: { key: 'AAAAAAAA' }, unsubscribeFails: true })
+  assert.equal(await push.subscribe(), true, 'an old subscription that will not end is replaced all the same')
+  assert.ok(old.includes('subscribe BOrLKyMi'))
+  const blocked = phoneWithPush(t, { permission: 'granted', existing: { key: 'BOrLKyMi' }, noRegistration: true })
+  await push.dropHere()
+  assert.deepEqual(blocked, [], 'no worker to ask: nothing to end')
 })
 
 test('without notifications in the browser, nothing is asked and nothing breaks', async (t) => {

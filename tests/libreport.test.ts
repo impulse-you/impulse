@@ -224,6 +224,11 @@ test('the keyboard trace holds at most 240 rows a post and 30 posts in all; a ph
   }
   assert.equal(posts, 31, 'the start line and 30 more')
   stop()
+  // A post that fails is let go, quietly.
+  put({ fetch: async () => Promise.reject(new TypeError('fetch failed')) })
+  const offline = traceKeyboard()
+  vv.dispatchEvent(new Event('resize'))
+  offline()
   put({ window: win() })
   const none = traceKeyboard()
   none()

@@ -11,7 +11,7 @@ const player = await import('../web/src/lib/voice-player.ts')
 const { realShape } = await import('../web/src/lib/real-shape.ts')
 const call = await import('../web/src/lib/call.ts')
 const { BARS, level, toBars } = await import('../web/src/lib/waveform.ts')
-const { mapApps, tilesFor } = await import('../web/src/lib/map.ts')
+const { mapApps, tilesFor, tileUrl } = await import('../web/src/lib/map.ts')
 const { clampPan, fromThumb } = await import('../web/src/lib/viewer.ts')
 
 // ---- The voice note player ------------------------------------------------------------------------------------------
@@ -405,6 +405,9 @@ test('the map near the top of the world, across the date line, and a place with 
   const line = tilesFor(0, 179.99, 512, 10, 3)
   assert.deepEqual([...new Set(line.map((t) => t.x))].sort((a, b) => a - b), [0, 6, 7])
   assert.ok(mapApps({ lat: 1.5, lon: 2.5 }, true)[0]!.url.endsWith('q=1.5%2C2.5'), 'no name: the point itself')
+  // Tiles come from our own server, never the map provider's.
+  assert.deepEqual(line.map(tileUrl).slice(0, 2), [`/api/chat/tile/3/${line[0]!.x}/${line[0]!.y}`, `/api/chat/tile/3/${line[1]!.x}/${line[1]!.y}`])
+  assert.equal(tileUrl({ z: 15, x: 23380, y: 15200 }), '/api/chat/tile/15/23380/15200')
 })
 
 test('the viewer with a picture of no size does not divide by nothing', () => {
