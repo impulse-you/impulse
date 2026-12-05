@@ -17,6 +17,7 @@ import { isAdmin } from '../admins.ts'
 import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
 import { hide, IMPULSE, isMuted, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
+import { alertLabelOf, labelOf, type Labelled } from '../gateway/adapters/app.ts'
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -222,7 +223,12 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     if (shown.length) item.reactions = shown
     if (r.replyTo) {
       const q = byPid.get(r.replyTo) ?? quoted.find((x) => x.providerId === r.replyTo)
-      if (q) item.reply = { id: q.id, text: (q.kind === 'voice_note' ? 'Voice note' : q.kind === 'location' ? 'Location' : (q.body ?? '').replace(/^\[voice note\]\s*/, '')).slice(0, 160) || 'Photo', from: itemOf(q, viewer).from }
+      if (q) {
+        // A file is named for what it is from what was stored, even one that could not be kept for showing.
+        const quotedItem = itemOf(q, viewer)
+        const stored = (q.meta as Record<string, unknown> | null)?.attachments
+        item.reply = { id: q.id, text: labelOf({ ...quotedItem, ...(Array.isArray(stored) ? { files: stored as Labelled['files'] } : {}) }).slice(0, 160), from: quotedItem.from }
+      }
     }
     items.push(item)
   }
@@ -433,7 +439,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const r = await handleInbound(e)
   // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
   if (b.noCard === true && text) await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || '{"preview":"none"}'::jsonb` }).where(eq(t.messages.providerId, base.id))
-  if (g && r.action === 'group') await alertGroup(g, u.id, voice ? 'Voice note' : location ? 'Location' : text || (files.length > 1 ? `${files.length} files` : /^image\//.test(files[0]?.mime ?? '') ? 'Photo' : 'File'))
+  if (g && r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
   json(res, 200, { ok: true, action: r.action })
 })
 
@@ -515,16 +521,16 @@ route('POST', '/api/chat/upload', async (req, res, ctx) => {
   }
 })
 
-/** A message as one line on the chat list: its words, or what kind of thing it is. */
+/** A message as one line on the chat list: its words or what it is (labelOf), and what kind of thing it is. */
 export function lineOf(i: ChatItem): { text: string; kind: 'text' | 'photo' | 'video' | 'document' | 'voice' | 'location' | 'email' | 'call' | 'note' } {
-  if (i.kind === 'voice') return { text: i.audio?.seconds ? `${Math.floor(i.audio.seconds / 60)}:${String(i.audio.seconds % 60).padStart(2, '0')}` : 'Voice message', kind: 'voice' }
-  if (i.kind === 'location') return { text: i.location?.label ?? 'Location', kind: 'location' }
-  if (i.kind === 'email') return { text: i.email?.subject ?? 'Email', kind: 'email' }
+  if (i.kind === 'voice') return { text: i.audio?.seconds ? `${Math.floor(i.audio.seconds / 60)}:${String(i.audio.seconds % 60).padStart(2, '0')}` : labelOf(i), kind: 'voice' }
+  if (i.kind === 'location') return { text: labelOf(i), kind: 'location' }
+  if (i.kind === 'email') return { text: labelOf(i), kind: 'email' }
   if (i.kind === 'note') return { text: i.text, kind: 'note' }
   const f = i.files?.[0]
-  if (f && /^image\//.test(f.mime)) return { text: i.text || 'Photo', kind: 'photo' }
-  if (f && /^video\//.test(f.mime)) return { text: i.text || 'Video', kind: 'video' }
-  if (f) return { text: i.text || f.name || 'Document', kind: 'document' }
+  if (f && /^image\//.test(f.mime)) return { text: labelOf(i), kind: 'photo' }
+  if (f && /^video\//.test(f.mime)) return { text: labelOf(i), kind: 'video' }
+  if (f) return { text: labelOf(i), kind: 'document' }
   return { text: i.text, kind: 'text' }
 }
 

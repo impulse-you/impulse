@@ -99,3 +99,36 @@ test("a message's link card is made only for an open account, and only for a mes
   const inGroup = await row({ groupId: g.data.id, meta: { from: a.u.id }, body: `see https://cards.example/${uuid()}` })
   assert.equal((await api('/api/chat/preview', a.cookie, { id: inGroup })).data.preview?.title, 'Menu')
 })
+
+// ---- One label for a message without words --------------------------------------------------------------------
+
+async function subscribe(cookie: string) {
+  const r = await api('/api/push/subscribe', cookie, { endpoint: `https://fcm.googleapis.com/fcm/send/${uuid()}`, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } })
+  assert.equal(r.status, 200)
+}
+/** An app group of a's that b has joined, with its invite code. */
+async function group(a: { cookie: string }, b: { cookie: string }) {
+  const g = await api('/api/chat/groups', a.cookie, { name: 'Trip' })
+  await api('/api/chat/join', b.cookie, { code: String(g.data.invite).split('/').pop() })
+  const [x] = await q<{ external_id: string }>(`SELECT external_id FROM groups WHERE id = $1`, [g.data.id])
+  return { id: g.data.id as string, code: x!.external_id }
+}
+
+test('a message without words is called the same in a quoted reply as on the chat list, and in a notification', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const file = (mime: string, ext: string, name?: string) => ({ url: `r2:inbound/${a.u.id}/${uuid()}.${ext}`, mime, ...(name ? { name } : {}) })
+  await row({ userId: a.u.id, providerId: 'p-pdf', meta: { attachments: [file('application/pdf', 'pdf', 'Menu.pdf')] }, minutesAgo: 6 })
+  await row({ userId: a.u.id, providerId: 'p-video', meta: { attachments: [file('video/mp4', 'mp4')] }, minutesAgo: 5 })
+  await row({ userId: a.u.id, direction: 'out', body: 'Which one?', replyTo: 'p-pdf', minutesAgo: 4 })
+  await row({ userId: a.u.id, direction: 'out', body: 'Lovely', replyTo: 'p-video', minutesAgo: 3 })
+  const items = (await api('/api/chat', a.cookie)).data.items as Array<{ text: string; reply?: { text: string } }>
+  assert.equal(items.find((i) => i.text === 'Which one?')?.reply?.text, 'Menu.pdf', "a reply to a document quotes the document's name")
+  assert.equal(items.find((i) => i.text === 'Lovely')?.reply?.text, 'Video')
+  // In a group, the others are told a video came, by a member or by the group's Impulse.
+  const b = await person({ name: 'Ben Cole' })
+  const g = await group(a, b)
+  await subscribe(b.cookie)
+  await api('/api/chat/send', a.cookie, { id: uuid(), thread: g.id, files: [{ key: `inbound/${a.u.id}/${uuid()}.mp4`, mime: 'video/mp4' }] })
+  await new AppChannel().send(g.code, { kind: 'text', text: '', attachments: [{ url: 'r2:outbound/clip.mp4', mime: 'video/mp4' }] })
+  assert.deepEqual(pushed.map((p) => p.body.body), ['Asha Rao: Video', 'Impulse: Video'])
+})

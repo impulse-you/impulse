@@ -28,9 +28,30 @@ export async function appReachable(userId: string, now = new Date()): Promise<bo
   return hasPush(userId)
 }
 
+/** What labelOf reads of a message: fields of a ChatItem (web/chat.ts), which a message being sent can fill too. */
+export interface Labelled { kind: string; text?: string; files?: ReadonlyArray<{ mime?: unknown; name?: unknown }>; location?: { label?: string }; email?: { subject: string } }
+
+/**
+ * A message where it has one line (a row on the chat list, a quoted reply, a notification): its own words, or else
+ * what it is, as WhatsApp names them. A photo, a video, a document by its name, a voice message, a place by its
+ * name, an email by its subject. One rule, so the list, the quote and the notification never call one thing two names.
+ */
+export function labelOf(i: Labelled): string {
+  if (i.kind === 'voice') return 'Voice message'
+  if (i.kind === 'location') return i.location?.label ?? 'Location'
+  if (i.kind === 'email') return i.email?.subject ?? 'Email'
+  const f = i.files?.[0]
+  const mime = typeof f?.mime === 'string' ? f.mime : ''
+  return i.text || (!f ? '' : /^image\//.test(mime) ? 'Photo' : /^video\//.test(mime) ? 'Video' : (typeof f.name === 'string' && f.name) || 'Document')
+}
+
+/** The same for a notification, which has always said how many files a message of several (and no words) carries. */
+export const alertLabelOf = (i: Labelled): string => (!i.text && (i.files?.length ?? 0) > 1 ? `${i.files!.length} files` : labelOf(i))
+
 /** The words a notification shows for a message: its text, cut as a messenger cuts it. */
 export function notificationText(m: Outbound): string | undefined {
-  const t = m.kind === 'text' ? (m.text || (m.attachments?.length ? (m.attachments.length > 1 ? `${m.attachments.length} files` : /^image\//.test(m.attachments[0]!.mime) ? 'Photo' : 'File') : '')) : m.kind === 'voice_note' ? `Voice note: ${m.transcript}` : undefined
+  const voice = labelOf({ kind: 'voice' })
+  const t = m.kind === 'text' ? alertLabelOf({ kind: 'text', text: m.text, files: m.attachments }) : m.kind === 'voice_note' ? (m.transcript ? `${voice}: ${m.transcript}` : voice) : undefined
   if (!t) return undefined
   const one = t.replace(/\s+/g, ' ').trim()
   return one.length > 140 ? `${one.slice(0, 139).trimEnd()}…` : one
