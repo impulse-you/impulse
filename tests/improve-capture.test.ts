@@ -53,6 +53,9 @@ test('the redactor removes each kind of personal data and keeps what the case is
     ['Signed in as sam_r_1990 on the site', /sam_r_1990/],
     ['Opened https://www.blinkit.com/cart?phone=9800000841&otp=1234', /phone=|otp=|\?/],
     ['Mrs. Kapoor asked for the window seat', /Kapoor/],
+    // Names nothing knows of, and words in a script the rules cannot read.
+    ['Send flowers to Anjali Mehta on her birthday', /Anjali|Mehta/],
+    ['The card said प्रिया ko janamdin mubarak', /प्रिया/],
   ]
   for (const [text, personal] of cases) {
     const out = redact(text, known)
@@ -65,6 +68,9 @@ test('the redactor removes each kind of personal data and keeps what the case is
 
 test('a case with personal data the redactor did not remove is refused, not kept', opts, async () => {
   const u = await person()
+  assert.equal(await keepCase(u.id, { kind: 'gave_up', wrong: 'Sent flowers to Anjali Mehta', outcome: 'gave_up' }), 'kept', 'a name nothing knows of is removed')
+  assert.doesNotMatch(JSON.stringify(await cases()), /Anjali|Mehta/)
+  await q(`DELETE FROM learning_cases`)
   // A street with no number in front of it is not removed, and the check refuses it.
   assert.equal(await keepCase(u.id, { kind: 'task_failed', site: 'blinkit.com', taskKind: 'order', asked: 'Order milk to her flat on Park Road', wrong: 'The address was not accepted', outcome: 'failed' }), 'refused')
   assert.deepEqual(await cases(), [])
@@ -99,7 +105,7 @@ test('a failed task of someone who helps keeps one de-identified case, and of so
   assert.equal(c!.kind, 'task_failed')
   assert.equal(c!.task_kind, 'order')
   assert.equal(c!.outcome, 'failed')
-  assert.match(c!.summary, /Order groceries/)
+  assert.match(c!.summary, /Asked: order task/, 'what kind of task, never its title')
   assert.match(c!.summary, /nothing was ordered/)
   assert.doesNotMatch(c!.summary, /Priya|sam\.rao|4821|Park Street/)
 

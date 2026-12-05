@@ -28,5 +28,5 @@ export async function afterRun(userId: string, taskId: string, run: RunSeen): Pr
        lessons = ARRAY(SELECT DISTINCT unnest(task_outcomes.lessons || excluded.lessons))`,
     [taskId, run.site || null, kind, [...run.lessons], failed],
   )
-  if (failed) await keepCase(userId, { kind: 'task_failed', site: run.site, taskKind: kind, asked: task.title, did: lastNotes(task.notes), wrong: task.result ?? '', outcome: 'failed' }, run.secrets)
+  if (failed) await keepCase(userId, { kind: 'task_failed', site: run.site, taskKind: kind, asked: `${kind} task${run.site ? ` on ${run.site}` : ''}`, did: lastNotes(task.notes), wrong: task.result ?? '', outcome: 'failed' }, run.secrets)
 }

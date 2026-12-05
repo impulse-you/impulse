@@ -69,13 +69,20 @@ export async function keepCase(userId: string, c: CaseInput, secrets: Iterable<s
   const person = personKey(userId)
   if (!user || !user.trainingOptIn || user.status === 'deleted' || !person) return 'off'
   const known = [...(await theirs(userId, user)), ...secrets]
-  const part = (label: string, s: string | undefined, max: number) => (s?.trim() ? `${label} ${redact(s.replace(/\s+/g, ' ').trim().slice(0, max), known)}` : '')
-  const summary = [part('Asked:', c.asked, 200), part('Did:', c.did, 300), part('Went wrong:', c.wrong, 300)].filter(Boolean).join('\n')
-  const leftover = looksPersonal(summary, known)
-  if (leftover) {
-    console.warn(`[cases] a ${c.kind} case was not kept: it still held ${leftover}`)
-    return 'refused'
+  const parts: Array<[string, string]> = []
+  for (const [label, raw, max] of [['Asked:', c.asked, 200], ['Did:', c.did, 300], ['Went wrong:', c.wrong, 300]] as const) {
+    const text = raw?.replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    const clean = redact(text.slice(0, max), known)
+    // Each part is checked on its own, before its label goes on.
+    const leftover = looksPersonal(clean, known)
+    if (leftover) {
+      console.warn(`[cases] a ${c.kind} case was not kept: it still held ${leftover}`)
+      return 'refused'
+    }
+    parts.push([label, clean])
   }
+  const summary = parts.map(([label, text]) => `${label} ${text}`).join('\n')
   await q(`INSERT INTO learning_cases (id, person, kind, site, task_kind, summary, outcome) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6)`, [person, c.kind, c.site || null, c.taskKind || null, summary, c.outcome])
   return 'kept'
 }
