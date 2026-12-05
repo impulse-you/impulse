@@ -234,6 +234,7 @@ test('the download has what Impulse keeps, and never what is in the vault', opts
   const { once } = await someSchedules(sam.u)
   await schedules.cancel(sam.u.id, once)
   await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key) VALUES ('pg-trip', $1, 'Goa trip', 'Three days in Goa', false, 'pages/pg-trip.html')`, [sam.u.id])
+  await q(`INSERT INTO page_data (page_id, data) VALUES ('pg-trip', '{"e-1": {"what": "Boat", "amount": 40}}')`)
   // Values that must never leave the vault, each one distinct enough to find anywhere in the file.
   await vault.add(sam.u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit.com'])
   await vault.add(sam.u.id, 'card', 'Travel card', { name: 'SAM CARDHOLDER', number: '5555 5555 5555 4444', exp_month: '7', exp_year: '2031', zip: '560099' })
@@ -255,6 +256,7 @@ test('the download has what Impulse keeps, and never what is in the vault', opts
   assert.deepEqual(d.schedules.map((x: { title: string; status: string }) => [x.title, x.status]), [['Market recap', 'running'], ['Call mum', 'stopped or done'], ['Office', 'running']])
   assert.equal(d.schedules[0].repeats, 'Every weekday at 19:15')
   assert.deepEqual(d.pages.map((p: { title: string; summary: string }) => [p.title, p.summary]), [['Goa trip', 'Three days in Goa']])
+  assert.deepEqual(d.pages[0].entered, { 'e-1': { what: 'Boat', amount: 40 } }, 'what was entered on a page goes with it')
   assert.equal(d.account.phone, sam.u.phone)
   assert.deepEqual(d.summary, [
     '5 notes Impulse remembers about you, and 1 house rule.',
