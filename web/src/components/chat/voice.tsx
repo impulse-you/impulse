@@ -376,7 +376,8 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       // Told apart, as Sendbird does: a microphone turned off for the app, and none at all.
       origin.current = undefined
       window.clearTimeout(pressTimer.current)
-      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') setAsk('denied')
+      // Off for Chrome on the phone points at Chrome's app settings, as Continue's own refusal does (allow, above).
+      if (!apple() && (e as { name?: string })?.name === 'NotAllowedError') setAsk(refusalOf(e) === 'system' ? 'system' : 'denied')
       else {
         setError(micProblem(e))
         window.setTimeout(() => setError(undefined), 4500)
