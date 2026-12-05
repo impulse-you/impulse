@@ -62,7 +62,7 @@ function phone(t: TestContext, o: { canShare?: (d: { files: File[] }) => boolean
       },
       fetch: (url: string) => {
         asked.push(url)
-        return new Promise((ok, fail) => waiting.push(() => (url.includes('broken') ? fail(new Error('offline')) : ok({ blob: async () => new Blob([`bytes of ${url}`]) }))))
+        return new Promise((ok, fail) => waiting.push(() => (url.includes('broken') ? fail(new Error('offline')) : ok({ ok: !url.includes('refused'), status: url.includes('refused') ? 403 : 200, blob: async () => new Blob([`bytes of ${url}`]) }))))
       },
     }),
   )
@@ -169,6 +169,11 @@ test('files this device cannot share, or cannot get, leave only the text; with n
   const broken = sheet([item({ files: [{ url: '/f/broken.pdf', mime: 'application/pdf', size: 10 }] })])
   await p.arrive()
   assert.deepEqual({ ready: broken.result.ready, empty: broken.result.empty }, { ready: true, empty: true }, 'a fetch that failed')
+  // A file the server refused (403, 404) is never handed on as the file: only the text goes (review of PR #243).
+  const turnedAway = sheet([item({ text: 'see this', files: [{ url: '/f/refused.jpg', mime: 'image/jpeg', size: 10 }] })])
+  await p.arrive()
+  await turnedAway.result.share()
+  assert.deepEqual(p.shared.at(-1), { text: 'see this' }, 'a refused file leaves the text alone')
 })
 
 test('without a share sheet nothing is fetched', async (t) => {
