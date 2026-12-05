@@ -4,7 +4,7 @@
 // (src/schedule/list.ts), so this list and what Impulse says in chat never disagree.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CalendarClock, ChevronDown, Eye, MapPin, Newspaper, Repeat, Send, Sparkles, Trash2 } from 'lucide-react'
+import { Bell, CalendarClock, ChevronDown, Eye, Mail, MapPin, Newspaper, Repeat, Send, Sparkles, Trash2 } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, Empty, Row, Section, Tag } from '@/components/ui/card'
@@ -24,7 +24,7 @@ export interface Scheduled {
   byImpulse: boolean
 }
 
-const ICONS: Record<string, typeof Bell> = { reminder: Bell, cron: Repeat, watch: Eye, follow_up: Send, brief: Newspaper, place: MapPin, anticipate: Sparkles }
+const ICONS: Record<string, typeof Bell> = { reminder: Bell, cron: Repeat, watch: Eye, follow_up: Send, brief: Newspaper, place: MapPin, anticipate: Sparkles, mail: Mail }
 
 /** "Reminders and routines", on its page: what Impulse will do on its own, and when, soonest first. */
 export function Reminders() {
@@ -188,7 +188,7 @@ async function download(): Promise<boolean> {
 export function DownloadRow() {
   const [busy, setBusy] = useState(false)
   return (
-    <Row title="Download your data" detail="Notes, rules, reminders and pages in one file. Vault items by name only.">
+    <Row title="Download your data" detail="Your notes, rules, reminders and pages in one file. Vault items are listed by name only.">
       <Button
         size="sm"
         variant="outline"
