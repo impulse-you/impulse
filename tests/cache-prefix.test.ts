@@ -98,6 +98,21 @@ test('one person woken at different times and for different reasons gets the sam
   assert.notEqual(bytes(reply.messages[0]), bytes(reminder.messages[0]))
 })
 
+test('people with the same accounts get the same tools whatever order they connected them in', opts, async () => {
+  const a = await person('+12025550182', 'US', 'America/New_York', 'Ana Lima')
+  const b = await person('+919800000001', 'IN', 'Asia/Kolkata', 'Ravi Kumar')
+  await saveTokens(a.id, 'slack', { access_token: 's' })
+  await saveTokens(a.id, 'github', { access_token: 'g' })
+  await saveTokens(b.id, 'github', { access_token: 'g' })
+  await saveTokens(b.id, 'slack', { access_token: 's' })
+  await said('+12025550182', 'hi there')
+  const first = await wake(a.id, '2026-12-01T10:00:00Z')
+  await said('+919800000001', 'hello')
+  const other = await wake(b.id, '2026-12-01T10:02:00Z')
+  assert.equal(bytes(first.tools), bytes(other.tools))
+  assert.equal(bytes(first.system), bytes(other.system))
+})
+
 test('the start of the request is kept an hour, and the growing conversation five minutes after it', opts, async () => {
   const a = await person('+12025550182', 'US', 'America/New_York', 'Ana Lima')
   await saveTokens(a.id, 'google', { access_token: 't' }, 'ana@gmail.com')

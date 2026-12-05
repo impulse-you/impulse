@@ -33,7 +33,8 @@ async function accountTools(userId: string, at: Where): Promise<Tool[]> {
     ...(have.has('google') ? googleTools(userId) : []),
     ...(mail.length ? [emailApprovalTool(userId, at, [...mail])] : []),
     ...(have.has('google') ? [cleanupTool(userId, at)] : []),
-    ...[...have].flatMap((p) => APP_TOOLS[p]?.(userId) ?? []),
+    // In a fixed order, so the accounts someone has, not the order they connected them, decide the request's bytes.
+    ...Object.keys(APP_TOOLS).filter((p) => have.has(p)).flatMap((p) => APP_TOOLS[p]!(userId)),
   ]
 }
 
