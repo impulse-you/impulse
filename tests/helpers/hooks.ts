@@ -18,6 +18,8 @@ interface Mounted {
   drawing: boolean
   stale: boolean
   gone: boolean
+  /** A store's change waiting to be drawn. */
+  queued?: boolean
 }
 let now: Mounted | undefined
 
@@ -74,8 +76,18 @@ export function useSyncExternalStore<T>(subscribe: (changed: () => void) => () =
   // React's own rule, which the stores in web/src/lib are written to keep: the same value while nothing has changed.
   if (!Object.is(get(), value)) throw new Error('getSnapshot must return the same value while nothing has changed')
   const m = now!
-  useEffect(() => subscribe(() => redraw(m)), [subscribe])
+  // As React does, a change is drawn a moment later, not inside the store's own call: a store that tells its
+  // listeners from a Set would otherwise meet the listener this draw subscribes afresh, and call it, for ever.
+  useEffect(() => subscribe(() => later(m)), [subscribe])
   return value
+}
+function later(m: Mounted): void {
+  if (m.queued) return
+  m.queued = true
+  queueMicrotask(() => {
+    m.queued = false
+    redraw(m)
+  })
 }
 
 export interface Hook<T> {

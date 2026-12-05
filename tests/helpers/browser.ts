@@ -7,10 +7,6 @@
 // alias, and `react` and `@tanstack/react-router`, which become tests/helpers/hooks.ts (hooks run without React).
 // A test imports the module under test with `await import(...)` after this file, since the redirect has to be in
 // place before the module is resolved.
-//
-// A module imported with a query (`lib/haptics.ts?ios`) is a fresh copy, and so is everything of web/src it imports
-// in turn (its `habits.ts?ios`): a module that keeps an answer for the life of the page (habits() keeps the
-// platform) can then be asked as each kind of phone in one test file. React stays one copy (tests/helpers/hooks.ts).
 import { registerHooks } from 'node:module'
 import type { TestContext } from 'node:test'
 
@@ -20,9 +16,7 @@ registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.startsWith(src)) {
       if (specifier === 'react' || specifier === '@tanstack/react-router') return next(hooks, context)
-      const query = /\?[^#]*$/.exec(context.parentURL)?.[0] ?? ''
-      if (specifier.startsWith('@/')) return next(`${src}${specifier.slice(2)}.ts${query}`, context)
-      if (specifier.startsWith('.')) return next(specifier + query, context)
+      if (specifier.startsWith('@/')) return next(`${src}${specifier.slice(2)}.ts`, context)
     }
     return next(specifier, context)
   },
