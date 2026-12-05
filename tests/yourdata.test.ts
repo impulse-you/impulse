@@ -241,8 +241,9 @@ test('a habit is something done regularly: the pass never sees its own old guess
     const said = String(asked.messages[0]!.content)
     const system = typeof asked.system === 'string' ? asked.system : asked.system.map((b) => b.text).join('')
     assert.doesNotMatch(said, /Maggi|late at night|Reorders milk/, 'its own earlier habits are not shown to it as evidence')
-    assert.match(system, /at least three consistent examples on different days, spread over at least three weeks/)
-    assert.match(system, /An occasional purchase is not a habit/)
+    assert.match(system, /A preference is how they like something done when they do it[^.]*\): two consistent examples are enough/)
+    assert.match(system, /A routine is that they do something regularly[^.]*\): it needs at least three consistent examples on different days, spread over at least three weeks/)
+    assert.match(system, /An occasional purchase is never a routine/)
     model.done()
   } finally {
     uninstall()
