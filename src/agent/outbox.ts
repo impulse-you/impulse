@@ -77,7 +77,8 @@ export async function sendToUser(user: User, message: Outbound, o: { origin: Ori
   // A reaction goes to the channel of the message it is put on: its target means nothing anywhere else.
   const on = message.kind === 'reaction' ? await messages.byProviderIdFor(user.id, message.target) : undefined
   const id = on ? await route(user, on.channel, { pinned: true }) : await route(user, o.channel, { pinned: !!o.pinned })
-  if (!id) return { sent: false, blocked: { ok: false, reason: 'whatsapp_window' } }
+  // No app to reach them on at all (signed up on the web, not written yet): nothing to do with WhatsApp's window.
+  if (!id) return { sent: false, blocked: { ok: false, reason: 'no_channel' } }
   const kind = id.channel as ChannelKind
   const ch = channels().get(kind)
   if (!ch) throw new Error(`channel ${kind} is not configured`)

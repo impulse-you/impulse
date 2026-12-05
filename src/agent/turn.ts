@@ -181,14 +181,26 @@ const REPLY_EFFORT = (['low', 'medium', 'high'].includes(process.env.IMPULSE_REP
 /** How long a reply waits once the person is past today's allowance. */
 export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
 
+/** How long what a new connection showed waits for the person's first message before it is dropped as stale. */
+const HOLD_NEWS_MS = 7 * 86400_000
+
 /** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
 export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
   // Events are marked handled only after the turn succeeds: if it throws, the
   // job is retried and sees them again.
-  const evs = await events.pending(userId)
-  if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: 'no events' }
+  const all = await events.pending(userId)
+  // Impulse never writes to someone before they have written to it. What connecting an account showed (observe.ts)
+  // is held, left unconsumed and out of this wake, until their first message on any app; that wake shows it, and
+  // its reply tells them (context.ts). A week on it is dropped unseen: stale news is worse than none. A chat being
+  // linked (inbound.ts) is not held: it comes with their own message.
+  const news = (e: AgentEvent) => e.kind === 'connection' && !!(e.payload as { provider?: string }).provider
+  const stale = all.filter((e) => news(e) && now.getTime() - e.createdAt.getTime() > HOLD_NEWS_MS)
+  await events.consume(stale.map((e) => e.id))
+  const held = user.lastUserMsgAt ? [] : all.filter((e) => news(e) && !stale.includes(e))
+  const evs = all.filter((e) => !stale.includes(e) && !held.includes(e))
+  if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: held.length ? 'held' : 'no events' }
   const consume = () => events.consume(evs.map((e) => e.id))
   if (user.status === 'waitlist') {
     await waitlistTurn(user, evs)

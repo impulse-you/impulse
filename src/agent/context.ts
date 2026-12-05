@@ -123,7 +123,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // Impulse writes of itself as it sounds: one assistant, whichever way it is reached.
   if (selfLine()) lines.push(`## Yourself\n${selfLine()}\n`)
   lines.push(`## The person\nName: ${user.name ?? 'unknown'}. Phone: ${user.phone}. Country: ${user.country ?? 'unknown'}. Time zone: ${tz}. Local time now: ${localTime(now, tz)} (${localDay(now, tz)}).`)
-  const google = (await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')).filter(Boolean)
+  const googleRows = await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')
+  const google = googleRows.filter(Boolean)
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
   lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : i.channel)).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
   lines.push(paceLine(prefsOf(user)))
@@ -173,7 +174,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules\n${scheds.map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   if (!recent.some((m) => m.direction === 'out') && !reset) {
-    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.`)
+    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
   }
   // Unprompted wakes see what was already offered, so the same thing isn't raised twice.
   if (evs.some((e) => e.kind === 'initiative' || (e.kind === 'timer' && (e.payload as { kind?: string }).kind === 'anticipate'))) {
@@ -208,6 +209,12 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
       line += q
         ? `\n(They replied to ${q.direction === 'out' ? 'your' : 'their own'} message from ${localTime(q.createdAt, tz)}: "${(q.body ?? `[${q.kind}]`).replace(/\s+/g, ' ').slice(0, 400) || '(no text)'}".${carried} Read what they wrote as about that message.)`
         : `\n(They replied to an older message that is no longer on record; if it isn't clear what they mean, ask.)`
+    }
+    // What connecting an account showed, held until they wrote (turn.ts): this reply is the first chance to say it.
+    // What they wrote may be a message, or the /start that links Telegram (a chat link, with a channel).
+    const theirs = (x: AgentEvent) => x.kind === 'message' || (x.kind === 'connection' && !!(x.payload as { channel?: string }).channel)
+    if (e.kind === 'connection' && (e.payload as { summary?: string }).summary && evs.some((x) => theirs(x) && x.createdAt > e.createdAt)) {
+      line += `\n(Held since then: they have not heard this yet. In this reply, alongside your greeting or your answer, tell them briefly and naturally the most useful part of it.)`
     }
     if (e.kind === 'task_done' || e.kind === 'task_failed') {
       const tk = await tasks.byId(String((e.payload as { taskId?: string }).taskId ?? ''))

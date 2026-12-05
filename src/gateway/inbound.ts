@@ -241,9 +241,10 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = live): Promi
   if (linked) {
     const ch = deps.channel(e.channel)
     if (ch) await deliver(ch, e.threadId, { kind: 'text', text: "You're connected. Text me here any time." })
-    await events.add(user.id, 'connection', { channel: e.channel })
     // The person has written to Impulse: Settings stops offering "Say hi to Impulse", which asks for this message.
+    // Noted before the wake, so the wake also releases news held until they wrote (turn.ts).
     await users.touch(user.id, 'user')
+    await events.add(user.id, 'connection', { channel: e.channel })
     return { userId: user.id, action: 'linked' }
   }
 
