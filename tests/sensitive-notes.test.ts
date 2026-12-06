@@ -75,6 +75,8 @@ test('learning from what they wrote keeps an allergy and leaves out a number', o
 
 test('what is noticed in mail is kept only when neither half refuses it, and the model is told so', opts, async () => {
   const u = await person()
+  // What is noticed is kept only while the account is connected.
+  await (await import('../src/connect/oauth.ts')).saveTokens(u.id, 'google', { access_token: 't' }, 'me@gmail.com')
   const m = new ScriptedModel([], [{ observations: [
     { text: 'Flight to Crete on 20 Dec at 09:30', about_them: true },
     { text: 'Blood test results are ready to view', about_them: true },
@@ -120,6 +122,8 @@ test('the wider patterns: account and customer numbers, policies, UPI IDs and la
 test('what connecting an account shows the agent is filtered before it reaches the connection event', opts, async () => {
   // observe() builds the connection event from what distil returns: its lines and its highlight.
   const u = await person()
+  // What is noticed is kept only while the account is connected.
+  await (await import('../src/connect/oauth.ts')).saveTokens(u.id, 'google', { access_token: 't' }, 'me@gmail.com')
   const m = new ScriptedModel([], [{ observations: [{ text: 'Flight to Crete on 20 Dec at 09:30', about_them: true }, { text: 'Blood test results are ready to view', about_them: true }], highlight: 'Your blood test results are ready', orders: [] }]).install()
   const out = await distil(u, 'google', 'From: lab@example.com | Your results')
   m.done()
