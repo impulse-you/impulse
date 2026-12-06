@@ -167,6 +167,8 @@ test('a new connection reads the quick steps at once, tells the agent what it le
 
 test('each step runs once per version; raising one version reruns only that step, for everyone, with no note twice', opts, async () => {
   const { u } = await person()
+  // Reruns go to people really active (connect/read.ts claimReads): this person wrote today.
+  await users.touch(u.id, 'user')
   await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
   google({ sent: [1, 2, 3].map((i) => ({ to: 'anjali@studio.example', subject: `Hi ${i}` })) })
   const m = model()
@@ -217,6 +219,7 @@ test('a step the grant does not allow, or Google refuses for good, counts as rea
   assert.equal(granted(['https://www.googleapis.com/auth/contacts.readonly'], 'contacts'), true)
   assert.equal(granted([], 'drive'), true, 'an account saved before scopes were kept is tried')
   const { u } = await person()
+  await users.touch(u.id, 'user')
   await saveTokens(u.id, 'google', { access_token: 'tok', scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/drive' }, 'me@gmail.com')
   google()
   // The Tasks API refuses (turned off for their workspace).

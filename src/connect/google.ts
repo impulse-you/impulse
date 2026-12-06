@@ -8,11 +8,11 @@ import { randomUUID } from 'node:crypto'
 import { putObject } from '../storage/r2.ts'
 import { fetchWith } from '../http.ts'
 import { aboutPayment, codeIn, hideBankCodes } from './codes.ts'
+import { countCall, openPause, slowDown } from './quota.ts'
 
 type Json = Record<string, any>
 
-/** Google saying "slow down" (too many requests, or a per-minute limit used up), as opposed to a real refusal. */
-export const slowDown = (status: number, message: string) => status === 429 || (status === 403 && /quota|rate ?limit|too many/i.test(message))
+export { slowDown }
 /** How long to wait before each further try, in seconds. A per-minute limit clears within the minute. */
 const WAITS = [2, 5, 10, 20, 30]
 export const pacing = { wait: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
@@ -29,7 +29,10 @@ export async function patiently<T>(request: () => Promise<T>): Promise<T> {
     try {
       return await request()
     } catch (e) {
-      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message) || i >= WAITS.length) throw e
+      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message)) throw e
+      // Bulk work stands aside for a while on every copy (quota.ts); this request itself keeps trying.
+      await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
+      if (i >= WAITS.length) throw e
       await pacing.wait(WAITS[i]! * 1000 * (0.8 + Math.random() * 0.4))
     }
   }
@@ -38,6 +41,7 @@ export async function patiently<T>(request: () => Promise<T>): Promise<T> {
 export async function gapi(userId: string, url: string, init: RequestInit & { json?: unknown } = {}): Promise<Json> {
   return patiently(async () => {
     const token = await accessToken(userId, 'google')
+    countCall(url, init.method)
     const r = await fetchWith('google', url, {
       ...init,
       headers: { authorization: `Bearer ${token}`, ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}) },

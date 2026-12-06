@@ -14,6 +14,12 @@ import { onJob, onTick } from '../worker.ts'
 import { observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
 import { queueRead, queueReads, READ_JOB, readJob, READS_PASS_MS } from './read.ts'
 import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
+import { flushCalls } from './quota.ts'
+import { route } from '../server.ts'
+import { syncCalendar } from './calsync.ts'
+import { gmailHook, syncMail } from './mailsync.ts'
+import { CALENDAR_HOOK, calendarHook, connectorById, GMAIL_HOOK, MAIL_WAITS_NOW, queueWatchWork, SYNC_CALENDAR, SYNC_MAIL, TEND_WATCH, tendWatch, WATCHES_PASS_MS, type Kind } from './push.ts'
+import { onCopyTick } from '../ticks.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -64,6 +70,27 @@ onJob('observe_backfill', async (job) => {
   if (job.userId) await queueRead(job.userId, String((job.payload as { account?: string }).account ?? '').toLowerCase(), { ran: true })
 })
 onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
+// Each copy writes the Google calls it counted into the shared rows once a minute (quota.ts).
+onCopyTick('google-calls', 60_000, () => flushCalls())
+
+// Google by push (push.ts): the two webhooks, their sync jobs, the look at awaited mail, and the watches pass.
+route('POST', CALENDAR_HOOK, (req, res) => calendarHook(req, res))
+route('POST', GMAIL_HOOK, (req, res, ctx) => gmailHook(req, res, ctx.raw))
+onJob(SYNC_CALENDAR, async (job) => {
+  await syncCalendar(String((job.payload as { connectorId?: string }).connectorId ?? ''))
+})
+onJob(SYNC_MAIL, async (job) => {
+  await syncMail(String((job.payload as { connectorId?: string }).connectorId ?? ''))
+})
+onJob(MAIL_WAITS_NOW, async (job) => {
+  const c = await connectorById(String((job.payload as { connectorId?: string }).connectorId ?? ''))
+  if (c && !c.brokenAt) await checkMailWaits(c.userId, new Date(), { pushed: c.account })
+})
+onJob(TEND_WATCH, async (job) => {
+  const p = job.payload as { connectorId?: string; kind?: Kind; daily?: boolean }
+  if (p.connectorId && (p.kind === 'calendar' || p.kind === 'gmail')) await tendWatch(p.connectorId, p.kind, { daily: !!p.daily })
+})
+onTick('google-watches', WATCHES_PASS_MS, () => queueWatchWork())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
 onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)

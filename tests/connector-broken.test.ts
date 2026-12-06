@@ -6,7 +6,7 @@ import { api, calls, hasDb, jsonResponse, on, opts, person, reset, startServer, 
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { events, jobs } from '../src/db/repo.ts'
+import { events, jobs, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { accessToken, accountsOf, saveTokens } from '../src/connect/oauth.ts'
 import { checkMailWaits, openMailWait } from '../src/connect/mailwait.ts'
@@ -174,6 +174,7 @@ test('a mail wait whose account Google stops answering (401) before its token ru
 
 test('the six-hourly read leaves a broken Google account alone and reads it again once it is connected again', opts, async () => {
   const a = await person()
+  await users.touch(a.u.id, 'user')
   await expired(a.u.id)
   on(TOKEN, () => jsonResponse(REVOKED, 400))
   await accessToken(a.u.id, 'google').catch(() => undefined)

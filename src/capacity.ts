@@ -38,6 +38,8 @@ export interface Gauge {
   read(w?: Window): Promise<Reading | undefined>
   /** A figure about now, not a ceiling: alert only once it reaches its limit (the threshold), at most once an hour. */
   over?: boolean
+  /** A ceiling that warns earlier than 70%, as this part of its limit (Google's quotas warn at 60%). */
+  warnAt?: number
 }
 
 const WARN = 0.7
@@ -68,6 +70,8 @@ export function thresholds() {
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
+    /** Google push watches with under 12 hours left, which the renewal pass should have renewed a day ahead. */
+    watchesOverdue: n('IMPULSE_ALERT_WATCHES_OVERDUE', 50),
   }
 }
 /** The fewest calls or sends in a window that a failure rate is judged on: two failures of three say nothing yet. */
@@ -102,6 +106,9 @@ const fetchJson = async (url: string, init: RequestInit = {}) => {
 }
 
 // ---- The gauges -----------------------------------------------------------------------
+
+const GOOGLE_WARN = 0.6
+const GOOGLE_RAISE = (setting: string) => `Ask Google for more on the project's Quotas page in the Cloud console (APIs and services), then set ${setting} to the new figure. Bulk work takes IMPULSE_GOOGLE_BULK_SHARE of it at most.`
 
 export const gauges: Gauge[] = [
   {
@@ -172,6 +179,42 @@ export const gauges: Gauge[] = [
       const behind = await readsBehind()
       const perDay = readsBatch() * (86400_000 / READS_PASS_MS)
       return { used: Math.round((behind / perDay) * 10) / 10, limit: thresholds().readsDays, unit: 'days to read every account behind', raise: 'Raise IMPULSE_READS_BATCH (accounts the first-reads pass takes a minute), within Gmail\'s per-project quota, and look for google_read errors in the log.', note: `${behind} account(s) behind` }
+    },
+  },
+  // Google's per-project quotas (connect/quota.ts): what every copy counted, against the limits set from the Cloud
+  // console. They warn at 60%, earlier than other ceilings, since the bulk work alone may use 30%.
+  {
+    name: 'Google Gmail quota units per minute',
+    warnAt: GOOGLE_WARN,
+    async read() {
+      const { callsIn, googleLimits } = await import('./connect/quota.ts')
+      return { used: await callsIn('gmail', 'minute'), limit: googleLimits().gmailUnitsPerMinute, unit: 'Gmail units in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE') }
+    },
+  },
+  {
+    name: 'Google Calendar requests per minute',
+    warnAt: GOOGLE_WARN,
+    async read() {
+      const { callsIn, googleLimits } = await import('./connect/quota.ts')
+      return { used: await callsIn('calendar', 'minute'), limit: googleLimits().calendarPerMinute, unit: 'Calendar requests in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE') }
+    },
+  },
+  {
+    name: 'Google Calendar requests per day',
+    warnAt: GOOGLE_WARN,
+    async read() {
+      const { callsIn, googleLimits } = await import('./connect/quota.ts')
+      return { used: await callsIn('calendar', 'day'), limit: googleLimits().calendarPerDay, unit: 'Calendar requests today (UTC)', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_DAY') }
+    },
+  },
+  {
+    // A push watch Google ends unless renewed (connect/push.ts). The renewal pass renews a day ahead, so one with
+    // under 12 hours left was missed: past the limit, mail and calendar changes are about to go unseen.
+    name: 'Google push watches overdue for renewal',
+    over: true,
+    async read() {
+      const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM google_watches WHERE expires_at < now() + interval '12 hours'`)
+      return { used: r!.n, limit: thresholds().watchesOverdue, unit: 'watches', raise: 'Look for [push] errors in the log: the renewal pass (google-watches) may be failing or paused. Accounts without a live watch are read the old way meanwhile.' }
     },
   },
   {
@@ -380,10 +423,10 @@ export interface Status {
 export type Alert = (key: string, text: string, every?: number) => Promise<void>
 
 /** How full a reading is: a ceiling warns at 70% and again at 90%, a figure about now only once it reaches its limit. */
-export function levelOf(g: Pick<Gauge, 'over'>, r: Reading): Status['level'] {
+export function levelOf(g: Pick<Gauge, 'over' | 'warnAt'>, r: Reading): Status['level'] {
   const part = r.limit > 0 ? r.used / r.limit : 0
   if (g.over) return part >= 1 ? 'critical' : 'ok'
-  return part >= CRITICAL ? 'critical' : part >= WARN ? 'warn' : 'ok'
+  return part >= CRITICAL ? 'critical' : part >= (g.warnAt ?? WARN) ? 'warn' : 'ok'
 }
 
 /** Reads each gauge in `list` over `w`, keeps the readings when `keep`, and alerts on any that are filling up. */

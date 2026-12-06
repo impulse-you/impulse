@@ -93,7 +93,7 @@ function requireUser(ctx: Ctx): User {
 }
 
 /** A webhook that failed its signature check: say so in the log (path and which headers came, never the body). */
-function refuse(req: IncomingMessage, res: ServerResponse) {
+export function refuse(req: IncomingMessage, res: ServerResponse) {
   const seen = Object.keys(req.headers).filter((h) => /signature|webhook|svix|timestamp/i.test(h)).join(', ')
   console.warn(`[webhook] refused ${req.url?.split('?')[0]}: bad signature (headers: ${seen || 'none'})`)
   return json(res, 401, { error: 'bad signature' })
