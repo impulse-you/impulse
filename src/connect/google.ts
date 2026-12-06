@@ -29,10 +29,7 @@ export async function patiently<T>(request: () => Promise<T>): Promise<T> {
     try {
       return await request()
     } catch (e) {
-      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message)) throw e
-      // Bulk work stands aside for a while on every copy (quota.ts); this request itself keeps trying.
-      await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
-      if (i >= WAITS.length) throw e
+      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message) || i >= WAITS.length) throw e
       await pacing.wait(WAITS[i]! * 1000 * (0.8 + Math.random() * 0.4))
     }
   }
@@ -49,7 +46,13 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
     })
     const text = await r.text()
     const d = text ? (JSON.parse(text) as Json) : {}
-    if (!r.ok) throw new GoogleError(r.status, d.error?.message ?? text.slice(0, 200))
+    if (!r.ok) {
+      const message = String(d.error?.message ?? text.slice(0, 200))
+      // Google said slow down: bulk work stands aside for a while on every copy (quota.ts), and this request itself
+      // keeps trying (patiently). Here rather than in patiently, which stays free of the database.
+      if (slowDown(r.status, message)) await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
+      throw new GoogleError(r.status, message)
+    }
     return d
   })
 }
