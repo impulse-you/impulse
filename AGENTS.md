@@ -14,6 +14,10 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 - **Nothing is spent, sent in the person's name, booked or deleted without their recorded yes.** The yes is checked
   in code, not only in the prompt.
 - **Limits are per person, per group or per network, never on totals.** Restrict fraud and abuse, not growth.
+- **Impulse keeps a floor on decency whatever the person's own language, and is discreet in what it starts
+  itself.** Every prompt that speaks carries the rules (`tests/decency-prompts.test.ts`). A message it starts must
+  be fit for a locked screen, and a file or photo of theirs reaches anyone else only with their recorded yes, both
+  checked in code (`src/agent/discreet.ts`, `tests/decency.test.ts`).
 
 ## Architecture
 
