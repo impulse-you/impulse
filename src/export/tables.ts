@@ -16,6 +16,7 @@ import { hideBankCodes } from '../connect/codes.ts'
 import { count, csv, type Clock } from './md.ts'
 import { CHANNEL_WORDS, tally, type Monthly } from './conversation.ts'
 import { entryName } from './zip.ts'
+import { catalog } from '../connect/catalog.ts'
 import { getObject } from '../storage/r2.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { extOf } from '../storage/keys.ts'
@@ -23,6 +24,8 @@ import { extOf } from '../storage/keys.ts'
 type File = { path: string; content: string | Uint8Array }
 type Note = Awaited<ReturnType<typeof memory.all>>[number]
 
+/** The service a note was read from, by the name Settings gives it ("Google" for google). */
+const accountName = (id: string) => (id === 'google' ? 'Google' : catalog().find((p) => p.id === id)?.name ?? 'other')
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '')
 /** A span of time as a person says it: "3 minutes", "1 hour and 5 minutes". */
@@ -49,10 +52,10 @@ export function knownBy(n: { kind: string; basis: string | null; source: string 
   let from: string | undefined
   if (n.source) {
     const [service, , ...account] = n.source.split(':')
-    from = `read from your ${service === 'google' ? 'Google' : cap(service ?? '')} account${account.length ? ` ${account.join(':')}` : ''}`
+    from = `read from your ${accountName(service ?? '')} account${account.length ? ` ${account.join(':')}` : ''}`
   } else if (n.kind === 'observation') {
     const p = n.subject === 'history' || !n.subject ? 'google' : n.subject
-    from = `noticed in your ${p === 'google' ? 'Google' : cap(p)} account`
+    from = `noticed in your ${accountName(p)} account`
   }
   if (basis && from) return `${basis}, ${from}`
   return basis ?? (from ? cap(from) : 'From your chats with Impulse')
@@ -229,8 +232,8 @@ export async function peopleFiles(u: User, c: Clock): Promise<File[]> {
 
 /** Each count of the monthly summary: its words and unit, in the order they are listed. */
 const USAGE: Array<{ key: (k: string) => boolean; label: (k: string) => string; unit: string }> = [
-  { key: (k) => k.startsWith('messages:'), label: (k) => `Messages on ${CHANNEL_WORDS[k.slice(9)] ?? cap(k.slice(9))}`, unit: 'Messages' },
-  { key: (k) => k.startsWith('group:'), label: (k) => `Messages in group chats on ${CHANNEL_WORDS[k.slice(6)] ?? cap(k.slice(6))}`, unit: 'Messages' },
+  { key: (k) => k.startsWith('messages:'), label: (k) => `Messages on ${CHANNEL_WORDS[k.slice(9)] ?? 'another app'}`, unit: 'Messages' },
+  { key: (k) => k.startsWith('group:'), label: (k) => `Messages in group chats on ${CHANNEL_WORDS[k.slice(6)] ?? 'another app'}`, unit: 'Messages' },
   { key: (k) => k === 'calls', label: () => 'Calls', unit: 'Calls' },
   { key: (k) => k === 'call-time', label: () => 'Time on calls', unit: 'Seconds' },
   { key: (k) => k === 'tasks', label: () => 'Things you asked Impulse to do', unit: 'Tasks' },

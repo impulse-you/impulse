@@ -23,6 +23,8 @@ import type { ChannelUse } from './conversation.ts'
 const yes = (b: boolean) => (b ? 'Yes' : 'No')
 /** "- **Label** value"; nothing for a field with no value. */
 const field = (label: string, value: unknown): string[] => (value === null || value === undefined || value === '' ? [] : [`- **${label}** ${inline(value)}`])
+/** A web address of Impulse's own, as written in Markdown: an underscore in it is part of it, never emphasis. */
+const address = (url: string) => `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`
 /** One sentence as a list entry, its values made safe. */
 const said = (s: string) => `- ${inline(s)}`
 /** Channels by the names people know them by: iMessage and SMS are one line of texts. */
@@ -106,9 +108,9 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
   for (const i of invites) {
     const what = i.kind === 'user' ? 'Your own invite link, with no limit' : `A shared invite link for ${count(i.capacity, 'person', 'people')}`
     const joined = i.kind === 'user' ? count(i.used, 'person', 'people') : `${i.used} of ${i.capacity}`
-    md.push(said(`${what}, at ${appLink(`/invite/${i.code}`)}. Made on ${c.at(i.createdAt)}. ${cap(joined)} joined with it.`))
+    md.push(`- ${inline(what)}, at ${address(appLink(`/invite/${encodeURIComponent(i.code)}`))}. ${inline(`Made on ${c.at(i.createdAt)}. ${cap(joined)} joined with it.`)}`)
   }
-  for (const l of links) md.push(said(`Your link for people to connect with you as trusted people, at ${trustedLink(l.token)}. Made on ${c.at(l.createdAt)}.`))
+  for (const l of links) md.push(`- Your link for people to connect with you as trusted people, at ${address(trustedLink(encodeURIComponent(l.token)))}. ${inline(`Made on ${c.at(l.createdAt)}.`)}`)
   if (!invites.length && !links.length) md.push('You have no links yet.')
 
   // The vault by name only: what each item is and when it was added, never what is in it.
@@ -120,11 +122,14 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
   md.push('', '## Connected accounts', '')
   for (const a of accounts) {
     const parts = andList(servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s]))
-    const granted = [...new Set((a.scopes ?? []).map(permissionWords))]
+    // Each permission in words, and those with no words of their own counted, never shown as their codes.
+    const known = [...new Set((a.scopes ?? []).map(permissionWords).filter((w): w is string => !!w))]
+    const others = (a.scopes ?? []).filter((x) => !permissionWords(x)).length
+    const granted = [...known.map((g) => g.charAt(0).toLowerCase() + g.slice(1)), ...(others ? [`use ${count(others, 'more permission', 'more permissions')}`] : [])]
     md.push(said([
       `${[providerName(a.provider), a.account].filter(Boolean).join(', ')}, connected on ${c.at(a.createdAt)}.`,
       parts ? `Impulse may use ${parts}.` : '',
-      granted.length ? `It allowed Impulse to ${granted.map((g) => g.charAt(0).toLowerCase() + g.slice(1)).join(', ')}.` : '',
+      granted.length ? `It allowed Impulse to ${andList(granted)}.` : '',
       a.brokenAt ? `It stopped working on ${c.at(a.brokenAt)} and needs connecting again.` : 'It works.',
     ].filter(Boolean).join(' ')))
   }

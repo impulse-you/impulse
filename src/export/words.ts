@@ -49,7 +49,7 @@ export const QUIET_WORDS: Record<string, string> = {
   ideas: 'ideas',
 }
 
-/** A permission an account granted, in words that keep reading apart from changing. */
-export function permissionWords(scope: string): string {
-  return SCOPE_WORDS[scope] ?? 'Another permission'
+/** A permission an account granted, in words that keep reading apart from changing; nothing for one with no words. */
+export function permissionWords(scope: string): string | undefined {
+  return SCOPE_WORDS[scope]
 }

@@ -14,6 +14,7 @@ Every message between you and Impulse on every app, oldest first, each with the 
 
 The photos, documents and voice notes you sent or received, and the files trusted people’s Impulses sent, in a folder for each month, with the words of each voice note beside it.
 
+- [`files/from-your-conversation/2026-11/boarding-pass.pdf`](<files/from-your-conversation/2026-11/boarding-pass.pdf>)
 - [`files/from-your-conversation/2026-11/image-<id>.jpg`](<files/from-your-conversation/2026-11/image-<id>.jpg>)
 - [`files/from-your-conversation/2026-12/audio-<id>.ogg`](<files/from-your-conversation/2026-12/audio-<id>.ogg>)
 - [`files/from-your-conversation/2026-12/audio-<id>.transcript.txt`](<files/from-your-conversation/2026-12/audio-<id>.transcript.txt>)
@@ -24,7 +25,6 @@ The photos, documents and voice notes you sent or received, and the files truste
 The pictures and files Impulse made for you, and the files it saved for you from your mail or from a trusted person, that were not sent in a message, in a folder for each month.
 
 - [`files/saved-for-you/<month>/<id>.png`](<files/saved-for-you/<month>/<id>.png>)
-- [`files/saved-for-you/<month>/boarding-pass.pdf`](<files/saved-for-you/<month>/boarding-pass.pdf>)
 - [`files/saved-for-you/<month>/invoice.pdf`](<files/saved-for-you/<month>/invoice.pdf>)
 
 ## About you

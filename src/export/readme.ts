@@ -52,7 +52,7 @@ export function readmeMd(f: ReadmeFacts): string {
     if (shown.length < files.length) out.push(`- and ${count(files.length - shown.length, 'more file', 'more files')} in \`${s.folder}\``)
     if (s.title === 'Files saved for you' && !files.length) out.push('There are no saved files yet.', '')
     if (s.title === 'Files from your conversation') {
-      if (f.left) out.push('', `${f.left} older ${f.left === 1 ? 'file was' : 'files were'} left out, because the export reached its size limit of 2 GB. The conversation still shows where each one was.`)
+      if (f.left) out.push('', `${f.left} older ${f.left === 1 ? 'file was' : 'files were'} left out, because the export reached its size limit of 2 GB. Where one was in your conversation, the conversation still shows it.`)
       if (f.gone) out.push('', `${f.gone} ${f.gone === 1 ? 'file is' : 'files are'} no longer kept, so could not be added.`)
     }
     out.push('')

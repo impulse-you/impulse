@@ -14,7 +14,8 @@ import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
 import { carried } from '../web/chat.ts'
-import { extOf } from '../storage/keys.ts'
+import { extOf, ownKey } from '../storage/keys.ts'
+import { appLink } from '../agent/outbox.ts'
 import { hideBankCodes } from '../connect/codes.ts'
 import { block, fileLink, inline, type Clock } from './md.ts'
 
@@ -75,6 +76,10 @@ export const shortIds = (name: string, key: string) => name.replace(/[0-9a-f]{8}
 
 /** A placeholder for a file's line, replaced by fill() once the file is in (or not). */
 const hole = (i: number) => `\u0000${i}\u0000`
+/** The same for a file named inside a message's words: only its link, with no line of its own. */
+const inlineHole = (i: number) => `\u0000i${i}\u0000`
+/** The app's signed address of a stored file ("…/m/files/<id>/…?s=…"), as a message carries it. */
+const mediaLink = () => new RegExp(`${appLink('/m/').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}([^?\\s<>)"']+)\\?s=[A-Za-z0-9_-]+`, 'g')
 
 interface Row {
   id: string
@@ -106,10 +111,28 @@ export class Conversation {
 
   /** A file of theirs no message carries (made or saved for them), added under files/saved-for-you/ by month. */
   extra(key: string, at: Date, named = false): void {
-    if (this.byKey.has(key)) return
+    if (!this.byKey.has(key)) this.add(key, `files/saved-for-you/${this.c.month(at)}`, at, named)
+  }
+
+  /** A stored file of theirs by its key, in a folder, named from the key (or once read, when the key has no name). */
+  private add(key: string, folder: string, at: Date, named = false): number {
     const name = shortIds(key.split('/').at(-1)!, key)
-    const i = this.atts.push({ key, path: `files/saved-for-you/${this.c.month(at)}/${name}`, at, named: named || !/\.[a-z0-9]{1,5}$/i.test(name) }) - 1
+    const i = this.atts.push({ key, path: `${folder}/${name}`, at, named: named || !/\.[a-z0-9]{1,5}$/i.test(name) }) - 1
     this.byKey.set(key, i)
+    return i
+  }
+
+  /**
+   * A message's words with each link to one of their own stored files (what Impulse sent as "Link: …", a signed
+   * address that stops working) made a link to that file in the export, which is added beside the conversation.
+   */
+  private linked(text: string, at: Date): string {
+    return text.replace(mediaLink(), (all, path: string) => {
+      const key = path.split('/').map((p) => decodeURIComponent(p)).join('/')
+      if (!ownKey(this.u.id, key)) return all
+      const i = this.byKey.get(key) ?? this.add(key, `files/from-your-conversation/${this.c.month(at)}`, at, key.startsWith('files/'))
+      return inlineHole(i)
+    })
   }
 
   /** Whether a stored file is already in the export, carried by a message. */
@@ -154,7 +177,7 @@ export class Conversation {
     const fuller = m.kind === 'email' && typeof meta.messageId === 'string' ? this.emails.get(meta.messageId) : undefined
     // The message's own first line (who it is from and its subject, as kept), then the whole text.
     const whole = fuller !== undefined ? `${(m.body ?? '').split('\n')[0]}\n${fuller}` : undefined
-    const text = hideBankCodes(whole ?? m.body ?? '')
+    const text = this.linked(hideBankCodes(whole ?? m.body ?? ''), m.createdAt)
     const app = CHANNEL_WORDS[m.channel] ?? 'Another app'
     const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}** · ${app}`, '']
     // What the person did to it, and whether it came forwarded: theirs to see, as the chat showed it.
@@ -248,7 +271,7 @@ export class Conversation {
     for (const [id, g] of byGroup) {
       // A section of its own, as Instinct gives a conversation outside the direct one. Only what they wrote there
       // and what Impulse said: other members' messages are theirs (the README says so).
-      out.push(`## ${g.name ? inline(g.name) : `A group chat on ${CHANNEL_WORDS[g.channel] ?? inline(g.channel)}`}`, '')
+      out.push(`## ${g.name ? inline(g.name) : `A group chat on ${CHANNEL_WORDS[g.channel] ?? 'another app'}`}`, '')
       let none = true
       const mine = or(eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'from'`, g.as))!
       for await (const page of this.pages(and(eq(t.messages.groupId, id), mine)!)) {
@@ -301,7 +324,12 @@ export type FileFate = 'in' | 'left' | 'gone'
 
 /** The conversation with each file's placeholder replaced by its line. */
 export function fill(text: string, atts: Att[], fate: (i: number) => FileFate): string {
-  return text.replace(/\u0000(\d+)\u0000/g, (_all, n: string) => {
+  return text.replace(/\u0000i(\d+)\u0000/g, (_all, n: string) => {
+    const a = atts[Number(n)]!
+    const name = a.path.split('/').at(-1)!
+    const f = fate(Number(n))
+    return f === 'in' ? fileLink(name, `../${a.path}`) : `${inline(name)} *(${f === 'left' ? 'left out of this export for its size' : 'no longer kept'})*`
+  }).replace(/\u0000(\d+)\u0000/g, (_all, n: string) => {
     const i = Number(n)
     const a = atts[i]!
     const name = a.path.split('/').at(-1)!
