@@ -1,3 +1,0 @@
-start,end,all_day,title,status
-<utc>,<utc>,yes,'+cmd|calc,confirmed
-<utc>,<utc>,no,'@mention -minus,tentative

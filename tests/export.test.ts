@@ -120,15 +120,22 @@ const STORED_PUNCTUATION = 'Note: bring the ID; thanks — Sam'
 /** Stored values in the seed that hold such punctuation (a user agent has a semicolon), masked before the check. */
 const STORED = [STORED_PUNCTUATION, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)']
 
-const LAYOUT = ['README.md', 'account.md', 'conversation-history.md', 'what-impulse-knows/about-you.md', 'what-impulse-knows/memory.md', 'what-impulse-knows/timeline/2026-11.md', 'what-impulse-knows/timeline/2026-12.md', 'tasks.md', 'peers.md', 'activity.md', 'files/index.md', 'files/Goa trip/index.html', 'files/Goa trip/entered.json', 'connections/accounts.md', 'connections/gmail-index.csv', 'connections/calendar-index.csv', 'orders.md']
+/** Every file of a seeded person's export: prose as text, every list a table, a page in its folder. */
+const LAYOUT = [
+  'README.md', 'conversation.md', 'about-you.md', 'timeline/2026-11.md', 'timeline/2026-12.md', 'account.md',
+  'memory.csv', 'tasks.csv', 'reminders.csv', 'orders.csv', 'sign-ins.csv', 'channels.csv', 'consents.csv', 'invites.csv', 'vault.csv',
+  'trusted-people.csv', 'trusted-people-messages.csv', 'browser-sessions.csv', 'usage.csv', 'accounts.csv', 'pages.csv',
+  'mail-index.csv', 'calendar-index.csv', 'pages/Goa trip/index.html', 'pages/Goa trip/entered.json',
+]
 
 test('the zip opens in unzip and holds every file of the layout for a person with a little of everything', opts, async () => {
   const { sam } = await seed()
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT) assert.ok(x.files.has(f), `${f} is in it`)
-  const atts = [...x.files.keys()].filter((k) => k.startsWith('conversations/attachments/')).sort()
+  const atts = [...x.files.keys()].filter((k) => k.startsWith('attachments/')).sort()
   assert.equal(atts.length, 3, `the picture, the voice note and its transcript: ${atts.join(', ')}`)
-  assert.match(atts.join(' '), /2026-11\/image-[0-9a-f]{8}\.jpg/)
+  assert.deepEqual([...x.files.keys()].filter((k) => !LAYOUT.includes(k) && !atts.includes(k)), [], 'nothing else')
+  assert.match(atts.join(' '), /attachments\/2026-11\/image-[0-9a-f]{8}\.jpg/)
   const audio = atts.find((a) => a.endsWith('.ogg'))!
   assert.equal(x.text(audio.replace('.ogg', '.transcript.txt')), 'What can you do for me?\n')
   const dir = await mkdtemp(join(tmpdir(), 'impulse-export-test-'))
@@ -141,19 +148,24 @@ test('the zip opens in unzip and holds every file of the layout for a person wit
   assert.equal(x.built.size, x.zip.length)
   const [row] = await q<{ status: string; size: number; r2_key: string; ok: boolean }>(`SELECT status, size::int AS size, r2_key, expires_at - ready_at = interval '7 days' AS ok FROM exports WHERE id = $1`, [x.exportId])
   assert.deepEqual(row, { status: 'ready', size: x.zip.length, r2_key: `exports/${sam.u.id}/${x.exportId}.zip`, ok: true })
+  // Every table is UTF-8 with a byte order mark and CRLF line ends (what Excel, Numbers and Google Sheets open cleanly).
+  for (const f of LAYOUT.filter((f) => f.endsWith('.csv'))) {
+    const raw = x.files.get(f)!
+    assert.deepEqual([...raw.slice(0, 3)], [0xef, 0xbb, 0xbf], `${f} starts with the UTF-8 mark`)
+    assert.ok(x.text(f).endsWith('\r\n'), `${f} ends its last row with CRLF`)
+  }
 })
 
 test("nothing of another person's, no vault value and no bank code is anywhere in it", opts, async () => {
   const { sam, kim } = await seed()
   const x = await exportOf(sam.u.id)
-  for (const secret of ['sam.private.login', 'hunter2', 'JBSWY3DPEHPK3PXP', 'SAM CARDHOLDER', '5555 5555', '560099', 'blinkit-secret-site', 'sealed', '482913', 'kim-private-message-zebra', 'kim-private-note-walrus', 'kim-in-the-group-giraffe', kim.u.phone, `tok-${sam.u.id}`]) {
+  for (const secret of ['sam.private.login', 'hunter2', 'JBSWY3DPEHPK3PXP', 'SAM CARDHOLDER', '5555 5555', '560099', 'blinkit-secret-site', 'sealed', '482913', 'kim-private-message-zebra', 'kim-private-note-walrus', 'kim-in-the-group-giraffe', kim.u.phone, `tok-${sam.u.id}`, 'sess-code-hash']) {
     assert.ok(!x.all.includes(secret), `the export never holds "${secret}"`)
   }
   // Kim's name is Sam's to see (a trusted person), and what the two assistants wrote; Kim's number is not.
-  assert.match(x.text('peers.md'), /\*\*Kim Lee\*\* · connected /)
-  assert.match(x.text('peers.md'), /What your Impulse may share · Free or busy only/)
-  assert.match(x.text('peers.md'), /Kim Lee’s Impulse\*\*\n\nHi, this is the Impulse for Kim\./)
-  const history = x.text('conversation-history.md')
+  assert.deepEqual(x.table('trusted-people.csv').rows.map((r) => [r.Name, r.Status, r['What your Impulse may share'], r['What theirs may share']]), [['Kim Lee', 'Connected', 'Free or busy only', 'Food preferences']])
+  assert.deepEqual(x.table('trusted-people-messages.csv').rows.map((r) => [r.With, r.From, r.Message]), [['Kim Lee', 'Kim Lee’s Impulse', 'Hi, this is the Impulse for Kim.']])
+  const history = x.text('conversation.md')
   const group = history.slice(history.indexOf('## Goa gang'))
   assert.ok(group.includes('sam-in-the-group') && group.includes('impulse-in-the-group'), 'their own words in the group, and Impulse\'s')
   // And Kim's export has nothing of Sam's.
@@ -161,57 +173,67 @@ test("nothing of another person's, no vault value and no bank code is anywhere i
   for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', 'Book a table', 'sam-in-the-group', sam.u.phone]) assert.ok(!theirs.all.includes(mine), `Kim's export has no "${mine}"`)
 })
 
-test('everything the old download held is in it: account, rules, notes with how each is known, schedules, pages, vault names, accounts, orders, forgotten habits', opts, async () => {
+/**
+ * Every kind of personal data Impulse keeps lands somewhere in the export (AGENTS.md "People's data"), in plain
+ * words. A kind added later without a place here is a gap: add it to the export and to this list together.
+ */
+test('every kind of personal data Impulse keeps has its place, in plain words', opts, async () => {
   const { sam } = await seed()
   const x = await exportOf(sam.u.id)
+  const rows = (f: string) => x.table(f).rows
+  const has = (f: string, want: Record<string, string | RegExp>) => rows(f).some((r) => Object.entries(want).every(([k, v]) => (typeof v === 'string' ? r[k] === v : v.test(r[k] ?? ''))))
   const account = x.text('account.md')
-  for (const line of ['- **Name** Sam Rao', `- **Phone numbers** ${sam.u.phone}`, '- **Email** ', '- **Impulse email address** ', '- **Timezone** Asia/Kolkata', '- **Language** en', '- **Birthday** 1990-04-14', '- **Opted out of training data** Yes', '- Signed up · Pune, Maharashtra, IN', '- **Blinkit** · Login · added', '- **Travel card** · Card · added', '- active · 2 joined · created', '- **Age check** birthday 1990-04-14 (minimum age 18)']) assert.ok(account.includes(line), `account.md has "${line}"`)
-  assert.match(account, /- \*\*Training data opt-out\*\* Yes\n {2}- [^\n]+ · opted out/, 'the consent and its history')
-  assert.match(account, /\n- Phone code · signed in [^\n]+ · expires /, 'a sign-in by code, as Instinct lists a session')
-  assert.match(account, /\n- Signed in with a phone code · [^\n]+ · IP 203\.0\.113\.9 · Pune, IN · Mozilla\/5\.0 \(iPhone/, 'a sign-in from the record kept of it')
-  assert.ok(!/Invites left/.test(account), 'no count of invites left: an invite link has no limit')
-  const memo = x.text('what-impulse-knows/memory.md')
-  assert.match(memo, /## Priya \(wife\)\n\n- Allergic to peanuts \(in your words\)\n- Works at Infosys and knows Rahul Mehta \(inferred\) \(see \[\[rahul-mehta\]\]\)\n\nLast updated /, 'one entry for Priya, whatever case or "(wife)" a note used, with its basis and a link')
-  for (const part of ['## House rules\n\n- Never book Ryanair', '## Preferences\n\n- Flights · Prefers aisle seats', '## How Impulse gets around websites\n\n- Swiggy.com · Log in with the OTP', '## Habits you asked Impulse to forget\n\n- Goes to the gym on Mondays (forgotten ', '## Observations\n\n- Flight 6E 204 on 12 Dec (noticed in your Google account, ', '## How you deal with Impulse\n\n- Payments · Checks the total before any payment (inferred)']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
-  assert.equal(memo.match(/^# /gm)?.length, 1, 'one title, and every entry under it')
-  const projects = memo.slice(memo.indexOf('## Projects'), memo.indexOf('---', memo.indexOf('## Projects')))
-  assert.ok(projects.includes('Renewing the home insurance'), projects)
-  assert.ok(!projects.includes('[[home]]'), 'a common word in the text is no link to the "home" entry')
-  assert.ok(!projects.includes('[[rahul-mehta]]'), 'a first name alone is not the whole name')
-  assert.ok(!/\[\[(home|projects)\]\]/.test(memo), 'links go only to people')
-  assert.match(x.text('what-impulse-knows/about-you.md'), /## Your life\n\nSam runs a bakery in Pune, in their words\.\n\n## What trusted people can ask for\n\n- Kim Lee · Free or busy only\n/)
-  assert.ok(!memo.includes('Sam runs a bakery'), 'the profile is about-you.md, not a note in memory.md')
-  assert.match(x.text('what-impulse-knows/timeline/2026-11.md'), /^# Impulse's timeline for November 2026\n\nThe summaries Impulse wrote of your days, newest first\.\n\n## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\.\n$/)
-  const tasks = x.text('tasks.md')
-  assert.match(tasks, /## Book a table\n\nA table for two at 8\n\nCalled the restaurant\n\nYou added this\. Make it 8\.30\n\nBooked for 8\.30\n\n---/)
-  assert.ok(!tasks.includes('[paused'), "the app's own lines are left out")
-  assert.match(tasks, /## Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM\n\nSend a market recap\n\n---/)
-  assert.match(tasks, /## Once on Dec 6, 2026 at 6 PM\n\n\*Deleted\*\n\nRemind them to call mum\n\n---/, 'a stopped one too')
-  assert.match(x.text('files/index.md'), /^# Your Files\n\n- \*\*\[Goa trip\]\(<Goa trip\/index\.html>\)\*\* · private · published · created [^·]+· updated [^·]+· http[^\n]+\/p\/pg-trip\n {2}- Three days in Goa\n/)
-  assert.match(x.text('files/Goa trip/index.html'), /Three days in Goa\./)
-  assert.deepEqual(JSON.parse(x.text('files/Goa trip/entered.json')), { 'e-1': { what: 'Boat', amount: 40 } })
-  const accounts = x.text('connections/accounts.md')
-  assert.match(accounts, /- \*\*GitHub\*\* · samrao · connected · connected /, 'each connector by the name Settings gives it')
-  assert.match(accounts, /- \*\*Gmail\*\* · sam@gmail\.com · connected · connected [^\n]+\n {2}- Permissions · https:\/\/www\.googleapis\.com\/auth\/gmail\.readonly\n- \*\*Google Calendar\*\* · sam@gmail\.com/, 'a line for each part of the Google account, as Instinct lists them')
-  assert.doesNotMatch(accounts, /last read/, 'no time it was last read: Impulse reads nothing of the past')
-  assert.doesNotMatch(x.text('README.md'), /read in your connected accounts/)
-  assert.match(x.text('orders.md'), /## Masala wafers\n\n\*Placed · ordered [^·]+· from QuickMart · total ₹55 · placed by Impulse\*/)
-  const activity = x.text('activity.md')
-  assert.match(activity, /^# Browser sessions\n\n- \*\*Nov 26, 2026 at 10:39 AM\*\* \(ended Nov 26, 2026 at 10:42 AM\) · Order wafers\n/)
-  assert.match(activity, /## 2026-11\n\n- \*\*Cloud browser sessions\*\* 1 session \(1 day active\)\n- \*\*Cloud browser time\*\* 180 seconds \(1 day active\)\n- \*\*Calls\*\* 1 call \(1 day active\)\n- \*\*Call time\*\* 180 seconds \(1 day active\)\n- \*\*Text messages\*\* 1 message \(1 day active\)\n- \*\*Messages on WhatsApp\*\* 3 messages \(2 days active\)\n/)
+  const places: Array<[string, boolean]> = [
+    ['profile', ['- **Name** Sam Rao', `- **Phone number** ${sam.u.phone}`, `- **Email** ${sam.u.email}`, `- **Impulse email address** ${sam.u.agentEmail}`, '- **Time zone** Asia/Kolkata', '- **Language** en', '- **Birthday** 1990-04-14', '- **Gender** female', '- **Where you signed up** Pune, Maharashtra, IN', '- **Status** Active'].every((l) => account.includes(l))],
+    ['settings', ['- **Help improve Impulse** No', '- **Trusted people can reach your Impulse** Yes', '- **Spend without asking** Always asks first', '- **Age check** Birthday 1990-04-14, minimum age 18'].every((l) => account.includes(l))],
+    ['channels', has('channels.csv', { Channel: 'Phone sign-in', Address: sam.u.phone }) && has('channels.csv', { Channel: 'WhatsApp', 'Last message from you': '2026-12-02 16:30' })],
+    ['sign-ins', has('sign-ins.csv', { 'What happened': 'Signed up', Place: 'Pune, Maharashtra, IN' }) && has('sign-ins.csv', { 'What happened': 'Signed in with a phone code', Network: '203.0.113.9', Place: 'Pune, IN', Browser: /^Mozilla\/5\.0 \(iPhone/ }) && has('sign-ins.csv', { 'What happened': 'Still signed in, with a phone code', 'Signed in until': /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })],
+    ['consents', has('consents.csv', { Setting: 'Help improve Impulse', Choice: 'Turned off' })],
+    ['invites', has('invites.csv', { Link: 'Your own link', 'People who joined': '2' })],
+    ['vault, by name only', has('vault.csv', { Name: 'Blinkit', Kind: 'Login' }) && has('vault.csv', { Name: 'Travel card', Kind: 'Card' })],
+    ['messages, calls and groups', /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*You\*\*\n\nHi Impulse, book me a table/.test(x.text('conversation.md')) && /\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*/.test(x.text('conversation.md')) && x.text('conversation.md').includes('## Goa gang')],
+    ['files from the conversation', [...x.files.keys()].some((k) => /^attachments\/2026-11\/image-[0-9a-f]{8}\.jpg$/.test(k))],
+    ['the profile and what trusted people can ask for', /## Your life\n\nSam runs a bakery in Pune, in their words\.\n\n## What trusted people can ask for\n\n- Kim Lee · Free or busy only\n/.test(x.text('about-you.md'))],
+    ['the timeline', /## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\./.test(x.text('timeline/2026-11.md'))],
+    ['notes about people, with how they are known', has('memory.csv', { Kind: 'Person', About: 'Priya (wife)', Note: 'Allergic to peanuts', 'How Impulse knows it': 'You told Impulse' }) && has('memory.csv', { Kind: 'Person', Note: 'Works at Infosys and knows Rahul Mehta', 'How Impulse knows it': 'Impulse inferred it' })],
+    ['house rules', has('memory.csv', { Kind: 'House rule', Note: 'Never book Ryanair', 'How Impulse knows it': 'From your chats with Impulse' })],
+    ['preferences', has('memory.csv', { Kind: 'Preference', About: 'Flights', Note: 'Prefers aisle seats' })],
+    ['how they deal with Impulse', has('memory.csv', { Kind: 'How you deal with Impulse', About: 'Payments', 'How Impulse knows it': 'Impulse inferred it' })],
+    ['how Impulse uses a website', has('memory.csv', { Kind: 'How Impulse uses a website', About: 'Swiggy.com', Note: 'Log in with the OTP' })],
+    ['what was noticed in mail and calendar', has('memory.csv', { Kind: 'Noticed in your mail or calendar', About: '', Note: 'Flight 6E 204 on 12 Dec', 'How Impulse knows it': 'Noticed in your Google account' })],
+    ['habits they had Impulse forget', has('memory.csv', { Kind: 'Habit you asked Impulse to forget', Note: 'Goes to the gym on Mondays' })],
+    ['goals and facts', has('memory.csv', { Kind: 'Goal', About: 'Projects' }) && has('memory.csv', { Kind: 'About you', About: 'Home', Note: 'Lives in Pune' })],
+    ['tasks', has('tasks.csv', { Task: 'Book a table', 'What was asked': 'A table for two at 8', Progress: 'Called the restaurant\nYou added this. Make it 8.30', Result: 'Booked for 8.30', Status: 'Done' })],
+    ['reminders and routines', has('reminders.csv', { Reminder: 'Market recap', Kind: 'Routine', 'What it does': 'Send a market recap', 'Goes off': 'Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM', Status: 'Running' }) && has('reminders.csv', { Reminder: 'Call mum', Kind: 'Reminder', Status: 'Stopped' })],
+    ['orders', has('orders.csv', { Item: 'Masala wafers', Seller: 'QuickMart', Total: '₹55', Status: 'Placed', 'How Impulse knows it': 'Impulse placed it for you' })],
+    ['trusted people and their messages', has('trusted-people.csv', { Name: 'Kim Lee' }) && has('trusted-people-messages.csv', { With: 'Kim Lee' })],
+    ['browser sessions', has('browser-sessions.csv', { Started: '2026-11-26 10:39', Ended: '2026-11-26 10:42', 'For the task': 'Order wafers' })],
+    ['usage each month', has('usage.csv', { Month: '2026-11', What: 'Browser sessions', Amount: '1', 'Counted in': 'Sessions', 'Days active': '1' }) && has('usage.csv', { Month: '2026-11', What: 'Time on calls', Amount: '180', 'Counted in': 'Seconds' }) && has('usage.csv', { Month: '2026-11', What: 'Messages on WhatsApp', Amount: '3', 'Days active': '2' })],
+    ['pages and what was entered on them', has('pages.csv', { Title: 'Goa trip', About: 'Three days in Goa', File: 'pages/Goa trip/index.html', 'Who can open it': 'Only you', 'What people entered': 'pages/Goa trip/entered.json' }) && JSON.parse(x.text('pages/Goa trip/entered.json'))['e-1'].what === 'Boat'],
+    ['connected accounts', has('accounts.csv', { Service: 'GitHub', Account: 'samrao', Working: 'Yes' }) && has('accounts.csv', { Service: 'Google Workspace', Account: 'sam@gmail.com', 'What Impulse may use': 'Gmail and Calendar' })],
+    ['the mail index', has('mail-index.csv', { Date: '2026-12-01 13:30', Account: 'sam@gmail.com' })],
+    ['the calendar index', has('calendar-index.csv', { Starts: '2026-12-10', Ends: '2026-12-11', 'All day': 'Yes', Status: 'Confirmed' }) && has('calendar-index.csv', { Starts: '2026-12-12 14:30', 'All day': 'No', Status: 'Tentative' })],
+  ]
+  assert.deepEqual(places.filter(([, ok]) => !ok).map(([what]) => what), [], 'every kind has its place')
+  assert.ok(!x.text('tasks.csv').includes('[paused'), "a task's own bookkeeping lines are left out")
+  assert.ok(!x.all.includes('Sam runs a bakery') || !x.text('memory.csv').includes('Sam runs a bakery'), 'the profile is about-you.md, not a note')
+  const projects = rows('memory.csv').find((r) => r.About === 'Projects')!
+  assert.equal(projects.Note, 'Renewing the home insurance and calling Rahul about it')
+  assert.ok(!/last read/i.test(x.text('accounts.csv')), 'no time it was last read: Impulse reads nothing of the past')
 })
 
 test('what someone wrote cannot change the structure of a file, and CSV cells never run as formulas', opts, async () => {
   const { sam } = await seed()
   const x = await exportOf(sam.u.id)
-  const history = x.text('conversation-history.md')
+  const history = x.text('conversation.md')
   assert.ok(history.includes('\\# Not a heading\n\\---\n\\<script\\>alert(1)\\</script\\>\n=SUM(A1)'), 'a heading, a rule and HTML are escaped')
   assert.ok(!/^# Not a heading/m.test(history) && !/^---\n<script>/m.test(history))
   assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\*\n\n\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript · They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
-  assert.equal(x.text('connections/gmail-index.csv'), 'date,subject,account\n2026-12-01T08:00:00Z,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\n2026-12-02T08:00:00Z,"Plain, with a comma",sam@gmail.com\n')
-  assert.equal(x.text('connections/calendar-index.csv'), "start,end,all_day,title,status\n2026-12-10T00:00:00Z,2026-12-11T00:00:00Z,yes,'+cmd|calc,confirmed\n2026-12-12T09:00:00Z,2026-12-12T10:00:00Z,no,'@mention -minus,tentative\n")
+  // text() reads UTF-8 as a decoder does, the byte order mark set aside (the first test checks the mark itself).
+  assert.equal(x.text('mail-index.csv'), 'Date,Subject,Account\r\n2026-12-01 13:30,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\r\n2026-12-02 13:30,"Plain, with a comma",sam@gmail.com\r\n')
+  assert.equal(x.text('calendar-index.csv'), "Starts,Ends,All day,Title,Status\r\n2026-12-10,2026-12-11,Yes,'+cmd|calc,Confirmed\r\n2026-12-12 14:30,2026-12-12 15:30,No,'@mention -minus,Tentative\r\n")
   const { csvCell } = await import('../src/export/md.ts')
-  assert.deepEqual(['-1+2', '@x', '\tx', 'ok', 'a\nb'].map(csvCell), ["'-1+2", "'@x", "'\tx", 'ok', '"a\nb"'])
+  assert.deepEqual(['-1+2', '@x', '\tx', 'ok', 'a\nb', null, undefined, '+12025550100', '-5', '+1 202 555', '+1)x'].map(csvCell), ["'-1+2", "'@x", "'\tx", 'ok', '"a\nb"', '', '', '+12025550100', '-5', '+1 202 555', "'+1)x"])
 })
 
 test('past the size limit the oldest files are left out, and the README and the conversation say so', opts, async () => {
@@ -226,24 +248,26 @@ test('past the size limit the oldest files are left out, and the README and the 
   assert.equal([...whole.files.keys()].filter((k) => k.endsWith('.jpg')).length, 3)
   const x = await exportOf(sam.u.id, { room: 4096, caps: { maxBytes: whole.built.size - 10_000 } })
   const jpgs = [...x.files.keys()].filter((k) => k.endsWith('.jpg')).sort()
-  assert.deepEqual(jpgs.map((k) => k.split('/')[2]), ['2026-10', '2026-11'], 'the two newest went in')
+  assert.deepEqual(jpgs.map((k) => k.split('/')[1]), ['2026-10', '2026-11'], 'the two newest went in')
   assert.ok(x.built.size <= whole.built.size - 10_000)
   assert.deepEqual([x.built.left, x.built.gone], [1, 1])
   assert.match(x.text('README.md'), /1 older file was left out, because the export reached its size limit of 2 GB\./)
   assert.match(x.text('README.md'), /1 file is no longer kept, so could not be added\./)
-  const history = x.text('conversation-history.md')
+  const history = x.text('conversation.md')
   assert.match(history, /photo 0\n\n- image-[0-9a-f]{8}\.jpg \*\(left out of this export for its size\)\*/)
-  assert.match(history, /photo 2\n\n- \[image-[0-9a-f]{8}\.jpg\]\(<conversations\/attachments\/2026-11\//)
+  assert.match(history, /photo 2\n\n- \[image-[0-9a-f]{8}\.jpg\]\(<attachments\/2026-11\//)
   assert.match(history, /a lost photo\n\n- image-[0-9a-f]{8}\.jpg \*\(no longer kept\)\*/)
 })
 
-test('a person with nothing yet gets every file, each saying so, and a README that says the timeline starts later', opts, async () => {
+test('a person with nothing yet gets every file, each table with its header, and a README that says the timeline starts later', opts, async () => {
   const sam = await person()
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT.filter((f) => !f.includes('timeline') && !f.includes('Goa'))) assert.ok(x.files.has(f), f)
-  assert.match(x.text('README.md'), /Your timeline starts once Impulse has written a summary of a day with you\./)
-  assert.equal(x.text('what-impulse-knows/about-you.md'), '# What Impulse knows about you\n\n## Your life\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n\n## What trusted people can ask for\n\nNo trusted people are connected yet.\n')
-  assert.match(x.text('conversation-history.md'), /No messages yet\./)
+  for (const f of LAYOUT.filter((f) => f.endsWith('.csv'))) assert.ok(x.table(f).header.length >= 3, `${f} has its header even when empty`)
+  assert.deepEqual(x.table('memory.csv').rows, [])
+  assert.match(x.text('README.md'), /Your timeline starts once Impulse has written down a day with you\./)
+  assert.equal(x.text('about-you.md'), '# What Impulse knows about you\n\n## Your life\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n\n## What trusted people can ask for\n\nNo trusted people are connected yet.\n')
+  assert.match(x.text('conversation.md'), /No messages yet\./)
 })
 
 // ---- Asking for it, being told, and downloading it ---------------------------------------------------------
@@ -412,27 +436,22 @@ test('the old one-file JSON download is gone, and the page hears of a change to 
 // ---- The format, file by file --------------------------------------------------------------------------------
 
 /**
- * Every text file of a seeded person's export, its shape held in tests/fixtures/export-shape/ (Instinct's layout,
- * with Impulse's name). A change that drifts from the format fails here, line by line. UPDATE_SHAPES=1 writes
- * the copies again after a change to the format that was meant.
+ * Every text file of a seeded person's export, its shape held in tests/fixtures/export-shape/. A change that
+ * drifts from the format fails here, line by line. UPDATE_SHAPES=1 writes the copies again after a change to the
+ * format that was meant.
  */
-test('every file keeps the format: headings, labels, separators and line patterns, file by file', opts, async () => {
+test('every file keeps the format: headings, headers, labels and line patterns, file by file', opts, async () => {
   const { sam } = await seed()
-  // Notes written a millisecond apart would swap places from run to run: one time for all, so entries go by title.
+  // Notes written a millisecond apart would swap places from run to run: one time for all, so they go by kind.
   await q(`UPDATE memory_notes SET updated_at = '2026-12-05T10:00:00Z' WHERE user_id = $1`, [sam.u.id])
   const x = await exportOf(sam.u.id)
   const { mkdir, readFile } = await import('node:fs/promises')
   const { dirname } = await import('node:path')
   const dir = new URL('./fixtures/export-shape/', import.meta.url).pathname
   const mask = { [sam.u.phone]: '<phone>', [sam.u.email!]: '<email>', [sam.u.agentEmail!]: '<impulse-email>', ...Object.fromEntries(STORED.map((v) => [v, '<stored>'])) }
-  assert.ok(x.text('conversation-history.md').includes(`\n${STORED_PUNCTUATION}\n`), 'their own words, as they wrote them')
+  assert.ok(x.text('conversation.md').includes(`\n${STORED_PUNCTUATION}\n`), 'their own words, as they wrote them')
   const texts = [...x.files.keys()].filter((k) => /\.(md|csv|txt|json)$/.test(k)).sort()
-  assert.deepEqual(texts.map((k) => shape(k)), [
-    'README.md', 'account.md', 'activity.md', 'connections/accounts.md', 'connections/calendar-index.csv', 'connections/gmail-index.csv',
-    'conversation-history.md', 'conversations/attachments/2026-12/audio-<id>.transcript.txt', 'files/Goa trip/entered.json', 'files/index.md',
-    'orders.md', 'peers.md', 'tasks.md', 'what-impulse-knows/about-you.md', 'what-impulse-knows/memory.md',
-    'what-impulse-knows/timeline/2026-11.md', 'what-impulse-knows/timeline/2026-12.md',
-  ])
+  assert.deepEqual(texts.map((k) => shape(k)), [...LAYOUT.filter((f) => !f.endsWith('.html')), 'attachments/2026-12/audio-<id>.transcript.txt'].sort())
   for (const k of texts) {
     const got = shape(x.text(k), mask)
     const file = dir + shape(k).replace(/[<>]/g, '_') + '.shape'
@@ -447,17 +466,49 @@ test('every file keeps the format: headings, labels, separators and line pattern
 
 /**
  * What Impulse writes in the export follows its own rule: no colon before a space, no semicolon and no long dash,
- * in any line it composes. Read from the shapes, where stored data that has them is masked. A colon in a time or a
- * URL is not one ("2:09 AM", "https://"), and what people entered on a page is their own data.
+ * in any line or table header it composes. Read from the shapes, where stored data that has them is masked. A colon
+ * in a time or a URL is not one ("2:09 AM", "https://"), and what people entered on a page is their own data.
  */
-test('no line Impulse composes in the export has a colon before a space, a semicolon or a long dash', async () => {
+test('no line or header Impulse composes in the export has a colon before a space, a semicolon or a long dash', async () => {
   const { readdir, readFile } = await import('node:fs/promises')
   const dir = new URL('./fixtures/export-shape/', import.meta.url).pathname
   const files = (await readdir(dir, { recursive: true })).filter((f) => f.endsWith('.shape') && !f.endsWith('entered.json.shape'))
-  assert.ok(files.length >= 16, `the shapes are there (${files.length})`)
+  assert.ok(files.length >= 24, `the shapes are there (${files.length})`)
   const bad: string[] = []
   for (const f of files) {
-    for (const [i, line] of (await readFile(dir + f, 'utf8')).split('\n').entries()) if (/: |;|\u2014|\u2013/.test(line)) bad.push(`${f}:${i + 1} ${line}`)
+    for (const [i, line] of (await readFile(dir + f, 'utf8')).split(/\r?\n/).entries()) if (/: |;|—|–/.test(line)) bad.push(`${f}:${i + 1} ${line}`)
   }
+  assert.deepEqual(bad, [])
+})
+
+/**
+ * The export gives no hint of how Impulse stores things: no file name or table header is a table's or a column's
+ * name (from src/db/schema.ts), none has an underscore or a word run together in camelCase, and no cell holds an
+ * internal id.
+ */
+test('no file name, header or cell shows the database: no column names, no underscores, no ids', opts, async () => {
+  const { sam } = await seed()
+  const x = await exportOf(sam.u.id)
+  const { readFile } = await import('node:fs/promises')
+  const schema = await readFile(new URL('../src/db/schema.ts', import.meta.url), 'utf8')
+  // Every name the schema gives a table or column, as stored ("user_id") and as the code knows it ("userId").
+  const names = new Set([...schema.matchAll(/(?:pgTable|text|integer|smallint|bigint|boolean|timestamp|jsonb|date|doublePrecision|bytea|varchar)\(\s*"([^"]+)"/g), ...schema.matchAll(/^\s+(\w+):\s*(?:text|integer|smallint|bigint|boolean|timestamp|jsonb|date|doublePrecision|bytea|varchar)\(/gm)].map((m) => m[1]!))
+  assert.ok(names.has('user_id') && names.has('createdAt') && names.has('code_hash'), 'the schema was read')
+  const bad: string[] = []
+  // A header is checked against every name. A file name against the names a person would never use (with an
+  // underscore or run together): the owner chose plain words such as tasks.csv and orders.csv, which a table shares.
+  const plain = (what: string, s: string, all = true) => {
+    if (s.includes('_') || /[a-z][A-Z]/.test(s) || (all ? names.has(s) : names.has(s) && /_|[a-z][A-Z]/.test(s))) bad.push(`${what} ${JSON.stringify(s)}`)
+  }
+  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  for (const path of x.files.keys()) {
+    // Names chosen by the person (a page's title) are theirs: only the names Impulse gives are checked.
+    for (const part of path.split('/').filter((p) => p !== 'Goa trip')) plain('file', part.replace(/\.[a-z]+$/, ''), false)
+    if (!path.endsWith('.csv')) continue
+    const t = x.table(path)
+    for (const h of t.header) plain(`${path} header`, h)
+    for (const r of t.rows) for (const [h, v] of Object.entries(r)) if (uuid.test(v)) bad.push(`${path} ${h} holds an id`)
+  }
+  assert.ok(!uuid.test(x.all), 'no id anywhere in the text files either')
   assert.deepEqual(bad, [])
 })

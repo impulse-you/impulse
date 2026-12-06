@@ -1,50 +1,55 @@
-// README.md, the first file of the export: what each part is, with a link to each file, and what is not in it
-// and why, as Instinct's has.
-import type { Clock } from './md.ts'
+// README.md, the first file to open: what each file of the export holds, in plain sentences, a link to each, and what
+// is not in it and why. The time zone every time is written in is named here, once.
+import { count, type Clock } from './md.ts'
 
 export interface ReadmeFacts {
   now: Date
   c: Clock
   /** Every file in the export, by path, the README excepted. */
   files: string[]
-  /** Files from the conversations left out because the export reached its size limit. */
+  /** Files from the conversation left out because the export reached its size limit. */
   left: number
-  /** Files from the conversations that are no longer kept, so could not be added. */
+  /** Files from the conversation that are no longer kept, so could not be added. */
   gone: number
 }
 
-// Laid out as Instinct's README: a section for each part, a sentence on what it holds, and a link to each file
-// ("- [`path`](<path>)"), in Instinct's order, then what is not included. Orders, which Impulse keeps and Instinct
-// does not, come after Instinct's own sections.
+/** Each part of the export in the order it is listed: a heading, a sentence on what it holds, and its files. */
 const SECTIONS: Array<{ title: string; about: string; match: (p: string) => boolean; list?: number; folder?: string }> = [
-  { title: 'Your account', about: 'Your profile, settings, linked channels, sign-ins, devices, consents and invites, and your vault by item name only.', match: (p) => p === 'account.md' },
-  { title: 'Your conversations', about: 'Every message between you and Impulse on every channel, oldest first, in one transcript, with your calls and what you wrote in group chats.', match: (p) => p === 'conversation-history.md' },
-  { title: 'Files from your conversations', about: 'The photos, documents and voice notes you sent or received, in a folder for each month, with voice note transcripts beside the audio.', match: (p) => p.startsWith('conversations/attachments/'), list: 50, folder: 'conversations/attachments/' },
-  { title: 'What Impulse knows about you', about: 'The short profile Impulse keeps of you, and what your trusted people can ask for.', match: (p) => p === 'what-impulse-knows/about-you.md' },
-  { title: 'What Impulse remembers', about: 'The notes Impulse keeps about you, newest first, each with the date it last changed.', match: (p) => p === 'what-impulse-knows/memory.md' },
-  { title: "Impulse's timeline", about: 'The summaries Impulse wrote of your days, one file per month.', match: (p) => p.startsWith('what-impulse-knows/timeline/') },
-  { title: 'Tasks and reminders', about: 'Your to-dos, progress notes, reminders and check-ins.', match: (p) => p === 'tasks.md' },
-  { title: 'Connected accounts', about: 'The accounts you connected and an index of the mail and calendar copies Impulse keeps (dates, subjects and titles only).', match: (p) => p.startsWith('connections/') },
-  { title: 'Your Files', about: 'Every page Impulse made for you, in a folder named after its title (open index.html in a browser), with what people entered on it beside it, plus a summary in files/index.md.', match: (p) => p.startsWith('files/'), list: 1, folder: 'files/' },
-  { title: 'Impulse to Impulse', about: 'The people whose Impulse yours is connected with, by name, and what the two wrote to each other for you.', match: (p) => p === 'peers.md' },
-  { title: 'Activity', about: "Impulse's sessions in your browser, and a summary of your use each month.", match: (p) => p === 'activity.md' },
-  { title: 'Orders and bookings', about: 'What Impulse placed for you, and what it read in your order emails.', match: (p) => p === 'orders.md' },
+  { title: 'Your conversation', about: 'Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them. Then what you wrote in group chats and what Impulse said there.', match: (p) => p === 'conversation.md' },
+  { title: 'Files from your conversation', about: 'The photos, documents and voice notes you sent or received, in a folder for each month, with the words of each voice note beside it.', match: (p) => p.startsWith('attachments/'), list: 50, folder: 'attachments/' },
+  { title: 'About you', about: 'The short profile Impulse keeps of you, and what your trusted people can ask for.', match: (p) => p === 'about-you.md' },
+  { title: 'Your timeline', about: 'What Impulse wrote down about each day you used it, one file for each month.', match: (p) => p.startsWith('timeline/') },
+  { title: 'What Impulse remembers', about: 'Every note Impulse keeps about you, the people in your life and how you like things done, newest first. Each says how Impulse knows it and when it last changed.', match: (p) => p === 'memory.csv' },
+  { title: 'Your account', about: 'Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.', match: (p) => ['account.md', 'channels.csv', 'sign-ins.csv', 'consents.csv', 'invites.csv', 'vault.csv'].includes(p) },
+  { title: 'Tasks and reminders', about: 'Your tasks with what was asked, how they went and how they ended, and every reminder and check-in, running or stopped.', match: (p) => p === 'tasks.csv' || p === 'reminders.csv' },
+  { title: 'Orders and bookings', about: 'What Impulse placed for you, and what it read in your order emails.', match: (p) => p === 'orders.csv' },
+  { title: 'Trusted people', about: 'The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.', match: (p) => p.startsWith('trusted-people') },
+  { title: 'Activity', about: 'Each time Impulse used your browser for a task, and how much you used Impulse each month.', match: (p) => p === 'browser-sessions.csv' || p === 'usage.csv' },
+  { title: 'Your pages', about: 'Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and pages.csv lists them all.', match: (p) => p === 'pages.csv' || p.startsWith('pages/'), list: 1, folder: 'pages/' },
+  { title: 'Connected accounts', about: 'The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.', match: (p) => ['accounts.csv', 'mail-index.csv', 'calendar-index.csv'].includes(p) },
 ]
 
 const link = (p: string) => `- [\`${p}\`](<${p.replace(/</g, '%3C').replace(/>/g, '%3E')}>)`
 
 export function readmeMd(f: ReadmeFacts): string {
-  const out = ['# Your Impulse data', '', `Prepared ${f.c.long(f.now)}. Most files are Markdown (\`.md\`) and open in any text editor. The \`.csv\` files open in standard apps.`, '']
+  const out = [
+    '# Your Impulse data',
+    '',
+    `Prepared ${f.c.long(f.now)}. Every time in these files is in your own time zone, ${f.c.zone}. The tables write a time as the date and then the time on a 24-hour clock.`,
+    '',
+    'The files ending in .md are text and open in any text editor. The files ending in .csv are tables and open in Excel, Numbers, Google Sheets or any spreadsheet app.',
+    '',
+  ]
   for (const s of SECTIONS) {
     // An index file first: it is what to open.
-    const files = f.files.filter(s.match).sort((a, b) => Number(b.endsWith('/index.md')) - Number(a.endsWith('/index.md')) || a.localeCompare(b))
+    const files = f.files.filter(s.match).sort((a, b) => Number(b === 'pages.csv') - Number(a === 'pages.csv') || a.localeCompare(b))
     out.push(`## ${s.title}`, '', s.about, '')
-    if (s.title === "Impulse's timeline" && !files.length) out.push('Your timeline starts once Impulse has written a summary of a day with you.', '')
-    if (s.title === 'Files from your conversations' && !files.length && !f.left && !f.gone) out.push('There are no files in your conversations yet.', '')
+    if (s.title === 'Your timeline' && !files.length) out.push('Your timeline starts once Impulse has written down a day with you.', '')
+    if (s.title === 'Files from your conversation' && !files.length && !f.left && !f.gone) out.push('There are no files in your conversation yet.', '')
     const shown = s.list ? files.slice(0, s.list) : files
     for (const p of shown) out.push(link(p))
-    if (shown.length < files.length) out.push(`- and ${files.length - shown.length} more files in \`${s.folder}\``)
-    if (s.title === 'Files from your conversations') {
+    if (shown.length < files.length) out.push(`- and ${count(files.length - shown.length, 'more file', 'more files')} in \`${s.folder}\``)
+    if (s.title === 'Files from your conversation') {
       if (f.left) out.push('', `${f.left} older ${f.left === 1 ? 'file was' : 'files were'} left out, because the export reached its size limit of 2 GB. The conversation still shows where each one was.`)
       if (f.gone) out.push('', `${f.gone} ${f.gone === 1 ? 'file is' : 'files are'} no longer kept, so could not be added.`)
     }
@@ -53,8 +58,8 @@ export function readmeMd(f: ReadmeFacts): string {
   out.push(
     '## Not included',
     '',
-    '- Secrets you saved in your vault, such as passwords and full card numbers. Your account file lists the items you saved, by name only.',
-    '- How Impulse organizes and indexes what it knows about you. What it knows is included as text.',
+    '- What you saved in your vault, such as passwords and full card numbers. The vault table lists the items you saved, by name only.',
+    '- How Impulse organizes and indexes what it knows about you. What it knows is included as text and tables.',
     "- Other people's messages and contact details in group chats, beyond what you wrote.",
     '- Recordings of your calls. What was said on them is included.',
     "- Impulse's internal records of how it ran, such as model calls and system logs.",

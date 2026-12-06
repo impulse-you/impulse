@@ -18,11 +18,10 @@ import { getObject, putStream } from '../storage/r2.ts'
 import { exportsBuilt } from '../metrics.ts'
 import { ZipWriter } from './zip.ts'
 import { clock } from './md.ts'
-import { accountMd } from './account.ts'
+import { accountFiles } from './account.ts'
 import { Conversation, fill, type FileFate } from './conversation.ts'
-import { aboutYouMd, memoryMd, timelineMd } from './knows.ts'
-import { tasksMd } from './tasks.ts'
-import { activityMd, connectionFiles, ordersMd, pageFiles, peersMd } from './others.ts'
+import { aboutYouMd, timelineMd } from './knows.ts'
+import { activityFiles, connectionFiles, memoryCsv, ordersCsv, pageFiles, peopleFiles, taskFiles } from './tables.ts'
 import { readmeMd } from './readme.ts'
 
 /** How long a ready export can be downloaded. */
@@ -74,16 +73,17 @@ export async function buildExport(userId: string, exportId: string, now = new Da
       const conv = new Conversation(u, c)
       const history = await conv.history(beat)
       const notes = await memory.all(u.id)
-      await put('account.md', await accountMd(u, c, conv.use, now))
-      await put('what-impulse-knows/about-you.md', await aboutYouMd(u.id, notes))
-      await put('what-impulse-knows/memory.md', await memoryMd(u.id, notes, c))
-      for (const [month, text] of await timelineMd(u.id, c)) await put(`what-impulse-knows/timeline/${month}.md`, text)
-      await put('tasks.md', await tasksMd(u, c))
-      await put('peers.md', await peersMd(u, c))
-      await put('activity.md', await activityMd(u, c, conv.monthly, conv.callMinutes))
+      // Prose as text, every list as a table (tables.ts), each file named in plain words.
+      await put('about-you.md', await aboutYouMd(u.id, notes))
+      for (const [month, text] of await timelineMd(u.id, c)) await put(`timeline/${month}.md`, text)
+      for (const f of await accountFiles(u, c, conv.use, now)) await put(f.path, f.content)
+      await put('memory.csv', await memoryCsv(u.id, notes, c))
+      for (const f of await taskFiles(u, c)) await put(f.path, f.content)
+      await put('orders.csv', await ordersCsv(u, c))
+      for (const f of await peopleFiles(u, c)) await put(f.path, f.content)
+      for (const f of await activityFiles(u, c, conv.monthly, conv.callMinutes)) await put(f.path, f.content)
       for (const f of await pageFiles(u, c)) await put(f.path, f.content)
       for (const f of await connectionFiles(u, c)) await put(f.path, f.content)
-      await put('orders.md', await ordersMd(u, c))
       await beat()
 
       // The files from the conversations, newest first, until the size limit. What is left over is left out,
@@ -115,7 +115,7 @@ export async function buildExport(userId: string, exportId: string, now = new Da
         }
         await beat()
       }
-      await put('conversation-history.md', fill(history, conv.atts, (i) => fate.get(i) ?? 'left'))
+      await put('conversation.md', fill(history, conv.atts, (i) => fate.get(i) ?? 'left'))
       const left = [...fate.values()].filter((f) => f === 'left').length
       const gone = [...fate.values()].filter((f) => f === 'gone').length
       await zip.add('README.md', readmeMd({ now, c, files, left, gone }), { must: true, at: now })

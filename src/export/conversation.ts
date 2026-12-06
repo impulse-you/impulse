@@ -97,7 +97,7 @@ export class Conversation {
       const mime = String(f.mime ?? '')
       const ext = typeof f.name === 'string' ? extOf(f.name, MIME_EXT[mime] ?? 'bin') : (MIME_EXT[mime] ?? extOf(key))
       const name = `${kindOf(mime)}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}.${ext}`
-      i = this.atts.push({ key, path: `conversations/attachments/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
+      i = this.atts.push({ key, path: `attachments/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
       this.byKey.set(key, i)
     }
     return hole(i)
@@ -152,7 +152,7 @@ export class Conversation {
   /** The whole conversation, with placeholders for the files. */
   async history(beat: () => Promise<void>): Promise<string> {
     const u = this.u
-    const out: string[] = ['# Conversation History', '', `All times in ${this.c.zone}.`, '', '## Direct conversation', '']
+    const out: string[] = ['# Your conversation with Impulse', '', '## Direct conversation', '']
     const calls = await orm().select().from(t.calls).where(eq(t.calls.userId, u.id)).orderBy(asc(t.calls.startedAt))
     for (const k of calls) {
       const month = this.c.month(k.startedAt)

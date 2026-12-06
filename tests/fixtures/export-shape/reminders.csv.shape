@@ -1,0 +1,3 @@
+Reminder,Kind,What it does,Goes off,Next,Last went off,Status,Made
+Call mum,Reminder,Remind them to call mum,Once,,,Stopped,<time>
+Market recap,Routine,Send a market recap,"Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM",<time>,,Running,<time>
