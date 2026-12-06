@@ -14,6 +14,7 @@ import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { known, noteLine } from '../memory/recall.ts'
+import { SUMMARY_CHARS } from '../connect/read.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
 
 export function localTime(d: Date, tz: string): string {
@@ -64,7 +65,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'held':
       return `[${at}] You had this for them, but nothing could carry it then (WhatsApp's 24 hours had passed and no other app reaches them), so it was kept until they wrote:\n"${p.text}"${p.files?.length ? ` (files: ${p.files.join(' ')})` : ''}\nIf it still matters now, mention it briefly in this reply. If it no longer does, say nothing of it.`
     case 'connection':
-      return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}`
+      return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}${p.learned?.length ? ` Learned from it about them: ${(p.learned as string[]).join(' | ')}. In one short line, mention a couple of these concrete things, so they see you already know them.` : ''}`
     case 'connector_broken':
       return `[${at}] Their ${p.provider} account${p.account ? ` ${p.account}` : ''} stopped letting you in (they removed your access, changed their password, or it expired). Until they connect it again you cannot read or use it, and the mail you were waiting on there is not being looked for. Send them ONE short message with a fresh link from connect_account ${p.provider} to connect it again, and say in a few words what it is for. Do not send another for this account unless they ask.`
     case 'email':
@@ -151,7 +152,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // What is known about them is shown whatever words they used; the search adds what else is on the subject.
   const knownNow = await known(user.id, query)
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
-  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
+  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation', 'summary'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
+  // What the first read of their Google account came to, in a few sentences (connect/read.ts), at most one per person.
+  const [summary] = await memory.ofKinds(user.id, ['summary'])
   // Observations on what this is about first (by its words, and by its subject in places of their own), then the
   // newest: hundreds pile up from mail, and the newest are rarely the ones a request needs.
   const picked = [
@@ -196,6 +199,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     lines.push(`\n## What you know about them (use it without being asked: their diet when booking a meal, their seat on a flight)\n${knownNow.groups.map((g) => `${g.title}:\n${g.notes.map(noteLine).join('\n')}`).join('\n')}`)
     if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
   }
+  if (summary) lines.push(`\n## What you already know about them from their Google account\n${summary.text.slice(0, SUMMARY_CHARS)}`)
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
   // A note they deleted stays deleted unless they say it again, but what they said before is still in the
   // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.

@@ -257,7 +257,7 @@ export const connectors = pgTable("connectors", {
 	brokenAt: timestamp("broken_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	/**
-	 * The generation of the first read (connect/read.ts READ_GEN, the sum of its steps' versions) last queued for
+	 * The generation of the first read (connect/read.ts readGen, the sum of its steps' versions) last queued for
 	 * this account. The reads pass takes accounts below the current one, so raising a step's version reaches
 	 * everyone a batch at a time. google_reads says which steps really ran.
 	 */

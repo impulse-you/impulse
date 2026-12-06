@@ -2,7 +2,7 @@
 // connected account's tools for the main agent and for tasks.
 import { addMainTools } from '../agent/turn.ts'
 import { addTaskTools } from '../agent/task.ts'
-import { connectedProviders, connectLink, currentAccount, providers } from './oauth.ts'
+import { connectedProviders, connectLink, providers } from './oauth.ts'
 import { APP_TOOLS } from './apps.ts'
 import { googleTools } from './google.ts'
 import { emailApprovalTool } from './approval.ts'
@@ -11,7 +11,8 @@ import type { Where } from './consent.ts'
 import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
-import { backfill, observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
+import { observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
+import { queueRead, queueReads, READ_JOB, readJob, READS_PASS_MS } from './read.ts'
 import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
@@ -54,14 +55,13 @@ addTaskTools(async (user, task, run) => accountTools(user.id, {
 }))
 
 onJob('observe', observeJob)
+// The first read of a Google account, a step a job (read.ts), and the pass that brings every account up to the
+// current version of each step, a batch a minute.
+onJob(READ_JOB, readJob)
+onTick('first-reads', READS_PASS_MS, () => queueReads())
+// A read of the past year queued by the code before the steps (left in the queue at a deploy) becomes the steps' job.
 onJob('observe_backfill', async (job) => {
-  if (!job.userId) return
-  const account = (job.payload as { account?: string }).account
-  await backfill(job.userId, account)
-  // Their travel profile from the same year of mail. A failure here must not run the year's read again, so it
-  // is only logged: the profile is still filled from what they say and type.
-  const { travellerFromMail } = await import('../vault/traveller.ts')
-  await currentAccount.run(account, () => travellerFromMail(job.userId!)).catch((e) => console.error('[traveller] mail', String(e).slice(0, 160)))
+  if (job.userId) await queueRead(job.userId, String((job.payload as { account?: string }).account ?? '').toLowerCase(), { ran: true })
 })
 onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
