@@ -12,8 +12,9 @@ import { config } from '../src/config.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { syncCalendar, upcomingEvents } from '../src/connect/calsync.ts'
-import { ensureWatches, queueWatchWork, SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH, tendWatch, unwatchPerson } from '../src/connect/push.ts'
+import { bucketFor, ensureWatches, queueWatchWork, SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH, tendWatch, unwatchPerson } from '../src/connect/push.ts'
 import { copyOf, gmailHook, MAIL_BUCKET_MS, syncMail } from '../src/connect/mailsync.ts'
+import { BULK } from '../src/db/repo.ts'
 import { forgetKeys, GOOGLE_CERTS } from '../src/connect/pubsub.ts'
 import { observe } from '../src/connect/observe.ts'
 import { eveningCheck } from '../src/worker.ts'
@@ -148,7 +149,7 @@ function fakeRes() {
   return r as typeof r & ServerResponse
 }
 const fakeReq = (headers: Record<string, string>) => ({ headers, url: '/api/webhooks/google/gmail' }) as unknown as IncomingMessage
-const jobsOf = (kind: string) => q<{ id: string; run_at: Date; payload: Json; user_id: string }>(`SELECT id, run_at, payload, user_id FROM jobs WHERE kind = $1 AND done_at IS NULL ORDER BY created_at`, [kind])
+const jobsOf = (kind: string) => q<{ id: string; run_at: Date; payload: Json; user_id: string; priority: number }>(`SELECT id, run_at, payload, user_id, priority FROM jobs WHERE kind = $1 AND done_at IS NULL ORDER BY created_at`, [kind])
 const DISTILLED = { observations: [], highlight: '', orders: [] }
 
 // ---- Calendar ----------------------------------------------------------------------------------------------------
@@ -188,6 +189,7 @@ test('the Calendar webhook refuses a missing or wrong secret, drops an unknown c
   assert.ok(queued.length >= 1 && queued.length <= 2, 'one sync per half minute (two only across its edge)')
   assert.equal(queued[0]!.payload.connectorId, p.connector)
   assert.ok(queued[0]!.run_at.getTime() > Date.now() - 1000 && queued[0]!.run_at.getTime() <= Date.now() + 30_000)
+  assert.equal(queued[0]!.priority, BULK, 'behind replies: a person waiting on Impulse is never queued behind a sync')
 })
 
 test('an incremental sync applies adds, changes and cancellations; a 410 clears the copy and reads it all again', opts, async () => {
@@ -382,7 +384,8 @@ test('two pushes ten minutes apart are both synced by the half hour\'s one job, 
   const p = await connected()
   mail('old', { subject: 'Read before the watch' })
   await ensureWatches(p.userId)
-  const t0 = Math.floor(Date.now() / MAIL_BUCKET_MS) * MAIL_BUCKET_MS + 60_000
+  // This account's half hours start at its own moment (bucketFor), so the start of one plus a minute.
+  const t0 = bucketFor(p.connector, Date.now(), MAIL_BUCKET_MS).end.getTime() - MAIL_BUCKET_MS + 60_000
   const push = async (now: number) => {
     const res = fakeRes()
     await gmailHook(fakeReq({ authorization: token({ iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 3600 }) }), res, JSON.stringify(pushBody('me@gmail.com', gm.hid)), now)
@@ -395,6 +398,7 @@ test('two pushes ten minutes apart are both synced by the half hour\'s one job, 
   const queued = await jobsOf(SYNC_MAIL)
   assert.equal(queued.length, 1, 'one job for the half hour')
   assert.equal(queued[0]!.run_at.getTime(), t0 - 60_000 + MAIL_BUCKET_MS, 'run when the half hour ends, after every push in it')
+  assert.equal(queued[0]!.priority, BULK, 'behind replies')
   const m = new ScriptedModel([], [{ observations: [{ text: 'Invoice 4411 due Friday' }], highlight: '', orders: [] }]).install()
   const out = await syncMail(p.connector)
   assert.deepEqual(out, { read: 2, stored: 2, distilled: true, fallback: false })
@@ -408,6 +412,30 @@ test('two pushes ten minutes apart are both synced by the half hour\'s one job, 
   const fetched = gm.fetched.length
   assert.deepEqual(await syncMail(p.connector), { read: 0, stored: 0, distilled: false, fallback: false })
   assert.equal(gm.fetched.length, fetched)
+})
+
+test("pushed mailboxes come due spread over the half hour, each at its own steady moment, never all at once", opts, async () => {
+  // Every account's half hour starts at a moment of its own, fixed by its id: the same account lands on the same
+  // moment every time, and a thousand accounts do not all come due on the hour and the half hour together.
+  const ids = Array.from({ length: 200 }, (_, i) => `connector-${i}`)
+  const now = Date.parse('2026-12-07T10:00:05Z')
+  const ends = ids.map((id) => bucketFor(id, now, MAIL_BUCKET_MS).end.getTime())
+  assert.ok(new Set(ends).size > 190, 'spread, not one moment')
+  assert.ok(ends.every((e) => e > now && e <= now + MAIL_BUCKET_MS), 'each within the next half hour')
+  for (const id of ids.slice(0, 5)) {
+    const a = bucketFor(id, now, MAIL_BUCKET_MS)
+    const start = a.end.getTime() - MAIL_BUCKET_MS
+    assert.deepEqual(bucketFor(id, start, MAIL_BUCKET_MS), a, 'from its start')
+    assert.deepEqual(bucketFor(id, a.end.getTime() - 1, MAIL_BUCKET_MS), a, 'to its last moment: the same half hour, the same job')
+    assert.equal(bucketFor(id, a.end.getTime(), MAIL_BUCKET_MS).n, a.n + 1, 'its end starts the next')
+  }
+  // A person waiting on mail is not put behind: the look at awaited mail keeps the priority of a reply.
+  const p = await connected()
+  await ensureWatches(p.userId)
+  await openMailWait(p.userId, { about: 'a code', from: 'shop@example.com' })
+  await gmailHook(fakeReq({ authorization: token() }), fakeRes(), JSON.stringify(pushBody('me@gmail.com', gm.hid)))
+  assert.deepEqual((await jobsOf(MAIL_WAITS_NOW)).map((j) => j.priority), [0])
+  assert.deepEqual((await jobsOf(SYNC_MAIL)).map((j) => j.priority), [BULK])
 })
 
 test('awaited mail is looked for at once, whenever its wait was last looked at', opts, async () => {
@@ -523,6 +551,7 @@ test('more new mail than one sync reads is never skipped: the cursor stops after
   assert.equal((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE kind = 'gmail'`))[0]!.cursor, String(start + MOST), 'stopped after the last one read')
   const next = await jobsOf(SYNC_MAIL)
   assert.equal(next.length, 1, 'the rest queued at once')
+  assert.equal(next[0]!.priority, BULK)
   assert.ok(next[0]!.run_at.getTime() <= Date.now())
   const second = await syncMail(p.connector)
   assert.deepEqual([second!.read, second!.more], [5, undefined])

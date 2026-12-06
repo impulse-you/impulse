@@ -6,7 +6,8 @@
 // - bulk work (safety resyncs, the daily fallback reads) asks a shared per-minute
 //   budget first, a share of the project's limit, and is put back when over it. Live work (a person's own turn, a
 //   task, awaited mail, a push sync) never asks.
-// - any "slow down" from Google opens a 15-minute pause of bulk work, held in `limits` so every copy sees it.
+// - any "slow down" from Google opens a 15-minute pause of bulk work, held in `limits` so every copy sees it: for
+//   everyone when it is the project's limit, for that one account when it is the person's own (personsOwnLimit).
 //
 // The quota figures are settings (docs/setup.md). Their defaults were read from the project's own Quotas on 2026-12-07
 // and match Google's published defaults: Gmail 1,200,000 units and Calendar 10,000 queries a minute for the project.
@@ -18,6 +19,23 @@ export type Api = 'gmail' | 'calendar'
 
 /** Google saying "slow down" (too many requests, or a per-minute limit used up), as opposed to a real refusal. */
 export const slowDown = (status: number, message: string) => status === 429 || (status === 403 && /quota|rate ?limit|too many/i.test(message))
+
+/**
+ * Whether a slow-down is one person's own limit rather than the project's, from Google's error body. Gmail's and
+ * Calendar's error pages (read 2026-12-07): `userRateLimitExceeded` is "the per-user limit"; a 429 "Too many concurrent
+ * requests for user" and "User-rate limit exceeded (Mail sending)" are the person's own too, with no reason given;
+ * newer answers may name the limit in an ErrorInfo's metadata ("...PerUser..."). `rateLimitExceeded` (which Calendar
+ * says may be per calendar or per user), `quotaExceeded`, `dailyLimitExceeded` and a 429 that names no user are taken
+ * as the project's: when the answer cannot tell, pausing everyone's catching up is the cautious reading.
+ */
+export function personsOwnLimit(body: unknown): boolean {
+  const e = (body as { error?: { message?: unknown; errors?: Array<{ reason?: unknown; message?: unknown }>; details?: Array<{ metadata?: Record<string, unknown> }> } } | undefined)?.error
+  if (!e) return false
+  if ((e.errors ?? []).some((x) => x.reason === 'userRateLimitExceeded')) return true
+  if ((e.errors ?? []).some((x) => x.reason === 'rateLimitExceeded' || x.reason === 'quotaExceeded' || x.reason === 'dailyLimitExceeded')) return false
+  if ((e.details ?? []).some((d) => Object.values(d.metadata ?? {}).some((v) => /per ?user/i.test(String(v))))) return true
+  return /for user\b|user-rate limit|user rate limit/i.test(String(e.message ?? ''))
+}
 
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
@@ -99,23 +117,30 @@ export const callsIn = (api: Api, now = Date.now()) => used(callsKey(api, now - 
 
 // ---- Bulk work ----------------------------------------------------------------------------------------------
 
-/** The `limits` row that holds the pause of bulk work after Google said slow down. */
+/** The `limits` row that holds the pause of bulk work for everyone after Google said slow down for the project. */
 export const PAUSE_KEY = 'google:bulk:pause'
 export const PAUSE_MS = 15 * 60_000
-let pauseOpened = 0
+/** One connected Google account: whose, and which. */
+export interface Account { userId: string; account: string }
+/** The `limits` row that holds the pause of one account's bulk work after Google said slow down for that person. */
+export const accountPauseKey = (a: Account) => `${PAUSE_KEY}:${a.userId}:${a.account.toLowerCase()}`
+/** When this copy last wrote each pause, so it writes each at most once a minute however many answers say so. */
+const opened = new Map<string, number>()
 
 /**
- * Google said slow down: bulk work pauses for 15 minutes on every copy. A pause already open is not lengthened. Each
- * copy writes at most once a minute, however many answers say so.
+ * Google said slow down: bulk work pauses for 15 minutes on every copy, for everyone, or with `who`, for that account
+ * only. A pause already open is not lengthened.
  */
-export async function openPause(now = Date.now()): Promise<void> {
-  if (now - pauseOpened < 60_000) return
-  pauseOpened = now
-  await allow(PAUSE_KEY, NO_CEILING, PAUSE_MS)
+export async function openPause(now = Date.now(), who?: Account): Promise<void> {
+  const key = who ? accountPauseKey(who) : PAUSE_KEY
+  if (now - (opened.get(key) ?? 0) < 60_000) return
+  if (opened.size > 10_000) for (const [k, t] of opened) if (now - t >= 60_000) opened.delete(k)
+  opened.set(key, now)
+  await allow(key, NO_CEILING, PAUSE_MS)
 }
 
-/** When the pause of bulk work ends, or undefined when none is open. */
-export const pausedUntil = () => reopensAt(PAUSE_KEY)
+/** When the pause of bulk work ends (for everyone, or for one account), or undefined when none is open. */
+export const pausedUntil = (who?: Account) => reopensAt(who ? accountPauseKey(who) : PAUSE_KEY)
 
 /** Bulk work told to wait: worker.ts busyFor puts its job back for `waitMs` without counting a try. */
 export class BulkWait extends Error {
@@ -130,11 +155,14 @@ const jitter = (ms: number) => ms * (1 + Math.random() * 0.5)
 
 /**
  * Bulk work asks before it calls Google: `amount` of an API's unit (none for work on other APIs, which only
- * respects the pause). Throws BulkWait while bulk work is paused or this minute's bulk budget is spent.
+ * respects the pauses), for the accounts it will read. Throws BulkWait while bulk work is paused for everyone or for
+ * one of those accounts, or this minute's bulk budget is spent.
  */
-export async function bulkTurn(api: Api | null, amount = 1, now = Date.now()): Promise<void> {
-  const until = await pausedUntil()
-  if (until) throw new BulkWait('Google asked to slow down', jitter(until.getTime() - now))
+export async function bulkTurn(api: Api | null, amount = 1, accounts: Account[] = [], now = Date.now()): Promise<void> {
+  for (const who of [undefined, ...accounts]) {
+    const until = await pausedUntil(who)
+    if (until) throw new BulkWait(who ? `Google asked ${who.account} to slow down` : 'Google asked to slow down', jitter(until.getTime() - now))
+  }
   if (!api) return
   const l = googleLimits()
   const budget = Math.floor((api === 'gmail' ? l.gmailUnitsPerMinute : l.calendarPerMinute) * l.bulkShare)

@@ -130,9 +130,10 @@ export async function observeJob(job: Job) {
   if (!job.userId) return
   // A daily read (someone not really active, or a safety read beside push) is bulk work and waits its turn.
   if (bulk && provider === 'google') {
-    const n = (await accountsOf(job.userId, 'google', { working: true })).length
-    await bulkTurn('gmail', READ_UNITS * n)
-    await bulkTurn('calendar', n)
+    const userId = job.userId
+    const accounts = (await accountsOf(userId, 'google', { working: true })).map((a) => ({ userId, account: a }))
+    await bulkTurn('gmail', READ_UNITS * accounts.length, accounts)
+    await bulkTurn('calendar', accounts.length, accounts)
   }
   // On a new Google connection this look (a week of mail, the coming calendar) is all that is read up front, as
   // Instinct does: the rest is looked up when needed and learned from what comes next.

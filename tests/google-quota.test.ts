@@ -8,7 +8,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 import type { Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { gapi, GoogleError, pacing, patiently } from '../src/connect/google.ts'
-import { BulkWait, bulkTurn, callsIn, flushCalls, gmailUnits, openPause, PAUSE_KEY, pausedUntil } from '../src/connect/quota.ts'
+import { BulkWait, bulkTurn, personsOwnLimit, callsIn, flushCalls, gmailUnits, openPause, PAUSE_KEY, pausedUntil } from '../src/connect/quota.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { busyFor } from '../src/worker.ts'
 import { gauges, levelOf } from '../src/capacity.ts'
@@ -101,10 +101,10 @@ test('bulk work takes from a shared per-minute budget and waits when it is spent
   await bulkTurn('calendar', 5)
 })
 
-test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and live work goes on', opts, async () => {
+test("a slow-down from Google for the project pauses bulk work for 15 minutes on every copy, and live work goes on", opts, async () => {
   const id = await connected()
   let n = 0
-  on(`${GMAIL}/messages/`, () => (++n === 1 ? jsonResponse({ error: { message: 'User-rate limit exceeded' } }, 429) : jsonResponse({ id: 'm1', payload: { headers: [] } })))
+  on(`${GMAIL}/messages/`, () => (++n === 1 ? jsonResponse({ error: { code: 403, message: 'Rate Limit Exceeded', errors: [{ domain: 'usageLimits', reason: 'rateLimitExceeded', message: 'Rate Limit Exceeded' }] } }, 403) : jsonResponse({ id: 'm1', payload: { headers: [] } })))
   await gapi(id, `${GMAIL}/messages/m1?format=metadata`)
   const until = await pausedUntil()
   assert.ok(until && until.getTime() > Date.now() + 14 * 60_000, 'paused for about 15 minutes')
@@ -125,6 +125,40 @@ test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and
   // Once it ends, bulk work goes on.
   await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [PAUSE_KEY])
   await bulkTurn('gmail', 1)
+})
+
+test("Google's answer says whose limit it is: a person's own, or the project's (and when it cannot tell, the project's)", () => {
+  const body = (code: number, message: string, reason?: string, extra: Record<string, unknown> = {}) => ({ error: { code, message, ...(reason ? { errors: [{ domain: 'usageLimits', reason, message }] } : {}), ...extra } })
+  // A person's own limits (Gmail's and Calendar's error pages): their per-minute rate, their concurrent requests,
+  // their sending.
+  assert.equal(personsOwnLimit(body(403, 'User Rate Limit Exceeded', 'userRateLimitExceeded')), true)
+  assert.equal(personsOwnLimit(body(429, 'Too many concurrent requests for user.')), true)
+  assert.equal(personsOwnLimit(body(429, 'User-rate limit exceeded (Mail sending)')), true)
+  assert.equal(personsOwnLimit(body(429, 'Quota exceeded', undefined, { details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED', metadata: { quota_limit: 'QueriesPerMinutePerUser' } }] })), true)
+  // The project's, or not said: treated as the project's, the cautious reading.
+  assert.equal(personsOwnLimit(body(403, 'Rate Limit Exceeded', 'rateLimitExceeded')), false)
+  assert.equal(personsOwnLimit(body(403, 'Calendar usage limits exceeded.', 'quotaExceeded')), false)
+  assert.equal(personsOwnLimit(body(429, 'Too many requests')), false)
+  assert.equal(personsOwnLimit({}), false)
+})
+
+test("one person's own limit pauses bulk work for that account only; everyone else's goes on", opts, async () => {
+  const id = await connected()
+  const other = await person()
+  await saveTokens(other.u.id, 'google', { access_token: 'tok2', expires_at: Date.now() + HOUR }, 'friend@gmail.com')
+  let n = 0
+  on(`${GMAIL}/messages/`, () => (++n === 1 ? jsonResponse({ error: { code: 403, message: 'User Rate Limit Exceeded', errors: [{ domain: 'usageLimits', reason: 'userRateLimitExceeded', message: 'User Rate Limit Exceeded' }] } }, 403) : jsonResponse({ id: 'm1', payload: { headers: [] } })))
+  await gapi(id, `${GMAIL}/messages/m1?format=metadata`)
+  assert.equal(await pausedUntil(), undefined, 'no pause for everyone')
+  const until = await pausedUntil({ userId: id, account: 'me@gmail.com' })
+  assert.ok(until && until.getTime() > Date.now() + 14 * 60_000, 'that account paused for about 15 minutes')
+  await assert.rejects(bulkTurn('gmail', 1, [{ userId: id, account: 'me@gmail.com' }]), BulkWait)
+  await bulkTurn('gmail', 1, [{ userId: other.u.id, account: 'friend@gmail.com' }])
+  await bulkTurn('gmail', 1)
+  // What the person asks for is never held.
+  assert.equal((await gapi(id, `${GMAIL}/messages/m1?format=metadata`)).id, 'm1')
+  // A daily read of that person waits; one of someone else does not ask about them.
+  await assert.rejects(observeJob({ id: 'o', kind: 'observe', userId: id, payload: { provider: 'google', bulk: true }, attempts: 1 } as Job), BulkWait)
 })
 
 test('only an answer from Google opens the pause: patiently itself never touches the database', opts, async () => {
