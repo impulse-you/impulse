@@ -135,6 +135,60 @@ gcloud iam service-accounts keys list --iam-account=impulse-vault@impulse-you-ap
 gcloud iam service-accounts keys delete <old key id> --iam-account=impulse-vault@impulse-you-app.iam.gserviceaccount.com
 ```
 
+## Google push and Google's quotas
+
+Google accounts are read by push for people who are really active (#304, `src/connect/push.ts`). Each part is
+off until its settings are set; until then, and for any account without a live watch, accounts are read the old
+way (the six-hourly read). Nothing else changes when they are unset.
+
+**Calendar push.** `GOOGLE_CALENDAR_PUSH=1`. Each account gets a channel (`events.watch`) that notifies
+`PUBLIC_URL/api/webhooks/google/calendar`, which must be HTTPS with a valid certificate. Nothing is created in
+Google Cloud for it.
+
+**Gmail push.** Gmail publishes each mailbox change to a Pub/Sub topic, and a push subscription delivers it to
+`PUBLIC_URL/api/webhooks/google/gmail` with a token Google signs as a service account. Settings:
+
+| Key | What |
+|---|---|
+| `GOOGLE_PUSH_TOPIC` | `projects/<project>/topics/<name>`, in the project of the OAuth client (for example `projects/impulse-you-app/topics/gmail-push`) |
+| `GOOGLE_PUSH_SERVICE_ACCOUNT` | the service account the subscription signs its token as (a new one with no roles of its own is enough, for example `gmail-push@impulse-you-app.iam.gserviceaccount.com`) |
+| `GOOGLE_PUSH_AUDIENCE` | the audience in that token. Use the webhook's own address, `https://app.impulse.you/api/webhooks/google/gmail` |
+
+Then, once, make the topic, let Gmail publish to it and make the subscription:
+
+```bash
+node --env-file=.env scripts/google-push-setup.ts --dry-run   # prints what it would do
+node --env-file=.env scripts/google-push-setup.ts             # does it; safe to run again
+```
+
+The script uses `GCP_SERVICE_ACCOUNT_KEY`. The `impulse-vault` account may only use the vault key, so it will
+most likely be refused, and it then prints the three `gcloud` commands to run as the project owner instead:
+create the topic, give `gmail-api-push@system.gserviceaccount.com` the Pub/Sub Publisher role on it, and create
+the push subscription with `--push-auth-service-account` and `--push-auth-token-audience`. Whoever runs the last
+one needs the Service Account User role on the push service account. A project made before April 2021 also needs
+its Pub/Sub service agent (`service-<project number>@gcp-sa-pubsub.iam.gserviceaccount.com`) given the Service
+Account Token Creator role.
+
+To try push for one person (a preview's address, say) and read their calendar and mail once:
+
+```bash
+node --env-file=.env scripts/google-watch-person.ts <userId|phone> --base https://<preview address>
+node --env-file=.env scripts/google-watch-person.ts <userId|phone> --stop
+```
+
+**Google's quotas.** Every Gmail and Calendar call is counted and compared with these, which warn at 60% on the
+dashboard. The defaults are the per-project figures on Google's quota pages on 2026-12-06 and are **placeholders**:
+replace them with the figures on the project's Quotas page in the Cloud console (APIs and services, Gmail API and
+Google Calendar API, Quotas).
+
+| Key | Default (placeholder) |
+|---|---|
+| `IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE` | 1,200,000 Gmail quota units a minute |
+| `IMPULSE_GOOGLE_CALENDAR_PER_MINUTE` | 10,000 Calendar requests a minute |
+| `IMPULSE_GOOGLE_CALENDAR_PER_DAY` | 1,000,000 Calendar requests a day |
+| `IMPULSE_GOOGLE_BULK_SHARE` | 0.3: the share of each per-minute figure Impulse's own catching up may use, across every copy |
+| `IMPULSE_ALERT_WATCHES_OVERDUE` | 50 push watches the renewal pass missed before it alerts |
+
 ## Phase 3 and 4 keys
 
 | Key | Where | Needs the company? |
