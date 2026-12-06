@@ -33,14 +33,3 @@ test('the code dialog names where to look, and only the installed app on a phone
   assert.equal(opensOutside({ installed: false, phone: true }), false)
   assert.equal(opensOutside({ installed: true, phone: false }), false)
 })
-
-test('What Impulse knows has no profile group, and labels the notes on how they deal with Impulse as the export does', async () => {
-  const { groupNotes, noteView, NOTE_GROUPS } = await import('../web/src/lib/your-data.ts')
-  const n = (kind: string, text: string, subject: string | null = null) => ({ id: kind, kind, subject, text, updatedAt: '' })
-  assert.ok(!NOTE_GROUPS.some((g) => g.kind === 'profile'), 'the profile is never shown on the page')
-  const groups = groupNotes([n('style', 'Checks the total before any payment', 'payments'), n('fact', 'Lives in Pune')])
-  assert.deepEqual(groups.map((g) => g.title), ['About you', 'How you deal with Impulse'])
-  assert.deepEqual(noteView(n('style', 'Checks the total before any payment', 'payments')), { title: 'Payments', detail: 'Checks the total before any payment' })
-  const { readFileSync } = await import('node:fs')
-  assert.match(readFileSync(new URL('../src/export/knows.ts', import.meta.url), 'utf8'), /title: 'How you deal with Impulse'/)
-})

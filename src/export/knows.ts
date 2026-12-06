@@ -10,7 +10,7 @@ import { and, desc, eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { memory } from '../db/repo.ts'
-import { fromWords } from '../web/yourdata.ts'
+import { fromWords } from '../memory/source.ts'
 import { block, inline, slug, type Clock } from './md.ts'
 
 type Note = Awaited<ReturnType<typeof memory.all>>[number]

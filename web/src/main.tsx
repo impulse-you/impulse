@@ -144,18 +144,22 @@ const settings = createRoute({ getParentRoute: () => workspace, path: '/settings
 // a row opens its page at once. A new page is one line here and one row there.
 const settingsPage = <P extends `/settings/${string}`>(path: P, page: Exclude<keyof typeof import('./routes/settings'), 'Settings'>) => createRoute({ getParentRoute: () => workspace, path, component: lazyRouteComponent(() => import('./routes/settings'), page) })
 const settingsPages = [
-  settingsPage('/settings/reminders', 'RemindersPage'),
-  settingsPage('/settings/memory', 'MemoryPage'),
   settingsPage('/settings/general', 'GeneralPage'),
   settingsPage('/settings/privacy', 'PrivacyPage'),
   settingsPage('/settings/export', 'ExportPage'),
   settingsPage('/settings/account-management', 'AccountManagementPage'),
 ] as const
+// What Impulse knows had a page here until it went (as Instinct has none). Its address may sit in a message already
+// sent, so it lands on Data and privacy, where Delete imported data now is. The server answers the same (boot.ts).
+const retiredMemory = createRoute({ getParentRoute: () => workspace, path: '/settings/memory', beforeLoad: () => { throw redirect({ to: '/settings/privacy', replace: true }) } })
+// Reminders and routines had a page too, gone for the same reason: reminders are listed and cancelled by asking
+// Impulse. Its address lands on Settings.
+const retiredReminders = createRoute({ getParentRoute: () => workspace, path: '/settings/reminders', beforeLoad: () => { throw redirect({ to: '/settings', replace: true }) } })
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (

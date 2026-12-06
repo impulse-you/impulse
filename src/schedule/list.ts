@@ -1,6 +1,6 @@
 // Every schedule a person has, in words: what it is, when it next goes off and how often. The agent's
-// list_schedules, Settings' "Reminders and routines" and the data export all read it from here, so what the
-// person sees and what the agent says never disagree.
+// list_schedules and the data export both read it from here, so what the person reads in their export and what the
+// agent tells them never disagree. Settings has no page for them, as Instinct has none: they ask Impulse.
 import { schedules, type Schedule } from '../db/repo.ts'
 import { describeCron } from './cron.ts'
 
