@@ -353,11 +353,7 @@ route('POST', '/api/connectors/:provider/disconnect', async (_req, res, ctx) => 
   const account = String(JSON.parse(ctx.raw || '{}').account ?? '').trim().toLowerCase()
   // Google is told to stop pushing for it while the account still lets Impulse in (push.ts); never at the cost of
   // the disconnect itself.
-  if (ctx.params.provider === 'google') {
-    const stop = (await import('./push.ts')).unwatchPerson(ctx.user.id, account || undefined).catch((e) => console.warn('[push] not stopped at disconnect', String(e).slice(0, 160)))
-    // At most a few seconds: Google ends a watch it is not told about within 7 days anyway.
-    await Promise.race([stop, new Promise((r) => setTimeout(r, 5_000).unref())])
-  }
+  if (ctx.params.provider === 'google') await (await import('./push.ts')).stopWatchesFirst(ctx.user.id, account || undefined)
   await orm().delete(connectors).where(account ? and(theirs(ctx.user.id, ctx.params.provider!), eq(connectors.account, account)) : theirs(ctx.user.id, ctx.params.provider!))
   json(res, 200, { ok: true })
 })
