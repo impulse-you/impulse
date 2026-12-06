@@ -19,7 +19,7 @@ import { handleInbound } from './gateway/inbound.ts'
 import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gateway/intake.ts'
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
-import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
+import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signInFrom, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
@@ -246,6 +246,7 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
     ...(b.country ? { country: b.country } : {}),
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
     ...(b.invite ? { invite: b.invite } : {}),
+    from: signInFrom(req.headers, req.socket.remoteAddress),
   })
   if (from) await uncount(tries)
   await codeEnteredBy(from, device?.id)
