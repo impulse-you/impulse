@@ -14,8 +14,8 @@ import { deleteObject, getObject, listKeys, putObject } from '../storage/r2.ts'
 import { mediaSignature, mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
-import { messages, users, type User } from '../db/repo.ts'
-import { numbers, numbersFor } from '../gateway/numbers.ts'
+import { identities, messages, users, type User } from '../db/repo.ts'
+import { numbers, numbersFor, textedMessagesLine } from '../gateway/numbers.ts'
 import { arrange, bookLink, bookText, dayStart, GUIDE_CSS, mapOf, readStart, renderGuide, stamp, stayDates, type Draft, type Guide, type GuideOption, type Reach } from './guide.ts'
 import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
@@ -240,7 +240,7 @@ export async function reachOf(userId: string): Promise<Reach | undefined> {
   const channel = user.channelChoice ?? (await messages.mainChannel(userId)) ?? user.homeChannel ?? 'app'
   // The Messages number as Settings shows it to this person: on a shared trial line, only once a text of theirs
   // has arrived on it. (An identity's agentAddr is a Linq chat id, not a number to text.)
-  const n = numbersFor(await numbers(), !!(await messages.lastInboundAt(userId, 'imessage').catch(() => undefined)))
+  const n = numbersFor(await numbers(), await textedMessagesLine(userId, await identities.forUser(userId)))
   const imessage = n.imessage
   return {
     channel,
