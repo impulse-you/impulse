@@ -53,3 +53,47 @@ export const QUIET_WORDS: Record<string, string> = {
 export function permissionWords(scope: string): string | undefined {
   return SCOPE_WORDS[scope]
 }
+
+/**
+ * What a tool is, said as a person would, for the few the working text names most. Every tool's name is one
+ * lowercase word or snake_case (tests/export.test.ts holds this against the tool sets), so a snake_case word in
+ * working text is a code whether or not it is listed here, and reads "a step".
+ */
+const TOOL_WORDS: Record<string, string> = {
+  start_task: 'a task', call_person: 'a call to you', call_business: 'a call to the business', ask_person: 'a question to you',
+  web_search: 'a web search', watch_video: 'watching a video', browser_type: 'typing on the website', browser_click: 'a click on the website',
+  browser_read: 'reading the website', browser_open: 'opening the website', send_image: 'sending a picture', share_file: 'sharing a file',
+}
+/** Folders of stored files, as a person would name what is in them. */
+const FOLDER_WORDS: Record<string, string> = {
+  shots: 'a screenshot', inbound: 'a file you sent', images: 'a picture Impulse made', files: 'a saved file', voice: 'a voice note',
+  shared: 'a file shared with a trusted person', pages: 'a page’s picture', previews: 'a preview', exports: 'a copy of your data',
+}
+const KEY = /\b(?:r2:)?(shots|inbound|images|files|voice|shared|pages|previews|exports)\/[^\s"'<>(),]+/g
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g
+const WEB = /https?:\/\/[^\s<>"')]+/g
+
+/**
+ * Working text Impulse wrote for itself (a task's notes and result, a reminder's instructions, a question, a note,
+ * a day of the timeline), made fit for the person to read: a stored file's key becomes the file's name in the
+ * export when it is there (`named`), or plain words by its folder; an id outside a web address is dropped; a tool's
+ * name becomes plain words, and one in brackets is dropped. Web addresses are left as they are.
+ */
+export function working(text: string, named: (key: string) => string | undefined = () => undefined): string {
+  const keep: string[] = []
+  // Web addresses are set aside first, so nothing inside one is touched.
+  let s = text.replace(WEB, (url) => `\u0000${keep.push(url) - 1}\u0000`)
+  s = s.replace(KEY, (key, folder: string) => {
+    const k = key.replace(/^r2:/, '').replace(/[.;:]+$/, '')
+    return named(k) ?? FOLDER_WORDS[folder] ?? 'a file'
+  })
+  s = s.replace(UUID, '')
+  s = s.replace(new RegExp(`\\s*\\(\\s*${SNAKE.source}\\s*\\)`, 'g'), '')
+  s = s.replace(SNAKE, (name) => TOOL_WORDS[name] ?? 'a step')
+  return s
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ +([.,])/g, '$1')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\u0000(\d+)\u0000/g, (_a, i: string) => keep[Number(i)]!)
+}

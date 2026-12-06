@@ -90,6 +90,7 @@ async function seed() {
   await memory.add(u.id, 'preference', 'Prefers aisle seats', 'flights')
   await memory.add(u.id, 'observation', 'Flight 6E 204 on 12 Dec', 'google')
   await memory.add(u.id, 'howto', 'Log in with the OTP', 'swiggy.com')
+  await memory.add(u.id, 'howto', 'Use browser_click on #login, then browser_read the cart', 'blinkit.com')
   await memory.add(u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
   await memory.add(u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'memory_forgotten', $2, now())`, [u.id, JSON.stringify({ kind: 'pattern', key: 'gym', text: 'Goes to the gym on Mondays' })])
@@ -106,6 +107,10 @@ async function seed() {
   await schedules.add({ userId: u.id, kind: 'cron', title: 'Market recap', cron: '15 19 * * 1-5', nextRunAt: new Date('2026-12-07T13:45:00Z'), instructions: 'Send a market recap' })
   const once = await schedules.add({ userId: u.id, kind: 'reminder', title: 'Call mum', cron: null, nextRunAt: new Date('2026-12-06T12:30:00Z'), instructions: 'Remind them to call mum' })
   await schedules.cancel(u.id, once)
+  // Instructions Impulse wrote for itself name its tools; a task's notes name stored files, ids and tools.
+  await schedules.add({ userId: u.id, kind: 'watch', title: 'Flight 6E 204', cron: '0 6 * * *', nextRunAt: new Date('2026-12-08T00:30:00Z'), instructions: 'Check the flight (web_search) and if it is late call them (call_person), or start_task to rebook.' })
+  await putObject(`files/${u.id}/task-notes/summary.pdf`, 'the summary', 'application/pdf')
+  await q(`INSERT INTO tasks (id, user_id, title, status, notes, result) VALUES ('task-notes', $1, 'Watch the video', 'done', $2, $3)`, [u.id, `Opened ${voice.url} with watch_video\nTook shots/${u.id}/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d.png after browser_type\nAsked (ask_person) about 0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f`, `Saved as files/${u.id}/task-notes/summary.pdf, see https://example.com/a_b/0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f`])
   await q(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES (gen_random_uuid()::text, $1, 'mail_reply', $2, '2026-12-03T04:30:00Z')`, [u.id, JSON.stringify({ scheduleId: 'sched-x', about: 'the refund from the bank', account: 'sam@gmail.com', mail: [{ id: 'r1', from: 'refunds@bank.example', subject: 'Your refund is on its way', snippet: 'We have sent the money back' }] })])
   await q(`INSERT INTO schedules (id, user_id, kind, title, payload) VALUES (gen_random_uuid()::text, $1, 'place', 'Home', $2), (gen_random_uuid()::text, $1, 'mail', 'The refund from the bank', $3)`, [u.id, JSON.stringify({ lat: 18.52, lon: 73.85, radius: 200, on: 'arrive', instructions: 'Remind me to water the plants' }), JSON.stringify({ instructions: 'The refund from the bank', mail: { about: 'the refund from the bank', from: 'refunds@bank.example', thread: 'thread-otter', seen: [], since: 0, checkedAt: 0, until: Date.parse('2026-12-20T06:30:00Z') } })])
   await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key, made_for, image_key) VALUES ($2, $1, 'Goa trip', 'Three days in Goa', false, $3, 'Priya', $4)`, [u.id, PAGE_ID, `pages/${PAGE_ID}.html`, `pages/${PAGE_ID}-made-ab12cd34.jpg`])
@@ -175,7 +180,7 @@ test('the zip opens in unzip and holds every file of the layout for a person wit
   const atts = [...x.files.keys()].filter((k) => k.startsWith('files/from-your-conversation/')).sort()
   assert.equal(atts.length, 5, `the picture, the voice note, its transcript, the boarding pass sent as a link and the file from Kim: ${atts.join(', ')}`)
   const saved = [...x.files.keys()].filter((k) => k.startsWith('files/saved-for-you/'))
-  assert.equal(saved.length, 2, `the invoice and the picture: ${saved.join(', ')}`)
+  assert.equal(saved.length, 3, `the invoice, the picture and the task's summary: ${saved.join(', ')}`)
   assert.deepEqual([...x.files.keys()].filter((k) => !LAYOUT.includes(k) && !atts.includes(k) && !saved.includes(k)), [], 'nothing else')
   assert.match(atts.join(' '), /files\/from-your-conversation\/2026-11\/image-[0-9a-f]{8}\.jpg/)
   const audio = atts.find((a) => a.endsWith('.ogg'))!
@@ -260,7 +265,9 @@ test('every kind of personal data Impulse keeps has its place, in plain words', 
     ['house rules', has('lists/what-impulse-remembers.csv', { About: 'A house rule', 'What Impulse remembers': 'Never book Ryanair', 'How Impulse knows it': 'From your chats with Impulse' })],
     ['preferences', has('lists/what-impulse-remembers.csv', { About: 'Flights, a preference', 'What Impulse remembers': 'Prefers aisle seats' })],
     ['how they deal with Impulse', has('lists/what-impulse-remembers.csv', { About: 'Payments, how you deal with Impulse', 'How Impulse knows it': 'Impulse inferred it' })],
-    ['how Impulse uses a website', has('lists/what-impulse-remembers.csv', { About: 'Swiggy.com, how Impulse uses a website', 'What Impulse remembers': 'Log in with the OTP' })],
+    ['not Impulse’s own notes on how websites work', !x.text('lists/what-impulse-remembers.csv').includes('Log in with the OTP') && !x.text('lists/what-impulse-remembers.csv').includes('#login') && x.text('README.md').includes('Impulse’s own notes on how websites work')],
+    ['a task’s working notes, in words, with the file named as in the export', has('lists/things-impulse-did-for-you.csv', { 'What you asked for': 'Watch the video.', 'How it went': /^Opened audio-[0-9a-f]{8}\.ogg with watching a video\nTook a screenshot after typing on the website\nAsked about$/, 'How it ended': 'Finished. Saved as summary.pdf, see https://example.com/a_b/0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f' })],
+    ['a reminder’s instructions, with no tool named', has('lists/reminders-and-routines.csv', { Reminder: 'Flight 6E 204', 'What Impulse does': 'Check the flight and if it is late call them, or a task to rebook.', 'When it goes off': /^Impulse keeps an eye on it, every day at 6 AM$/ })],
     ['what was noticed in mail and calendar', has('lists/what-impulse-remembers.csv', { About: 'Noticed in your mail or calendar', 'What Impulse remembers': 'Flight 6E 204 on 12 Dec', 'How Impulse knows it': 'Noticed in your Google account' })],
     ['habits they had Impulse forget', has('lists/what-impulse-remembers.csv', { About: 'A habit you asked Impulse to forget', 'What Impulse remembers': 'Goes to the gym on Mondays' })],
     ['goals and facts', has('lists/what-impulse-remembers.csv', { About: 'Projects, a goal of yours', 'What Impulse remembers': 'Renewing the home insurance and calling Rahul about it' }) && has('lists/what-impulse-remembers.csv', { About: 'Home, about you', 'What Impulse remembers': 'Lives in Pune' })],
@@ -721,9 +728,8 @@ test('the export does not show or let one guess how Impulse stores things', opts
     // (d) No cell is an id, a code (snake_case or camelCase) or a key such as "google:mail:".
     for (const r of x.table(f).rows) {
       for (const [h, v] of Object.entries(r)) {
-        // A page's own web address carries its id (the owner kept the link): only there, and only inside the address.
-        const linkCell = f === 'lists/your-pages.csv' && h === 'Who can open it'
-        if (UUID.test(linkCell ? v.replace(/https?:\/\/\S+/g, '') : v)) bad.push(`(d) ${f} ${h} holds an id`)
+        // A web address keeps what is in it (a page's own link carries its id, a link the person was sent is theirs).
+        if (UUID.test(v.replace(/https?:\/\/\S+/g, ''))) bad.push(`(d) ${f} ${h} holds an id`)
         if (/^[a-z]+(?:_[a-z0-9]+)+$/.test(v) || /^[a-z]+[A-Z][A-Za-z0-9]*$/.test(v)) bad.push(`(d) ${f} ${h} holds a code "${v}"`)
         if (/\b[a-z]+:[a-z]+:/.test(v)) bad.push(`(d) ${f} ${h} holds a key "${v}"`)
       }
@@ -731,6 +737,22 @@ test('the export does not show or let one guess how Impulse stores things', opts
   }
   // (e) The README speaks of files, lists and entries, never of storage.
   if (STORAGE_WORDS.test(x.text('README.md'))) bad.push(`(e) the README speaks of storage: ${x.text('README.md').match(STORAGE_WORDS)![0]}`)
+  // Working text Impulse wrote for itself is scrubbed before it is written: no list and no text file outside the
+  // conversation (the person's own words, and Impulse's to them) holds a storage key, their id or a tool's name.
+  // The tool names come from the tool sets themselves, so a tool added later is covered.
+  const { allMainTools } = await import('../src/agent/turn.ts')
+  const { browserTools } = await import('../src/agent/browser.ts')
+  const toolNames = [...(await allMainTools(sam.u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' } as never)), ...browserTools({} as never, { userId: sam.u.id })].map((t) => t.name)
+  assert.ok(toolNames.length > 30 && toolNames.includes('start_task') && toolNames.includes('browser_type'), 'the tool sets were read')
+  for (const n of toolNames) assert.match(n, /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/, `${n}: every tool's name is a word or snake_case, which the scrub reads as a tool`)
+  const snakeTools = toolNames.filter((n) => n.includes('_'))
+  const outside = [...x.files.keys()].filter((k) => /\.(md|csv|txt|json)$/.test(k) && k !== 'to-read/conversation.md')
+  for (const f of outside) {
+    const text = x.text(f)
+    if (text.includes(sam.u.id)) bad.push(`(f) ${f} holds the person's id`)
+    if (/\b(?:r2:)?(?:shots|inbound|images|voice|shared|previews|exports)\/|\br2:|\bfiles\/(?!from-your-conversation\/|saved-for-you\/|your-pages\/)/.test(text)) bad.push(`(f) ${f} holds a storage key`)
+    for (const n of snakeTools) if (new RegExp(`\\b${n}\\b`).test(text)) bad.push(`(f) ${f} names the tool ${n}`)
+  }
   assert.ok(x.text('lists/your-pages.csv').includes(`/${PAGE_ID}`), 'the page id is in its link')
   assert.ok(!UUID.test(x.all.replace(/https?:\/\/[^\s"'<>)]+/g, '')), 'no id anywhere in the text files either, outside a web address')
   assert.deepEqual(bad, [])

@@ -63,6 +63,7 @@ export function readmeMd(f: ReadmeFacts): string {
     '- What is inside each item of your vault, such as passwords, full card numbers, usernames and the sites a login is for. Your account names each item you saved, and you can see what is in it in your vault.',
     '- Screenshots Impulse took while it worked on something for you and never sent you. The ones it sent you are in your conversation.',
     "- The notes Impulse keeps for each group chat, because they hold other members' details.",
+    '- Impulse’s own notes on how websites work, such as where to sign in on a site. They are about the sites, not about you.',
     '- How Impulse organizes and indexes what it knows about you. What it knows is included as text and lists.',
     "- Other people's messages and contact details in group chats, beyond what you wrote.",
     '- Recordings of your calls. What was said on them is included.',
