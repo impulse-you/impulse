@@ -359,7 +359,10 @@ export const invites = pgTable("invites", {
 	capacity: integer().default(1).notNull(),
 	used: integer().default(0).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (table) => [
+	// A person's invite links: their own link in Settings, the links and join counts in their export, the erase.
+	index("invites_owner_id").on(table.ownerId).concurrently(),
+]);
 
 export const connections = pgTable("connections", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -393,6 +396,8 @@ export const agentMessages = pgTable("agent_messages", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("agent_messages_to_user_id_created_at_idx").on(table.toUserId, table.createdAt),
+	// What a person's assistant sent others, in order: the export's peers file, and the erase of both directions.
+	index("agent_messages_from_user_id_created_at").on(table.fromUserId, table.createdAt).concurrently(),
 ]);
 
 export const groups = pgTable("groups", {
@@ -1105,6 +1110,7 @@ export const googleMail = pgTable("google_mail", {
 	/** The mail's date. */
 	at: timestamp({ precision: 3, mode: 'date' }).notNull(),
 	sender: text().notNull(),
+	/** "" when the mail has none. */
 	subject: text().notNull(),
 	snippet: text(),
 	labels: text().array().default(sql`'{}'::text[]`).notNull(),
@@ -1140,7 +1146,10 @@ export const googleEvents = pgTable("google_events", {
 	allDay: boolean("all_day").default(false).notNull(),
 	title: text().notNull(),
 	location: text(),
-	/** Google's status: "confirmed", "tentative" or "cancelled". */
+	/**
+	 * Google's status: "confirmed" or "tentative". A cancelled event is deleted, not stored: a sync by token sends
+	 * one with little more than its id. A missing title is stored as "".
+	 */
 	status: text().notNull(),
 	/** When Google last changed it. */
 	updated: timestamp({ precision: 3, mode: 'date' }).notNull(),
