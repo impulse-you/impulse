@@ -22,6 +22,9 @@ import { mediaUrl } from '../storage/media.ts'
 import { extOf } from '../storage/keys.ts'
 
 type File = { path: string; content: string | Uint8Array }
+/** Working text made fit to read (words.ts working), with the export's own file names. */
+export type Scrub = (s: string) => string
+const asIs: Scrub = (s) => s
 type Note = Awaited<ReturnType<typeof memory.all>>[number]
 
 /** The service a note was read from, by the name Settings gives it ("Google" for google). */
@@ -40,7 +43,7 @@ const howLong = (ms: number) => {
 const KIND_WORDS: Record<string, string> = {
   person: 'a person in your life', fact: 'about you', goal: 'a goal of yours', timeline: 'a date', said_once: 'something you said once', rule: 'a house rule',
   preference: 'a preference', pattern: 'a habit', procedure: 'how you like it done', style: 'how you deal with Impulse',
-  howto: 'how Impulse uses a website', observation: 'noticed in your mail or calendar',
+  observation: 'noticed in your mail or calendar',
 }
 
 /**
@@ -70,10 +73,12 @@ function about(n: Note): string {
 }
 
 /** Every note Impulse remembers, newest first. The profile is about-you.md, and an old read's summary is never shown. */
-export async function memoryCsv(userId: string, notes: Note[], c: Clock): Promise<string> {
+export async function memoryCsv(userId: string, notes: Note[], c: Clock, w: Scrub = asIs): Promise<string> {
   const rows = notes
-    .filter((n) => n.kind !== 'profile' && n.kind !== 'summary')
-    .map((n) => ({ at: n.updatedAt, cells: [about(n), n.text, knownBy(n), c.cell(n.updatedAt)] }))
+    // Site know-how (how a website works) is Impulse's own working note about the site, not about the person: it
+    // is left out, and the README says so.
+    .filter((n) => n.kind !== 'profile' && n.kind !== 'summary' && n.kind !== 'howto')
+    .map((n) => ({ at: n.updatedAt, cells: [about(n), w(n.text), knownBy(n), c.cell(n.updatedAt)] }))
   for (const f of await memory.forgottenHabits(userId)) rows.push({ at: f.at, cells: ['A habit you asked Impulse to forget', f.text, 'Kept only so Impulse does not learn it again', c.cell(f.at)] })
   rows.sort((a, b) => b.at.getTime() - a.at.getTime() || String(a.cells[0]).localeCompare(String(b.cells[0])) || String(a.cells[1]).localeCompare(String(b.cells[1])))
   return csv(['About', 'What Impulse remembers', 'How Impulse knows it', 'Last changed'], rows.map((r) => r.cells))
@@ -110,14 +115,14 @@ export function twelveHour(words: string): string {
     })
 }
 
-export async function taskFiles(u: User, c: Clock): Promise<File[]> {
+export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<File[]> {
   const db = orm()
   const [todo, scheds, fired] = await Promise.all([
     db.select().from(t.tasks).where(eq(t.tasks.userId, u.id)).orderBy(desc(t.tasks.createdAt), asc(t.tasks.title)),
     db.select().from(t.schedules).where(eq(t.schedules.userId, u.id)).orderBy(desc(t.schedules.createdAt), asc(t.schedules.title)),
     db.select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'timer'))),
   ])
-  const clean = (s: string | null | undefined) => (s ? hideBankCodes(s) : '')
+  const clean = (s: string | null | undefined) => (s ? w(hideBankCodes(s)) : '')
   const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
   const tasks = csv(['Asked on', 'Asked through', 'What you asked for', 'How it went', 'How it ended', 'Last changed'], todo.map((k) => {
     // Lines a task wrote for itself ("[paused at …]") are the app's own bookkeeping. What the person added is kept.
@@ -143,7 +148,7 @@ export async function taskFiles(u: User, c: Clock): Promise<File[]> {
       : [GOES_OFF[s.kind], s.cron ? twelveHour(describeCron(s.cron) ?? 'Repeats on a set schedule') : s.nextRunAt ?? s.lastRunAt ? `Once, on ${c.cell(s.nextRunAt ?? s.lastRunAt)}` : 'Once']
         .filter(Boolean).map((x, i) => (i ? x!.charAt(0).toLowerCase() + x!.slice(1) : x)).join(', ')
     const stands = s.active ? (s.cron || s.kind === 'place' || s.kind === 'mail' ? 'Running' : 'Waiting to go off') : !s.cron && s.lastRunAt ? 'Finished' : 'Stopped'
-    return [s.title, c.cell(s.createdAt), typeof p.instructions === 'string' ? clean(p.instructions) : '', when, s.active && s.cron && s.nextRunAt ? `${stands}, next on ${c.cell(s.nextRunAt)}` : stands, c.cell(s.lastRunAt), times.get(s.id) ?? 0]
+    return [clean(s.title), c.cell(s.createdAt), typeof p.instructions === 'string' ? clean(p.instructions) : '', when, s.active && s.cron && s.nextRunAt ? `${stands}, next on ${c.cell(s.nextRunAt)}` : stands, c.cell(s.lastRunAt), times.get(s.id) ?? 0]
   }))
   // What Impulse asked them to decide, with their recorded yes or no, and what it waited on them for outside a
   // task (an address, a choice), with how that ended. One list, oldest first: both are Impulse asking them.
@@ -243,7 +248,7 @@ const USAGE: Array<{ key: (k: string) => boolean; label: (k: string) => string; 
   { key: (k) => k === 'peers', label: () => "Messages to other people's Impulse", unit: 'Messages' },
 ]
 
-export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMinutes: Map<string, number>): Promise<File[]> {
+export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMinutes: Map<string, number>, w: Scrub = asIs): Promise<File[]> {
   const db = orm()
   const [browsing, started, fired, toPeers] = await Promise.all([
     db.select().from(t.browserSessions).where(eq(t.browserSessions.userId, u.id)).orderBy(asc(t.browserSessions.startedAt)),
@@ -267,7 +272,7 @@ export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMin
   const sessions = csv(['When', 'How long', 'For'], browsing.map((s) => [
     s.endedAt ? `${c.cell(s.startedAt)} to ${c.cell(s.endedAt)}` : `From ${c.cell(s.startedAt)}, with no end kept`,
     s.endedAt ? howLong(s.endedAt.getTime() - s.startedAt.getTime()) : '',
-    s.title ?? 'A task',
+    s.title ? w(s.title) : 'A task',
   ]))
   const rows: unknown[][] = []
   for (const month of [...monthly.keys()].sort()) {

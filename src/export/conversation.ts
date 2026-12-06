@@ -135,6 +135,14 @@ export class Conversation {
     })
   }
 
+  /** A stored file's name in the export, when the conversation carries it. */
+  nameOf(key: string): string | undefined {
+    const i = this.byKey.get(key)
+    // A file named only once it is read (from mail, or sealed) has no name yet: its folder's words stand instead.
+    const a = i === undefined ? undefined : this.atts[i]!
+    return a && !a.named && !a.sealed ? a.path.split('/').at(-1) : undefined
+  }
+
   /** Whether a stored file is already in the export, carried by a message. */
   has(key: string): boolean {
     return this.byKey.has(key)

@@ -24,6 +24,7 @@ import { Conversation, fill, shortIds, type Att, type FileFate } from './convers
 import { aboutYouMd, timelineMd } from './knows.ts'
 import { activityFiles, connectionFiles, memoryCsv, ordersCsv, pageFiles, peopleFiles, taskFiles } from './tables.ts'
 import { readmeMd } from './readme.ts'
+import { working } from './words.ts'
 
 /** How long a ready export can be downloaded. */
 export const EXPORT_DAYS = 7
@@ -83,26 +84,28 @@ export async function buildExport(userId: string, exportId: string, now = new Da
     try {
       const conv = new Conversation(u, c)
       const history = await conv.history(beat)
-      const notes = await memory.all(u.id)
-      // Prose as text, every list as a CSV (tables.ts), each file named for what a person thinks of.
-      await put('about-you.md', await aboutYouMd(u.id, notes))
-      for (const [month, text] of await timelineMd(u.id, c)) await put(`timeline/${month}.md`, text)
-      for (const f of await accountFiles(u, c, conv.use, now)) await put(f.path, f.content)
-      await put('what-impulse-remembers.csv', await memoryCsv(u.id, notes, c))
-      for (const f of await taskFiles(u, c)) await put(f.path, f.content)
-      await put('purchases-and-bookings.csv', await ordersCsv(u, c))
-      for (const f of await peopleFiles(u, c)) await put(f.path, f.content)
-      for (const f of await activityFiles(u, c, conv.monthly, conv.callMinutes)) await put(f.path, f.content)
-      for (const f of await pageFiles(u, c)) await put(f.path, f.content)
-      for (const f of await connectionFiles(u, c)) await put(f.path, f.content)
-      await beat()
-
       // Files of theirs that no message carries: what Impulse made for them (a picture, a file from a task) or saved
       // for them (a file from their mail, one a trusted person sent). Screenshots taken while working are left out
       // (the README says so): the ones sent to them are in the conversation already.
       for (const prefix of ['files', 'images']) {
-        for (const o of await listObjects(`${prefix}/${u.id}/`)) conv.extra(o.key, o.at, prefix === 'files')
+        for (const o of await listObjects(`${prefix}/${u.id}/`)) conv.extra(o.key, o.at)
       }
+
+      const notes = await memory.all(u.id)
+      // Working text Impulse wrote for itself is made fit to read, naming files as they sit in the zip (words.ts).
+      const w = (s: string) => working(s, (k) => conv.nameOf(k))
+      // Prose as text, every list as a CSV (tables.ts), each file named for what a person thinks of.
+      await put('about-you.md', await aboutYouMd(u.id, notes, w))
+      for (const [month, text] of await timelineMd(u.id, c, w)) await put(`timeline/${month}.md`, text)
+      for (const f of await accountFiles(u, c, conv.use, now)) await put(f.path, f.content)
+      await put('what-impulse-remembers.csv', await memoryCsv(u.id, notes, c, w))
+      for (const f of await taskFiles(u, c, w)) await put(f.path, f.content)
+      await put('purchases-and-bookings.csv', await ordersCsv(u, c))
+      for (const f of await peopleFiles(u, c)) await put(f.path, f.content)
+      for (const f of await activityFiles(u, c, conv.monthly, conv.callMinutes, w)) await put(f.path, f.content)
+      for (const f of await pageFiles(u, c)) await put(f.path, f.content)
+      for (const f of await connectionFiles(u, c)) await put(f.path, f.content)
+      await beat()
 
       // The files from the conversations, newest first, until the size limit. What is left over is left out,
       // and the conversation and the README say so. Room is kept for the conversation itself and the README.

@@ -13,10 +13,10 @@ type Note = Awaited<ReturnType<typeof memory.all>>[number]
  * The profile Impulse writes of the person (memory/profile.ts) under "Your life", and what their trusted people's
  * Impulses may ask for, under Instinct's two headings.
  */
-export async function aboutYouMd(userId: string, notes: Note[]): Promise<string> {
+export async function aboutYouMd(userId: string, notes: Note[], w: (s: string) => string = (s) => s): Promise<string> {
   const profile = notes.find((n) => n.kind === 'profile')
   const out = ['# What Impulse knows about you', '', '## Your life', '']
-  out.push(profile ? block(profile.text) : 'Impulse has not written a profile of you yet. It writes one after you have used it for a day or so.')
+  out.push(profile ? block(w(profile.text)) : 'Impulse has not written a profile of you yet. It writes one after you have used it for a day or so.')
   out.push('', '## What trusted people can ask for', '')
   const grants = await orm().select({ to: t.connections.toUserId, grant: t.connections.grantText }).from(t.connections)
     .where(and(eq(t.connections.fromUserId, userId), eq(t.connections.status, 'active')))
@@ -28,13 +28,13 @@ export async function aboutYouMd(userId: string, notes: Note[]): Promise<string>
 }
 
 /** The timeline, one file a month, newest first inside each, as Instinct's. Nothing until a day is written. */
-export async function timelineMd(userId: string, c: Clock): Promise<Map<string, string>> {
+export async function timelineMd(userId: string, c: Clock, w: (s: string) => string = (s) => s): Promise<Map<string, string>> {
   const rows = await orm().select({ day: t.days.day, text: t.days.text }).from(t.days).where(and(eq(t.days.userId, userId))).orderBy(desc(t.days.day))
   const files = new Map<string, string[]>()
   for (const r of rows) {
     const month = r.day.slice(0, 7)
     const lines = files.get(month) ?? [`# Impulse's timeline for ${new Date(`${month}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`, '', 'The summaries Impulse wrote of your days, newest first.', '']
-    lines.push(`## ${c.longDay(r.day)}`, '', block(r.text), '')
+    lines.push(`## ${c.longDay(r.day)}`, '', block(w(r.text)), '')
     files.set(month, lines)
   }
   return new Map([...files].map(([m, l]) => [m, l.join('\n').replace(/\n+$/, '\n')]))
