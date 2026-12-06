@@ -921,8 +921,17 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 /** The event kind that records a note being forgotten. */
 const FORGOTTEN = 'memory_forgotten'
 
-export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source'>
-const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt, source: t.memoryNotes.source }
+export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source' | 'basis'>
+
+/**
+ * How Impulse came to know a note (memory_notes.basis): the person said it, Impulse inferred it, or it was read
+ * from an account but did not clearly concern them, so it is confirmed before it is relied on.
+ */
+export const BASES = ['said', 'inferred', 'unconfirmed'] as const
+export type Basis = (typeof BASES)[number]
+/** A basis as given from outside (a model's answer, a tool's input): one of BASES, else none. */
+export const basisOf = (x: unknown): Basis | null => (BASES as readonly unknown[]).includes(x) ? (x as Basis) : null
+const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt, source: t.memoryNotes.source, basis: t.memoryNotes.basis }
 
 /** A note's words with case and punctuation set aside, so the same fact said twice is one. */
 const sameWords = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
@@ -938,34 +947,42 @@ const namedBySubject = (n: { kind: string; subject?: string | null }) => !!n.sub
 const forgottenKey = (n: { kind: string; subject: string | null; text: string }) => createHash('sha256').update(`${n.kind}\n${sameWords(namedBySubject(n) ? n.subject! : n.text)}`).digest('hex').slice(0, 32)
 
 /** A note one step of reading an account found. */
-export interface ReadNote { kind: string; subject?: string | null; text: string }
+export interface ReadNote { kind: string; subject?: string | null; text: string; basis?: Basis | null }
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
 
 export const memory = {
-  async add(userId: string, kind: string, text: string, subject?: string): Promise<string> {
-    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null }).returning({ id: t.memoryNotes.id })
+  /** Adds a note. `basis` says how Impulse knows it; none (as for every note from before it was kept) when not given. */
+  async add(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<string> {
+    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null, basis: basisOf(basis) }).returning({ id: t.memoryNotes.id })
     return r!.id
   },
   /**
    * Saves a note unless the same one is already kept: the same kind, and the same words once case and
    * punctuation are set aside. The one already kept is freshened instead. What `remember` and learning from a
    * message both use, so a thing said twice, or saved by both, is one note.
+   *
+   * The note kept takes `basis` when the person said it (what they said wins over any inference) or when it had
+   * none; otherwise it keeps its own, so being inferred again never lowers what they said.
    */
-  async keep(userId: string, kind: string, text: string, subject?: string): Promise<{ id: string; added: boolean }> {
+  async keep(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<{ id: string; added: boolean }> {
     const same = sameWords
-    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
+    const given = basisOf(basis)
+    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text, basis: t.memoryNotes.basis }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
     const old = kept.find((m) => same(m.text) === same(text))
     if (old) {
-      await orm().update(t.memoryNotes).set({ updatedAt: new Date() }).where(mine(userId, old.id))
+      const raise = given && (given === 'said' || !old.basis) ? { basis: given } : {}
+      await orm().update(t.memoryNotes).set({ updatedAt: new Date(), ...raise }).where(mine(userId, old.id))
       return { id: old.id, added: false }
     }
-    return { id: await memory.add(userId, kind, text, subject), added: true }
+    return { id: await memory.add(userId, kind, text, subject, given), added: true }
   },
   /**
    * Rewrites a note, as the person corrected it. A note read from an account becomes theirs (no source): a later read
-   * of the account must not put back what they corrected, and what they said is no longer imported data.
+   * of the account must not put back what they corrected, and what they said is no longer imported data. Its basis
+   * stays unless `basis` is given (the person correcting it in their own words gives "said").
    */
-  update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, source: null, updatedAt: new Date() }).where(mine(userId, id)),
+  update: (userId: string, id: string, text: string, basis?: Basis | null) =>
+    orm().update(t.memoryNotes).set({ text, source: null, updatedAt: new Date(), ...(basisOf(basis) ? { basis: basisOf(basis) } : {}) }).where(mine(userId, id)),
   /**
    * Writes what one step of reading a connected account found as that step's own notes (`source`), replacing what
    * the step wrote before, so a step run twice, or again at a new version, never leaves two of a note. A note it
@@ -976,13 +993,15 @@ export const memory = {
    * same kind on the same person (or home), or with the same words; nor one they had forgotten; nor a second "home" (where they
    * live) when one is known from anywhere else. A note holding something sensitive (an ID, card or account number, a
    * health detail) is never written. `at` dates the new notes, so a year of history never sorts above what is new.
-   * `legacy` also removes notes from before sources were kept (the old read of the past year). Returns how many
-   * notes the step now has, and how many it left out.
+   * `legacy` also removes notes from before sources were kept (the old read of the past year). Each note carries
+   * its basis; a note found again takes the basis the step now gives it, without being freshened, so a new version
+   * of a step can mark what it found before as unconfirmed. Returns how many notes the step now has, and how many
+   * it left out.
    */
   async replaceFrom(userId: string, source: string, notes: ReadNote[], o: { at?: Date; legacy?: { kind: string; subject: string } } = {}): Promise<{ kept: number; added: number; removed: number; left: number }> {
     return tx(async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [NOTE_SOURCE_LOCKS, `${userId}:${source}`])
-      const { rows: theirs } = await c.query<{ id: string; kind: string; subject: string | null; text: string; source: string | null }>(`SELECT id, kind, subject, text, source FROM memory_notes WHERE user_id = $1`, [userId])
+      const { rows: theirs } = await c.query<{ id: string; kind: string; subject: string | null; text: string; source: string | null; basis: string | null }>(`SELECT id, kind, subject, text, source, basis FROM memory_notes WHERE user_id = $1`, [userId])
       const { rows: gone } = await c.query<{ key: string }>(`SELECT payload->>'seen' AS key FROM events WHERE user_id = $1 AND kind = $2 AND payload ? 'seen'`, [userId, FORGOTTEN])
       const forgotten = new Set(gone.map((g) => g.key))
       // Observations are never the person's own words, even those from before sources were kept.
@@ -997,7 +1016,7 @@ export const memory = {
       for (const n of notes) {
         const text = n.text.replace(/\s+/g, ' ').trim()
         const subject = n.subject?.replace(/\s+/g, ' ').trim() || null
-        const note = { kind: n.kind, subject, text }
+        const note = { kind: n.kind, subject, text, basis: basisOf(n.basis) }
         const skip = !text || sensitive(`${subject ?? ''} ${text}`) || forgotten.has(forgottenKey(note))
           || (namedBySubject(note) && ownSubjects.has(`${n.kind}\n${sameWords(subject!)}`)) || ownWords.has(`${n.kind}\n${sameWords(text)}`)
           || (subject?.toLowerCase() === 'home' && homeElsewhere)
@@ -1005,6 +1024,9 @@ export const memory = {
         else wanted.set(keyOf(note), note)
       }
       const stay = before.filter((n) => wanted.has(keyOf(n)))
+      // Found again: kept as it was, but for how it is known now.
+      const rebased = stay.filter((n) => (n.basis ?? null) !== (wanted.get(keyOf(n))!.basis ?? null))
+      if (rebased.length) await c.query(`UPDATE memory_notes AS m SET basis = r.basis FROM jsonb_to_recordset($2::jsonb) AS r(id text, basis text) WHERE m.user_id = $1 AND m.id = r.id`, [userId, JSON.stringify(rebased.map((n) => ({ id: n.id, basis: wanted.get(keyOf(n))!.basis ?? null })))])
       for (const n of stay) wanted.delete(keyOf(n))
       const drop = before.filter((n) => !stay.includes(n)).map((n) => n.id)
       if (drop.length) await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND id = ANY($2::text[])`, [userId, drop])
@@ -1013,8 +1035,8 @@ export const memory = {
       const add = [...wanted.values()]
       if (add.length) {
         const at = o.at ?? new Date()
-        await c.query(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source, created_at, updated_at)
-          SELECT gen_random_uuid()::text, $1, n.kind, n.subject, n.text, $2, $3, $3 FROM jsonb_to_recordset($4::jsonb) AS n(kind text, subject text, text text)`, [userId, source, at, JSON.stringify(add)])
+        await c.query(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source, basis, created_at, updated_at)
+          SELECT gen_random_uuid()::text, $1, n.kind, n.subject, n.text, $2, n.basis, $3, $3 FROM jsonb_to_recordset($4::jsonb) AS n(kind text, subject text, text text, basis text)`, [userId, source, at, JSON.stringify(add)])
       }
       return { kept: stay.length + add.length, added: add.length, removed: drop.length + legacy, left }
     })
