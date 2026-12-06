@@ -356,14 +356,28 @@ test('downloading takes a fresh code; the right one gives a link that downloads 
   await late.text()
 })
 
-test('on a copy that runs new jobs in place, asking builds the export straight after, with nothing in the jobs table', opts, async () => {
+test('on a copy that runs new jobs in place, asking builds the export straight after, with nothing in the jobs table', { ...opts, timeout: 30_000 }, async () => {
   process.env.IMPULSE_RUN_INLINE = '1'
   process.env.IMPULSE_WORKER = '0'
   try {
     const sam = await reachable()
-    const r = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
-    assert.equal(r.status, 200)
-    for (let i = 0; i < 100 && (await api('/api/me/exports', { cookie: sam.cookie })).data.current.status !== 'ready'; i++) await new Promise((res) => setTimeout(res, 50))
+    // In place, the build runs after the request's transaction commits and the answer does not wait for it. The
+    // ready message is the last thing the job does, so the test waits for that message to be sent, not a time.
+    const sent = new Promise<void>((resolve) => {
+      const send = wa.send.bind(wa)
+      wa.send = async (thread, message) => {
+        const r = await send(thread, message)
+        if (JSON.stringify(message).includes('data export is ready')) resolve()
+        return r
+      }
+    })
+    try {
+      const r = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
+      assert.equal(r.status, 200)
+      await sent
+    } finally {
+      delete (wa as { send?: unknown }).send
+    }
     assert.equal((await api('/api/me/exports', { cookie: sam.cookie })).data.current.status, 'ready')
     assert.deepEqual(await q(`SELECT 1 FROM jobs WHERE kind = 'export'`), [])
     assert.equal(told().length, 1)
