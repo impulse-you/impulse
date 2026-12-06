@@ -449,7 +449,7 @@ test('Promotions and Social never reach the model, nor are they fetched', opts, 
   m.done()
 })
 
-test('a bank code never reaches a stored copy, and a payment code keeps no snippet', opts, async () => {
+test('a bank code never reaches a stored copy, and no copy keeps a snippet; only the model reads it, codes hidden', opts, async () => {
   const c = copyOf({ id: 'x', threadId: 't', labelIds: ['INBOX'], snippet: '482911 is your OTP for a payment of USD 40 at Store', internalDate: String(Date.now()), payload: { headers: [{ name: 'Subject', value: 'OTP 482911 for your card ending 1234' }, { name: 'From', value: 'Bank <alerts@bank.example>' }] } })!
   assert.doesNotMatch(c.subject, /482911/)
   assert.equal(c.snippet, null)
@@ -458,11 +458,13 @@ test('a bank code never reaches a stored copy, and a payment code keeps no snipp
   const p = await connected()
   await ensureWatches(p.userId)
   mail('otp', { subject: 'Your OTP for a payment', snippet: '482911 is your one-time password for a payment of USD 40 at Store' })
+  mail('plain', { subject: 'Lunch on Friday?', snippet: 'Are you free for lunch on Friday at Rossi?' })
   const m = new ScriptedModel([], [DISTILLED]).install()
   await syncMail(p.connector)
-  const [row] = await q<{ subject: string; snippet: string | null }>(`SELECT subject, snippet FROM google_mail WHERE message_id = 'otp'`)
-  assert.equal(row!.snippet, null)
+  const rows = await q<{ message_id: string; snippet: string | null }>(`SELECT message_id, snippet FROM google_mail ORDER BY message_id`)
+  assert.deepEqual(rows.map((r) => [r.message_id, r.snippet]), [['otp', null], ['plain', null]], 'never a snippet, payment code or not')
   assert.doesNotMatch(JSON.stringify(m.decisions[0]), /482911/)
+  assert.match(JSON.stringify(m.decisions[0]), /free for lunch on Friday/, 'the model still reads the snippet, in this sync only')
   m.done()
 })
 
@@ -539,7 +541,7 @@ test('the read without push keeps the same copies as the push sync, once each', 
   await observe(p.userId, 'google')
   const rows = async () => q<{ message_id: string; subject: string; snippet: string | null }>(`SELECT message_id, subject, snippet FROM google_mail WHERE connector_id = $1 ORDER BY message_id`, [p.connector])
   assert.deepEqual((await rows()).map((r) => r.message_id), ['otp', 'real'], 'Promotions never kept')
-  assert.equal((await rows()).find((r) => r.message_id === 'otp')!.snippet, null, 'no snippet for a payment code')
+  assert.ok((await rows()).every((r) => r.snippet === null), 'never a snippet')
   await observe(p.userId, 'google')
   assert.equal((await rows()).length, 2, 'read again, kept once')
   m.done()
@@ -553,7 +555,7 @@ test('syncMailNow on an account with no watch fills its copies from the last wee
   new ScriptedModel([], []).install()
   const { syncMailNow } = await import('../src/connect/mailsync.ts')
   assert.deepEqual(await syncMailNow(p.connector), { read: 2, stored: 2, distilled: false, fallback: true })
-  assert.deepEqual((await q<{ message_id: string }>(`SELECT message_id FROM google_mail ORDER BY message_id`)).map((r) => r.message_id), ['a', 'c'])
+  assert.deepEqual((await q<{ message_id: string; snippet: string | null }>(`SELECT message_id, snippet FROM google_mail ORDER BY message_id`)).map((r) => [r.message_id, r.snippet]), [['a', null], ['c', null]])
   assert.equal((await q(`SELECT 1 FROM google_watches`)).length, 0, 'no watch, and no cursor, is made by it')
   assert.deepEqual(await syncMailNow(p.connector), { read: 2, stored: 0, distilled: false, fallback: true }, 'again: nothing new kept')
 })

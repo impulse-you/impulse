@@ -1095,10 +1095,11 @@ export const confirmCodes = pgTable("confirm_codes", {
 ]);
 
 /**
- * Copies of the headers of recent mail in a connected Google account, written by the Gmail sync (connect/), so
- * new mail is read once rather than a week of it every few hours. Subject and snippet pass hideBankCodes before
- * they are stored. Under the account's connector, so disconnecting it removes them, as does "Delete imported
- * data". Retention: removed 90 days after the mail's date (db/retention.ts).
+ * Copies of the headers of recent mail in a connected Google account, written by every read of its mail
+ * (connect/mailsync.ts), so new mail is read once rather than a week of it every few hours. Only the date, the
+ * sender and the subject are kept; the subject passes hideBankCodes first. `snippet` is always null: it is never
+ * stored. Under the account's connector, so disconnecting it removes them, as does "Delete imported data".
+ * Retention: removed 90 days after the mail's date (db/retention.ts).
  */
 export const googleMail = pgTable("google_mail", {
 	connectorId: text("connector_id").notNull(),
@@ -1112,6 +1113,7 @@ export const googleMail = pgTable("google_mail", {
 	sender: text().notNull(),
 	/** "" when the mail has none. */
 	subject: text().notNull(),
+	/** Never written (always null): kept only because the schema of #304 is frozen. */
 	snippet: text(),
 	labels: text().array().default(sql`'{}'::text[]`).notNull(),
 }, (table) => [
