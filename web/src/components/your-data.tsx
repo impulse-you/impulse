@@ -93,6 +93,17 @@ export function Knows() {
       </Row>
     )
   }
+  // The profile is one long note Impulse writes as a whole: read as a block, never cut short like a row.
+  const profile = (n: Note) => (
+    <div key={n.id} className="space-y-3 p-4">
+      <p className="whitespace-pre-line text-[15px] leading-relaxed">{n.text}</p>
+      <div className="flex justify-end">
+        <Button size="sm" variant="ghost" aria-label="Delete your profile" onClick={() => setRemoving(n)}>
+          <Trash2 aria-hidden /> Delete
+        </Button>
+      </div>
+    </div>
+  )
   if (!list.data)
     return <Card>{list.isError ? <div className="p-3"><LoadError what="what Impulse knows" retry={() => void list.refetch()} busy={list.isFetching} /></div> : <RowsSkeleton rows={3} bare />}</Card>
   const { notes, observed } = list.data
@@ -101,8 +112,8 @@ export function Knows() {
       {notes.length ? (
         groupNotes(notes).map((g) => (
           <Section key={g.kind} title={g.title}>
-            {g.notes.slice(0, SHOWN).map(row)}
-            {g.notes.length > SHOWN ? (
+            {g.kind === 'profile' ? g.notes.map(profile) : g.notes.slice(0, SHOWN).map(row)}
+            {g.kind !== 'profile' && g.notes.length > SHOWN ? (
               <details className="group/more">
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm text-ink-soft [&::-webkit-details-marker]:hidden">
                   Show {g.notes.length - SHOWN} more
@@ -124,11 +135,13 @@ export function Knows() {
       <Confirm
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(undefined)}
-        title={removing?.kind === 'rule' ? 'Delete this house rule?' : 'Delete this note?'}
+        title={removing?.kind === 'rule' ? 'Delete this house rule?' : removing?.kind === 'profile' ? 'Delete your profile?' : 'Delete this note?'}
         description={
           removing?.kind === 'rule'
             ? "Impulse stops following it from now on. This can't be undone."
-            : removing?.kind === 'pattern'
+            : removing?.kind === 'profile'
+              ? "Impulse forgets this summary of you. It may write a new one as it gets to know you. This can't be undone."
+              : removing?.kind === 'pattern'
               ? "Impulse forgets this habit and won't pick it up again. This can't be undone."
               : "Impulse forgets it from now on. This can't be undone."
         }
