@@ -10,6 +10,7 @@
 import { config } from '../config.ts'
 import { channels } from './channels.ts'
 import { fetchWith } from '../http.ts'
+import { messages } from '../db/repo.ts'
 
 const env = (name: string) => { const v = process.env[name]; return v && v !== 'REPLACE_ME' ? v : undefined }
 
@@ -28,6 +29,17 @@ export interface Numbers {
  * Messages number only once a text of theirs has actually arrived on it. On a line of Impulse's own, everyone is.
  */
 export const sharedLine = () => process.env.LINQ_SHARED_LINE === '1'
+
+/**
+ * Whether a text of theirs has arrived on the Messages line, as numbersFor needs it. Asked only on a shared line,
+ * and only of someone with an iMessage identity, which is made as their first text arrives (gateway/inbound.ts):
+ * for anyone else nothing is read. Every page they open asks, and the read of their last iMessage once walked the
+ * whole history of someone who never sent one.
+ */
+export async function textedMessagesLine(userId: string, ids: ReadonlyArray<{ channel: string }>): Promise<boolean> {
+  if (!sharedLine() || !ids.some((i) => i.channel === 'imessage')) return false
+  return !!(await messages.lastInboundAt(userId, 'imessage').catch(() => undefined))
+}
 
 /** The numbers to show one person: all of them, less the Messages number where texting it would reach nobody. */
 export function numbersFor(all: Numbers, hasTextedOnIt: boolean): Numbers {

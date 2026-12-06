@@ -10,9 +10,24 @@
 //   transaction makes every query on that table queue behind it, and the app stops while the deploy waits. With
 //   one, the migration gives way and tries again a little later.
 //
+//
+// What is pending is decided by what is recorded, not by time. Drizzle's own migrator counts as pending only what is
+// newer than the newest migration recorded. A preview of a branch migrates the live database before its branch is
+// merged (Dockerfile, scripts/migrate.ts), so a migration made earlier on main but deployed after it would be skipped
+// for good, and the log would still say migrations applied. Here every migration in the journal whose contents
+// (hash) are not recorded is pending, applied in the journal's order, and one older than the newest recorded is
+// named in the log. Each is recorded with its name (tag), so one whose name is recorded with other contents (edited
+// or made again after a preview applied it) stops the run: a migration once applied is frozen, and a change to it
+// belongs in a new migration.
+//
+// A preview may only add (see NOT_ADDITIVE): it shares the live database with copies on older code.
+//
 // drizzle-kit stays the only thing that writes migrations. Put concurrent index builds in a migration of their own.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import type pg from 'pg'
+import { runsInline } from '../preview.ts'
 
 export interface MigrateOptions {
   /** How long a migration's statement may wait for a lock before it gives way (ms). */
@@ -22,6 +37,8 @@ export interface MigrateOptions {
   /** The pause between those tries (ms). */
   pauseMs?: number
   log?: (line: string) => void
+  /** Apply only migrations that add (NOT_ADDITIVE): true on a preview, which shares the live database. Default: runsInline(). */
+  preview?: boolean
 }
 
 type Migration = ReturnType<typeof readMigrationFiles>[number]
@@ -39,6 +56,35 @@ export function concurrent(m: Migration): boolean {
   return built.length > 0
 }
 
+/**
+ * Statements a preview may not apply, each with why. A preview's migrations change the live database while the
+ * live copies, on the code before them, keep running against it: anything they still read or write must stay as
+ * it is. Matched with comments, quoted names and quoted values set aside, so a column named "dropped_at", a default
+ * of 'drop me' or a foreign key's ON DELETE never counts.
+ */
+export const NOT_ADDITIVE: Array<{ what: string; test: (sql: string) => boolean; why: string }> = [
+  { what: 'DROP', test: (s) => /\bDROP\b/i.test(s), why: 'it removes a table, column, index or rule the live code may still use' },
+  { what: 'RENAME', test: (s) => /\bRENAME\b/i.test(s), why: 'the live code still uses the old name' },
+  { what: 'ALTER COLUMN ... TYPE', test: (s) => /\bALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE\b/i.test(s), why: 'a new type can fail on rows already there, or change what the live code reads' },
+  { what: 'SET NOT NULL', test: (s) => /\bSET\s+NOT\s+NULL\b/i.test(s), why: 'the live code may still write null there' },
+  // Every new column is nullable or has a default (AGENTS.md): the live code's inserts do not name it.
+  { what: 'ADD COLUMN ... NOT NULL without a DEFAULT', test: (s) => s.split(/\bADD\s+COLUMN\b/i).slice(1).some((c) => /\bNOT\s+NULL\b/i.test(c) && !/\bDEFAULT\b/i.test(c)), why: 'the live code inserts rows without it' },
+  { what: 'TRUNCATE', test: (s) => /\bTRUNCATE\b/i.test(s), why: 'it removes rows the live copies hold' },
+  { what: 'DELETE', test: (s) => /\bDELETE\s+FROM\b/i.test(s), why: 'it removes rows the live copies hold' },
+  { what: 'UPDATE', test: (s) => /\bUPDATE\s+\S+\s+SET\b/i.test(s), why: 'it rewrites rows the live copies hold' },
+]
+
+/** A statement with its comments, quoted names and quoted values blanked, for NOT_ADDITIVE to read. */
+const bare = (sql: string) => sql.replace(/--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '"x"')
+
+/** Throws when `m` holds a statement a preview may not apply, naming the migration and the statement. */
+function onlyAdds(m: Migration, tag: string) {
+  for (const s of statements(m)) {
+    const bad = NOT_ADDITIVE.find((r) => r.test(bare(s)))
+    if (bad) throw new Error(`a preview shares the live database, so it may only add to it: ${tag} holds ${bad.what} (${bad.why}): ${s.slice(0, 200)}`)
+  }
+}
+
 /** Lock waits that gave way, which a later try may get past (Postgres's lock_not_available). */
 const gaveWay = (err: unknown) => (err as { code?: string }).code === '55P03'
 
@@ -53,10 +99,25 @@ export async function applyMigrations(c: pg.Client, folder: string, o: MigrateOp
   await c.query(`SET statement_timeout = 0`)
   await c.query(`CREATE SCHEMA IF NOT EXISTS drizzle`)
   await c.query(`CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`)
-  const { rows: [last] } = await c.query<{ created_at: string }>(`SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1`)
-  // The same rule drizzle uses: what was made after the last migration applied is pending.
-  const pending = readMigrationFiles({ migrationsFolder: folder }).filter((m) => !last || Number(last.created_at) < m.folderMillis)
-  const record = (m: Migration) => c.query(`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)`, [m.hash, m.folderMillis])
+  // The name of each migration, beside what drizzle records (its hash and time), which drizzle's migrator ignores.
+  await c.query(`ALTER TABLE drizzle.__drizzle_migrations ADD COLUMN IF NOT EXISTS tag text`)
+  const all = readMigrationFiles({ migrationsFolder: folder })
+  // readMigrationFiles reads the journal's entries in order, one migration each; it does not keep their names.
+  const tags = (JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }).entries.map((e) => e.tag)
+  const tagOf = (m: Migration) => tags[all.indexOf(m)]!
+  // Migrations recorded before names were kept are named by their contents.
+  await c.query(`UPDATE drizzle.__drizzle_migrations AS d SET tag = j.tag FROM unnest($1::text[], $2::text[]) AS j(hash, tag) WHERE d.tag IS NULL AND d.hash = j.hash`, [all.map((m) => m.hash), tags])
+  const { rows: recorded } = await c.query<{ hash: string; created_at: string; tag: string | null }>(`SELECT hash, created_at, tag FROM drizzle.__drizzle_migrations`)
+  const applied = new Set(recorded.map((r) => r.hash))
+  const pending = all.filter((m) => !applied.has(m.hash))
+  for (const m of pending) {
+    const same = recorded.find((r) => r.tag === tagOf(m) || Number(r.created_at) === m.folderMillis)
+    if (same) throw new Error(`migration ${tagOf(m)} was applied to this database with other contents: it was changed or made again after it was applied (a preview applies its branch's migrations to the live database). An applied migration is frozen: restore it as it was and put the change in a new migration.`)
+  }
+  const newest = Math.max(0, ...recorded.map((r) => Number(r.created_at)))
+  for (const m of pending) if (m.folderMillis < newest) log(`[migrate] ${tagOf(m)} was never applied, though later migrations were (a preview applied its own first): applying it now`)
+  if (o.preview ?? runsInline()) for (const m of pending) onlyAdds(m, tagOf(m))
+  const record = (m: Migration) => c.query(`INSERT INTO drizzle.__drizzle_migrations (hash, created_at, tag) VALUES ($1, $2, $3)`, [m.hash, m.folderMillis, tagOf(m)])
   let i = 0
   while (i < pending.length) {
     if (concurrent(pending[i]!)) {
