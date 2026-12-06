@@ -1,8 +1,21 @@
 // Keys in our storage, and the names files get from them. Parts of a key can come from outside (the name an email's
 // sender gave a file), and a key is read as a path, so what may be in one is decided here, in one place.
 
-/** The folders of a person's own files, each followed by their id. */
+/**
+ * The folders of a person's own files, each followed by their id. A key in one of these may be sent: by a signed
+ * link that opens without a login (send_image), or to a trusted contact (send_file_to_contact).
+ */
 export const OWN_PREFIXES = ['inbound', 'shots', 'images', 'files', 'voice']
+
+/**
+ * The folder of a person's data exports, followed by their id. Not one of OWN_PREFIXES: an export holds
+ * everything Impulse keeps about them, so it is never sent as a file of theirs. It leaves only through the code
+ * check and its one-use link. Erased with the account (web/account.ts PERSON_FOLDERS).
+ */
+export const EXPORTS_FOLDER = 'exports'
+
+/** Where one export's zip is kept. */
+export const exportKey = (userId: string, exportId: string) => `${EXPORTS_FOLDER}/${userId}/${exportId}.zip`
 
 /**
  * A key with no empty, "." or ".." part. Storage reads a key as a path: "inbound/me/../../profiles/someone.tgz" is

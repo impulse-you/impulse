@@ -17,6 +17,8 @@ import { setChannels } from '../src/gateway/channels.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setMachines } from '../src/computer/machines.ts'
 import { deleteObject, getObject, putObject } from '../src/storage/r2.ts'
+import { EXPORTS_FOLDER, exportKey, ownKey, safeKey } from '../src/storage/keys.ts'
+import { PERSON_FOLDERS } from '../src/web/account.ts'
 import { keepAttachments } from '../src/gateway/inbound.ts'
 import { fileTools } from '../src/media/files.ts'
 import { videoTools } from '../src/media/video.ts'
@@ -100,6 +102,22 @@ test('a file is sent to a contact only when it is one of the person\'s own', opt
   for (const key of [`profiles/${b.id}.tgz`, `inbound/${b.id}/x.pdf`, `inbound/${a.id}/../../profiles/${b.id}.tgz`, `shared/${b.id}/${a.id}/x`, 'vault/anything']) {
     await assert.rejects(send.run({ person: 'Vikram', file_key: key }), /not one of their files/, key)
   }
+})
+
+test('a person\'s data export is kept in their own folder, and is never sent as one of their files', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Vikram Rao')
+  await accept(b, (await requestConnection(a, b.phone)).connectionId!)
+  const key = exportKey(a.id, 'exp-1')
+  assert.equal(key, `exports/${a.id}/exp-1.zip`)
+  assert.ok(safeKey(key))
+  // Everything Impulse keeps about them is in it: it leaves only through the code check, never by a signed link or to a contact.
+  assert.equal(ownKey(a.id, key), false)
+  const tools = await allMainTools(a, { ended: false, sent: 0, origin: 'reply' } as never)
+  await assert.rejects(tools.find((t) => t.name === 'send_file_to_contact')!.run({ person: 'Vikram', file_key: key }), /not one of their files/)
+  await assert.rejects(tools.find((t) => t.name === 'send_image')!.run({ file_ids: [`r2:${key}`] }), /not one of their files/)
+  // And it is erased with the account.
+  assert.ok(PERSON_FOLDERS.includes(EXPORTS_FOLDER))
 })
 
 test('a sent file\'s name cannot run a command on the person\'s computer', storage, async () => {

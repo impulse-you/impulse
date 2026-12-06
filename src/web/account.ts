@@ -12,7 +12,7 @@ import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
-import { OWN_PREFIXES } from '../storage/keys.ts'
+import { EXPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
 import { identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
@@ -23,7 +23,8 @@ import { BIRTHDAY } from '../schedule/list.ts'
 /**
  * Removes everything Impulse read from connected accounts: every note with a source (connect/read.ts), the
  * observations (which include those from before sources were kept), the orders read from mail, the birthday
- * reminders planned from contacts, and the accounts themselves, which takes which steps were read with them.
+ * reminders planned from contacts, and the accounts themselves, which takes with them which steps were read, the
+ * copies of their mail and calendar (google_mail, google_events) and their push watches (google_watches).
  */
 export async function deleteImportedData(userId: string) {
   await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), isNotNull(t.memoryNotes.source))))
@@ -36,9 +37,10 @@ export async function deleteImportedData(userId: string) {
 /**
  * The storage folders kept under a person's id: every file they ever sent (photos, documents, voice notes, mail
  * attachments), and every file kept for them, which is what tasks and connected accounts saved, screenshots,
- * voice replies, made images, the pictures of links they shared, and files they sent a trusted contact.
+ * voice replies, made images, the pictures of links they shared, files they sent a trusted contact, and their data
+ * exports. An export is not among their own files (OWN_PREFIXES): it leaves only through the code check.
  */
-export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared']
+export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared', EXPORTS_FOLDER]
 
 /** How long an erase job waits before a worker takes it: the deletion first erases in place, and the job is the retry. */
 const ERASE_RETRY_MS = 10 * 60_000
@@ -147,6 +149,16 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.chatVersions).where(eq(t.chatVersions.owner, userId))
   await db.delete(t.messageState).where(eq(t.messageState.userId, userId))
   await db.delete(t.groupMembers).where(eq(t.groupMembers.userId, userId))
+  // Their timeline, browser use, exports (the files went with their folder), codes and batched model calls. The
+  // copies of their mail and calendar went with their accounts; these are deleted by person as well, in case a
+  // copy outlived its account.
+  await db.delete(t.days).where(eq(t.days.userId, userId))
+  await db.delete(t.browserSessions).where(eq(t.browserSessions.userId, userId))
+  await db.delete(t.dataExports).where(eq(t.dataExports.userId, userId))
+  await db.delete(t.confirmCodes).where(eq(t.confirmCodes.userId, userId))
+  await db.delete(t.batchCalls).where(eq(t.batchCalls.userId, userId))
+  await db.delete(t.googleMail).where(eq(t.googleMail.userId, userId))
+  await db.delete(t.googleEvents).where(eq(t.googleEvents.userId, userId))
   // What went wrong for them, kept to help improve Impulse: found by their key, since a case holds no user id.
   await eraseCases(userId)
 }
