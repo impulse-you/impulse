@@ -782,3 +782,55 @@ test('every sign-in is in the list, however many, read a page at a time', opts, 
   assert.equal(rows.length, 2001)
   assert.deepEqual([rows[0]!.When, rows.at(-1)!.When], ['2026-01-01 00:01', '2026-01-02 09:21'], 'oldest first, the last page included')
 })
+
+test('an account deleted, or an export removed, while it is built leaves nothing in storage', opts, async () => {
+  const { buildExport } = await import('../src/export/build.ts')
+  const { listKeys } = await import('../src/storage/r2.ts')
+  const sam = await person()
+  await said(sam.u, 'hello')
+  const fresh = async () => (await q<{ id: string }>(`INSERT INTO exports (id, user_id) VALUES (gen_random_uuid()::text, $1) RETURNING id`, [sam.u.id]))[0]!.id
+  // The erase runs between the start of the build and its upload: it has cleared the folder already.
+  const during = (step: () => Promise<unknown>) => {
+    let done = false
+    return async () => {
+      if (!done) {
+        done = true
+        await step()
+      }
+    }
+  }
+  await assert.rejects(buildExport(sam.u.id, await fresh(), new Date(), { beat: during(() => q(`UPDATE users SET status = 'deleted' WHERE id = $1`, [sam.u.id])) }), /the account is gone/)
+  assert.deepEqual(await listKeys(`exports/${sam.u.id}/`), [], 'no zip is left with nothing pointing at it')
+  await q(`UPDATE users SET status = 'active' WHERE id = $1`, [sam.u.id])
+  const id = await fresh()
+  await assert.rejects(buildExport(sam.u.id, id, new Date(), { beat: during(() => q(`DELETE FROM exports WHERE id = $1`, [id])) }), /removed while it was built/)
+  assert.deepEqual(await listKeys(`exports/${sam.u.id}/`), [])
+})
+
+test('a storage fault leaves the download link for another try, and two at once still download once', opts, async () => {
+  const { base, r2 } = await import('./helpers/acct-standins.ts')
+  const sam = await reachable()
+  const id = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  await runHandler('export', sam.u.id, { exportId: id })
+  const link = async () => {
+    await api(`/api/me/exports/${id}/code`, { cookie: sam.cookie, body: {} })
+    const ok = await api(`/api/me/exports/${id}/download`, { cookie: sam.cookie, body: { code: codesSent.at(-1)!.code } })
+    const u = new URL(ok.data.url as string)
+    return `${base}${u.pathname}${u.search}`
+  }
+  const status = async (url: string) => {
+    const r = await fetch(url)
+    await r.arrayBuffer()
+    return r.status
+  }
+  const url = await link()
+  const key = (await q<{ r2_key: string }>(`SELECT r2_key FROM exports WHERE id = $1`, [id]))[0]!.r2_key
+  const kept = r2.get(key)!
+  r2.delete(key)
+  assert.equal(await status(url), 503, 'storage could not give the file')
+  r2.set(key, kept)
+  assert.equal(await status(url), 200, 'the same link still works')
+  assert.equal(await status(url), 410, 'and then once only')
+  const again = await link()
+  assert.deepEqual((await Promise.all([status(again), status(again)])).sort(), [200, 410], 'two at once: one download')
+})

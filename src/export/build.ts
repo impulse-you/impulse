@@ -14,7 +14,7 @@ import { q } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import { memory, users } from '../db/repo.ts'
 import { exportKey } from '../storage/keys.ts'
-import { getObject, listObjects, putStream } from '../storage/r2.ts'
+import { deleteObject, getObject, listObjects, putStream } from '../storage/r2.ts'
 import { unseal } from '../vault/kms.ts'
 import { exportsBuilt } from '../metrics.ts'
 import { entryName, ZipWriter } from './zip.ts'
@@ -148,8 +148,15 @@ export async function buildExport(userId: string, exportId: string, now = new Da
       await zip.add('README.md', readmeMd({ now, c, files, left, gone }), { must: true, at: now })
       built = await zip.close()
       const key = exportKey(userId, exportId)
+      // The person may have deleted their account (or the export) while it was built: the erase has cleared their
+      // exports folder by then, so an upload now would leave the whole zip there with nothing pointing at it.
+      await stillWanted(userId, exportId)
       await putStream(key, Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>, built.size, 'application/zip')
-      const ready = await markReady(userId, exportId, key, built.size, new Date())
+      // And if it went in the moment after that check, the file just uploaded is removed again.
+      const ready = await markReady(userId, exportId, key, built.size, new Date()).catch(async (err) => {
+        await deleteObject(key).catch((e) => console.error('[export] could not remove an export nobody wants', String(e).slice(0, 160)))
+        throw err
+      })
       exportsBuilt.inc({ result: 'ready' })
       changed.exports(userId)
       return { key, size: built.size, files: ['README.md', ...files], left, gone, first: ready.first }
@@ -167,6 +174,13 @@ export async function buildExport(userId: string, exportId: string, now = new Da
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+/** Throws unless the person's account and this export are both still there, just before the zip is uploaded. */
+async function stillWanted(userId: string, exportId: string): Promise<void> {
+  const [r] = await q<{ status: string }>(`SELECT u.status FROM exports e JOIN users u ON u.id = e.user_id WHERE e.id = $1 AND e.user_id = $2`, [exportId, userId])
+  if (!r) throw new Error('the export was removed while it was built')
+  if (r.status === 'deleted') throw new Error('the account is gone')
 }
 
 /**
@@ -194,7 +208,7 @@ async function opened(a: Att, obj: { data: Uint8Array; meta: Record<string, stri
 async function markReady(userId: string, exportId: string, key: string, size: number, at: Date): Promise<{ first: boolean }> {
   const [r] = await q<{ was: Date | null }>(
     `UPDATE exports e SET status = 'ready', r2_key = $3, size = $4, ready_at = $5, expires_at = $6, error = NULL
-     FROM (SELECT id, ready_at FROM exports WHERE id = $1 AND user_id = $2 FOR UPDATE) old
+     FROM (SELECT id, ready_at FROM exports WHERE id = $1 AND user_id = $2 AND EXISTS (SELECT 1 FROM users WHERE id = $2 AND status <> 'deleted') FOR UPDATE) old
      WHERE e.id = old.id RETURNING old.ready_at AS was`,
     [exportId, userId, key, size, at, new Date(at.getTime() + EXPORT_TTL_MS)],
   )
