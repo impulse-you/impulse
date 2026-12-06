@@ -5,7 +5,7 @@
 // once as a reminder), and a refund a seller promised that has not arrived by its day (raised once, with an
 // offer to chase it).
 import { and, desc, eq, sql } from 'drizzle-orm'
-import { orm, q } from '../db/pool.ts'
+import { orm, q, tx } from '../db/pool.ts'
 import { orders } from '../db/schema.ts'
 import type { Question, Task, User } from '../db/repo.ts'
 import { queryWords } from '../memory/terms.ts'
@@ -180,6 +180,30 @@ export async function ledgerFor(userId: string, n = 40): Promise<string> {
   return rows.map((o) => `- ${o.id} | ${o.orderedAt.toISOString().slice(0, 10)} | ${o.item}${o.variant ? ` (${o.variant})` : ''} | ${o.seller ?? ''} | ${o.reference ?? ''} | ${o.status}`).join('\n')
 }
 
+/** An item's name as compared: no case, no cut-off end (trailing dots or an ellipsis), nothing after a " | ". */
+const itemKey = (s: string | null | undefined) => (s ?? '').split(' | ')[0]!.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[\s.…]+$/, '')
+/** The shortest name that may stand for a longer one it starts: "Milk" is not "Milk chocolate". */
+const MIN_PREFIX = 12
+
+/**
+ * Whether two names are the same item: the same once compared (itemKey), or one the start of the other when the
+ * shorter is long enough to say what it is ("Dust collection bags..." and "Dust collection bags | Pack of 10").
+ * Mail cuts names off, so every comparison of items in the ledger goes through this.
+ */
+export function sameItem(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = itemKey(a)
+  const y = itemKey(b)
+  if (!x || !y) return false
+  if (x === y) return true
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x]
+  return short.length >= MIN_PREFIX && long.startsWith(short)
+}
+
+const low = (s: string | null | undefined) => (s ?? '').trim().toLowerCase()
+const dayOf = (o: Pick<Order, 'orderedAt'>) => o.orderedAt.toISOString().slice(0, 10)
+/** A row from mail that gave no day: it carries the moment it was written (fromMail), not noon of a day. */
+const dayless = (o: Pick<Order, 'source' | 'orderedAt'>) => o.source !== 'task' && o.orderedAt.toISOString().slice(11) !== '12:00:00.000Z'
+
 /** Where an order stands, later news winning: a refund follows a return, which follows a delivery. */
 const RANK: Record<Status, number> = { placed: 0, delivered: 1, cancelled: 2, returned: 2, refund_promised: 3, refunded: 4 }
 const NO_LIMIT_DAYS = 14
@@ -196,7 +220,6 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
   const now = o.now ?? new Date()
   if (!seen.length) return 0
   const mine = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.orderedAt)).limit(READ)
-  const low = (s: string | null | undefined) => (s ?? '').trim().toLowerCase()
   let wrote = 0
   for (const s of seen) {
     const status: Status = (STATUSES as readonly string[]).includes(s.status) ? (s.status as Status) : 'placed'
@@ -204,13 +227,17 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
     const reference = text(s.reference, 60)
     const seller = text(s.seller, 120)
     // The row it is about: the one the model named, else the seller's order number, else the same thing from the
-    // same seller on the same day (the same email is read on every pass for a week).
+    // same seller on the same day (the same email is read on every pass for a week, and the year again at every
+    // new version). With no day given, the same thing from the same seller is the newest such order: otherwise
+    // every read of that mail would add it again.
+    const item = text(s.item)
+    const same = (o: Order) => sameItem(o.item, item) && low(o.seller) === low(seller)
     const match = mine.find((o) => o.id === s.order_id)
       ?? (reference ? mine.find((o) => o.reference === reference && low(o.seller) === low(seller)) : undefined)
-      ?? (date && text(s.item) ? mine.find((o) => low(o.item) === low(s.item) && low(o.seller) === low(seller) && o.orderedAt.toISOString().slice(0, 10) === date) : undefined)
+      ?? (item ? mine.find((o) => same(o) && (!date || dayOf(o) === date)) : undefined)
       // The confirmation email of an order Impulse placed: the task's row names the item as it was approved ("2 ×
       // Cream wafers 52 g"), not as the mail does, so the same seller within a day is the same order.
-      ?? (date && seller ? mine.find((o) => o.source === 'task' && !o.reference && low(o.seller) === low(seller) && near(o.orderedAt.toISOString().slice(0, 10), date)) : undefined)
+      ?? (date && seller ? mine.find((o) => o.source === 'task' && !o.reference && low(o.seller) === low(seller) && near(dayOf(o), date)) : undefined)
     // With no day given for a promised refund, two weeks from the order (or from now, when its day is not known).
     const refundBy = status === 'refund_promised' ? (isoDay(s.refund_by) ?? new Date((date ? Date.parse(`${date}T00:00:00Z`) : now.getTime()) + NO_LIMIT_DAYS * 86400_000).toISOString().slice(0, 10)) : isoDay(s.refund_by)
     if (match) {
@@ -237,7 +264,6 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
       wrote++
       continue
     }
-    const item = text(s.item)
     if (!item) continue
     const rows = await orm().insert(orders).values({
       userId,
@@ -263,6 +289,54 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
     }
   }
   return wrote
+}
+
+/** What a merge fills in on the row kept, when it lacks it and a duplicate has it. */
+const FILLED = { variant: 'variant', quantity: 'quantity', reference: 'reference', total: 'total', amount: 'amount', currency: 'currency', returnBy: 'return_by', cancelBy: 'cancel_by', refund: 'refund', refundBy: 'refund_by', chasedAt: 'chased_at', offeredAt: 'offered_at' } as const
+
+/**
+ * Merges the person's orders that are the same order read more than once (the rows mail reads wrote before fromMail
+ * matched as it does now), by fromMail's own rule: a row from mail with no day is the newest earlier row of the same
+ * item from the same seller; one with a day is the earlier one of the same item, seller and day, or of the same
+ * order number. The oldest row is kept, at the furthest status (RANK), with what it lacked filled in from the rest,
+ * and the rest are deleted. A row Impulse placed (source 'task') is never merged away, only kept. Running it again
+ * changes nothing. Returns how many rows were merged away and how many are left; `dryRun` changes nothing.
+ */
+export async function mergeDuplicates(userId: string, o: { dryRun?: boolean } = {}): Promise<{ merged: number; kept: number }> {
+  // Served by orders_user_id_ordered_at. A person's whole ledger: this runs for one person at a time, by hand.
+  const rows = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(orders.orderedAt, orders.id)
+  const kept: Order[] = []
+  const into = new Map<string, Order[]>()
+  for (const r of rows) {
+    const same = (k: Order) => sameItem(k.item, r.item) && low(k.seller) === low(r.seller)
+    const target = r.source === 'task' ? undefined
+      : dayless(r) ? kept.findLast(same)
+      : kept.find((k) => (!!r.reference && k.reference === r.reference && low(k.seller) === low(r.seller)) || (same(k) && dayOf(k) === dayOf(r)))
+    if (!target) {
+      kept.push(r)
+      continue
+    }
+    into.set(target.id, [...(into.get(target.id) ?? []), r])
+  }
+  const merged = [...into.values()].reduce((a, b) => a + b.length, 0)
+  if (!o.dryRun && merged) {
+    await tx(async (c) => {
+      for (const [id, dups] of into) {
+        const k = kept.find((x) => x.id === id)!
+        const fill: Record<string, unknown> = {}
+        let status = k.status as Status
+        for (const d of dups) {
+          if (RANK[d.status as Status] > RANK[status]) status = d.status as Status
+          for (const f of Object.keys(FILLED) as Array<keyof typeof FILLED>) if ((k[f] ?? null) === null && fill[f] === undefined && (d[f] ?? null) !== null) fill[f] = d[f]
+        }
+        // The duplicates go first: an order number they held moves to the row kept, under the unique index.
+        await c.query(`DELETE FROM orders WHERE user_id = $1 AND id = ANY($2) AND source <> 'task'`, [userId, dups.map((d) => d.id)])
+        const set = Object.keys(fill).map((f, i) => `${FILLED[f as keyof typeof FILLED]} = $${i + 3}`)
+        await c.query(`UPDATE orders SET status = $2${set.map((x) => `, ${x}`).join('')} WHERE id = $1`, [id, status, ...Object.values(fill)])
+      }
+    })
+  }
+  return { merged, kept: kept.length }
 }
 
 /**
@@ -297,14 +371,17 @@ export async function usuals(userId: string, query = '', limit = 8): Promise<Usu
   const rows = await orm().select().from(orders).where(and(eq(orders.userId, userId), sql`${orders.status} NOT IN ('cancelled', 'returned', 'refund_promised', 'refunded')`)).orderBy(desc(orders.orderedAt)).limit(READ)
   const words = queryWords(query).filter((w) => !['usual', 'order', 'orders', 'buy', 'bought', 'again', 'same', 'last', 'time', 'reorder'].includes(w))
   const hit = (o: Order) => !words.length || words.some((w) => `${o.item} ${o.variant ?? ''} ${o.seller ?? ''}`.toLowerCase().includes(w))
-  const groups = new Map<string, Usual>()
+  // Each item from each seller once, its name compared as fromMail does, so a name cut off is not a second item.
+  const groups: Usual[] = []
   for (const o of rows.filter(hit)) {
-    const key = [o.item, o.variant, o.seller].map((s) => (s ?? '').trim().toLowerCase()).join('|')
-    const g = groups.get(key)
-    if (g) g.times++
-    else groups.set(key, { item: o.item, variant: o.variant, seller: o.seller, total: o.total, times: 1, last: o.orderedAt, reference: o.reference, returnBy: o.returnBy, cancelBy: o.cancelBy })
+    const g = groups.find((x) => sameItem(x.item, o.item) && low(x.variant) === low(o.variant) && low(x.seller) === low(o.seller))
+    if (g) {
+      g.times++
+      // Shown by its fullest name: the newest mail may have cut it off.
+      if (itemKey(o.item).length > itemKey(g.item).length || (itemKey(o.item) === itemKey(g.item) && /[.…]\s*$/.test(g.item) && !/[.…]\s*$/.test(o.item))) g.item = o.item
+    } else groups.push({ item: o.item, variant: o.variant, seller: o.seller, total: o.total, times: 1, last: o.orderedAt, reference: o.reference, returnBy: o.returnBy, cancelBy: o.cancelBy })
   }
-  return [...groups.values()].sort((a, b) => b.times - a.times || b.last.getTime() - a.last.getTime()).slice(0, limit)
+  return groups.sort((a, b) => b.times - a.times || b.last.getTime() - a.last.getTime()).slice(0, limit)
 }
 
 /** Refunds promised and not yet credited, newest first. */
