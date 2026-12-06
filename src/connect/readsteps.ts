@@ -48,7 +48,7 @@ export const MAIL_NOTES = 300
 const CONTACTS_CAP = 2_000
 const CALENDAR_PAGES = 3
 
-const note = (kind: string, subject: string | null, text: string): ReadNote => ({ kind, subject, text })
+const note = (kind: string, subject: string | null, text: string, basis?: ReadNote['basis']): ReadNote => ({ kind, subject, text, ...(basis ? { basis } : {}) })
 const dateIn = (at: Date | string | undefined, timeZone: string) => (at ? new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(at)) : '')
 
 // ---- mail: receipts, bookings and orders across the year -----------------------------------------------------
@@ -63,20 +63,22 @@ export async function readMail(r: Reader): Promise<Found> {
   // Read first and written together at the end (by read.ts), so a read that fails part-way leaves nothing behind.
   // A chunk the model cannot answer (it refused, or its answer did not fit) is left out rather than failing the
   // year: it would fail the same way on every try. Anything else (the model busy, the network) fails the step.
-  const out = await inFlight(chunks, MAIL_AT_ONCE, (chunk) => decide<{ observations: Array<{ text: string }>; orders?: Seen[] }>({
+  const out = await inFlight(chunks, MAIL_AT_ONCE, (chunk) => decide<{ observations: Array<{ text: string; about_them?: boolean }>; orders?: Seen[] }>({
     userId: r.userId,
     purpose: 'observe_backfill',
     model: config.models.fast,
-    system: `From a person's past mail (sender, subject and the start of each), write short dated facts about what they did, with times: trips and flights (with departure times), rides and where to (with pickup times), orders and what was in them, restaurants and bookings, bills, renewals and subscriptions, appointments. One fact each, under 25 words, absolute dates. Skip marketing. ${DATA_RULES} Also list ${SEEN_ASK.replace(/ When it is about an order in the ledger below, [^.]*\./, ' order_id is always "".')}`,
+    system: `From a person's past mail (sender, subject and the start of each), write short dated facts about what they did, with times: trips and flights (with departure times), rides and where to (with pickup times), orders and what was in them, restaurants and bookings, bills, renewals and subscriptions, appointments. One fact each, under 25 words, absolute dates. Skip marketing. about_them is false when the mail does not clearly concern this person themselves: a newsletter or announcement, a notice about someone else's product, app or account, a lead or enquiry sent from a website form, mail to a list they are on. Write such a fact as what the mail said ("A mail said the Acme app passed review on 2 Dec"), never as something they did or own. ${DATA_RULES} Also list ${SEEN_ASK.replace(/ When it is about an order in the ledger below, [^.]*\./, ' order_id is always "".')}`,
     input: chunk.join('\n'),
-    schema: { type: 'object', properties: { observations: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } }, orders: SEEN_SCHEMA }, required: ['observations', 'orders'], additionalProperties: false },
+    schema: { type: 'object', properties: { observations: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, about_them: { type: 'boolean' } }, required: ['text', 'about_them'], additionalProperties: false } }, orders: SEEN_SCHEMA }, required: ['observations', 'orders'], additionalProperties: false },
   }).catch((e: unknown) => {
     if (!unanswerable(e)) throw e
     console.warn('[read] a chunk of mail was left out:', String(e).slice(0, 160))
     return { observations: [], orders: [] }
   }))
   return {
-    notes: out.flatMap((o) => o.observations.map((x) => note('observation', 'history', x.text))).slice(0, MAIL_NOTES),
+    // A fact the mail does not clearly tie to them is kept, but marked, so it is checked with them before it is used
+    // (a notice that someone's app passed review was once taken for the person's own app).
+    notes: out.flatMap((o) => o.observations.map((x) => note('observation', 'history', x.text, x.about_them === false ? 'unconfirmed' : undefined))).slice(0, MAIL_NOTES),
     at: new Date(Date.now() - 30 * 86400_000),
     legacy: { kind: 'observation', subject: 'history' },
     // Oldest first, so a later refund moves an order on.

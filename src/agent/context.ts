@@ -13,9 +13,25 @@ import { AHEAD } from './ahead.ts'
 import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
-import { known, noteLine } from '../memory/recall.ts'
+import { basisMark, known, noteLine } from '../memory/recall.ts'
 import { SUMMARY_CHARS } from '../connect/read.ts'
+import { PROFILE, PROFILE_CHARS, profileOf } from '../memory/profile.ts'
+import { recentDays } from '../memory/day.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
+import { q } from '../db/pool.ts'
+
+/** Noted when the person's invite link is given to them (get_invite_link), so it is offered once only. */
+export const INVITE_OFFERED = 'invite_offered'
+/** How long Impulse is still getting to know someone and may offer their invite link unasked. */
+export const FIRST_WEEK_MS = 7 * 86400_000
+
+/** What Impulse asks a new person over their first week, for as long as it does not know it. */
+async function stillToLearn(userId: string): Promise<string[]> {
+  const notes = await memory.ofKinds(userId, ['goal', 'fact'])
+  const goal = notes.some((n) => n.kind === 'goal')
+  const time = notes.some((n) => n.kind === 'fact' && /\btime\b/i.test(n.subject ?? ''))
+  return [...(time ? [] : ['what takes most of their time']), ...(goal ? [] : ['what they most want to get done or hand off'])]
+}
 
 export function localTime(d: Date, tz: string): string {
   try {
@@ -152,9 +168,13 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // What is known about them is shown whatever words they used; the search adds what else is on the subject.
   const knownNow = await known(user.id, query)
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
-  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation', 'summary'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
-  // What the first read of their Google account came to, in a few sentences (connect/read.ts), at most one per person.
-  const [summary] = await memory.ofKinds(user.id, ['summary'])
+  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation', 'summary', 'style', PROFILE] })).filter((m) => !shown.has(m.id)).slice(0, 15)
+  // Who they are, as Impulse keeps it (memory/profile.ts). Until one is written, what the first read of their Google
+  // account came to, in a few sentences (connect/read.ts), at most one per person.
+  const profile = await profileOf(user.id)
+  const [summary] = profile ? [] : await memory.ofKinds(user.id, ['summary'])
+  // What they asked and what was done on their last few days (memory/day.ts).
+  const lately = await recentDays(user.id)
   // Observations on what this is about first (by its words, and by its subject in places of their own), then the
   // newest: hundreds pile up from mail, and the newest are rarely the ones a request needs.
   const picked = [
@@ -199,13 +219,15 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     lines.push(`\n## What you know about them (use it without being asked: their diet when booking a meal, their seat on a flight)\n${knownNow.groups.map((g) => `${g.title}:\n${g.notes.map(noteLine).join('\n')}`).join('\n')}`)
     if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
   }
+  if (profile) lines.push(`\n## Who they are (your profile of them; each claim says how you know it)\n${profile.text.slice(0, PROFILE_CHARS)}`)
   if (summary) lines.push(`\n## What you already know about them from their Google account\n${summary.text.slice(0, SUMMARY_CHARS)}`)
+  if (lately.length) lines.push(`\n## The last few days (what they asked and what you did)\n${lately.map((d) => `${d.day}\n${d.text}`).join('\n')}`)
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
   // A note they deleted stays deleted unless they say it again, but what they said before is still in the
   // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.
   const forgotAt = await memory.lastForgotten(user.id)
   if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
-  if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}`).join('\n')}`)
+  if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}${basisMark(o)}`).join('\n')}`)
   // What they bought before, those the request names first: "my usual" and the size or store they did not name.
   const bought = await pastOrdersText(user, query, 6, now)
   if (bought) lines.push(`\n## Past orders (their usual, most bought first; past_orders finds the rest)\n${bought}`)
@@ -244,8 +266,21 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
-  if (!recent.some((m) => m.direction === 'out') && !reset) {
-    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
+  const first = !recent.some((m) => m.direction === 'out') && !reset
+  if (first) {
+    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two short messages at most, the way a person would: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it, with two or three concrete examples that fit what you know about them. Then ask one question: what they would most like to get done or hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
+  }
+  // Their first week: what Impulse still has to learn about them, and its one offer of their invite link.
+  const week = now.getTime() - user.createdAt.getTime() < FIRST_WEEK_MS
+  if (week) {
+    const learning = await stillToLearn(user.id)
+    if (learning.length && !first) {
+      lines.push(`\n## Getting to know them (their first week)\nStill to learn: ${learning.join(' and ')}. Ask about one of them at most in a reply, after you have answered what they wrote, never on two replies in a row, and only when the moment fits, in your own words. When they answer, remember it in their own words with basis said: kind goal for what they want done or handed off, kind fact with subject "their time" for what takes most of their time. If they would rather not say, let it go.`)
+    }
+    // Served by events_user_id_kind_created_at.
+    if (!(await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = $2 LIMIT 1`, [user.id, INVITE_OFFERED])).length) {
+      lines.push(`\n## Their invite link (offer it once, at the right moment)\nYou have not offered their invite link yet. Offer it once, in the same message where they first thank you for something real you did for them or are clearly pleased with it (a task done, a booking made, a problem solved), never before that and never with a greeting. One light line at the end of that reply, with the link from get_invite_link, saying a friend could use Impulse too. If they ignore it or say no, never raise it again on your own.`)
+    }
   }
   // Unprompted wakes see what was already offered, so the same thing isn't raised twice.
   if (evs.some((e) => e.kind === 'initiative' || (e.kind === 'timer' && (e.payload as { kind?: string }).kind === 'anticipate'))) {

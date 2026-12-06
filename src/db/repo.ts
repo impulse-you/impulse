@@ -929,7 +929,7 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 // ---- Memory ----------------------------------------------------------------
 
 /** The event kind that records a note being forgotten. */
-const FORGOTTEN = 'memory_forgotten'
+export const FORGOTTEN = 'memory_forgotten'
 
 export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source' | 'basis'>
 
@@ -1064,7 +1064,9 @@ export const memory = {
   async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
     const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
     if (!gone) return undefined
-    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : {}
+    // A note on how they deal with Impulse is written by the nightly day job (memory/day.ts) by its subject: the
+    // subject alone is kept, so that job never writes it again.
+    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : gone.kind === 'style' ? { key: gone.subject } : {}
     // A note read from an account is kept as a hash only, so reading the account again does not write it back.
     const seen = gone.source ? { seen: forgottenKey(gone) } : {}
     // Stamped by the database's clock, like the messages it is compared with.
@@ -1390,6 +1392,39 @@ export async function eveningUsers(now = new Date(), limit = 500) {
 /** The evening claim, queueing an `evening` job for each person to look at. */
 export async function queueEvening(now: Date, limit: number) {
   return claimPeople(EVENING, [now, limit], { kind: 'evening', at: now, priority: TIMELY })
+}
+
+/**
+ * The nightly day pass's claim (memory/day.ts): people whose next 03:00 has come, at most `limit`, in the order it
+ * came, each moved on to their following 03:00 in the same statement, so two copies never take the same person and a
+ * pass never reads everyone. The ones to look at wrote to Impulse, or heard from it, since the start of their local
+ * yesterday, and so is anyone who wrote in the last 30 days whose active days were never counted. Unlike the evening
+ * note, someone taken late is still done: their day is over either way.
+ */
+const DAY = `due AS (
+      SELECT u.id, ${ZONE} AS zone FROM users u WHERE u.status = 'active' AND u.next_day_at <= $1
+      ORDER BY u.next_day_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_day_at = ${nextLocal('$1', 'd.zone', 3)}
+      FROM due d WHERE u.id = d.id
+      RETURNING u.id, u.time_zone,
+        coalesce(greatest(u.last_user_msg_at, u.last_agent_msg_at) >= ((date_trunc('day', $1::timestamptz at time zone d.zone) - interval '1 day') at time zone d.zone), false)
+          OR (u.active_at IS NULL AND coalesce(u.last_user_msg_at >= $1::timestamp - interval '30 days', false)) AS take)`
+
+/** The day claim, queueing a `day` job for each person to look at (see DAY). */
+export async function queueDays(now: Date, limit: number) {
+  return claimPeople(DAY, [now, limit], { kind: 'day', at: now, priority: BULK })
+}
+
+/**
+ * The profile pass's claim (memory/profile.ts): people whose profile is due, at most `limit`, soonest first. Each
+ * is leased forward by `leaseMs` in the same statement, so the pass does not take them again while their rewrite is
+ * out; storing the rewrite clears the lease (only if it is still the one taken here).
+ */
+export async function queueProfiles(now: Date, limit: number, leaseMs: number) {
+  return claimPeople(`taken AS (UPDATE users u SET profile_due_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
+      SELECT id FROM users WHERE status = 'active' AND profile_due_at IS NOT NULL AND profile_due_at <= $1
+      ORDER BY profile_due_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, leaseMs], { kind: 'profile', at: now, priority: BULK })
 }
 
 /**
