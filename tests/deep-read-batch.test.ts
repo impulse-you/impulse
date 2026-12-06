@@ -10,6 +10,7 @@ import { BULK, jobs, users } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { batchPass, collect } from '../src/agent/batch.ts'
 import { BATCH_WAIT_MS, READ_JOB, READ_STEP_JOB, READ_STEPS, readJob, readPersonNow, readGen } from '../src/connect/read.ts'
+import { deleteImportedData } from '../src/web/account.ts'
 import { ERRORED, ScriptedModel, uninstall, type BatchRequest, type Request } from './helpers/model.ts'
 import { runQueued } from './helpers/jobs.ts'
 import '../src/connect/wire.ts'
@@ -290,4 +291,14 @@ test('a stale answer changes nothing: the version raised again, or the step read
   assert.equal(await runQueued(READ_STEP_JOB), 1)
   assert.deepEqual(await facts(u), ['Read Order 0', 'Read Order 40'], 'the backfill read it, so the late answers are dropped')
   assert.deepEqual(await mailRead(u), { version: saved.steps.mail + 2, skipped: null })
+})
+
+test('Delete imported data removes the calls still out that hold what was read', opts, async () => {
+  const u = await connected(50)
+  await readThenRerun(u)
+  await q(`INSERT INTO batch_calls (id, user_id, purpose, request, then_kind, then_payload) VALUES ('p1', $1, 'profile', '{}', 'profile_written', '{}'), ('o1', $1, 'other', '{}', 'test_other', '{}')`, [u])
+  assert.equal((await calls()).length, 4)
+  await deleteImportedData(u)
+  assert.deepEqual((await calls()).map((c) => c.id), ['o1'], 'the rerun\'s and the profile\'s calls go; others stay')
+  assert.ok(await users.byId(u))
 })

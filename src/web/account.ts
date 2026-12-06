@@ -17,6 +17,8 @@ import { events, identities, jobs, PgSandboxRegistry, users, type UserFields } f
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
+import { READ_STEP_JOB } from '../connect/read.ts'
+import { PROFILE_WRITTEN } from '../memory/profile.ts'
 import { eraseCases } from '../improve/cases.ts'
 import { BIRTHDAY } from '../schedule/list.ts'
 
@@ -33,6 +35,8 @@ export async function deleteImportedData(userId: string) {
   await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
+  // Model calls still out that hold what was read (a rerun's step, a profile rewrite), so none writes it back later.
+  await orm().delete(t.batchCalls).where(and(eq(t.batchCalls.userId, userId), inArray(t.batchCalls.thenKind, [READ_STEP_JOB, PROFILE_WRITTEN])))
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
 }
 
