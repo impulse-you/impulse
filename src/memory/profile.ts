@@ -74,7 +74,7 @@ export async function profileInput(userId: string): Promise<string | undefined> 
   const user = await users.byId(userId)
   if (!user || user.status === 'deleted') return undefined
   const notes = await memory.ofKinds(userId, ['goal', 'fact', 'preference', 'procedure', 'person', 'style', 'pattern', 'rule', 'summary', PROFILE])
-  const days = await q<{ day: string; text: string }>(`SELECT to_char(day, 'Dy DD Mon YYYY') AS day, text FROM days WHERE user_id = $1 ORDER BY day DESC LIMIT 7`, [userId])
+  const days = await q<{ day: string; text: string }>(`SELECT to_char(day, 'Dy DD Mon YYYY') AS day, text FROM days WHERE user_id = $1 ORDER BY days.day DESC LIMIT 7`, [userId])
   const of = (kinds: string[]) => notes.filter((n) => kinds.includes(n.kind))
   const own = (n: MemoryNote) => !n.source
   const about = of(['fact', 'preference', 'procedure'])

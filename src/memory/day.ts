@@ -222,6 +222,30 @@ export async function dayFor(userId: string, day: string, o: { now?: Date; judge
   return { status: 'written', activeDays, style, ...(profile ? { profile } : {}) }
 }
 
+/** How much of their last days every reply's context holds, in characters. */
+export const RECENT_DAYS_CHARS = 1200
+
+/**
+ * Their last three days, oldest first, within `room` characters: the newest kept whole first, an older one cut
+ * to the lines that fit. Read through the primary key.
+ */
+export async function recentDays(userId: string, room = RECENT_DAYS_CHARS): Promise<Array<{ day: string; text: string }>> {
+  const rows = await q<{ day: string; text: string }>(`SELECT to_char(day, 'Dy DD Mon') AS day, text FROM days WHERE user_id = $1 ORDER BY days.day DESC LIMIT 3`, [userId])
+  const out: Array<{ day: string; text: string }> = []
+  let left = room
+  for (const r of rows) {
+    let text = ''
+    for (const line of r.text.split('\n')) {
+      if (r.day.length + text.length + line.length + 2 > left) break
+      text += `${text ? '\n' : ''}${line}`
+    }
+    if (!text) break
+    left -= r.day.length + text.length + 2
+    out.unshift({ day: r.day, text })
+  }
+  return out
+}
+
 // ---- The nightly pass --------------------------------------------------------------------------------------------
 
 /** Queues a day job for each person whose night has come, one batch a pass (repo.ts queueDays). */

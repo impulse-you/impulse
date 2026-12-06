@@ -15,6 +15,8 @@ import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { basisMark, known, noteLine } from '../memory/recall.ts'
 import { SUMMARY_CHARS } from '../connect/read.ts'
+import { PROFILE, PROFILE_CHARS, profileOf } from '../memory/profile.ts'
+import { recentDays } from '../memory/day.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
 
 export function localTime(d: Date, tz: string): string {
@@ -152,9 +154,13 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // What is known about them is shown whatever words they used; the search adds what else is on the subject.
   const knownNow = await known(user.id, query)
   const shown = new Set(knownNow.groups.flatMap((g) => g.notes.map((m) => m.id)))
-  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation', 'summary'] })).filter((m) => !shown.has(m.id)).slice(0, 15)
-  // What the first read of their Google account came to, in a few sentences (connect/read.ts), at most one per person.
-  const [summary] = await memory.ofKinds(user.id, ['summary'])
+  const recalled = (await memory.search(user.id, query, 15 + shown.size, { except: ['rule', 'howto', 'observation', 'summary', 'style', PROFILE] })).filter((m) => !shown.has(m.id)).slice(0, 15)
+  // Who they are, as Impulse keeps it (memory/profile.ts). Until one is written, what the first read of their Google
+  // account came to, in a few sentences (connect/read.ts), at most one per person.
+  const profile = await profileOf(user.id)
+  const [summary] = profile ? [] : await memory.ofKinds(user.id, ['summary'])
+  // What they asked and what was done on their last few days (memory/day.ts).
+  const lately = await recentDays(user.id)
   // Observations on what this is about first (by its words, and by its subject in places of their own), then the
   // newest: hundreds pile up from mail, and the newest are rarely the ones a request needs.
   const picked = [
@@ -199,7 +205,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     lines.push(`\n## What you know about them (use it without being asked: their diet when booking a meal, their seat on a flight)\n${knownNow.groups.map((g) => `${g.title}:\n${g.notes.map(noteLine).join('\n')}`).join('\n')}`)
     if (knownNow.more) lines.push(`(${knownNow.more} more notes about them are not shown here; recall finds them.)`)
   }
+  if (profile) lines.push(`\n## Who they are (your profile of them; each claim says how you know it)\n${profile.text.slice(0, PROFILE_CHARS)}`)
   if (summary) lines.push(`\n## What you already know about them from their Google account\n${summary.text.slice(0, SUMMARY_CHARS)}`)
+  if (lately.length) lines.push(`\n## The last few days (what they asked and what you did)\n${lately.map((d) => `${d.day}\n${d.text}`).join('\n')}`)
   if (recalled.length) lines.push(`\n## What you remember that may be relevant\n${recalled.map(noteLine).join('\n')}`)
   // A note they deleted stays deleted unless they say it again, but what they said before is still in the
   // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.

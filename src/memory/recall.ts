@@ -11,6 +11,7 @@ export const KNOWN: Array<{ title: string; kinds: string[]; room: number }> = [
   { title: 'About them', kinds: ['preference', 'fact', 'procedure', 'goal'], room: 3000 },
   { title: 'People in their life', kinds: ['person'], room: 2000 },
   { title: 'Their habits, learned from what they did', kinds: ['pattern'], room: 2000 },
+  { title: 'How they deal with you, learned from what they did', kinds: ['style'], room: 1200 },
 ]
 
 export interface Known { title: string; notes: MemoryNote[] }

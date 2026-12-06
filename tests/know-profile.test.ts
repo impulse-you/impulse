@@ -41,13 +41,14 @@ test('the profile is written by the main model from everything known, each note 
   await memory.replaceFrom(u, 'google:mail:tom@gmail.com', [{ kind: 'fact', subject: 'travel', text: 'Flies to Lisbon most months' }, { kind: 'fact', subject: 'app', text: 'A mail said the Puddle app passed review', basis: 'unconfirmed' }])
   await memory.replaceFrom(u, 'google:summary', [{ kind: 'summary', text: 'Tom travels to Lisbon often.' }])
   await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-12-04', '- 10:00 on WhatsApp. They asked for a cab to the airport.')`, [u])
+  await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-11-30', '- 09:00 on WhatsApp. They asked for a plumber.')`, [u])
   const m = new ScriptedModel([], [{ profile: 'Tom wants to launch a podcast (in their words).' }]).install()
   assert.equal(await writeProfile(u), 'Tom wants to launch a podcast (in their words).')
   m.done()
   const asked = m.decisions[0]!
   assert.deepEqual([asked.model, asked.system], [config.models.main, PROFILE_RULE])
   const shown = input(m)
-  for (const re of [/What they are trying to get done:\n- \[work\] Wants to launch a podcast/, /- \[work\] Works from home \(inferred\)/, /- \[Ana \(sister\)\] Ana \(sister\) lives in Porto/, /- \[before paying\] Wants the exact total before any payment\. \(inferred\)/, /Their house rules[^\n]*\n- Always ask before booking anything/, /Read from their connected accounts:\n[^]*Flies to Lisbon most months \(read from their account\)/, /A mail said the Puddle app passed review \(unconfirmed\)/, /A summary of what was read from their Google account:\nTom travels to Lisbon often\./, /Fri 04 Dec 2026\n- 10:00 on WhatsApp\. They asked for a cab/, /Paying without asking: never/]) assert.match(shown, re)
+  for (const re of [/What they are trying to get done:\n- \[work\] Wants to launch a podcast/, /- \[work\] Works from home \(inferred\)/, /- \[Ana \(sister\)\] Ana \(sister\) lives in Porto/, /- \[before paying\] Wants the exact total before any payment\. \(inferred\)/, /Their house rules[^\n]*\n- Always ask before booking anything/, /Read from their connected accounts:\n[^]*Flies to Lisbon most months \(read from their account\)/, /A mail said the Puddle app passed review \(unconfirmed\)/, /A summary of what was read from their Google account:\nTom travels to Lisbon often\./, /Fri 04 Dec 2026\n- 10:00 on WhatsApp\. They asked for a cab[^\n]*\nMon 30 Nov 2026\n- 09:00/, /Paying without asking: never/]) assert.match(shown, re)
   // Written again: still one note, now the new one, and the one before is shown to keep what holds.
   const again = new ScriptedModel([], [{ profile: 'Tom wants to launch a podcast in spring (in their words).' }]).install()
   await writeProfile(u)
