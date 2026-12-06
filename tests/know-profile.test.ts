@@ -148,3 +148,18 @@ test('a first profile is written at once only for someone new and within their a
   assert.equal(await profileChanged(over), 'due', 'past their daily allowance')
   assert.deepEqual(await profiles(old), [])
 })
+
+test('what they said wins over what was noticed: the rule says so, and the input marks which is which', opts, async () => {
+  assert.match(PROFILE_RULE, /What they said themselves wins over what was noticed in their accounts\. Something noticed that what they said contradicts or rules out is left out, never written as an unconfirmed claim\./)
+  const u = await person()
+  await memory.add(u, 'preference', 'Is not buying property and does not want flat listings', 'property', 'said')
+  await memory.add(u, 'fact', 'Works from home', 'work', 'inferred')
+  await memory.add(u, 'observation', 'A mail from a property site listed flats for sale', 'google', 'unconfirmed')
+  const m = new ScriptedModel([], [{ profile: 'Tom works from home, inferred from his messages.' }]).install()
+  await writeProfile(u)
+  m.done()
+  const shown = input(m)
+  assert.match(shown, /About them, from what they said or what the assistant concluded:\n[^]*- \[property\] Is not buying property and does not want flat listings \(they said\)/)
+  assert.match(shown, /- \[work\] Works from home \(inferred\)/)
+  assert.match(shown, /Noticed lately in their mail and calendar:\n- A mail from a property site listed flats for sale \(unconfirmed\)/)
+})
