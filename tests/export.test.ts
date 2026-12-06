@@ -806,3 +806,31 @@ test('an account deleted, or an export removed, while it is built leaves nothing
   await assert.rejects(buildExport(sam.u.id, id, new Date(), { beat: during(() => q(`DELETE FROM exports WHERE id = $1`, [id])) }), /removed while it was built/)
   assert.deepEqual(await listKeys(`exports/${sam.u.id}/`), [])
 })
+
+test('a storage fault leaves the download link for another try, and two at once still download once', opts, async () => {
+  const { base, r2 } = await import('./helpers/acct-standins.ts')
+  const sam = await reachable()
+  const id = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  await runHandler('export', sam.u.id, { exportId: id })
+  const link = async () => {
+    await api(`/api/me/exports/${id}/code`, { cookie: sam.cookie, body: {} })
+    const ok = await api(`/api/me/exports/${id}/download`, { cookie: sam.cookie, body: { code: codesSent.at(-1)!.code } })
+    const u = new URL(ok.data.url as string)
+    return `${base}${u.pathname}${u.search}`
+  }
+  const status = async (url: string) => {
+    const r = await fetch(url)
+    await r.arrayBuffer()
+    return r.status
+  }
+  const url = await link()
+  const key = (await q<{ r2_key: string }>(`SELECT r2_key FROM exports WHERE id = $1`, [id]))[0]!.r2_key
+  const kept = r2.get(key)!
+  r2.delete(key)
+  assert.equal(await status(url), 503, 'storage could not give the file')
+  r2.set(key, kept)
+  assert.equal(await status(url), 200, 'the same link still works')
+  assert.equal(await status(url), 410, 'and then once only')
+  const again = await link()
+  assert.deepEqual((await Promise.all([status(again), status(again)])).sort(), [200, 410], 'two at once: one download')
+})

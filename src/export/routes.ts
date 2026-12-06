@@ -57,16 +57,23 @@ route('GET', DOWNLOAD_PATH, async (_req, res, ctx) => {
   const token = ctx.url.searchParams.get('t') ?? ''
   const l = token ? await findLink(token) : undefined
   if (!l || l.purpose !== 'export') return page(res, 404, 'This link isn’t right.', 'Ask for a new download in Settings, under Data and privacy.')
-  // Taken before anything is sent, so the same link opened twice downloads once.
-  if (!(await useLink(token))) return page(res, 410, 'This link was used or has expired.', 'Each download link works once, for ten minutes. Ask for a new one in Settings, under Data and privacy.')
+  const spent = () => page(res, 410, 'This link was used or has expired.', 'Each download link works once, for ten minutes. Ask for a new one in Settings, under Data and privacy.')
+  if (l.usedAt || l.expiresAt <= new Date()) return spent()
   const exportId = String((l.meta as { exportId?: unknown }).exportId ?? '')
   const [r] = await orm().select().from(t.dataExports).where(and(eq(t.dataExports.id, exportId), eq(t.dataExports.userId, l.userId)))
   const v = r ? viewOf(r) : undefined
   if (!r || !r.r2Key || v?.status !== 'ready') return page(res, 410, 'This export has expired.', 'Ask for a new export in Settings, under Data and privacy.')
-  const stored = await openObject(r.r2Key)
-  if (!stored.ok || !stored.body) {
-    await stored.body?.cancel().catch(() => {})
-    return page(res, 404, 'This export isn’t here.', 'Ask for a new export in Settings, under Data and privacy.')
+  // The file is opened before the link is taken: a storage fault leaves the link for another try, rather than
+  // spending it and the person's code (five a day).
+  const stored = await openObject(r.r2Key).catch(() => undefined)
+  if (!stored?.ok || !stored.body) {
+    await stored?.body?.cancel().catch(() => {})
+    return page(res, 503, 'Your export can’t be opened right now.', 'Open the same link again in a minute. It still works.')
+  }
+  // Taken last, and atomically, so the same link opened twice at once downloads once; the loser closes the file.
+  if (!(await useLink(token))) {
+    await stored.body.cancel().catch(() => {})
+    return spent()
   }
   const day = (r.readyAt ?? r.createdAt).toISOString().slice(0, 10)
   res.writeHead(200, {
