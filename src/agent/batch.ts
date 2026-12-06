@@ -57,7 +57,7 @@ const CREATE = { timeout: 3 * 60_000, maxRetries: 0 }
 /** Reading a batch's results streams one line per call: more time, as a batch can be large. */
 const RESULTS = { timeout: 5 * 60_000, maxRetries: 2 }
 
-export const batchCallsTotal = new Counter('impulse_batch_calls_total', 'Model calls through the Message Batches API, by what happened: sent, done, retried (errored, expired, cancelled, refused or cut off, and sent again) or failed (given up after its tries and reported).')
+export const batchCallsTotal = new Counter('impulse_batch_calls_total', 'Model calls through the Message Batches API, by what happened: sent, done, retried (errored, expired, cancelled, refused or cut off, and sent again), failed (given up after its tries and reported) or forgotten (the person asked for their data to be deleted while it was out).')
 
 interface Row {
   id: string
@@ -85,6 +85,29 @@ export async function storeGroup(o: { userId: string | null; group: string; asks
      SELECT id, $2, purpose, request, $3, $4::jsonb FROM unnest($1::text[], $5::text[], $6::jsonb[]) AS a(id, purpose, request)`,
     [ids, o.userId, o.then, payload, o.asks.map((a) => a.purpose), o.asks.map((a) => JSON.stringify(a.request))],
   )
+}
+
+/**
+ * What then_kind says of a call forgotten at the person's request while its batch was out (forgetCalls). It names
+ * no job: collecting it stores nothing and queues nothing.
+ */
+export const FORGOTTEN = 'forgotten'
+
+/**
+ * Forgets a person's calls (all of them, or those whose job is one of `kinds`), for the account erase and "Delete
+ * imported data". A call not sent yet, or done, is deleted. One already sent cannot be taken back from its batch,
+ * and deleting its row would leave that batch never collected, so the provider's copy of what it held would stay
+ * there for weeks. So it is scrubbed instead: no person, no input (only the model, for the price), no payload, and
+ * marked FORGOTTEN. The pass then collects its batch as usual, keeps nothing of its answer, and deletes the batch at
+ * the API once all of it is settled.
+ */
+export async function forgetCalls(userId: string, kinds?: string[]): Promise<void> {
+  const only = kinds ? ' AND then_kind = ANY($2)' : ''
+  const args: unknown[] = kinds ? [userId, kinds] : [userId]
+  // Served by batch_calls_user.
+  await q(`UPDATE batch_calls SET user_id = NULL, request = jsonb_build_object('model', request->'model'), then_kind = '${FORGOTTEN}', then_payload = '{}'::jsonb, result = NULL, error = NULL
+    WHERE user_id = $1 AND state = 'sent'${only}`, args)
+  await q(`DELETE FROM batch_calls WHERE user_id = $1${only}`, args)
 }
 
 /** Stores one call to be sent in the next batch (claude.ts decideLater). */
@@ -171,6 +194,11 @@ async function settle(batchId: string, id: string, said: Anthropic.Messages.Mess
     if (group) await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`batch-group:${group}`])
     const { rows: [row] } = await c.query<Row>(`SELECT id, user_id, purpose, request, then_kind, then_payload FROM batch_calls WHERE id = $1 AND batch_id = $2 AND state = 'sent' FOR UPDATE`, [id, batchId])
     if (!row) return undefined
+    // Forgotten while out: settled with nothing kept and nothing queued, whatever came back.
+    if (row.then_kind === FORGOTTEN) {
+      await c.query(`UPDATE batch_calls SET state = 'done', done_at = now() WHERE id = $1`, [id])
+      return { row, done: 'forgotten' as const }
+    }
     const o: Outcome = said ? outcomeOf(row.purpose, said) : { error: `${row.purpose}: missing from its batch's results` }
     if ('result' in o) {
       await c.query(`UPDATE batch_calls SET state = 'done', result = $2, error = NULL, done_at = now() WHERE id = $1`, [id, JSON.stringify(o.result)])
