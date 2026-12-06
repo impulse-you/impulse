@@ -129,20 +129,20 @@ test('a new connection reads the quick steps at once, tells the agent what it le
   const m = model()
   await observeJob({ id: 'o', kind: 'observe', userId: u.id, payload: { provider: 'google', announce: true, account: 'me@gmail.com' }, attempts: 1 } as Job)
   const [told] = (await events.take(u.id)).filter((e) => e.kind === 'connection')
-  assert.deepEqual((told!.payload as { learned?: string[] }).learned, ["Anjali Rao's birthday is on 14 March", 'Yoga every Tuesday at 19:00', 'one open to-do in Google Tasks, such as "Renew car insurance"'])
+  assert.deepEqual((told!.payload as { learned?: string[] }).learned, ['Yoga every Tuesday at 19:00', 'one open to-do in Google Tasks, such as "Renew car insurance"'])
   const said = await buildContext((await users.byId(u.id))!, [told!])
-  assert.match(said, /Learned from it about them: Anjali Rao's birthday is on 14 March \| Yoga every Tuesday at 19:00/)
+  assert.match(said, /Learned from it about them: Yoga every Tuesday at 19:00/)
   // Used quietly: reading someone's own mail back to them right after they connect feels like being watched.
   assert.match(said, /Use this quietly, never recite it to them\./)
   assert.doesNotMatch(said, /mention a couple of these/)
   // The quick steps are read; mail and sent wait for their job, which the pass will not queue a second time.
   const c = await connector(u.id)
-  assert.deepEqual([...(await versionsOf(c.id)).keys()].sort(), ['calendar', 'contacts', 'drive', 'tasks'])
+  assert.deepEqual([...(await versionsOf(c.id)).keys()].sort(), ['calendar', 'drive', 'tasks'])
   assert.equal(c.read_gen, readGen())
   assert.equal(await queueReads(), 0)
   assert.equal(asked(m, /past mail \(sender/).length, 0, 'the year of mail is not read before the first message')
-  // The job reads sent, then mail, a job each, then learns from it all once.
-  assert.equal(await drainReads(u.id), 3)
+  // The job reads sent, then contacts (now that it knows who they write to), then mail, a job each, then learns once.
+  assert.equal(await drainReads(u.id), 4)
   assert.deepEqual([...(await versionsOf(c.id)).keys()].sort(), ['calendar', 'contacts', 'drive', 'mail', 'sent', 'tasks'])
   assert.equal(asked(m, /study what a person actually did/).length, 1, 'habits learned once, at the end')
   assert.equal(asked(m, /what a personal assistant now knows/).length, 1)
@@ -256,7 +256,24 @@ test('a step the grant does not allow, or Google refuses for good, counts as rea
   await saveTokens(u.id, 'google', { access_token: 'tok2', scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/drive' }, 'me@gmail.com')
   await firstLook(u.id, 'me@gmail.com')
   const after = await q<{ step: string; skipped: string | null }>(`SELECT step, skipped FROM google_reads ORDER BY step`)
-  assert.deepEqual(after.map((r) => [r.step, r.skipped]), [['calendar', null], ['contacts', null], ['drive', null], ['mail', null], ['sent', null], ['tasks', null]])
+  // Contacts is no longer a quick step: it is read again by the account's job, after sent mail.
+  assert.deepEqual(after.map((r) => [r.step, r.skipped]), [['calendar', null], ['drive', null], ['mail', null], ['sent', null], ['tasks', null]])
+})
+
+test('close people are those they write to or meet, or marked close themselves; a saved birthday alone is not', opts, async () => {
+  const { u } = await person()
+  await saveTokens(u.id, 'google', { access_token: 'tok', scope: 'https://www.googleapis.com/auth/contacts.readonly' }, 'me@gmail.com')
+  // The sent step found that they write to Anjali; Ravi is starred; Sam only has a birthday saved on his card.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source) VALUES ('n1', $1, 'person', 'Anjali Rao', 'Writes to Anjali Rao most weeks, a colleague', 'google:sent:me@gmail.com')`, [u.id])
+  google({ contacts: [
+    { resourceName: 'people/c1', names: [{ displayName: 'Anjali Rao' }] },
+    { resourceName: 'people/c2', names: [{ displayName: 'Ravi Shah' }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] },
+    { resourceName: 'people/c3', names: [{ displayName: 'Sam Lee' }], birthdays: [{ date: { month: 5, day: 2 } }] },
+  ] })
+  model()
+  await runStep(u.id, 'me@gmail.com', 'contacts')
+  const close = (await q<{ subject: string }>(`SELECT subject FROM memory_notes WHERE user_id = $1 AND source = 'google:contacts:me@gmail.com' ORDER BY subject`, [u.id])).map((n) => n.subject)
+  assert.deepEqual(close, ['Anjali Rao', 'Ravi Shah'])
 })
 
 test('an expired token is not taken as a refusal, and a chunk of mail the model cannot answer is left out, not the year', opts, async () => {
@@ -428,7 +445,7 @@ test('the owner backfill reads one person now, again only the steps named, and c
   google({ sent: [1, 2, 3].map((i) => ({ to: 'anjali@studio.example', subject: `Hi ${i}` })), tasks: [{ title: 'Call the plumber' }] })
   const m = model()
   const first = await readPersonNow(u.id)
-  assert.deepEqual(first.accounts.map((a) => [a.account, a.steps.map((s) => `${s.step} ${s.status}`)]), [['me@gmail.com', ['contacts ran', 'calendar ran', 'tasks ran', 'drive ran', 'sent ran', 'mail ran']]])
+  assert.deepEqual(first.accounts.map((a) => [a.account, a.steps.map((s) => `${s.step} ${s.status}`)]), [['me@gmail.com', ['calendar ran', 'tasks ran', 'drive ran', 'sent ran', 'contacts ran', 'mail ran']]])
   assert.match(first.summary ?? '', /Close to Anjali/)
   const notes = await sourced(u.id)
   // Nothing behind: nothing read, nothing changed.

@@ -2,6 +2,9 @@
 // reads only headers, snippets, titles and dates, never a mail's body or a file's contents, and keeps short facts,
 // never what it read. The cheap model distils; counting (who they write to, who they meet) is done in code, so the
 // model only names what the counts show.
+import { and, eq, inArray } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import * as t from '../db/schema.ts'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import type { ReadNote } from '../db/repo.ts'
@@ -237,14 +240,17 @@ export async function readContacts(r: Reader): Promise<Found> {
     page = d.nextPageToken
   } while (page && contacts.length < CONTACTS_CAP)
   const dated = (list: Json[] | undefined, type?: string) => (list ?? []).map((b) => b.date as Json | undefined).find((d, i) => d?.month && d?.day && (!type || String(list![i]?.type ?? '').toLowerCase() === type))
+  const known = (await orm().select({ text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, r.userId), eq(t.memoryNotes.kind, 'person'), inArray(t.memoryNotes.source, [`google:sent:${r.account}`, `google:calendar:${r.account}`])))).map((n) => n.text.toLowerCase())
+  const talkedTo = (name: string) => name.length > 2 && known.some((k) => k.includes(name.toLowerCase()))
   const people = contacts.slice(0, CONTACTS_CAP).map((c) => {
     const name = String(c.names?.[0]?.displayName ?? '').trim()
     const inGroups = ((c.memberships ?? []) as Json[]).map((m) => close.get(String(m.contactGroupMembership?.contactGroupResourceName ?? ''))).filter((g): g is string => !!g)
     const birthday = dated(c.birthdays)
     const anniversary = dated(c.events, 'anniversary')
-    // Close: starred, in a family or friends group, or with a relationship written on the card. Someone whose
-    // birthday they took the time to add comes next.
-    const score = inGroups.length || c.relations?.length ? 2 : birthday || anniversary ? 1 : 0
+    // Close: someone they actually write to or meet (found by the sent and calendar steps), or someone they marked
+    // close themselves (starred, a family or friends group, a relationship on the card). A saved birthday alone says
+    // nothing: birthdays land on cards by themselves, and made near strangers "close" (the owner, 2026-12-06).
+    const score = (inGroups.length || c.relations?.length ? 1 : 0) + (talkedTo(name) ? 2 : 0)
     return { id: String(c.resourceName ?? name), name, inGroups, birthday, anniversary, score }
   }).filter((p) => p.name && p.score > 0).sort((a, b) => b.score - a.score)
   const chosen = people.slice(0, CLOSE_PEOPLE)

@@ -25,13 +25,15 @@ import { keepOrders, readCalendar, readContacts, readDrive, readMail, readSent, 
  * Each step and its version, in the order an account's job reads them: the quick ones first, the year of mail
  * last. Raise a version to read that step again for everyone; add a step with version 1 to read it for everyone.
  */
-export const READ_STEPS: Record<'contacts' | 'calendar' | 'tasks' | 'drive' | 'sent' | 'mail', number> = { contacts: 1, calendar: 1, tasks: 1, drive: 1, sent: 1, mail: 1 }
+export const READ_STEPS: Record<'contacts' | 'calendar' | 'tasks' | 'drive' | 'sent' | 'mail', number> = { calendar: 1, tasks: 1, drive: 1, sent: 1, contacts: 2, mail: 1 }
 export type ReadStep = keyof typeof READ_STEPS
 export const STEP_ORDER = Object.keys(READ_STEPS) as ReadStep[]
 /** The generation an account is read up to: it rises whenever any step's version does. */
 export const readGen = () => Object.values(READ_STEPS).reduce((a, b) => a + b, 0)
 /** The steps read at once when an account is connected, before the first message: a few calls each. */
-export const QUICK: ReadStep[] = ['contacts', 'calendar', 'tasks', 'drive']
+// Contacts waits for sent mail and the calendar: who counts as close is decided by who they actually write to and
+// meet, which those steps find (the owner, 2026-12-06: a saved birthday had made near strangers close).
+export const QUICK: ReadStep[] = ['calendar', 'tasks', 'drive']
 
 const READERS: Record<ReadStep, (r: Reader) => Promise<Found>> = { contacts: readContacts, calendar: readCalendar, tasks: readTasks, drive: readDrive, sent: readSent, mail: readMail }
 
