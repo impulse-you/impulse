@@ -34,7 +34,7 @@ export function imageTools(u: User): Tool[] {
   return [
     {
       name: 'make_image',
-      description: `Create an image from a description (a poster, an invitation, a logo idea, an illustration). Returns an id to send with send_image. Limit ${IMAGES_PER_DAY} a day.`,
+      description: `Create an image from a description (a poster, an invitation, a logo idea, an illustration). Returns an id to send with send_image. Limit ${IMAGES_PER_DAY} a day. Never anything sexual, graphic, shocking or mocking, and never a real person shown in a demeaning or sexual way: say no to such a request in one line.`,
       input_schema: { type: 'object', properties: { prompt: { type: 'string' }, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] } }, required: ['prompt'], additionalProperties: false },
       async run(i) {
         if ((await madeToday(u)) >= IMAGES_PER_DAY) return `Today's ${IMAGES_PER_DAY} images are used; more tomorrow.`
@@ -46,7 +46,7 @@ export function imageTools(u: User): Tool[] {
     },
     {
       name: 'edit_image',
-      description: 'Retouch or change a photo the person sent (attachment id r2:inbound/…) or an image you made: remove an object, change the background, fix lighting. Returns a new image id.',
+      description: 'Retouch or change a photo the person sent (attachment id r2:inbound/…) or an image you made: remove an object, change the background, fix lighting. Returns a new image id. Never make it sexual, graphic, shocking or mocking, and never change a real person in it in a demeaning or sexual way (undressing, mocking their body or face): say no to that in one line.',
       input_schema: { type: 'object', properties: { image_id: { type: 'string' }, instructions: { type: 'string' } }, required: ['image_id', 'instructions'], additionalProperties: false },
       async run(i) {
         if ((await madeToday(u)) >= IMAGES_PER_DAY) return `Today's ${IMAGES_PER_DAY} images are used; more tomorrow.`

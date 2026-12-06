@@ -202,7 +202,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_image',
-      description: 'Send files to the person: photos, screenshots, PDFs or documents. Use file_ids for files already stored for them: anything they sent you (attachment ids like r2:inbound/…), screenshots from tasks, images you made, files from tasks. When they ask for a file back, send the file itself, not a description of it. Or give a public url. Each file goes as its own message; the caption goes with the first.',
+      description: 'Send files to the person: photos, screenshots, PDFs or documents. Use file_ids for files already stored for them: anything they sent you (attachment ids like r2:inbound/…), screenshots from tasks, images you made, files from tasks. When they ask for a file back, send the file itself, not a description of it. Or give a public url, only one they gave you or one from what you looked up for this very request (a product, a hotel, a recipe), never a picture you have no reason to trust. Each file goes as its own message; the caption goes with the first.',
       input_schema: {
         type: 'object',
         properties: {
