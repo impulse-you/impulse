@@ -135,7 +135,8 @@ async function claimObservations(now: Date, limit: number): Promise<{ taken: num
     -- first and adds nothing, so the person still has one job.
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT 'observe:' || user_id || ':' || floor(extract(epoch FROM $1::timestamp) * 1000 / $3)::bigint, 'observe', user_id, '{"provider":"google"}', $5 FROM who
-      ON CONFLICT (id) DO NOTHING RETURNING 1)
+      -- In the same order in every claim, so two that wait on each other's ids never wait in a circle.
+      ORDER BY user_id ON CONFLICT (id) DO NOTHING RETURNING 1)
     SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES, BULK])
   if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
