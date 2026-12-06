@@ -1,7 +1,8 @@
 // Gmail by push (#304, 2C item 3): what is new in a pushed mailbox, read once. The google_mail_sync job asks Gmail for
 // the history since its cursor (the history id where the last sync stopped), takes only the mail added to the inbox,
 // leaves out Promotions and Social by their labels before anything else, fetches the headers and snippet of the rest,
-// keeps a copy of each (google_mail, with any bank code hidden), and has the same model read only that new mail as
+// keeps a copy of each (google_mail: date, sender and subject only, any bank code hidden; never the snippet, which
+// only the model reads, here), and has the same model read only that new mail as
 // the six-hourly read did (observe.ts distil), with the same writes. Only then does the cursor move on, so a sync that
 // fails midway is read again from where it was. A cursor Gmail no longer knows (404) falls back to one read of the
 // last 7 days, as before push, and starts again from a fresh one.
@@ -64,15 +65,19 @@ export function copyFrom(h: { id: string; threadId?: string; labels: string[]; i
 export const copyOf = (m: Json): Copy | undefined =>
   copyFrom({ id: String(m.id), threadId: m.threadId ? String(m.threadId) : undefined, labels: ((m.labelIds ?? []) as unknown[]).map(String), internalDate: m.internalDate ? String(m.internalDate) : undefined, date: header(m, 'Date'), from: header(m, 'From'), subject: header(m, 'Subject'), snippet: String(m.snippet ?? '') })
 
-/** Keeps copies of an account's mail, once each: a copy already kept is left as it is. */
+/**
+ * Keeps copies of an account's mail, once each: a copy already kept is left as it is. Only the date, the sender and the
+ * subject are kept, never the snippet: that is all the copies are for (the export's mail index, what Impulse holds),
+ * and it is what the Google verification declared beyond doubt. The snippet is read only in this sync, by the model.
+ */
 export async function keepCopies(c: { id: string; userId: string; account: string }, copies: Copy[]): Promise<void> {
   if (!copies.length) return
   await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels)
-    SELECT $1, $2, $3, m.id, m.thread, m.at, m.sender, m.subject, m.snippet, string_to_array(m.labels, ' ')
-    FROM unnest($4::text[], $5::timestamp[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]) AS m(id, at, sender, subject, snippet, labels, thread)
+    SELECT $1, $2, $3, m.id, m.thread, m.at, m.sender, m.subject, NULL, string_to_array(m.labels, ' ')
+    FROM unnest($4::text[], $5::timestamp[], $6::text[], $7::text[], $8::text[], $9::text[]) AS m(id, at, sender, subject, labels, thread)
     WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
     ON CONFLICT (connector_id, message_id) DO NOTHING`,
-  [c.id, c.userId, c.account, copies.map((m) => m.messageId), copies.map((m) => m.at), copies.map((m) => m.sender), copies.map((m) => m.subject), copies.map((m) => m.snippet), copies.map((m) => m.labels.join(' ')), copies.map((m) => m.threadId)])
+  [c.id, c.userId, c.account, copies.map((m) => m.messageId), copies.map((m) => m.at), copies.map((m) => m.sender), copies.map((m) => m.subject), copies.map((m) => m.labels.join(' ')), copies.map((m) => m.threadId)])
 }
 
 /**
