@@ -486,6 +486,23 @@ test('something worth raising in new mail brings the check-in forward, under its
   assert.ok(u!.at.getTime() <= Date.now())
 })
 
+// ---- The awaited-mail fix ----------------------------------------------------------------------------------------
+
+test("a bank code in awaited mail never reaches the agent", opts, async () => {
+  const p = await connected()
+  const otp = { ...gmMessage('m9', '829104 is your OTP for a payment of USD 60 at Store. Do not share it.', 'OTP 829104 for your payment'), internalDate: String(Date.now() + 1000) }
+  on(`${GMAIL}/threads/`, () => jsonResponse({ messages: [otp] }))
+  await openMailWait(p.userId, { about: 'the payment', thread: 't9' }, new Date(Date.now() - 2 * HOUR))
+  await checkMailWaits(p.userId)
+  const ev = (await events.pending(p.userId)).find((e) => e.kind === 'mail_reply')!
+  const sent = JSON.stringify(ev.payload)
+  assert.doesNotMatch(sent, /829104/)
+  assert.match(sent, /a bank code, which only the person gives/)
+})
+function gmMessage(id: string, snippet: string, subject: string) {
+  return { id, threadId: 't9', labelIds: ['INBOX'], snippet, payload: { headers: [{ name: 'From', value: 'Bank <alerts@bank.example>' }, { name: 'Subject', value: subject }] } }
+}
+
 test('the job kinds push adds each have a handler', opts, () => {
   for (const k of [SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH]) assert.ok(handlerOf(k), k)
 })

@@ -15,6 +15,7 @@ import * as t from '../db/schema.ts'
 import { events, TRIES } from '../db/repo.ts'
 import { GMAIL, gapi, header } from './google.ts'
 import { accountsOf, ConnectorBroken, currentAccount } from './oauth.ts'
+import { hideBankCodes } from './codes.ts'
 
 export const MAIL_WAIT_EVERY_MS = 3600_000
 const DAY = 86400_000
@@ -143,7 +144,9 @@ export async function checkMailWaits(userId: string, now = new Date(), o: { push
     const mine = await orm().update(t.schedules).set({ lastRunAt: now, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } })
       .where(and(eq(t.schedules.id, r.id), sql`(${t.schedules.payload}->'mail'->>'checkedAt')::bigint = ${w.checkedAt}`)).returning({ id: t.schedules.id })
     if (!mine.length || !fresh.length) continue
-    await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail: fresh })
+    // What reaches the agent is mail: a bank's code in it is the person's to give, never read out (codes.ts).
+    const mail = fresh.map((f) => ({ ...f, subject: hideBankCodes(f.subject, f.snippet), snippet: hideBankCodes(f.snippet, f.subject) }))
+    await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail })
     woke++
   }
   return woke
