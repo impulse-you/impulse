@@ -218,10 +218,12 @@ const near = (a: string, b: string) => Math.abs(days(a, b)) <= 1
 
 /**
  * Writes what the mail said about orders: fills in what a row lacked, moves its status on, or adds the order.
- * `history` is the year-long read on connecting: a refund it finds promised long ago is recorded but never raised,
- * since nobody wants to be told about a year-old refund the moment they connect their mail.
+ *
+ * Mail is read only as it comes and, at connect, the last 7 days of it. So a refund promised within that week whose
+ * day has already passed is raised like any other (overdueRefunds): it is recent, and worth telling them about. A
+ * refund promised long ago is never read, so it is never chased.
  */
-export async function fromMail(userId: string, seen: Seen[], o: { history?: boolean; now?: Date } = {}): Promise<number> {
+export async function fromMail(userId: string, seen: Seen[], o: { now?: Date } = {}): Promise<number> {
   const now = o.now ?? new Date()
   if (!seen.length) return 0
   const mine = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.orderedAt)).limit(READ)
@@ -255,7 +257,7 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
       if (!match.cancelBy && isoDay(s.cancel_by)) fill.cancelBy = isoDay(s.cancel_by)
       if (RANK[status] > RANK[match.status as Status] ) {
         fill.status = status
-        if (status === 'refund_promised') Object.assign(fill, { refund: text(s.refund, 60) ?? match.total, refundBy, ...(o.history ? { chasedAt: now } : {}) })
+        if (status === 'refund_promised') Object.assign(fill, { refund: text(s.refund, 60) ?? match.total, refundBy })
       }
       if (!Object.keys(fill).length) continue
       // A seller's number another row already has (the task's row, matched by item and day) would break the unique
@@ -286,7 +288,6 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
       refund: status === 'refund_promised' ? (text(s.refund, 60) ?? text(s.total, 60)) : null,
       refundBy: status === 'refund_promised' ? refundBy : null,
       source: 'mail',
-      chasedAt: o.history && status === 'refund_promised' ? now : null,
     }).onConflictDoNothing().returning()
     if (rows[0]) {
       mine.unshift(rows[0])
