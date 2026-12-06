@@ -4,6 +4,8 @@
 // is settled once whoever collects it, and a claim to send is the claimer's alone.
 // It calls the real Batches API (at half price) when a call waits or a batch is open; with none, it calls nothing.
 // Usage: node --env-file=.env scripts/batch-pass.ts [userId|phone]
+// Every job a collected answer is handed to: a copy that runs new jobs in place (runnow.ts) runs it here.
+import '../src/routes.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { users } from '../src/db/repo.ts'
 import { batchPass, openCalls } from '../src/agent/batch.ts'
