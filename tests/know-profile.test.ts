@@ -1,5 +1,5 @@
 // The profile (memory/profile.ts), Instinct's "about you": one short note per person written from everything known,
-// each claim with how it is known. Written at once the first time (the first Google read or the first day), then
+// each claim with how it is known. Written at once the first time for someone new (their first nightly day), then
 // rewritten only when due, through the pass and decideLater. The model is scripted.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
@@ -37,8 +37,11 @@ test('the profile is written by the main model from everything known, each note 
   await memory.add(u, 'person', 'Ana (sister) lives in Porto', 'Ana (sister)', 'said')
   await memory.add(u, 'style', 'Wants the exact total before any payment.', 'before paying', 'inferred')
   await memory.add(u, 'rule', 'Always ask before booking anything')
-  await memory.replaceFrom(u, 'google:mail:tom@gmail.com', [{ kind: 'fact', subject: 'travel', text: 'Flies to Lisbon most months' }, { kind: 'fact', subject: 'app', text: 'A mail said the Puddle app passed review', basis: 'unconfirmed' }])
-  await memory.replaceFrom(u, 'google:summary', [{ kind: 'summary', text: 'Tom travels to Lisbon often.' }])
+  // What the regular look noticed in their recent mail and calendar, one of them not clearly about them.
+  await memory.add(u, 'observation', 'Flight to Lisbon booked for 12 Dec', 'google')
+  await memory.add(u, 'observation', 'A mail said the Puddle app passed review', 'google', 'unconfirmed')
+  // A summary left by the read before it was dropped: not written from.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text, source) VALUES (gen_random_uuid()::text, $1, 'summary', 'Tom travels to Lisbon often.', 'google:summary')`, [u])
   await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-12-04', '- 10:00 on WhatsApp. They asked for a cab to the airport.')`, [u])
   await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-11-30', '- 09:00 on WhatsApp. They asked for a plumber.')`, [u])
   const m = new ScriptedModel([], [{ profile: 'Tom wants to launch a podcast (in their words).' }]).install()
@@ -47,7 +50,8 @@ test('the profile is written by the main model from everything known, each note 
   const asked = m.decisions[0]!
   assert.deepEqual([asked.model, asked.system], [config.models.main, PROFILE_RULE])
   const shown = input(m)
-  for (const re of [/What they are trying to get done:\n- \[work\] Wants to launch a podcast/, /- \[work\] Works from home \(inferred\)/, /- \[Ana \(sister\)\] Ana \(sister\) lives in Porto/, /- \[before paying\] Wants the exact total before any payment\. \(inferred\)/, /Their house rules[^\n]*\n- Always ask before booking anything/, /Read from their connected accounts:\n[^]*Flies to Lisbon most months \(read from their account\)/, /A mail said the Puddle app passed review \(unconfirmed\)/, /A summary of what was read from their Google account:\nTom travels to Lisbon often\./, /Fri 04 Dec 2026\n- 10:00 on WhatsApp\. They asked for a cab[^\n]*\nMon 30 Nov 2026\n- 09:00/, /Paying without asking: never/]) assert.match(shown, re)
+  assert.doesNotMatch(shown, /summary|Tom travels to Lisbon often|Read from their connected accounts/i)
+  for (const re of [/What they are trying to get done:\n- \[work\] Wants to launch a podcast/, /- \[work\] Works from home \(inferred\)/, /- \[Ana \(sister\)\] Ana \(sister\) lives in Porto/, /- \[before paying\] Wants the exact total before any payment\. \(inferred\)/, /Their house rules[^\n]*\n- Always ask before booking anything/, /Noticed lately in their mail and calendar:\n- A mail said the Puddle app passed review \(unconfirmed\)\n- Flight to Lisbon booked for 12 Dec/, /Fri 04 Dec 2026\n- 10:00 on WhatsApp\. They asked for a cab[^\n]*\nMon 30 Nov 2026\n- 09:00/, /Paying without asking: never/]) assert.match(shown, re)
   // Written again: still one note, now the new one, and the one before is shown to keep what holds.
   const again = new ScriptedModel([], [{ profile: 'Tom wants to launch a podcast in spring (in their words).' }]).install()
   await writeProfile(u)

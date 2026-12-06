@@ -25,12 +25,13 @@ const NOT_LISTED = new Set(['howto', 'summary', PROFILE])
 export const MANAGE = {
   memory: 'Settings, What Impulse knows',
   accounts: 'Settings, Connectors',
-  imported: 'Settings, Data and privacy, Delete imported data',
+  imported: 'Settings, What Impulse knows, Delete imported data',
   export: '/settings/export',
 }
 
 const own = (n: MemoryNote) => !n.source
-const told = (n: MemoryNote) => own(n) && n.kind !== 'observation' && (n.basis === 'said' || n.basis === null)
+/** What they told Impulse: their own notes, never what was noticed or learned from what they did. */
+const told = (n: MemoryNote) => own(n) && !['observation', 'pattern', 'style'].includes(n.kind) && (n.basis === 'said' || n.basis === null)
 const guessed = (n: MemoryNote) => n.basis === 'inferred' || n.basis === 'unconfirmed' || n.kind === 'pattern'
 
 /** Lines of notes, as many as fit `room` characters, and how many did not. */
@@ -39,7 +40,8 @@ function lines(notes: MemoryNote[], room: number, mark = false): { text: string;
   let used = 0
   for (const n of notes) {
     const how = mark ? (n.basis === 'unconfirmed' ? ' (not confirmed)' : ' (inferred)') : ''
-    const line = `   - ${n.subject && n.kind === 'person' ? '' : n.subject ? `${n.subject}: ` : ''}${n.text}${how}`
+    // A person's note names them already, and what was noticed carries only the account it came from as its subject.
+    const line = `   - ${n.subject && !['person', 'observation'].includes(n.kind) ? `${n.subject}: ` : ''}${n.text}${how}`
     if (used + line.length + 1 > room) break
     used += line.length + 1
     out.push(line)
@@ -72,6 +74,9 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
   // 2. From each connected account, with counts.
   const accounts = await q<{ id: string; provider: string; account: string; broken: boolean }>(`SELECT id, provider, account, broken_at IS NOT NULL AS broken FROM connectors WHERE user_id = $1 ORDER BY provider, created_at`, [user.id])
   out.push(`2. From their connected accounts:${accounts.length ? '' : ' none connected.'}`)
+  const googles = accounts.filter((a) => a.provider === 'google').length
+  // What the regular look at their recent mail and calendar noticed (connect/observe.ts), kept without a source.
+  const watched = notes.filter((n) => n.kind === 'observation' && !n.source).length
   for (const a of accounts) {
     const name = `${a.provider === 'google' ? 'Google' : a.provider[0]!.toUpperCase() + a.provider.slice(1)}${a.account ? ` (${a.account})` : ''}${a.broken ? ', no longer letting you in until they connect it again' : ''}`
     if (a.provider !== 'google') {
@@ -80,23 +85,17 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
     }
     // Served by google_mail_pkey and google_events_pkey (both lead with the connector).
     const [held] = await q<{ mail: number; events: number }>(`SELECT (SELECT count(*)::int FROM google_mail WHERE connector_id = $1) AS mail, (SELECT count(*)::int FROM google_events WHERE connector_id = $1) AS events`, [a.id])
-    const mine = notes.filter((n) => n.source?.startsWith('google:') && n.source.endsWith(`:${a.account}`))
-    const bySteps = new Map<string, number>()
-    for (const n of mine) {
-      const step = n.source!.split(':')[1]!
-      bySteps.set(step, (bySteps.get(step) ?? 0) + 1)
-    }
-    const STEP: Record<string, string> = { mail: 'from a year of receipts, bookings and orders in their mail', sent: 'from who they write to and how', calendar: 'from their calendar', contacts: 'from their contacts', tasks: 'from their Google Tasks', drive: 'from the names of their Drive files' }
-    const steps = [...bySteps].map(([s, k]) => `${plural(k, 'note')} ${STEP[s] ?? `from ${s}`}`)
-    out.push(`  ${name}: ${steps.length ? steps.join(', ') : 'no notes yet'}. Also held: ${plural(held!.mail, 'recent email', 'recent emails')} (sender, subject, date and at most the opening line, kept 90 days) and ${plural(held!.events, 'calendar event')} (two weeks back to a month ahead).`)
-    if (o.full && mine.length) {
-      const l = lines(mine.filter((n) => n.kind !== 'observation'), room)
+    // Notes the read of the past year left (dropped in #304), until the cleanup has run for everyone.
+    const older = notes.filter((n) => n.source?.startsWith('google:') && n.source.endsWith(`:${a.account}`))
+    // What the regular look noticed is kept per person, not per account: with one account it is that account's.
+    const noticed = googles === 1 ? `${watched ? `${plural(watched, 'thing')} noticed` : 'nothing noticed yet'} in its recent mail and calendar. ` : ''
+    out.push(`  ${name}: ${noticed}Held: ${plural(held!.mail, 'recent email', 'recent emails')} (sender, subject and date, kept 90 days) and ${plural(held!.events, 'calendar event')} (two weeks back to a month ahead).${older.length ? ` Also ${plural(older.length, 'older note')} read from this account earlier.` : ''}`)
+    if (o.full && older.length) {
+      const l = lines(older, room)
       if (l.text) out.push(`${l.text}${l.left ? `\n   (and ${l.left} more)` : ''}`)
     }
   }
-  // What the regular look at their recent mail and calendar noticed (connect/observe.ts), kept without a source.
-  const watched = notes.filter((n) => n.kind === 'observation' && !n.source).length
-  if (watched) out.push(`  Things noticed in their recent mail and calendar since they connected: ${plural(watched, 'note')}.`)
+  if (googles > 1) out.push(`  Noticed in the recent mail and calendar of their Google accounts: ${watched ? plural(watched, 'thing') : 'nothing yet'}.`)
   const [orders] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM orders WHERE user_id = $1 AND source = 'mail'`, [user.id])
   if (orders!.n) out.push(`  Orders read from their mail, for "my usual": ${orders!.n}.`)
 

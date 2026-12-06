@@ -84,10 +84,9 @@ test('the agent sees which notes are inferred or unconfirmed, in what it knows a
   await memory.add(u.id, 'fact', 'Lives in Lisbon', 'home', 'said')
   await memory.add(u.id, 'fact', 'Works in design', 'work', 'inferred')
   await memory.add(u.id, 'fact', 'Has a sister', undefined)
-  await memory.replaceFrom(u.id, 'google:mail:me@gmail.com', [
-    { kind: 'observation', subject: 'history', text: 'A mail said the Puddle Tracker app passed review on 2 Dec', basis: 'unconfirmed' },
-    { kind: 'observation', subject: 'history', text: 'Flew to Porto on 3 Nov' },
-  ])
+  // What the regular look noticed in their mail, one not clearly about them.
+  await memory.add(u.id, 'observation', 'A mail said the Puddle Tracker app passed review on 2 Dec', 'google', 'unconfirmed')
+  await memory.add(u.id, 'observation', 'Flew to Porto on 3 Nov', 'google')
   const { groups } = await known(u.id, '')
   const lines = groups.flatMap((g) => g.notes.map(noteLine)).join('\n')
   assert.match(lines, /Works in design \(inferred\) \(id /)

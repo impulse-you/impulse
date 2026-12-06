@@ -1,5 +1,5 @@
 // How Impulse came to know each note (memory_notes.basis): what the person said, what Impulse inferred, or what was
-// read but is unconfirmed. Every way a note is written keeps it, and a reread of an account can change it.
+// noticed but is unconfirmed. Every way a note is written keeps it.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -57,19 +57,4 @@ test('rewriting a note keeps its basis unless a new one is given', opts, async (
   await memory.update(u, id, 'Flies Emirates, window seat', 'said')
   const note = (await memory.all(u)).find((m) => m.id === id)!
   assert.deepEqual([note.text, note.basis], ['Flies Emirates, window seat', 'said'])
-})
-
-test('a read step writes each note with its basis, and a reread that finds a note again changes only its basis', opts, async () => {
-  const u = await person()
-  const src = 'google:mail:me@gmail.com'
-  await memory.replaceFrom(u, src, [{ kind: 'fact', text: 'Reviews the Kegtron app', basis: 'inferred' }, { kind: 'fact', text: 'Banks with a local credit union' }])
-  const byText = (ms: Awaited<ReturnType<typeof memory.fromSource>>) => ms.sort((a, b) => a.text.localeCompare(b.text))
-  const before = byText(await memory.fromSource(u, src))
-  assert.deepEqual(before.map((m) => [m.text, m.basis]), [['Banks with a local credit union', null], ['Reviews the Kegtron app', 'inferred']])
-  // Version 2 of the mail step marks the fact that did not clearly concern them as unconfirmed.
-  const r = await memory.replaceFrom(u, src, [{ kind: 'fact', text: 'Reviews the Kegtron app', basis: 'unconfirmed' }, { kind: 'fact', text: 'Banks with a local credit union' }])
-  assert.deepEqual([r.added, r.removed], [0, 0], 'found again, not written again')
-  const after = byText(await memory.fromSource(u, src))
-  assert.deepEqual(after.map((m) => [m.id, m.text, m.basis]), before.map((m) => [m.id, m.text, m.text.includes('Kegtron') ? 'unconfirmed' : null]), 'same notes, same ids')
-  assert.deepEqual(after.map((m) => m.updatedAt.getTime()), before.map((m) => m.updatedAt.getTime()), 'not freshened: only how it is known changed')
 })
