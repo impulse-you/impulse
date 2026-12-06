@@ -91,7 +91,7 @@ export async function handleGroupEvent(e: Inbound) {
     const fresh = !(await messages.inGroup(g!.id, e.id))
     if (fresh && e.from) {
       const member = await memberUser(e.from, e.channel)
-      if (member) await users.touch(member.id, 'user')
+      if (member) await users.touch(member.id, 'use')
     }
     if (fresh) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
