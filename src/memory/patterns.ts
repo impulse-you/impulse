@@ -137,9 +137,10 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   let calendar = ''
   const { connected } = await import('../connect/oauth.ts')
   if (await connected(userId, 'google')) {
-    const { gapi } = await import('../connect/google.ts')
-    const d = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=30&timeMin=${now.toISOString()}&timeMax=${new Date(now.getTime() + 7 * DAY).toISOString()}`).catch(() => ({ items: [] }))
-    calendar = ((d.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date}: ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}`).join('\n')
+    // From the calendar's copy while its Calendar push is live, otherwise from Google (connect/calsync.ts).
+    const { upcomingEvents } = await import('../connect/calsync.ts')
+    const evs = await upcomingEvents(userId, now, new Date(now.getTime() + 7 * DAY), { max: 30, timeZone: u.timeZone }).catch(() => [])
+    calendar = evs.map((e) => `- ${e.start}: ${e.title}${e.location ? ` @ ${e.location}` : ''}`).join('\n')
   }
   // An offer needs a dated thing ahead of them. Habits alone plan nothing (and no model is asked).
   if (!calendar && !flightsAhead && !dueAhead) return []

@@ -98,7 +98,24 @@ export const config = {
     serviceAccountKey: opt('GCP_SERVICE_ACCOUNT_KEY'),
   },
   egressProxy: opt('EGRESS_PROXY_URL'),
-  google: { clientId: opt('GOOGLE_CLIENT_ID'), clientSecret: opt('GOOGLE_CLIENT_SECRET') },
+  google: {
+    clientId: opt('GOOGLE_CLIENT_ID'),
+    clientSecret: opt('GOOGLE_CLIENT_SECRET'),
+    /**
+     * Google push (#304, connect/push.ts). Each part is off until its settings are set, and accounts are then read
+     * the old way (the six-hourly read): docs/setup.md says how to turn each on.
+     */
+    push: {
+      /** "1" turns Calendar push on: a watch per account of each really active person, notifying PUBLIC_URL. */
+      calendar: env.GOOGLE_CALENDAR_PUSH === '1',
+      /** The Pub/Sub topic Gmail publishes to, "projects/<project>/topics/<name>" (scripts/google-push-setup.ts). */
+      topic: opt('GOOGLE_PUSH_TOPIC'),
+      /** The audience the push subscription's signed token carries: the webhook's own address unless set otherwise. */
+      audience: opt('GOOGLE_PUSH_AUDIENCE'),
+      /** The service account the push subscription signs its token as. Only its tokens are taken. */
+      serviceAccount: opt('GOOGLE_PUSH_SERVICE_ACCOUNT'),
+    },
+  },
   github: {
     appId: opt('GITHUB_APP_ID'),
     slug: opt('GITHUB_APP_SLUG'),

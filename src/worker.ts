@@ -482,9 +482,10 @@ export async function eveningCheck(userId: string, now: Date): Promise<{ worth: 
   let calendar = ''
   const { connected } = await import('./connect/oauth.ts')
   if (await connected(userId, 'google').catch(() => false)) {
-    const { gapi } = await import('./connect/google.ts')
-    const d = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=20&timeMin=${now.toISOString()}&timeMax=${new Date(now.getTime() + 36 * 3600_000).toISOString()}`).catch(() => ({ items: [] }))
-    calendar = ((d.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date}: ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}${e.recurringEventId ? ' (repeats)' : ''}`).join('\n')
+    // From the calendar's copy while its Calendar push is live, otherwise from Google (connect/calsync.ts).
+    const { upcomingEvents } = await import('./connect/calsync.ts')
+    const evs = await upcomingEvents(userId, now, new Date(now.getTime() + 36 * 3600_000), { max: 20, timeZone: u.timeZone }).catch(() => [])
+    calendar = evs.map((e) => `- ${e.start}: ${e.title}${e.location ? ` @ ${e.location}` : ''}${e.repeats ? ' (repeats)' : ''}`).join('\n')
   }
   const known = await memory.observations(userId, 40)
   const recent = await messages.recent(userId, 30)

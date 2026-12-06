@@ -9,20 +9,22 @@ import { localHour, MAIL_WORTH_RAISING } from '../agent/policy.ts'
 import { and, eq, sql } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
-import { BULK, events, memory, reallyActive, reallyActiveSql, recentSql, TRIES, users, type Job } from '../db/repo.ts'
+import { BULK, events, memory, reallyActive, reallyActiveSql, recentSql, TRIES, users, type Job, type User } from '../db/repo.ts'
 import { orm, q } from '../db/pool.ts'
 import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
-import { gapi, searchMail } from './google.ts'
+import { searchMail } from './google.ts'
+import { upcomingEvents } from './calsync.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
 import { bulkTurn } from './quota.ts'
+import { ensureWatches } from './push.ts'
 import { fromMail, ledgerFor, localDate, overdueRefunds, refundReason, SEEN_ASK, SEEN_SCHEMA, type Seen } from '../orders/ledger.ts'
 import { firstLook, resumeReads } from './read.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 
 const EVERY_MS = 6 * 3600_000
 
-interface Distilled {
+export interface Distilled {
   observations: Array<{ text: string }>
   highlight: string
   /** What the mail says of orders, for the ledger (orders/ledger.ts). */
@@ -41,13 +43,15 @@ async function googleDigest(userId: string, account?: string): Promise<string | 
 async function oneDigest(userId: string): Promise<string> {
   const mail = await searchMail(userId, 'newer_than:7d -category:social', 60)
   const now = new Date()
-  const cal = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=80&timeMin=${new Date(now.getTime() - 7 * 86400_000).toISOString()}&timeMax=${new Date(now.getTime() + 30 * 86400_000).toISOString()}`)
+  const user = await users.byId(userId)
+  // From the calendar's copy while the account's Calendar push is live (calsync.ts), otherwise from Google.
+  const cal = await upcomingEvents(userId, new Date(now.getTime() - 7 * 86400_000), new Date(now.getTime() + 30 * 86400_000), { max: 80, timeZone: user?.timeZone })
   return [
     'Recent email (newest first):',
     ...mail.map((m) => `- ${m.date} | ${m.from} | ${m.subject} | ${m.snippet}`),
     '',
     'Calendar, next 14 days:',
-    ...((cal.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date} | ${e.summary ?? '(no title)'}${e.location ? ` @ ${e.location}` : ''}${e.attendees?.length ? ` (${e.attendees.length} people)` : ''}`),
+    ...cal.map((e) => `- ${e.start} | ${e.title || '(no title)'}${e.location ? ` @ ${e.location}` : ''}${e.attendees ? ` (${e.attendees} people)` : ''}`),
   ].join('\n')
 }
 
@@ -57,6 +61,26 @@ export async function observe(userId: string, provider: string, announce = false
   // Just connected: that account. Otherwise every Google account they have connected.
   const digest = await googleDigest(userId, announce ? account : undefined)
   if (digest === undefined) return undefined
+  const out = await distil(user, provider, digest)
+  // Read as of now, keeping a place further ahead (a daily or dormant account's place in the pass, see below).
+  await orm().update(connectors).set({ indexedAt: sql`greatest(coalesce(${connectors.indexedAt}, '-infinity'::timestamp), ${new Date()}::timestamp)` }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
+  if (announce) {
+    await events.add(userId, 'connection', {
+      provider,
+      summary: [out.highlight && `Most useful now: ${out.highlight}`, out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''].filter(Boolean).join(' '),
+      ...(learned.length ? { learned: learned.slice(0, 4) } : {}),
+    })
+  }
+  return out
+}
+
+/**
+ * The model's reading of a digest of mail and calendar, and what it writes: new observations, the orders the mail
+ * shows into the ledger, and refunds now late raised once. Used by the six-hourly read (a week of mail and the
+ * calendar) and by the Gmail sync (only the mail new since the last, mailsync.ts), with the same prompt.
+ */
+export async function distil(user: User, provider: string, digest: string): Promise<Distilled> {
+  const userId = user.id
   const known = (await memory.observations(userId, 80)).map((o) => `- ${o.text}`).join('\n')
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full' }).format(new Date())
   const out = await decide<Distilled>({
@@ -77,15 +101,6 @@ export async function observe(userId: string, provider: string, announce = false
   await memory.prune(userId, 'observation', 600)
   await fromMail(userId, out.orders ?? [])
   await raiseLateRefunds(user)
-  // Read as of now, keeping a place further ahead (a daily or dormant account's place in the pass, see below).
-  await orm().update(connectors).set({ indexedAt: sql`greatest(coalesce(${connectors.indexedAt}, '-infinity'::timestamp), ${new Date()}::timestamp)` }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
-  if (announce) {
-    await events.add(userId, 'connection', {
-      provider,
-      summary: [out.highlight && `Most useful now: ${out.highlight}`, out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''].filter(Boolean).join(' '),
-      ...(learned.length ? { learned: learned.slice(0, 4) } : {}),
-    })
-  }
   return out
 }
 
@@ -120,8 +135,11 @@ export async function observeJob(job: Job) {
   // told can already say a couple of concrete things learned; the rest of the read is queued as its own job.
   const learned = announce && provider === 'google' ? await firstLook(job.userId, account ?? '') : []
   await observe(job.userId, provider, !!announce, account, learned)
-  // Someone really active again gets the reruns of the first read that were held back while they were not.
-  if (!announce && provider === 'google' && (await reallyActive(job.userId))) await resumeReads(job.userId)
+  if (provider !== 'google' || !(await reallyActive(job.userId))) return
+  // Someone really active gets Google push for each account that has no watch yet (push.ts), each failing alone, and
+  // the reruns of the first read that were held back while they were not really active.
+  await ensureWatches(job.userId)
+  if (!announce) await resumeReads(job.userId)
 }
 
 /**

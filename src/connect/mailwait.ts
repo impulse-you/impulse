@@ -102,8 +102,11 @@ const gone = (err: unknown) => /not connected|not one of their connected|connect
  * wait with something new, and ends a wait that has run out or whose account is gone, quietly. Returns how many
  * woke the agent.
  */
-export async function checkMailWaits(userId: string, now = new Date()): Promise<number> {
+export async function checkMailWaits(userId: string, now = new Date(), o: { pushed?: string } = {}): Promise<number> {
   const rows = await orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'mail'), eq(t.schedules.active, true)))
+  // A push from Gmail says mail just came to this account: its waits are looked at now, whenever they last were.
+  const main = o.pushed !== undefined ? (await accountsOf(userId, 'google'))[0] : undefined
+  const pushedTo = (w: MailWait) => o.pushed !== undefined && (w.account ?? main) === o.pushed
   let woke = 0
   for (const r of rows) {
     const w = (r.payload as { mail?: MailWait } | null)?.mail
@@ -112,7 +115,8 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
       await end()
       continue
     }
-    if (now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) {
+    if (o.pushed !== undefined && !pushedTo(w)) continue
+    if (!pushedTo(w) && now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) {
       // Not yet: the pass comes back for it an hour after its last look.
       await orm().update(t.schedules).set({ nextCheckAt: new Date(w.checkedAt + MAIL_WAIT_EVERY_MS) }).where(eq(t.schedules.id, r.id))
       continue
