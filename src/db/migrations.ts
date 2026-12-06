@@ -62,7 +62,7 @@ export function concurrent(m: Migration): boolean {
  * it is. Matched with comments, quoted names and quoted values set aside, so a column named "dropped_at", a default
  * of 'drop me' or a foreign key's ON DELETE never counts.
  */
-export const NOT_ADDITIVE: Array<{ what: string; test: (sql: string) => boolean; why: string }> = [
+export const NOT_ADDITIVE: Array<{ what: string; test: (sql: string) => boolean; why: string; existingOnly?: true }> = [
   { what: 'DROP', test: (s) => /\bDROP\b/i.test(s), why: 'it removes a table, column, index or rule the live code may still use' },
   { what: 'RENAME', test: (s) => /\bRENAME\b/i.test(s), why: 'the live code still uses the old name' },
   { what: 'ALTER COLUMN ... TYPE', test: (s) => /\bALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE\b/i.test(s), why: 'a new type can fail on rows already there, or change what the live code reads' },
@@ -72,17 +72,64 @@ export const NOT_ADDITIVE: Array<{ what: string; test: (sql: string) => boolean;
   { what: 'TRUNCATE', test: (s) => /\bTRUNCATE\b/i.test(s), why: 'it removes rows the live copies hold' },
   { what: 'DELETE', test: (s) => /\bDELETE\s+FROM\b/i.test(s), why: 'it removes rows the live copies hold' },
   { what: 'UPDATE', test: (s) => /\bUPDATE\s+\S+\s+SET\b/i.test(s), why: 'it rewrites rows the live copies hold' },
+  // These hold only for a table that already has rows and live code writing to it (existingOnly): on a table the
+  // same migration creates, a constraint or a unique index is only an addition.
+  { what: 'CREATE UNIQUE INDEX', test: (s) => /\bCREATE\s+UNIQUE\s+INDEX\b/i.test(s), existingOnly: true, why: 'rows already there may repeat the value, and the live code may insert a repeat, which then fails' },
+  { what: 'ADD CONSTRAINT UNIQUE, CHECK, FOREIGN KEY or PRIMARY KEY', test: (s) => /\bADD\s+(CONSTRAINT\s+\S+\s+)?(UNIQUE|CHECK|FOREIGN\s+KEY|PRIMARY\s+KEY|EXCLUDE)\b/i.test(s), existingOnly: true, why: 'rows already there may break it, and the live code\'s inserts and updates, which know nothing of it, may then fail' },
 ]
 
 /** A statement with its comments, quoted names and quoted values blanked, for NOT_ADDITIVE to read. */
 const bare = (sql: string) => sql.replace(/--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '"x"')
 
+/** A name as Postgres reads it: quoted as written, unquoted in lower case, without its schema. */
+const NAME = String.raw`(?:"(?:[^"]|"")*"|[\w$]+)(?:\s*\.\s*(?:"(?:[^"]|"")*"|[\w$]+))?`
+const plainName = (n: string) => {
+  const last = n.match(/(?:"(?:[^"]|"")*"|[\w$]+)$/)![0]
+  return last.startsWith('"') ? last.slice(1, -1).replace(/""/g, '"') : last.toLowerCase()
+}
+/** The tables a statement creates, or the table it changes (ALTER TABLE, or the table an index is on). */
+const created = (sql: string) => [...sql.matchAll(new RegExp(String.raw`\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${NAME})`, 'gi'))].map((x) => plainName(x[1]!))
+const target = (sql: string) => {
+  const x = sql.match(new RegExp(String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${NAME})`, 'i')) ?? sql.match(new RegExp(String.raw`\bINDEX\b[\s\S]*?\bON\s+(?:ONLY\s+)?(${NAME})`, 'i'))
+  return x ? plainName(x[1]!) : undefined
+}
+
 /** Throws when `m` holds a statement a preview may not apply, naming the migration and the statement. */
 function onlyAdds(m: Migration, tag: string) {
+  const made = new Set(statements(m).flatMap(created))
   for (const s of statements(m)) {
-    const bad = NOT_ADDITIVE.find((r) => r.test(bare(s)))
+    const onMade = made.has(target(s) ?? '')
+    const bad = NOT_ADDITIVE.find((r) => !(r.existingOnly && onMade) && r.test(bare(s)))
     if (bad) throw new Error(`a preview shares the live database, so it may only add to it: ${tag} holds ${bad.what} (${bad.why}): ${s.slice(0, 200)}`)
   }
+}
+
+type Recorded = { id: number; hash: string; created_at: string; tag: string | null }
+
+/**
+ * Which recorded row answers for each migration of the journal; those with none are pending. Each row answers for
+ * one migration at most, as a multiset: two migrations with the same contents (an index dropped and added back)
+ * need two rows. A row is matched by its name first, then (a row recorded before names were kept) by its time,
+ * then a row left over by its contents alone (a migration rebased and made again under a new name). A row with the
+ * migration's name or time but other contents means it was changed after it was applied, and stops the run.
+ */
+function matchRecorded(all: Migration[], tagOf: (m: Migration) => string, recorded: Recorded[]): Map<Migration, Recorded> {
+  const answered = new Map<Migration, Recorded>()
+  const free = new Set(recorded)
+  const frozen = (m: Migration) => new Error(`migration ${tagOf(m)} was applied to this database with other contents: it was changed or made again after it was applied (a preview applies its branch's migrations to the live database). An applied migration is frozen: restore it as it was and put the change in a new migration.`)
+  const take = (m: Migration, r: Recorded | undefined) => {
+    if (!r) return
+    if (r.hash !== m.hash) throw frozen(m)
+    answered.set(m, r)
+    free.delete(r)
+  }
+  for (const m of all) take(m, [...free].find((r) => r.tag === tagOf(m)))
+  for (const m of all) if (!answered.has(m)) take(m, [...free].find((r) => r.tag === null && Number(r.created_at) === m.folderMillis))
+  for (const m of all) if (!answered.has(m)) {
+    const r = [...free].find((x) => x.hash === m.hash)
+    if (r) take(m, r)
+  }
+  return answered
 }
 
 /** Lock waits that gave way, which a later try may get past (Postgres's lock_not_available). */
@@ -105,15 +152,12 @@ export async function applyMigrations(c: pg.Client, folder: string, o: MigrateOp
   // readMigrationFiles reads the journal's entries in order, one migration each; it does not keep their names.
   const tags = (JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> }).entries.map((e) => e.tag)
   const tagOf = (m: Migration) => tags[all.indexOf(m)]!
-  // Migrations recorded before names were kept are named by their contents.
-  await c.query(`UPDATE drizzle.__drizzle_migrations AS d SET tag = j.tag FROM unnest($1::text[], $2::text[]) AS j(hash, tag) WHERE d.tag IS NULL AND d.hash = j.hash`, [all.map((m) => m.hash), tags])
-  const { rows: recorded } = await c.query<{ hash: string; created_at: string; tag: string | null }>(`SELECT hash, created_at, tag FROM drizzle.__drizzle_migrations`)
-  const applied = new Set(recorded.map((r) => r.hash))
-  const pending = all.filter((m) => !applied.has(m.hash))
-  for (const m of pending) {
-    const same = recorded.find((r) => r.tag === tagOf(m) || Number(r.created_at) === m.folderMillis)
-    if (same) throw new Error(`migration ${tagOf(m)} was applied to this database with other contents: it was changed or made again after it was applied (a preview applies its branch's migrations to the live database). An applied migration is frozen: restore it as it was and put the change in a new migration.`)
-  }
+  const { rows: recorded } = await c.query<{ id: number; hash: string; created_at: string; tag: string | null }>(`SELECT id, hash, created_at, tag FROM drizzle.__drizzle_migrations`)
+  const answered = matchRecorded(all, tagOf, recorded)
+  // Rows recorded before names were kept get the name of the migration they answer for.
+  const named = [...answered].filter(([, r]) => r.tag === null)
+  if (named.length) await c.query(`UPDATE drizzle.__drizzle_migrations AS d SET tag = j.tag FROM unnest($1::int[], $2::text[]) AS j(id, tag) WHERE d.id = j.id`, [named.map(([, r]) => r.id), named.map(([m]) => tagOf(m))])
+  const pending = all.filter((m) => !answered.has(m))
   const newest = Math.max(0, ...recorded.map((r) => Number(r.created_at)))
   for (const m of pending) if (m.folderMillis < newest) log(`[migrate] ${tagOf(m)} was never applied, though later migrations were (a preview applied its own first): applying it now`)
   if (o.preview ?? runsInline()) for (const m of pending) onlyAdds(m, tagOf(m))

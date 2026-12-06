@@ -90,10 +90,13 @@ kinds in place instead of queueing them (`src/runnow.ts`). Like every copy, it m
    concurrently. It refuses a migration that drops, renames, changes a column's type, sets a column not null, adds a
    not-null column without a default, truncates, deletes or updates, and says that a preview shares the live
    database (`NOT_ADDITIVE` in `src/db/migrations.ts`). The live code still reads and writes what such a change
-   would take away.
+   would take away. It also refuses a unique index or a constraint (unique, check, foreign key, primary key) on a
+   table that already exists: rows already there may break it, and the live code's writes may then fail. On a
+   table the same migration creates, these are only additions, and are applied.
 2. **No migration is skipped.** Every migration in the journal that is not recorded is applied, in the journal's
    order, even when a later one is recorded already (a preview applied its own first). The log names each such
-   migration.
+   migration. Each recorded migration answers for one migration only, matched by its name, so a later migration
+   with the same contents as an earlier one (an index dropped and added back) is applied too.
 3. **It can be kept off the schema.** With `IMPULSE_SKIP_MIGRATE=1`, `scripts/migrate.ts` does nothing and says so.
 
 **A migration a preview applied is frozen.** It is in the live database's record under its name. Editing it or
