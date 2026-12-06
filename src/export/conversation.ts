@@ -9,7 +9,7 @@
 // A file's line in the conversation is written once it is known whether the file went in: until then it is a
 // placeholder holding a NUL character, which Postgres never stores in text, so no message can forge one.
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
@@ -79,6 +79,8 @@ export class Conversation {
   readonly use = new Map<string, ChannelUse>()
   readonly monthly: Monthly = new Map()
   readonly callMinutes = new Map<string, number>()
+  /** What the person did to a message in the app: starred it, or removed it from their own view. */
+  private marks = new Map<string, { starred: boolean; hidden: boolean }>()
   private readonly c: Clock
   private readonly u: User
 
@@ -112,6 +114,10 @@ export class Conversation {
     const meta = (m.meta ?? {}) as Record<string, unknown>
     const text = hideBankCodes(m.body ?? '')
     const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**`, '']
+    // What the person did to it, and whether it came forwarded: theirs to see, as the chat showed it.
+    const mark = this.marks.get(m.id)
+    const notes = [meta.forwarded ? 'Forwarded' : '', mark?.starred ? 'You starred this' : '', mark?.hidden ? 'You removed this from your chat' : ''].filter(Boolean)
+    if (notes.length) lines.push(`*${notes.join(' · ')}*`, '')
     const audio = m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined) : undefined
     if (m.kind === 'reaction') lines.push(`*Reacted ${inline(text)}*`)
     else if (m.kind === 'location') {
@@ -159,6 +165,9 @@ export class Conversation {
       tally(this.monthly, month, 'calls', this.c.ymd(k.startedAt))
       if (k.endedAt) this.callMinutes.set(month, (this.callMinutes.get(month) ?? 0) + Math.max(0, k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)
     }
+    const marks = await orm().select({ id: t.messageState.messageId, starred: t.messageState.starredAt, hidden: t.messageState.hidden }).from(t.messageState)
+      .where(and(eq(t.messageState.userId, u.id), or(isNotNull(t.messageState.starredAt), eq(t.messageState.hidden, true))))
+    this.marks = new Map(marks.map((r) => [r.id, { starred: !!r.starred, hidden: r.hidden }]))
     let ci = 0
     let any = false
     for await (const page of this.pages(and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!)) {

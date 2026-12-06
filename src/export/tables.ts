@@ -78,6 +78,9 @@ export async function memoryCsv(userId: string, notes: Note[], c: Clock): Promis
 
 // ---- things-impulse-did-for-you.csv and reminders-and-routines.csv ---------------------------------------------
 
+/** What a question asked them for, by its kind. */
+const QUESTION_WORDS: Record<string, string> = { confirm: 'A yes or no', purchase: 'Your yes to pay', email: 'Your yes to send an email', mail_cleanup: 'Your yes to clean up your mail' }
+
 const TASK_ENDED: Record<string, string> = { running: 'Still under way', waiting_on_user: 'Waiting for you', done: 'Done', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Interrupted' }
 
 /** A schedule in words with 12-hour times and its days spelled out ("Every weekday at 19:15" reads "Every Monday, …, Friday at 7:15 PM"). */
@@ -99,13 +102,13 @@ export async function taskFiles(u: User, c: Clock): Promise<File[]> {
   ])
   const clean = (s: string | null | undefined) => (s ? hideBankCodes(s) : '')
   const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
-  const tasks = csv(['Asked on', 'What you asked for', 'How it went', 'How it ended', 'Last changed'], todo.map((k) => {
+  const tasks = csv(['Asked on', 'Asked through', 'What you asked for', 'How it went', 'How it ended', 'Last changed'], todo.map((k) => {
     // Lines a task wrote for itself ("[paused at …]") are the app's own bookkeeping. What the person added is kept.
     const went = (k.notes ?? '').split('\n').filter((l) => l.trim() && (!l.startsWith('[') || l.startsWith(ADDED)))
       .map((l) => (l.startsWith(ADDED) ? `You added this. ${cap(l.slice(ADDED.length).trim())}` : l))
     if (k.status === 'waiting_on_user' && k.waitingFor) went.push(`Waiting on you for ${k.waitingFor}`)
     const ended = TASK_ENDED[k.status] ?? cap(k.status.replace(/_/g, ' '))
-    return [c.cell(k.createdAt), clean([sentence(k.title), k.instructions ?? ''].filter(Boolean).join(' ')), clean(went.join('\n')), clean(k.result ? `${ended}. ${k.result}` : `${ended}.`), c.cell(k.updatedAt)]
+    return [c.cell(k.createdAt), k.channel ? (CHANNEL_WORDS[k.channel] ?? cap(k.channel)) : '', clean([sentence(k.title), k.instructions ?? ''].filter(Boolean).join(' ')), clean(went.join('\n')), clean(k.result ? `${ended}. ${k.result}` : `${ended}.`), c.cell(k.updatedAt)]
   }))
   // How many times each went off, from what was kept of it going off (a reminder's moment is kept, not its count).
   const times = new Map<string, number>()
@@ -114,16 +117,25 @@ export async function taskFiles(u: User, c: Clock): Promise<File[]> {
     if (typeof id === 'string') times.set(id, (times.get(id) ?? 0) + 1)
   }
   const reminders = csv(['Reminder', 'What Impulse does', 'When it goes off', 'Where it stands', 'Last went off', 'Times it went off'], scheds.map((s) => {
-    const p = (s.payload ?? {}) as { instructions?: unknown; on?: string }
+    const p = (s.payload ?? {}) as { instructions?: unknown; on?: string; lat?: number; lon?: number; radius?: number; mail?: { from?: string; until?: number } }
     const kind = (SCHEDULE_KINDS[s.kind] ?? 'Scheduled').toLowerCase()
-    const when = s.kind === 'place' ? `Each time you ${p.on === 'leave' ? 'leave' : 'arrive at'} this place`
-      : s.kind === 'mail' ? 'While waiting for an email'
+    // The place they named, as the map point and distance they gave it, and who a mail wait is watching for.
+    const spot = typeof p.lat === 'number' && typeof p.lon === 'number' ? `, within ${p.radius ?? 150} metres of ${p.lat}, ${p.lon}` : ''
+    const when = s.kind === 'place' ? `Each time you ${p.on === 'leave' ? 'leave' : 'arrive at'} this place${spot}`
+      : s.kind === 'mail' ? `While waiting for an email${p.mail?.from ? ` from ${p.mail.from}` : ''}${p.mail?.until ? `, until ${c.cell(new Date(p.mail.until))}` : ''}`
       : s.cron ? twelveHour(describeCron(s.cron) ?? 'Repeats on a set schedule')
       : s.nextRunAt ?? s.lastRunAt ? `Once, on ${c.cell(s.nextRunAt ?? s.lastRunAt)}` : 'Once'
     const stands = s.active ? (s.cron || s.kind === 'place' || s.kind === 'mail' ? 'Running' : 'Waiting to go off') : !s.cron && s.lastRunAt ? 'Finished' : 'Stopped'
     return [`${s.title} (${kind})`, typeof p.instructions === 'string' ? clean(p.instructions) : '', when, s.active && s.cron && s.nextRunAt ? `${stands}, next on ${c.cell(s.nextRunAt)}` : stands, c.cell(s.lastRunAt), times.get(s.id) ?? 0]
   }))
-  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }]
+  // What Impulse asked them to decide, and what they answered: their recorded yes or no for each.
+  const asked = await db.select({ text: t.questions.text, kind: t.questions.kind, answer: t.questions.answer, answeredAt: t.questions.answeredAt, createdAt: t.questions.createdAt }).from(t.questions).where(eq(t.questions.userId, u.id)).orderBy(asc(t.questions.createdAt))
+  const decisions = csv(['Asked on', 'What Impulse asked you', 'Your answer'], asked.map((x) => [
+    c.cell(x.createdAt),
+    clean(`${QUESTION_WORDS[x.kind] ?? 'A question'}. ${x.text}`),
+    x.answer === null ? 'Not answered' : `${x.answer ? 'Yes' : 'No'}${x.answeredAt ? `, on ${c.cell(x.answeredAt)}` : ''}`,
+  ]))
+  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }, { path: 'your-decisions.csv', content: decisions }]
 }
 
 // ---- purchases-and-bookings.csv --------------------------------------------------------------------------------
@@ -150,16 +162,19 @@ export async function peopleFiles(u: User, c: Clock): Promise<File[]> {
   const links = await db.select().from(t.connections).where(or(eq(t.connections.fromUserId, u.id), eq(t.connections.toUserId, u.id))).orderBy(asc(t.connections.createdAt))
   const said = await db.select().from(t.agentMessages).where(or(eq(t.agentMessages.fromUserId, u.id), eq(t.agentMessages.toUserId, u.id))).orderBy(asc(t.agentMessages.createdAt))
   const others = [...new Set([...links.flatMap((l) => [l.fromUserId, l.toUserId]), ...said.flatMap((m) => [m.fromUserId, m.toUserId])])].filter((id): id is string => !!id && id !== u.id)
-  // Only their name: their number and the rest of their account are theirs.
-  const names = new Map((others.length ? await db.select({ id: t.users.id, name: t.users.name, status: t.users.status }).from(t.users).where(inArray(t.users.id, others)) : []).map((r) => [r.id, r.status === 'deleted' ? 'Deleted account' : (r.name ?? 'Someone without a name yet')]))
+  const found = others.length ? await db.select({ id: t.users.id, name: t.users.name, phone: t.users.phone, status: t.users.status }).from(t.users).where(inArray(t.users.id, others)) : []
+  const names = new Map(found.map((r) => [r.id, r.status === 'deleted' ? 'Deleted account' : (r.name ?? 'Someone without a name yet')]))
+  // Their number is the one this person gave Impulse to connect with them (a deleted account's is gone).
+  const numbers = new Map(found.filter((r) => r.status !== 'deleted').map((r) => [r.id, r.phone]))
+  const asked = new Map(links.filter((l) => l.fromUserId === u.id && l.toPhone).map((l) => [l.toUserId ?? '', l.toPhone!]))
   const people = [...new Set(links.map((l) => (l.fromUserId === u.id ? l.toUserId : l.fromUserId)).filter((x): x is string => !!x))]
-  const trusted = csv(['Name', 'Where things stand', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], people.map((id) => {
+  const trusted = csv(['Name', 'Their number', 'Where things stand', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], people.map((id) => {
     const mine = links.filter((l) => l.fromUserId === u.id && l.toUserId === id).at(-1)
     const theirs = links.filter((l) => l.fromUserId === id && l.toUserId === u.id).at(-1)
     const first = [mine, theirs].filter(Boolean).map((l) => l!.createdAt).sort((a, b) => a.getTime() - b.getTime())[0]!
     const state = mine?.status === 'blocked' ? 'You blocked them' : mine?.status === 'active' && theirs?.status === 'active' ? 'Connected' : 'Asked to connect'
     const last = said.filter((m) => m.fromUserId === id || m.toUserId === id).at(-1)
-    return [names.get(id) ?? 'Someone', state, c.cell(first), c.cell(last?.createdAt), mine?.grantText ?? '', theirs?.grantText ?? '']
+    return [names.get(id) ?? 'Someone', numbers.get(id) ?? asked.get(id) ?? '', state, c.cell(first), c.cell(last?.createdAt), mine?.grantText ?? '', theirs?.grantText ?? '']
   }))
   const messages = csv(['When', 'Between', 'Message'], said.map((m) => {
     const other = names.get(m.fromUserId === u.id ? m.toUserId : m.fromUserId) ?? 'Someone'
@@ -237,9 +252,13 @@ export async function pageFiles(u: User, c: Clock): Promise<File[]> {
     if (html) files.push({ path: `${folder}/index.html`, content: html })
     if (entered.has(p.id)) files.push({ path: `${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })
     rows.push([
-      p.summary ? `${p.title}. ${p.summary}` : p.title,
+      [p.title, p.summary, p.kind === 'guide' ? 'A hotel guide' : '', p.madeFor ? `Made for ${p.madeFor}` : ''].filter(Boolean).map((s) => s!.replace(/[.\s]+$/, '')).join('. '),
       html ? `${folder}/index.html` : 'No longer kept',
-      `${p.isPublic ? 'Anyone with the link' : 'Only you'}, at ${pageLink(p)}`,
+      [
+        p.isPublic ? (p.publicUntil ? `Anyone with the link until ${c.day(p.publicUntil)}, then only you` : 'Anyone with the link') : 'Only you',
+        p.dataLocked ? 'and only you can change what is entered on it' : '',
+        `at ${pageLink(p)}`,
+      ].filter(Boolean).join(', '),
       c.cell(p.createdAt),
       c.cell(p.updatedAt),
       entered.has(p.id) ? `${folder}/entered.json` : '',
@@ -269,25 +288,31 @@ export async function connectionFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
   const [accounts, mail, events] = await Promise.all([
     db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
-    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)),
-    db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, status: t.googleEvents.status, account: t.googleEvents.account }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)),
+    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, sender: t.googleMail.sender, snippet: t.googleMail.snippet, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)),
+    db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, location: t.googleEvents.location, status: t.googleEvents.status, account: t.googleEvents.account }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)),
   ])
   const accountRows = csv(['Which account', 'What Impulse may use', 'Working', 'Connected on', 'Permissions Google granted'], accounts.map((a) => [
     [providerName(a.provider), a.account].filter(Boolean).join(', '), andList(servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s])),
     a.brokenAt ? `No, it stopped working on ${c.cell(a.brokenAt)} and needs connecting again` : 'Yes', c.cell(a.createdAt), (a.scopes ?? []).join(' '),
   ]))
-  // The copies of mail and calendar as one index, by date: what they are is in the words, not in two lists. An
-  // all-day event keeps its dates as midnight UTC, so it is written as days.
+  // The copies of mail and calendar as one index, by date: what each is, is in the words, not in two lists. An
+  // all-day event keeps its dates as midnight UTC, so it is written as days, the last one included.
   const day = (d: Date) => d.toISOString().slice(0, 10)
   const index = [
-    ...mail.map((m) => ({ at: m.at, cells: [c.cell(m.at), m.subject, `An email in ${m.account}`] })),
+    ...mail.map((m) => ({ at: m.at, cells: [c.cell(m.at), '', m.subject, m.sender, m.snippet ?? '', 'An email', m.account] })),
     ...events.map((e) => ({
       at: e.starts,
-      cells: [e.allDay ? (day(e.ends) > day(new Date(e.starts.getTime() + 86400_000)) ? `${day(e.starts)} to ${day(new Date(e.ends.getTime() - 86400_000))}` : day(e.starts)) : `${c.cell(e.starts)} to ${c.cell(e.ends)}`, e.title, `${e.allDay ? 'An all-day event' : 'An event'} in the calendar of ${e.account}${e.status === 'tentative' ? ', not yet confirmed' : ''}`],
+      cells: [
+        e.allDay ? day(e.starts) : c.cell(e.starts),
+        e.allDay ? day(new Date(e.ends.getTime() - 86400_000)) : c.cell(e.ends),
+        e.title, e.location ?? '', '',
+        `${e.allDay ? 'An all-day event' : 'An event'}${e.status === 'tentative' ? ', not yet confirmed' : e.status === 'confirmed' ? '' : `, ${e.status}`}`,
+        e.account,
+      ],
     })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime())
   return [
     { path: 'connected-accounts.csv', content: accountRows },
-    { path: 'mail-and-calendar-index.csv', content: csv(['When', 'What', 'Where'], index.map((r) => r.cells)) },
+    { path: 'mail-and-calendar-index.csv', content: csv(['When', 'Until', 'What', 'From or at', 'Opening words', 'Kind', 'In your account'], index.map((r) => r.cells)) },
   ]
 }

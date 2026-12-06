@@ -1,3 +1,5 @@
 Reminder,What Impulse does,When it goes off,Where it stands,Last went off,Times it went off
+Home (place),Remind me to water the plants,"Each time you arrive at this place, within 200 metres of 18.52, 73.85",Running,,0
+The refund from the bank (waiting for an email),The refund from the bank,"While waiting for an email from refunds@bank.example, until <time>",Running,,0
 Call mum (reminder),Remind them to call mum,"Once, on <time>",Stopped,,0
 Market recap (routine),Send a market recap,"Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM","Running, next on <time>",,0

@@ -9,6 +9,7 @@ import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
 import { prefsOf } from '../agent/pace.ts'
+import { appLink } from '../agent/outbox.ts'
 import { limitCurrency } from '../money.ts'
 import { count, csv, inline, type Clock } from './md.ts'
 import type { ChannelUse } from './conversation.ts'
@@ -25,15 +26,16 @@ const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Imp
 
 export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUse>, now: Date): Promise<Array<{ path: string; content: string }>> {
   const db = orm()
-  const [ids, live, signIns, consents, invites, vaulted, passkeys, early] = await Promise.all([
+  const [ids, live, signIns, consents, invites, vaulted, passkeys, early, pushes] = await Promise.all([
     db.select({ channel: t.identities.channel, externalId: t.identities.externalId, createdAt: t.identities.createdAt }).from(t.identities).where(eq(t.identities.userId, u.id)).orderBy(asc(t.identities.createdAt)),
     db.select({ method: t.sessions.method, createdAt: t.sessions.createdAt, expiresAt: t.sessions.expiresAt, network: t.sessions.network, agent: t.sessions.agent, city: t.sessions.city, country: t.sessions.country }).from(t.sessions).where(and(eq(t.sessions.userId, u.id), gt(t.sessions.expiresAt, now))).orderBy(asc(t.sessions.createdAt)),
     db.select({ payload: t.events.payload, createdAt: t.events.createdAt }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'sign_in'))).orderBy(desc(t.events.createdAt)).limit(500),
     db.select({ payload: t.events.payload, createdAt: t.events.createdAt }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'consent'))).orderBy(asc(t.events.createdAt)),
-    db.select({ kind: t.invites.kind, used: t.invites.used, capacity: t.invites.capacity, createdAt: t.invites.createdAt }).from(t.invites).where(eq(t.invites.ownerId, u.id)).orderBy(asc(t.invites.createdAt)),
+    db.select({ code: t.invites.code, kind: t.invites.kind, used: t.invites.used, capacity: t.invites.capacity, createdAt: t.invites.createdAt }).from(t.invites).where(eq(t.invites.ownerId, u.id)).orderBy(asc(t.invites.createdAt)),
     db.select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt)),
     db.select({ createdAt: t.passkeys.createdAt }).from(t.passkeys).where(eq(t.passkeys.userId, u.id)).orderBy(asc(t.passkeys.createdAt)),
     db.select({ feature: t.featureAccess.feature, status: t.featureAccess.status }).from(t.featureAccess).where(eq(t.featureAccess.userId, u.id)),
+    db.select({ at: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, u.id)),
   ])
   const invitedBy = u.invitedBy ? (await db.select({ name: t.users.name }).from(t.users).where(inArray(t.users.id, [u.invitedBy])))[0]?.name : undefined
 
@@ -52,6 +54,8 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     ...field('Joined', c.at(u.createdAt)),
     ...field('Where you signed up', u.signupPlace),
     ...field('Status', u.status === 'waitlist' ? 'On the waitlist' : 'Active'),
+    ...field('First app you chose to message Impulse on', u.homeChannel ? (LINKED_WORDS[u.homeChannel] ?? u.homeChannel) : undefined),
+    ...field('First opened the Impulse app on a phone', u.appInstalledAt ? c.at(u.appInstalledAt) : undefined),
     ...field('Invited by', invitedBy),
     '', '## Settings', '',
     ...field('Help improve Impulse', yes(u.trainingOptIn)),
@@ -62,6 +66,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     ...field('Unasked messages turned off', pace.off?.length ? pace.off.join(', ') : undefined),
     ...field('Always message you on', u.channelChoice ? (LINKED_WORDS[u.channelChoice] ?? u.channelChoice) : 'The app you use most'),
     ...field('Age check', u.birthDate ? `Birthday ${u.birthDate}, minimum age 18` : undefined),
+    ...field('Notifications from the Impulse app', pushes.length ? `On for ${count(pushes.length, 'device')}` : 'Off'),
     ...early.flatMap((f) => field(`Early access to ${f.feature}`, f.status === 'enabled' ? 'On' : 'Waiting')),
   ]
 
@@ -89,7 +94,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
       return [c.cell(e.createdAt), `${p.value ? 'Turned on' : 'Turned off'} ${SETTING_WORDS[p.setting ?? ''] ?? 'a privacy setting'}`]
     }),
   ])
-  const inviteRows = csv(['Made on', 'Link', 'People who joined'], invites.map((i) => [c.cell(i.createdAt), i.kind === 'user' ? 'Your own link, with no limit' : `A shared link for ${count(i.capacity, 'person', 'people')}`, i.kind === 'user' ? String(i.used) : `${i.used} of ${i.capacity}`]))
+  const inviteRows = csv(['Made on', 'Link', 'People who joined'], invites.map((i) => [c.cell(i.createdAt), `${i.kind === 'user' ? 'Your own link, with no limit' : `A shared link for ${count(i.capacity, 'person', 'people')}`}, at ${appLink(`/invite/${i.code}`)}`, i.kind === 'user' ? String(i.used) : `${i.used} of ${i.capacity}`]))
   const vault = csv(['Item', 'Added on'], vaulted.map((v) => [`${v.label}, ${VAULT_ITEM[v.section] ?? v.section.replace(/_/g, ' ')}`, c.cell(v.createdAt)]))
   return [
     { path: 'account.md', content: md.join('\n') + '\n' },

@@ -6,7 +6,7 @@ The folder to-read holds what reads as text, and each file there opens in any te
 
 ## Your conversation
 
-Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them. Then what you wrote in group chats and what Impulse said there.
+Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them, and the messages you starred or removed from your chat. Then what you wrote in group chats and what Impulse said there.
 
 - [`to-read/conversation.md`](<to-read/conversation.md>)
 
@@ -50,10 +50,11 @@ Your profile and settings, the channels you reach Impulse on, every sign-in, the
 
 ## What Impulse did for you, and your reminders
 
-Everything you asked Impulse to do, with how it went and how it ended, and every reminder, routine and check-in, running or stopped.
+Everything you asked Impulse to do, with how it went and how it ended, every reminder, routine and check-in, running or stopped, and every yes or no Impulse asked you for, with your answer.
 
 - [`lists/reminders-and-routines.csv`](<lists/reminders-and-routines.csv>)
 - [`lists/things-impulse-did-for-you.csv`](<lists/things-impulse-did-for-you.csv>)
+- [`lists/your-decisions.csv`](<lists/your-decisions.csv>)
 
 ## Orders and bookings
 
@@ -63,7 +64,7 @@ What Impulse placed for you, and what it read in your order emails.
 
 ## Trusted people
 
-The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.
+The people whose Impulse yours is connected with, by name and number, what each side may share, and what the two wrote to each other for you.
 
 - [`lists/messages-between-impulses.csv`](<lists/messages-between-impulses.csv>)
 - [`lists/trusted-people.csv`](<lists/trusted-people.csv>)
@@ -84,7 +85,7 @@ Every page Impulse made for you, in a folder named after its title. Open index.h
 
 ## Connected accounts
 
-The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.
+The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email and the opening words Impulse keeps of it, and where each event is and whether it is confirmed.
 
 - [`lists/connected-accounts.csv`](<lists/connected-accounts.csv>)
 - [`lists/mail-and-calendar-index.csv`](<lists/mail-and-calendar-index.csv>)

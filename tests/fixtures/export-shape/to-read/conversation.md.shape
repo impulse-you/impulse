@@ -19,10 +19,14 @@ Book a table for two
 ---
 **<stamp>** · **Impulse**
 
+*You starred this*
+
 Done, a table for two at 8.
 
 ---
 **<stamp>** · **You**
+
+*You removed this from your chat*
 
 \# Not a heading
 \---
@@ -31,6 +35,8 @@ Done, a table for two at 8.
 
 ---
 **<stamp>** · **You**
+
+*Forwarded*
 
 - [image-<id>.jpg](<../files/from-your-conversation/2026-11/image-<id>.jpg>)
 
