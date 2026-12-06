@@ -172,7 +172,7 @@ function DownloadButton({ exp }: { exp: ExportView }) {
       >
         <Download aria-hidden /> Download
       </Button>
-      <DialogContent title={link ? 'Your download is ready' : checkTitle(via)} description={link ? undefined : via ? codeSentLine(via, me.data?.user.phone ?? 'your number', again) : 'Sending you a code…'} top>
+      <DialogContent title={link ? (outside ? 'Your download is ready' : 'Your download has started') : checkTitle(via)} description={link ? undefined : via ? codeSentLine(via, me.data?.user.phone ?? 'your number', again) : 'Sending you a code…'} top>
         {link ? (
           outside ? (
             <div className="space-y-4">
@@ -184,7 +184,7 @@ function DownloadButton({ exp }: { exp: ExportView }) {
               </Button>
             </div>
           ) : (
-            <p role="status" className="text-sm leading-relaxed text-ink-soft">Your download has started. If it didn't, close this and download again for a new code.</p>
+            <p role="status" className="text-sm leading-relaxed text-ink-soft">The file is saved where your browser keeps downloads. If it didn't start, close this and choose Download again for a new code.</p>
           )
         ) : (
           <div className="space-y-4">

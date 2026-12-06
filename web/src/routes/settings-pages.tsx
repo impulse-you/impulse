@@ -236,7 +236,7 @@ export function PrivacyPage() {
 /** Download my data: the export, opened from Data and privacy, so its Back goes there. */
 export function ExportPage() {
   return (
-    <SettingsPage title="Download my data" description="Everything Impulse keeps for you, in one file you can open on any computer. It is ready to download for 7 days." back="/settings/privacy">
+    <SettingsPage title="Download my data" description="Everything Impulse keeps for you, in one file you can open on any computer. Once it is ready, you can download it for 7 days." back="/settings/privacy">
       <DataExport />
     </SettingsPage>
   )
