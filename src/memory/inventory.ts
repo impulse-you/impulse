@@ -21,11 +21,14 @@ const TOLD: Array<{ title: string; kinds: string[] }> = [
 /** Kinds never listed: Impulse's own working notes, and the profile and summary, which are shown on their own. */
 const NOT_LISTED = new Set(['howto', 'summary', PROFILE])
 
-/** Where to manage what Impulse knows: the same words as the Settings screens. */
+/**
+ * Where to manage what Impulse knows, in the words of the Settings screens. There is no page listing it (as
+ * Instinct has none): they ask Impulse, or download the complete copy.
+ */
 export const MANAGE = {
-  memory: 'Settings, What Impulse knows',
   accounts: 'Settings, Connectors',
-  imported: 'Settings, What Impulse knows, Delete imported data',
+  imported: 'Settings, Data and privacy, Delete imported data',
+  download: 'Settings, Data and privacy, Download my data',
   export: '/settings/export',
 }
 
@@ -122,6 +125,6 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
     : `5. What trusted people's Impulses can get: no one is connected yet. Someone they connect with gets, by default, only while the two of them plan something: ${TRUSTED_ACCESS.text}`)
 
   // 6. Where to manage it.
-  out.push(`6. Where they manage it: ${MANAGE.memory} to see and delete anything you remember. ${MANAGE.accounts} to disconnect an account. ${MANAGE.imported} removes everything read from their accounts. Download my data (${appLink(MANAGE.export)}) gives them the complete copy.`)
+  out.push(`6. Where they manage it: To see everything, they can ask you, or download the complete copy in ${MANAGE.download} (${appLink(MANAGE.export)}). To forget anything, they ask you. ${MANAGE.accounts} disconnects an account. ${MANAGE.imported} removes everything taken from their accounts.`)
   return out.join('\n')
 }
