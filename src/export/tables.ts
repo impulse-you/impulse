@@ -288,24 +288,26 @@ export async function connectionFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
   const [accounts, mail, events] = await Promise.all([
     db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
-    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, sender: t.googleMail.sender, snippet: t.googleMail.snippet, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)),
+    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, sender: t.googleMail.sender, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)),
     db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, location: t.googleEvents.location, status: t.googleEvents.status, account: t.googleEvents.account }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)),
   ])
   const accountRows = csv(['Which account', 'What Impulse may use', 'Working', 'Connected on', 'Permissions Google granted'], accounts.map((a) => [
     [providerName(a.provider), a.account].filter(Boolean).join(', '), andList(servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s])),
     a.brokenAt ? `No, it stopped working on ${c.cell(a.brokenAt)} and needs connecting again` : 'Yes', c.cell(a.createdAt), (a.scopes ?? []).join(' '),
   ]))
+  // A mail's snippet column is left out: keepCopies (connect/mailsync.ts) never writes it, so Impulse keeps no
+  // opening words to give back.
   // The copies of mail and calendar as one index, by date: what each is, is in the words, not in two lists. An
   // all-day event keeps its dates as midnight UTC, so it is written as days, the last one included.
   const day = (d: Date) => d.toISOString().slice(0, 10)
   const index = [
-    ...mail.map((m) => ({ at: m.at, cells: [c.cell(m.at), '', m.subject, m.sender, m.snippet ?? '', 'An email', m.account] })),
+    ...mail.map((m) => ({ at: m.at, cells: [c.cell(m.at), '', m.subject, m.sender, 'An email', m.account] })),
     ...events.map((e) => ({
       at: e.starts,
       cells: [
         e.allDay ? day(e.starts) : c.cell(e.starts),
         e.allDay ? day(new Date(e.ends.getTime() - 86400_000)) : c.cell(e.ends),
-        e.title, e.location ?? '', '',
+        e.title, e.location ?? '',
         `${e.allDay ? 'An all-day event' : 'An event'}${e.status === 'tentative' ? ', not yet confirmed' : e.status === 'confirmed' ? '' : `, ${e.status}`}`,
         e.account,
       ],
@@ -313,6 +315,6 @@ export async function connectionFiles(u: User, c: Clock): Promise<File[]> {
   ].sort((a, b) => a.at.getTime() - b.at.getTime())
   return [
     { path: 'connected-accounts.csv', content: accountRows },
-    { path: 'mail-and-calendar-index.csv', content: csv(['When', 'Until', 'What', 'From or at', 'Opening words', 'Kind', 'In your account'], index.map((r) => r.cells)) },
+    { path: 'mail-and-calendar-index.csv', content: csv(['When', 'Until', 'What', 'From or at', 'Kind', 'In your account'], index.map((r) => r.cells)) },
   ]
 }

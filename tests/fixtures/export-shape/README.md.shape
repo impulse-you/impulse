@@ -85,7 +85,7 @@ Every page Impulse made for you, in a folder named after its title. Open index.h
 
 ## Connected accounts
 
-The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email and the opening words Impulse keeps of it, and where each event is and whether it is confirmed.
+The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email, and where each event is and whether it is confirmed.
 
 - [`lists/connected-accounts.csv`](<lists/connected-accounts.csv>)
 - [`lists/mail-and-calendar-index.csv`](<lists/mail-and-calendar-index.csv>)
