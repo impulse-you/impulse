@@ -23,13 +23,13 @@ import { eraseCases } from '../improve/cases.ts'
 import { BIRTHDAY } from '../schedule/list.ts'
 
 /**
- * Removes everything Impulse read from connected accounts: every note with a source (connect/read.ts), the
- * observations (which include those from before sources were kept), the orders read from mail, the birthday
- * reminders planned from contacts, and the accounts themselves, which takes with them which steps were read, the
- * copies of their mail and calendar (google_mail, google_events) and their push watches (google_watches).
+ * Removes everything Impulse took from connected accounts: what it noticed in their mail and calendar (observations),
+ * any note with a source (left by the read of a year of an account, dropped in #304, until the cleanup removes them),
+ * the orders read from mail, birthday reminders, and the accounts themselves, which takes with them the copies of
+ * their mail and calendar (google_mail, google_events) and their push watches (google_watches).
  */
 export async function deleteImportedData(userId: string) {
-  // The profile is written partly from what was read (memory/profile.ts), so it goes too, and is written afresh
+  // The profile is written partly from what was noticed in their accounts (memory/profile.ts), so it goes too, and is written afresh
   // from what is left at their next day.
   await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), eq(t.memoryNotes.kind, 'profile'), isNotNull(t.memoryNotes.source))))
   await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))

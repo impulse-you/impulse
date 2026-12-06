@@ -14,5 +14,5 @@ export const PASS_LOCKS = 7274003
 export const THREAD_LOCKS = 7301
 // 7302 was the person's reply lock, replaced by running_turns (db/repo.ts CLAIM). Not to be used again: a copy
 // still on the older code may hold it during a deploy.
-/** Two numbers, then the person and the source: one read step replacing its own notes (memory.replaceFrom in repo.ts). */
-export const NOTE_SOURCE_LOCKS = 7303
+// 7303 was a read step replacing its own notes, gone with the read of a year of an account (#304). Not to be used
+// again: a copy still on the older code may hold it during a deploy.
