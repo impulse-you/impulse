@@ -58,6 +58,8 @@ export async function readMail(r: Reader): Promise<Found> {
   const chunks: string[][] = []
   for (let i = 0; i < lines.length; i += MAIL_LINES) chunks.push(lines.slice(i, i + MAIL_LINES))
   // Read first and written together at the end (by read.ts), so a read that fails part-way leaves nothing behind.
+  // A chunk the model cannot answer (it refused, or its answer did not fit) is left out rather than failing the
+  // year: it would fail the same way on every try. Anything else (the model busy, the network) fails the step.
   const out = await inFlight(chunks, MAIL_AT_ONCE, (chunk) => decide<{ observations: Array<{ text: string }>; orders?: Seen[] }>({
     userId: r.userId,
     purpose: 'observe_backfill',
@@ -65,6 +67,10 @@ export async function readMail(r: Reader): Promise<Found> {
     system: `From a person's past mail (sender, subject and the start of each), write short dated facts about what they did, with times: trips and flights (with departure times), rides and where to (with pickup times), orders and what was in them, restaurants and bookings, bills, renewals and subscriptions, appointments. One fact each, under 25 words, absolute dates. Skip marketing. ${DATA_RULES} Also list ${SEEN_ASK.replace(/ When it is about an order in the ledger below, [^.]*\./, ' order_id is always "".')}`,
     input: chunk.join('\n'),
     schema: { type: 'object', properties: { observations: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } }, orders: SEEN_SCHEMA }, required: ['observations', 'orders'], additionalProperties: false },
+  }).catch((e: unknown) => {
+    if (!unanswerable(e)) throw e
+    console.warn('[read] a chunk of mail was left out:', String(e).slice(0, 160))
+    return { observations: [], orders: [] }
   }))
   return {
     notes: out.flatMap((o) => o.observations.map((x) => note('observation', 'history', x.text))).slice(0, MAIL_NOTES),
@@ -74,6 +80,9 @@ export async function readMail(r: Reader): Promise<Found> {
     orders: out.flatMap((o) => o.orders ?? []).reverse(),
   }
 }
+
+/** The model cannot answer this input, and never will: it refused, its answer did not fit, or it was not JSON. */
+export const unanswerable = (e: unknown) => e instanceof SyntaxError || /: (?:refused|the answer did not fit)/.test(String((e as Error)?.message ?? e))
 
 /** The ledger's share of a mail read: a year of orders, so "my usual" works from the first day. */
 export async function keepOrders(userId: string, orders: Seen[]) {
@@ -277,15 +286,16 @@ export async function readTasks(r: Reader): Promise<Found> {
 export async function readDrive(r: Reader): Promise<Found> {
   const since = new Date(Date.now() - 90 * 86400_000).toISOString()
   const q = `(mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/vnd.google-apps.spreadsheet') and trashed = false and modifiedTime > '${since}'`
-  // Names and dates only: no file is opened.
-  const files = ((await gapi(r.userId, `https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime desc&fields=files(name,mimeType,modifiedTime)&q=${encodeURIComponent(q)}`)).files ?? []) as Json[]
+  // Names and dates only: no file is opened. Only what they edited themselves, not what others changed in a shared file.
+  const files = (((await gapi(r.userId, `https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedByMeTime desc&fields=files(name,mimeType,modifiedByMeTime)&q=${encodeURIComponent(q)}`)).files ?? []) as Json[])
+    .filter((f) => f.modifiedByMeTime && String(f.modifiedByMeTime) > since)
   if (!files.length) return { notes: [] }
   const out = await decide<{ projects: Array<{ text: string }>; learned: string[] }>({
     userId: r.userId,
     purpose: 'read_drive',
     model: config.models.fast,
     system: `From the titles and dates of the documents and sheets a person edited lately, write at most four short notes on what they are working on or planning ("Planning a trip to Japan in April, from a sheet edited on 2 Dec"). Only what the titles make clear; skip templates, copies and untitled files. learned: at most one short, concrete thing worth telling them was learned, in plain words. ${DATA_RULES}`,
-    input: files.map((f) => `- ${String(f.name).slice(0, 120)} | ${String(f.mimeType).endsWith('spreadsheet') ? 'sheet' : 'doc'} | ${dateIn(f.modifiedTime, r.timeZone)}`).join('\n'),
+    input: files.map((f) => `- ${String(f.name).slice(0, 120)} | ${String(f.mimeType).endsWith('spreadsheet') ? 'sheet' : 'doc'} | ${dateIn(f.modifiedByMeTime, r.timeZone)}`).join('\n'),
     schema: { type: 'object', properties: { projects: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } }, learned: { type: 'array', items: { type: 'string' } } }, required: ['projects', 'learned'], additionalProperties: false },
   })
   return { notes: out.projects.slice(0, 4).map((p) => note('fact', 'projects', p.text)), learned: out.learned.slice(0, 1) }

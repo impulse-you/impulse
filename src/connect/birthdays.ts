@@ -7,6 +7,7 @@ import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { nextRun } from '../schedule/cron.ts'
 import { BIRTHDAY } from '../schedule/list.ts'
+import { mayRaise, prefsOf } from '../agent/pace.ts'
 
 /** The most reminders planned from one account: the closest people first. */
 export const MOST_BIRTHDAYS = 25
@@ -33,7 +34,10 @@ export function dayBefore(month: number, day: number): string {
  * Makes the person's reminders from one account (`source`) match `occasions`: new ones added, changed ones moved,
  * ones no longer there removed. One they stopped stays stopped, and is never planned again. Returns how many are set.
  */
-export async function planOccasions(user: { id: string; timeZone: string }, source: string, occasions: Occasion[], now = new Date()): Promise<number> {
+export async function planOccasions(user: { id: string; timeZone: string; proactive?: unknown }, source: string, occasions: Occasion[], now = new Date()): Promise<number> {
+  // A note the day before about tomorrow: someone who chose to hear less, or turned the nightly notes off, is not
+  // asked, and what was planned from this account before goes.
+  if (!mayRaise('night_before', prefsOf(user))) occasions = []
   const kept = await orm().select({ id: t.schedules.id, active: t.schedules.active, cron: t.schedules.cron, payload: t.schedules.payload }).from(t.schedules)
     .where(and(eq(t.schedules.userId, user.id), eq(t.schedules.kind, BIRTHDAY), sql`${t.schedules.payload}->>'source' = ${source}`))
   const byKey = new Map(kept.map((s) => [String((s.payload as { key?: string } | null)?.key ?? ''), s]))

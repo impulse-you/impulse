@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, jobs, memory, users, type Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
-import { ScriptedModel, uninstall, type Request } from './helpers/model.ts'
+import { CUT_OFF, REFUSE, ScriptedModel, uninstall, type Request } from './helpers/model.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { firstLook, granted, learnFromRead, queueReads, READ_JOB, READ_STEPS, readJob, readsBehind, readGen, runStep, sourceOf, SUMMARY_CHARS, versionsOf } from '../src/connect/read.ts'
 import { MAIL_CAP, MAIL_LINES } from '../src/connect/readsteps.ts'
@@ -123,7 +123,7 @@ test('a new connection reads the quick steps at once, tells the agent what it le
     ],
     calendar: [{ summary: 'Yoga', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU'], start: { dateTime: '2026-01-06T19:00:00+05:30' } }],
     tasks: [{ title: 'Renew car insurance', due: '2026-12-20T00:00:00.000Z' }],
-    files: [{ name: 'Japan trip April', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedTime: '2026-12-01T10:00:00Z' }],
+    files: [{ name: 'Japan trip April', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedByMeTime: '2026-12-01T10:00:00Z' }],
     sent: [1, 2, 3].map((i) => ({ to: 'Anjali Rao <anjali@studio.example>', subject: `Draft ${i}`, snippet: 'Looks good. Cheers, V' })),
   })
   const m = model()
@@ -240,12 +240,58 @@ test('a step the grant does not allow, or Google refuses for good, counts as rea
   assert.deepEqual([c.read_gen, !!c.read_retry_at && c.read_retry_at.getTime() > Date.now() + 23 * 3600_000], [0, true])
   assert.equal(await queueReads(), 0, 'not taken again before then')
   assert.equal(await queueReads(new Date(Date.now() + 25 * 3600_000)), 1)
+  // It fails all day again: now it counts as read, and is not paid for every day.
+  await q(`UPDATE jobs SET done_at = now() WHERE kind = $1`, [READ_JOB])
+  await assert.rejects(readJob(job(u.id, { account: 'me@gmail.com' }, 5)), /Google 500/)
+  await drainReads(u.id)
+  const drive = (await q<{ version: number; skipped: string }>(`SELECT version, skipped FROM google_reads WHERE step = 'drive'`))[0]!
+  assert.deepEqual([drive.version, drive.skipped], [READ_STEPS.drive, 'failed twice'])
+  assert.equal((await connector(u.id)).read_gen, readGen())
+  // Connected again, granting contacts this time: whatever was skipped or given up on is read afresh.
+  reset()
+  google({ contacts: [{ resourceName: 'people/c1', names: [{ displayName: 'Anjali Rao' }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] }] })
+  model()
+  await saveTokens(u.id, 'google', { access_token: 'tok2', scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/drive' }, 'me@gmail.com')
+  await firstLook(u.id, 'me@gmail.com')
+  const after = await q<{ step: string; skipped: string | null }>(`SELECT step, skipped FROM google_reads ORDER BY step`)
+  assert.deepEqual(after.map((r) => [r.step, r.skipped]), [['calendar', null], ['contacts', null], ['drive', null], ['mail', null], ['sent', null], ['tasks', null]])
+})
+
+test('an expired token is not taken as a refusal, and a chunk of mail the model cannot answer is left out, not the year', opts, async () => {
+  const { u } = await person()
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  google({ inbox: 3 * 40 })
+  on('https://www.googleapis.com/drive/', () => jsonResponse({ error: { message: 'Invalid Credentials' } }, 401))
+  model()
+  await assert.rejects(runStep(u.id, 'me@gmail.com', 'drive'), /Google 401/)
+  assert.deepEqual(await q(`SELECT 1 FROM google_reads`), [], 'tried again by its job')
+  // The second of three chunks is refused and the third cut off: both are left out, the first is kept.
+  const ok = { observations: [{ text: 'Ordered groceries on 3 Nov' }], orders: [] }
+  const answers = [ok, REFUSE, CUT_OFF]
+  new ScriptedModel([], Array.from({ length: 4 }, () => (r: Request) => (/travel profile/.test(String(r.system)) ? { seat: '', meal: '', airlines: '', hotel_areas: '', loyalty: [] } : answers.shift()))).install()
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
+  assert.deepEqual((await sourced(u.id)).map((x) => x.text), ['Ordered groceries on 3 Nov'], 'the chunk that could be read is kept')
+  // The model being busy is not that: the step fails, for its job to try again.
+  const { setModelClient } = await import('../src/agent/claude.ts')
+  setModelClient({ beta: { messages: { create: async () => { throw new Error('unused') } } }, messages: { create: async () => { throw Object.assign(new Error('529 overloaded_error'), { status: 529 }) } } })
+  await assert.rejects(runStep(u.id, 'me@gmail.com', 'mail', { force: true }), /overloaded/)
+})
+
+test('someone who chose to hear less is not asked about birthdays', opts, async () => {
+  const { u } = await person()
+  await q(`UPDATE users SET proactive = '{"pace":"less"}' WHERE id = $1`, [u.id])
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  google({ contacts: [{ resourceName: 'people/c1', names: [{ displayName: 'Anjali Rao' }], birthdays: [{ date: { month: 3, day: 14 } }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] }] })
+  model()
+  await runStep(u.id, 'me@gmail.com', 'contacts')
+  assert.deepEqual(await q(`SELECT 1 FROM schedules WHERE user_id = $1`, [u.id]), [])
+  assert.equal((await sourced(u.id)).length, 1, 'the person is still noted')
 })
 
 test('sensitive values never land in notes, from any step', opts, async () => {
   const { u } = await person()
   await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
-  google({ sent: [1, 2, 3].map(() => ({ to: 'dr@clinic.example', subject: 'Report' })), tasks: [{ title: 'Pick up insulin from the pharmacy' }, { title: 'Call the plumber' }], files: [{ name: 'Budget 2027', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedTime: '2026-12-01T10:00:00Z' }] })
+  google({ sent: [1, 2, 3].map(() => ({ to: 'dr@clinic.example', subject: 'Report' })), tasks: [{ title: 'Pick up insulin from the pharmacy' }, { title: 'Call the plumber' }], files: [{ name: 'Budget 2027', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedByMeTime: '2026-12-01T10:00:00Z' }] })
   model({
     mail: { observations: [{ text: 'Passport number K1234567 renewed on 3 Mar 2026' }, { text: 'Paid with card 4111 1111 1111 1111 on 2 Nov' }, { text: 'Flight 6E 2341 to Goa on 12 Dec at 07:40, ₹4,520' }], orders: [] },
     sent: { people: [{ name: 'Dr Mehta', text: 'Writes to Dr Mehta about blood test results' }], sign_off: '', tone: '', learned: [] },
@@ -330,7 +376,7 @@ test('Delete imported data removes everything the read wrote, the export lists i
       contacts: [{ resourceName: 'people/c1', names: [{ displayName: 'Anjali Rao' }], birthdays: [{ date: { month: 3, day: 14 } }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] }],
       calendar: [{ summary: 'Yoga', recurrence: ['RRULE:FREQ=WEEKLY'], start: { dateTime: '2026-01-06T19:00:00+05:30' } }],
       tasks: [{ title: 'Renew car insurance' }],
-      files: [{ name: 'Japan trip', mimeType: 'application/vnd.google-apps.document', modifiedTime: '2026-12-01T10:00:00Z' }],
+      files: [{ name: 'Japan trip', mimeType: 'application/vnd.google-apps.document', modifiedByMeTime: '2026-12-01T10:00:00Z' }],
       sent: [1, 2, 3].map((i) => ({ to: 'anjali@studio.example', subject: `Hi ${i}` })),
     })
     model()

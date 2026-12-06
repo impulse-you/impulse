@@ -74,8 +74,25 @@ async function record(connectorId: string, step: ReadStep, skipped?: string) {
     ON CONFLICT (connector_id, step) DO UPDATE SET version = excluded.version, done_at = excluded.done_at, skipped = excluded.skipped`, [connectorId, step, READ_STEPS[step], skipped ?? null])
 }
 
-/** Google refusing for good (a scope the account does not grant, an API the project or workspace does not allow). */
-const refused = (e: unknown) => e instanceof GoogleError && (e.status === 403 || e.status === 401) && !slowDown(e.status, e.message)
+/**
+ * Google refusing for good (a scope the account does not grant, an API the project or workspace does not allow). A
+ * 401 is not: it is the token, which the next try refreshes or which marks the account broken.
+ */
+const refused = (e: unknown) => e instanceof GoogleError && e.status === 403 && !slowDown(e.status, e.message)
+
+/**
+ * A step that failed on every try of its job. The first time it waits for the pass to take the account again a day
+ * later; the second time it counts as read (skipped), so a step that can never work is not paid for every day.
+ * Returns true when it was given up.
+ */
+async function passOver(connectorId: string, step: ReadStep): Promise<boolean> {
+  const [r] = await q<{ skipped: string | null }>(`INSERT INTO google_reads (connector_id, step, version, done_at, skipped) SELECT $1, $2, 0, now(), 'failed' WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
+    ON CONFLICT (connector_id, step) DO UPDATE SET done_at = now(),
+      version = CASE WHEN google_reads.skipped = 'failed' THEN $3 ELSE google_reads.version END,
+      skipped = CASE WHEN google_reads.skipped = 'failed' THEN 'failed twice' ELSE 'failed' END
+    RETURNING skipped`, [connectorId, step, READ_STEPS[step]])
+  return r?.skipped === 'failed twice'
+}
 
 export interface StepOutcome { step: ReadStep; status: 'ran' | 'current' | 'skipped' | 'gone'; notes?: number; learned?: string[] }
 
@@ -129,6 +146,8 @@ export async function queueRead(userId: string, account: string, payload: { ran?
  * Returns what was learned.
  */
 export async function firstLook(userId: string, account: string): Promise<string[]> {
+  // Connected again, perhaps now granting what it did not before: a step skipped or given up on is tried afresh.
+  await q(`DELETE FROM google_reads WHERE skipped IS NOT NULL AND connector_id IN (SELECT id FROM connectors WHERE user_id = $1 AND provider = 'google' AND account = $2)`, [userId, account.toLowerCase()])
   const done = await Promise.allSettled(QUICK.map((s) => runStep(userId, account, s)))
   for (const d of done) if (d.status === 'rejected') console.warn('[read] quick step left for its job:', String(d.reason).slice(0, 160))
   const ran = done.some((d) => d.status === 'fulfilled' && d.value.status === 'ran')
@@ -157,7 +176,10 @@ export async function readJob(job: Job) {
     try {
       out = await runStep(job.userId, account, next)
     } catch (e) {
-      if (job.attempts >= TRIES) await queueRead(job.userId, account, { ran: !!p.ran, skip: [...skip, next] }, job.id)
+      if (job.attempts >= TRIES) {
+        await passOver(c.id, next)
+        await queueRead(job.userId, account, { ran: !!p.ran, skip: [...skip, next] }, job.id)
+      }
       throw e
     }
     // A person deleted meanwhile has nothing more to read.
@@ -166,8 +188,9 @@ export async function readJob(job: Job) {
     return
   }
   if (p.ran) await learnFromRead(job.userId)
-  // Read through: current. With a step passed over: taken again by the pass a day from now.
-  if (skip.length) await q(`UPDATE connectors SET read_gen = 0, read_retry_at = now() + interval '1 day' WHERE id = $1`, [c.id])
+  // Read through: current. With a step passed over that may still work: taken again by the pass a day from now.
+  const left = await versionsOf(c.id)
+  if (skip.some((s) => (left.get(s) ?? 0) < READ_STEPS[s])) await q(`UPDATE connectors SET read_gen = 0, read_retry_at = now() + interval '1 day' WHERE id = $1`, [c.id])
   else await q(`UPDATE connectors SET read_gen = greatest(read_gen, $2), read_retry_at = NULL WHERE id = $1`, [c.id, readGen()])
 }
 
