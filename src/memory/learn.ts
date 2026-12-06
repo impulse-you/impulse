@@ -5,12 +5,13 @@
 // their life, through the same memory path as remember. Most messages hold nothing of the kind, and a cheap look
 // at their words skips those without asking the model.
 import { decide } from '../agent/claude.ts'
-import { wordsOf } from '../agent/context.ts'
+import { isTimeNote, wordsOf } from '../agent/context.ts'
 import { usage } from '../agent/usage.ts'
 import { config } from '../config.ts'
 import { memory, messages, type AgentEvent, type User } from '../db/repo.ts'
 import { keepCase, recentTask, taskKind } from '../improve/cases.ts'
 import { noteLine } from './recall.ts'
+import { markProfileDue } from './profile.ts'
 
 /** Words said whole that come with talk about oneself, in English and in Hindi written in Latin letters. */
 const SELF = ['i', 'im', 'ive', 'me', 'my', 'mine', 'myself', 'we', 'our', 'ours', 'us', 'mera', 'meri', 'mere', 'mujhe', 'main', 'hum', 'hamara', 'hamari', 'humara', 'humari', 'apna', 'apni']
@@ -154,7 +155,10 @@ export async function learnFrom(user: User, evs: AgentEvent[], judge: typeof dec
     }
     // "home" is read as where they live (memory.home), so only a fact may have it as its subject.
     const subject = String(n.subject ?? '').trim()
-    if ((await memory.keep(user.id, n.kind, text, subject && !(n.kind !== 'fact' && /^home$/i.test(subject)) ? subject : undefined, basis)).added) changed++
+    if ((await memory.keep(user.id, n.kind, text, subject && !(n.kind !== 'fact' && /^home$/i.test(subject)) ? subject : undefined, basis)).added) {
+      changed++
+      if (n.kind === 'goal' || isTimeNote({ kind: n.kind, subject })) await markProfileDue(user.id)
+    }
   }
   // Only a correction of something the assistant said: with nothing before, there is nothing it could be about.
   // keepCase reads the setting afresh and removes anything personal the model left in.

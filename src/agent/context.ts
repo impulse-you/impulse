@@ -25,12 +25,24 @@ export const INVITE_OFFERED = 'invite_offered'
 /** How long Impulse is still getting to know someone and may offer their invite link unasked. */
 export const FIRST_WEEK_MS = 7 * 86400_000
 
-/** What Impulse asks a new person over their first week, for as long as it does not know it. */
-async function stillToLearn(userId: string): Promise<string[]> {
+/**
+ * What Impulse asks everyone it does not yet know this of, new or not (Instinct asks at onboarding): each question
+ * once ever. The message that asks it notes ONBOARDING_ASKED (send_message getting_to_know), so it is not asked
+ * again whether or not they answer.
+ */
+export const ONBOARDING = { time: 'what takes most of their time', goal: 'what they most want to get done or hand off' } as const
+export type OnboardingQuestion = keyof typeof ONBOARDING
+export const ONBOARDING_ASKED = 'onboarding_asked'
+
+/** Whether a note answers what takes most of their time (a fact on "their time"). */
+export const isTimeNote = (n: { kind: string; subject?: string | null }) => n.kind === 'fact' && /\btime\b/i.test(n.subject ?? '')
+
+/** The questions still unknown and never asked. Served by events_user_id_kind_created_at. */
+async function stillToLearn(userId: string): Promise<OnboardingQuestion[]> {
   const notes = await memory.ofKinds(userId, ['goal', 'fact'])
-  const goal = notes.some((n) => n.kind === 'goal')
-  const time = notes.some((n) => n.kind === 'fact' && /\btime\b/i.test(n.subject ?? ''))
-  return [...(time ? [] : ['what takes most of their time']), ...(goal ? [] : ['what they most want to get done or hand off'])]
+  const asked = new Set((await q<{ question: string }>(`SELECT payload->>'question' AS question FROM events WHERE user_id = $1 AND kind = $2`, [userId, ONBOARDING_ASKED])).map((r) => r.question))
+  const known: Record<OnboardingQuestion, boolean> = { time: notes.some(isTimeNote), goal: notes.some((n) => n.kind === 'goal') }
+  return (Object.keys(ONBOARDING) as OnboardingQuestion[]).filter((k) => !known[k] && !asked.has(k))
 }
 
 export function localTime(d: Date, tz: string): string {
@@ -268,15 +280,18 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   const first = !recent.some((m) => m.direction === 'out') && !reset
   if (first) {
-    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two short messages at most, the way a person would: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it, with two or three concrete examples that fit what you know about them. Then ask one question: what they would most like to get done or hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
+    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two short messages at most, the way a person would: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it, with two or three concrete examples that fit what you know about them. Then ask one question: what they would most like to get done or hand off first (set getting_to_know "goal" on that message). ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
   }
-  // Their first week: what Impulse still has to learn about them, and its one offer of their invite link.
+  // What Impulse still has to learn about them, whenever they joined: asked in a reply to them, each once ever.
+  if (!first && evs.some((e) => e.kind === 'message')) {
+    const learning = await stillToLearn(user.id)
+    if (learning.length) {
+      lines.push(`\n## Getting to know them\nNever asked yet: ${learning.map((k) => `${ONBOARDING[k]} (getting_to_know "${k}")`).join(' and ')}. You may ask one of them, once ever, in your own words: after you have answered what they wrote, only when the moment fits and nothing they are waiting on is urgent, never on two replies in a row, and only if no more than about one reply in four or five has carried a personal question. Set getting_to_know on the message that asks it, so it is never asked again whether or not they answer. When they answer, remember it in their own words with basis said: kind goal for what they want done or handed off, kind fact with subject "their time" for what takes most of their time. If they would rather not say, let it go.`)
+    }
+  }
+  // Their first week: its one offer of their invite link.
   const week = now.getTime() - user.createdAt.getTime() < FIRST_WEEK_MS
   if (week) {
-    const learning = await stillToLearn(user.id)
-    if (learning.length && !first) {
-      lines.push(`\n## Getting to know them (their first week)\nStill to learn: ${learning.join(' and ')}. Ask about one of them at most in a reply, after you have answered what they wrote, never on two replies in a row, and only when the moment fits, in your own words. When they answer, remember it in their own words with basis said: kind goal for what they want done or handed off, kind fact with subject "their time" for what takes most of their time. If they would rather not say, let it go.`)
-    }
     // Served by events_user_id_kind_created_at.
     if (!(await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = $2 LIMIT 1`, [user.id, INVITE_OFFERED])).length) {
       lines.push(`\n## Their invite link (offer it once, at the right moment)\nYou have not offered their invite link yet. Offer it once, in the same message where they first thank you for something real you did for them or are clearly pleased with it (a task done, a booking made, a problem solved), never before that and never with a greeting. One light line at the end of that reply, with the link from get_invite_link, saying a friend could use Impulse too. If they ignore it or say no, never raise it again on your own.`)

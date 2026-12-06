@@ -151,6 +151,11 @@ export async function writeProfile(userId: string, judge: typeof decide = decide
   return (await profileOf(userId))?.text
 }
 
+/** Marks the profile due for the pass, as something it leads with has changed (a goal, where their time goes). */
+export async function markProfileDue(userId: string, now = new Date()) {
+  await users.update(userId, { profileDueAt: now })
+}
+
 /** How long after joining a person's first profile is written at once rather than through the pass. */
 export const NEW_PERSON_MS = 7 * 86400_000
 
