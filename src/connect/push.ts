@@ -66,7 +66,7 @@ export async function watchCalendar(c: Conn, o: { baseUrl?: string } = {}): Prom
   const token = randomBytes(24).toString('base64url')
   // Google's default life for a channel is 7 days; it says when this one ends.
   const r = await asAccount(c, () => gapi(c.userId, `${CAL}/calendars/primary/events/watch`, { method: 'POST', json: { id, type: 'web_hook', address: `${base(o.baseUrl)}${CALENDAR_HOOK}`, token } }))
-  await q(`INSERT INTO google_watches (connector_id, kind, channel_id, resource_id, token, expires_at) SELECT $1, 'calendar', $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
+  await q(`INSERT INTO google_watches (connector_id, kind, channel_id, resource_id, token, expires_at, daily_at) SELECT $1, 'calendar', $2, $3, $4, $5, now() WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
     ON CONFLICT (connector_id, kind) DO UPDATE SET channel_id = $2, resource_id = $3, token = $4, expires_at = $5`, [c.id, id, String(r.resourceId ?? ''), token, endOf(r.expiration, 7 * DAY)])
   if (old?.channelId && old.resourceId) await stopChannel(c, old.channelId, old.resourceId).catch((e) => console.warn('[push] old channel not stopped', String(e).slice(0, 160)))
 }
@@ -88,7 +88,7 @@ async function stopChannel(c: Conn, id: string, resourceId: string) {
  */
 export async function watchGmail(c: Conn): Promise<void> {
   const r = await asAccount(c, () => gapi(c.userId, `${GMAIL}/watch`, { method: 'POST', json: { topicName: config.google.push.topic, labelIds: ['INBOX'], labelFilterBehavior: 'include' } }))
-  await q(`INSERT INTO google_watches (connector_id, kind, cursor, expires_at, checked_at) SELECT $1, 'gmail', $2, $3, $4 WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
+  await q(`INSERT INTO google_watches (connector_id, kind, cursor, expires_at, checked_at, daily_at) SELECT $1, 'gmail', $2, $3, $4, $4 WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
     ON CONFLICT (connector_id, kind) DO UPDATE SET expires_at = $3, cursor = coalesce(google_watches.cursor, $2)`, [c.id, String(r.historyId ?? ''), endOf(r.expiration, 7 * DAY), new Date()])
 }
 
@@ -197,6 +197,8 @@ export async function tendWatch(connectorId: string, kind: Kind, o: { daily?: bo
       await q(`UPDATE google_watches SET checked_at = now() WHERE connector_id = $1 AND kind = 'gmail'`, [c.id])
     }
   }
+  // The daily turn worked: the next is a day on. (The pass marked it to come back in an hour, in case it did not.)
+  if (o.daily) await q(`UPDATE google_watches SET daily_at = now() WHERE connector_id = $1 AND kind = $2`, [c.id, kind])
   return renewed ? 'renewed' : 'kept'
 }
 
@@ -233,17 +235,26 @@ export const WATCHES_BATCH = 1_000
 
 /**
  * Watches Google ends within a day, a batch at a time from google_watches_expires, each queued a turn to renew it
- * (or stop it). The turn's id names the watch and its end, so a watch is queued once per end however often the pass
- * sees it; a watch already past its end is marked dead in the same statement, which takes it out of the index range.
+ * (or stop it), and marked tried (renew_tried_at) in the same statement. The turn's id names the watch, its end and
+ * the hour, so a watch is queued once an hour at most; a watch already past its end is marked dead in the same
+ * statement, which takes it out of the index range.
  */
 async function claimRenewals(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
+  // Each watch taken is marked tried (renew_tried_at) in the same statement, and not taken again for an hour, so a
+  // renewal that keeps failing never holds the front of google_watches_expires: the pass moves on to the watches
+  // behind it, and the hour in the job's id lets a later pass queue the failed one again.
   const [r] = await q<{ taken: number; queued: number }>(`WITH due AS (
       SELECT connector_id, kind, expires_at FROM google_watches WHERE expires_at < $1::timestamp + interval '1 day'
+        AND (expires_at <= $1 OR coalesce(renew_tried_at, '-infinity'::timestamp) <= $1::timestamp - interval '1 hour')
       ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED),
-    dead AS (UPDATE google_watches w SET expires_at = NULL, channel_id = NULL, resource_id = NULL, token = NULL
-      FROM due WHERE w.connector_id = due.connector_id AND w.kind = due.kind AND due.expires_at <= $1 RETURNING 1),
+    marked AS (UPDATE google_watches w SET renew_tried_at = $1,
+        expires_at = CASE WHEN due.expires_at <= $1 THEN NULL ELSE w.expires_at END,
+        channel_id = CASE WHEN due.expires_at <= $1 THEN NULL ELSE w.channel_id END,
+        resource_id = CASE WHEN due.expires_at <= $1 THEN NULL ELSE w.resource_id END,
+        token = CASE WHEN due.expires_at <= $1 THEN NULL ELSE w.token END
+      FROM due WHERE w.connector_id = due.connector_id AND w.kind = due.kind RETURNING 1),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
-      SELECT 'gwatch:' || due.connector_id || ':' || due.kind || ':' || floor(extract(epoch FROM due.expires_at))::bigint, $3, c.user_id,
+      SELECT 'gwatch:' || due.connector_id || ':' || due.kind || ':' || floor(extract(epoch FROM due.expires_at))::bigint || ':' || floor(extract(epoch FROM $1::timestamp) / 3600)::bigint, $3, c.user_id,
         jsonb_build_object('connectorId', due.connector_id, 'kind', due.kind), $4
       FROM due JOIN connectors c ON c.id = due.connector_id WHERE due.expires_at > $1
       ORDER BY 1 ON CONFLICT (id) DO NOTHING RETURNING 1)
@@ -253,15 +264,16 @@ async function claimRenewals(now: Date, limit: number): Promise<{ taken: number;
 }
 
 /**
- * Watches whose daily turn has come, longest ago first (google_watches_checked), each moved on in the same statement
- * to an hour from now: the turn's success marks it a day on (calsync.ts, tendWatch), and a turn that failed is taken
- * again an hour later. The job's id names the watch and the hour.
+ * Watches whose daily turn has come, longest ago first (google_watches_daily), each moved on in the same statement
+ * to an hour from now by its own marker, daily_at: the turn's success marks it a day on (tendWatch), and a turn that
+ * failed is taken again an hour later. It never touches checked_at, which only a full read that worked writes, so a
+ * copy whose reads keep failing stops being trusted (calsync.ts). The job's id names the watch and the hour.
  */
 async function claimDaily(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
   const [r] = await q<{ taken: number; queued: number }>(`WITH due AS (
-      SELECT connector_id, kind FROM google_watches WHERE coalesce(checked_at, '-infinity'::timestamp) < $1::timestamp - interval '1 day'
-      ORDER BY coalesce(checked_at, '-infinity'::timestamp) LIMIT $2 FOR UPDATE SKIP LOCKED),
-    taken AS (UPDATE google_watches w SET checked_at = $1::timestamp - interval '23 hours' FROM due
+      SELECT connector_id, kind FROM google_watches WHERE coalesce(daily_at, '-infinity'::timestamp) < $1::timestamp - interval '1 day'
+      ORDER BY coalesce(daily_at, '-infinity'::timestamp) LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE google_watches w SET daily_at = $1::timestamp - interval '23 hours' FROM due
       WHERE w.connector_id = due.connector_id AND w.kind = due.kind RETURNING w.connector_id, w.kind),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
       SELECT 'gdaily:' || t.connector_id || ':' || t.kind || ':' || floor(extract(epoch FROM $1::timestamp) / 3600)::bigint, $3, c.user_id,

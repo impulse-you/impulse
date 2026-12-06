@@ -273,8 +273,8 @@ test('the watches pass renews before Google ends a watch, stops it for someone n
   await q(`DELETE FROM jobs`)
   // Nothing due yet: nothing queued.
   assert.deepEqual(await queueWatchWork(new Date()), { renewals: 0, daily: 0 })
-  // Within a day of their end, and a day since the last full read.
-  await q(`UPDATE google_watches SET expires_at = now() + interval '12 hours', checked_at = now() - interval '25 hours'`)
+  // Within a day of their end, and a day since the last daily turn.
+  await q(`UPDATE google_watches SET expires_at = now() + interval '12 hours', daily_at = now() - interval '25 hours'`)
   const r = await queueWatchWork(new Date())
   assert.equal(r.renewals, 4)
   assert.equal(r.daily, 4)
@@ -294,6 +294,83 @@ test('the watches pass renews before Google ends a watch, stops it for someone n
   await q(`UPDATE google_watches SET expires_at = now() - interval '1 hour'`)
   await queueWatchWork(new Date())
   assert.equal((await q(`SELECT 1 FROM google_watches WHERE expires_at IS NOT NULL`)).length, 0)
+})
+
+test('a calendar copy whose daily full read keeps failing stops being trusted after 26 hours, and the readers go to Google', opts, async () => {
+  const p = await connected()
+  calEvent({ id: 'e1', summary: 'Dentist', start: at(Date.now() + 2 * HOUR), end: at(Date.now() + 3 * HOUR) })
+  await ensureWatches(p.userId)
+  await q(`DELETE FROM jobs`)
+  // The last full read that worked was 25 hours ago, and the daily turn is due.
+  await q(`UPDATE google_watches SET checked_at = now() - interval '25 hours', daily_at = now() - interval '25 hours' WHERE kind = 'calendar'`)
+  // Every full read fails from now on.
+  on(`${CAL}/calendars/primary/events?`, () => jsonResponse({ error: { message: 'Backend Error' } }, 500))
+  const fail = async () => {
+    for (const j of await jobsOf(TEND_WATCH)) await handlerOf(TEND_WATCH)!({ id: j.id, kind: TEND_WATCH, userId: j.user_id, payload: j.payload, attempts: 1 } as never, async () => {}).catch(() => {})
+    await q(`DELETE FROM jobs`)
+  }
+  assert.ok((await queueWatchWork(new Date())).daily >= 1)
+  await fail()
+  // The pass marks what it took with its own marker, never with the time of a read that worked.
+  const [w] = await q<{ checked_at: Date; daily_at: Date }>(`SELECT checked_at, daily_at FROM google_watches WHERE kind = 'calendar'`)
+  assert.ok(w!.checked_at.getTime() < Date.now() - 24 * HOUR, 'checked_at is the last read that worked')
+  assert.ok(w!.daily_at.getTime() > Date.now() - 24 * HOUR, 'daily_at says it was taken, and to try again in an hour')
+  // An hour later it is taken again, and fails again.
+  assert.ok((await queueWatchWork(new Date(Date.now() + HOUR + 60_000))).daily >= 1)
+  await fail()
+  // Over 26 hours since a read worked: the copy is not trusted, and the readers ask Google.
+  await q(`UPDATE google_watches SET checked_at = now() - interval '27 hours' WHERE kind = 'calendar'`)
+  let asked = 0
+  on(`${CAL}/calendars/primary/events?`, () => (asked++, jsonResponse({ items: [] })))
+  await upcomingEvents(p.userId, new Date(), new Date(Date.now() + DAY), { max: 10 })
+  assert.equal(asked, 1)
+  // A daily read that works marks both.
+  await q(`UPDATE google_watches SET daily_at = now() - interval '25 hours' WHERE kind = 'calendar'`)
+  on(`${CAL}/calendars/primary/events?`, () => jsonResponse({ items: [], nextSyncToken: 's2' }))
+  await queueWatchWork(new Date())
+  for (const j of await jobsOf(TEND_WATCH)) await handlerOf(TEND_WATCH)!({ id: j.id, kind: TEND_WATCH, userId: j.user_id, payload: j.payload, attempts: 1 } as never, async () => {})
+  const [ok] = await q<{ checked_at: Date; daily_at: Date }>(`SELECT checked_at, daily_at FROM google_watches WHERE kind = 'calendar'`)
+  assert.ok(ok!.checked_at.getTime() > Date.now() - 60_000 && ok!.daily_at.getTime() > Date.now() - 60_000)
+})
+
+test('the renewal pass moves on past what it took: the watches behind a failing batch are reached, and a failed one is tried an hour later', opts, async () => {
+  const people = [await connected('a@gmail.com'), await connected('b@gmail.com'), await connected('c@gmail.com')]
+  for (const [i, p] of people.entries()) await q(`INSERT INTO google_watches (connector_id, kind, channel_id, resource_id, token, cursor, expires_at, checked_at, daily_at) VALUES ($1, 'calendar', $2, 'r', 't', 's', now() + $3 * interval '1 hour', now(), now())`, [p.connector, `ch${i}`, 2 + i])
+  const queued = async () => (await jobsOf(TEND_WATCH)).map((j) => String(j.payload.connectorId))
+  const now = new Date()
+  assert.equal((await queueWatchWork(now, 2)).renewals, 2, 'the two that end soonest')
+  assert.deepEqual((await queued()).sort(), [people[0]!.connector, people[1]!.connector].sort())
+  // Their jobs fail for good. The next pass, a minute on, takes the one behind them.
+  await q(`UPDATE jobs SET done_at = now(), attempts = 5`)
+  assert.equal((await queueWatchWork(new Date(now.getTime() + 60_000), 2)).renewals, 1)
+  assert.deepEqual(await queued(), [people[2]!.connector])
+  // An hour on, the two that failed are tried again, under new job ids.
+  await q(`UPDATE jobs SET done_at = now()`)
+  assert.equal((await queueWatchWork(new Date(now.getTime() + HOUR + 60_000), 2)).renewals, 2)
+  assert.deepEqual((await queued()).sort(), [people[0]!.connector, people[1]!.connector].sort())
+})
+
+test("an all-day event from the copy is read by the person's own date, whatever their distance from UTC", opts, async () => {
+  const p = await connected()
+  await q(`INSERT INTO google_watches (connector_id, kind, channel_id, resource_id, token, cursor, expires_at, checked_at, daily_at) VALUES ($1, 'calendar', 'ch', 'r', 't', 's', now() + interval '6 days', now(), now())`, [p.connector])
+  const allDay = (id: string, date: string, next: string, title: string) => q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, status, updated) VALUES ($1, $2, 'me@gmail.com', $3, $4, $5, true, $6, 'confirmed', now())`, [p.connector, p.userId, id, new Date(`${date}T00:00:00Z`), new Date(`${next}T00:00:00Z`), title])
+  const titles = async (zone: string, from: string, hours: number) => {
+    await q(`UPDATE users SET time_zone = $2 WHERE id = $1`, [p.userId, zone])
+    const f = new Date(from)
+    return (await upcomingEvents(p.userId, f, new Date(f.getTime() + hours * HOUR), { max: 20, timeZone: zone, now: f })).map((e) => e.title)
+  }
+  await allDay('d7', '2026-12-07', '2026-12-08', 'Holiday on the 7th')
+  await allDay('d9', '2026-12-09', '2026-12-10', 'Conference on the 9th')
+  await allDay('n1', '2026-11-01', '2026-11-02', 'Fair on 1 November')
+  await allDay('n2', '2026-11-02', '2026-11-03', 'Trip on 2 November')
+  // Los Angeles at 17:00 on the 7th (01:00 UTC on the 8th): the 7th is still today.
+  assert.deepEqual(await titles('America/Los_Angeles', '2026-12-08T01:00:00Z', 2), ['Holiday on the 7th'])
+  // Sydney at 20:00 on the 7th (09:00 UTC): the evening check's 36 hours reach 08:00 on the 9th, so the 9th is in.
+  assert.ok((await titles('Australia/Sydney', '2026-12-07T09:00:00Z', 36)).includes('Conference on the 9th'))
+  assert.ok(!(await titles('Australia/Sydney', '2026-12-07T09:00:00Z', 2)).includes('Conference on the 9th'), 'and not in a window that ends before it')
+  // New York on 1 November 2026, the day the clocks go back (a 25-hour day): at 23:30 it is still the 1st.
+  assert.deepEqual(await titles('America/New_York', '2026-11-02T04:30:00Z', 0.25), ['Fair on 1 November'])
+  assert.deepEqual(await titles('America/New_York', '2026-11-02T05:00:00Z', 0.25), ['Trip on 2 November'], 'and at midnight the 2nd begins')
 })
 
 test('a Gmail watch is stopped at Google only when no other person with the same mailbox still has one', opts, async () => {
