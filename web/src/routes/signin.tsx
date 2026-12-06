@@ -10,6 +10,7 @@ import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type C
 import { KeyRound } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { codeSentLine } from '@/lib/phone'
+import { CodeInput } from '@/components/code-input'
 import type { startAuthentication } from '@simplewebauthn/browser'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -241,24 +242,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
         </form>
       ) : (
         <div className="space-y-4">
-          <Input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="123456"
-            className="h-14 text-center text-2xl tracking-[0.5em]"
-            value={code}
-            autoFocus
-            disabled={busy}
-            aria-label="6-digit code"
-            aria-invalid={!!error}
-            aria-describedby={error ? 'signin-error' : undefined}
-            onChange={(e) => {
-              const v = e.target.value.replace(/\D/g, '').slice(0, 6)
-              setCode(v)
-              if (v.length === 6) void verify(v)
-            }}
-          />
+          <CodeInput value={code} onChange={setCode} onComplete={(v) => void verify(v)} disabled={busy} errorId={error ? 'signin-error' : undefined} />
           {busy ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-soft"><Spinner /> Checking…</p> : null}
           <ErrorText id="signin-error">{error}</ErrorText>
           <div className="flex items-center justify-between text-sm">

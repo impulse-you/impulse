@@ -5,12 +5,12 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CalendarClock, ChevronDown, Eye, Mail, MapPin, Newspaper, Repeat, Send, Sparkles, Trash2 } from 'lucide-react'
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, Empty, Row, Section, Tag } from '@/components/ui/card'
 import { Confirm } from '@/components/ui/dialog'
 import { LoadError } from '@/components/ui/misc'
-import { attempt, reason, toast } from '@/components/ui/toast'
+import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
 import { groupNotes, noteView, type Note } from '@/lib/your-data'
 
@@ -148,64 +148,5 @@ export function Knows() {
         }}
       />
     </>
-  )
-}
-
-/**
- * Asks for the file and hands it over to be kept. A refusal (too many today) comes back as a message to show.
- * On a phone the share sheet is how a file is saved (Save to Files), as Chat's photo viewer does it; a computer,
- * or a phone whose sheet will not take it, downloads it. False when they closed the sheet without saving.
- */
-async function download(): Promise<boolean> {
-  const r = await fetch('/api/me/export', { method: 'POST', credentials: 'same-origin' })
-  if (!r.ok) {
-    const data = (await r.json().catch(() => ({}))) as Record<string, unknown>
-    throw new ApiError(String(data.error ?? 'Something went wrong.'), r.status, data)
-  }
-  const name = r.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'impulse-data.json'
-  const blob = await r.blob()
-  const file = new File([blob], name, { type: 'application/json' })
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] })
-      return true
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') return false
-      // The sheet was refused (the tap is too long ago once the file has arrived): download it instead.
-    }
-  }
-  const url = URL.createObjectURL(blob)
-  const a = Object.assign(document.createElement('a'), { href: url, download: name })
-  document.body.append(a)
-  a.click()
-  a.remove()
-  // The browser has taken the file by the next tick; the copy in memory can go a little after.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return true
-}
-
-/** "Download your data": everything Impulse keeps, as one file, in one tap. */
-export function DownloadRow() {
-  const [busy, setBusy] = useState(false)
-  return (
-    <Row title="Download your data" detail="Your notes, rules, reminders and pages in one file. Vault items are listed by name only.">
-      <Button
-        size="sm"
-        variant="outline"
-        aria-busy={busy}
-        onClick={async () => {
-          if (busy) return
-          setBusy(true)
-          try {
-            if (await download()) toast('Downloaded')
-          } catch (err) {
-            toast(reason(err), 'bad')
-          }
-          setBusy(false)
-        }}
-      >
-        {busy ? 'Preparing…' : 'Download'}
-      </Button>
-    </Row>
   )
 }

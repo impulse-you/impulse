@@ -148,6 +148,7 @@ const settingsPages = [
   settingsPage('/settings/memory', 'MemoryPage'),
   settingsPage('/settings/general', 'GeneralPage'),
   settingsPage('/settings/privacy', 'PrivacyPage'),
+  settingsPage('/settings/export', 'ExportPage'),
   settingsPage('/settings/account-management', 'AccountManagementPage'),
 ] as const
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
