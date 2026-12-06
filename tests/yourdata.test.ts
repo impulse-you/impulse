@@ -340,7 +340,7 @@ test('what Impulse learned from one mention is listed and deleted like anything 
     const a = learner(peanuts, { kind: 'preference', subject: 'flights', text: 'Prefers aisle seats', replaces: '' }, { kind: 'fact', subject: 'home', text: 'Lives in Indiranagar, Bengaluru', replaces: '' })
     assert.equal(await learnFrom(sam.u, [wrote('my wife Priya is allergic to peanuts, I always take an aisle seat, we live in Indiranagar', 1)], a.judge), 3)
     const listed = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
-    assert.deepEqual(groupNotes(listed.notes).map((g) => [g.title, g.notes.map((n) => noteView(n).title)]), [['Preferences', ['Flights']], ['People', ['Priya (wife)']], ['Facts about you', ['Home']]])
+    assert.deepEqual(groupNotes(listed.notes).map((g) => [g.title, g.notes.map((n) => noteView(n).title)]), [['Preferences', ['Flights']], ['People', ['Priya (wife)']], ['About you', ['Home']]])
     const priya = listed.notes.find((n) => n.kind === 'person')!
     assert.equal((await call('DELETE', `/api/memories/${priya.id}`, sam.cookie)).status, 200)
     assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.subject).sort(), ['flights', 'home'])
@@ -393,22 +393,30 @@ test('forgotten in chat or in Settings, the same way: the agent is told not to s
   assert.deepEqual(kinds.map((k) => k.payload), [{ kind: 'person' }], 'only that a note was forgotten, never its words')
 })
 
-test('the profile and the notes on how they deal with Impulse are listed, and a style note is forgotten like any other', opts, async () => {
+test('the notes on how they deal with Impulse are listed, and a style note is forgotten like any other', opts, async () => {
   const sam = await person()
   await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
   const style = await memory.add(sam.u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
   const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
-  assert.deepEqual(groupNotes(r.notes).map((g) => g.title), ['About you', 'How you deal with Impulse'])
+  assert.deepEqual(groupNotes(r.notes).map((g) => g.title), ['How you deal with Impulse'])
   assert.equal((await call('DELETE', `/api/memories/${style}`, sam.cookie)).status, 200)
   assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.kind), ['profile'])
   const kept = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kept.map((k) => k.payload.kind), ['style'], 'forgotten through the same path, which keeps no words')
 })
 
-test('an old summary of a Google read is not shown in What Impulse knows, and the profile still is', opts, async () => {
+test('neither an old summary of a Google read nor the profile Impulse writes for itself is listed or counted, and neither can be deleted from the page', opts, async () => {
   const sam = await person()
   await memory.add(sam.u.id, 'summary', 'Works in finance and travels to Mumbai often')
-  await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
-  const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
-  assert.deepEqual(r.notes.map((n) => n.kind), ['profile'])
+  const profile = await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
+  const seen = await memory.add(sam.u.id, 'observation', 'Flight 6E 204 on 12 Dec', 'google')
+  await memory.add(sam.u.id, 'preference', 'Prefers aisle seats', 'flights')
+  const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[]; observed: number }
+  assert.deepEqual(r.notes.map((n) => n.kind), ['preference'], 'the profile is written for the agent; the person reads it in their export')
+  assert.equal(r.observed, 1)
+  // Only what the page lists can be deleted from it: an id of the profile or of an observation is not found.
+  assert.equal((await call('DELETE', `/api/memories/${profile}`, sam.cookie)).status, 404)
+  assert.equal((await call('DELETE', `/api/memories/${seen}`, sam.cookie)).status, 404)
+  assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.kind).sort(), ['observation', 'preference', 'profile', 'summary'])
+  assert.equal((await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])).length, 0)
 })
