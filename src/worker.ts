@@ -164,7 +164,8 @@ export async function fireDue(ids: string[], now = new Date()) {
       userId: s.userId,
       kind: 'timer',
       // When it was due, so a timer fired late is not presented as on time (schedule/late.ts).
-      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString() },
+      // `planned`: Impulse set it itself (one keyed to a booking or a habit), so what it says is its own words.
+      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString(), ...((s.payload as { key?: string } | null)?.key ? { planned: true } : {}) },
     })), c)
     // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
     // kept under. Queued in the same transaction, so a firing whose turn could not be queued is not moved on.

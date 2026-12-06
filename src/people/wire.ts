@@ -135,9 +135,32 @@ function peopleTools(me: User, at: Where): Tool[] {
     },
     {
       name: 'send_file_to_contact',
-      description: 'Send an original file (a PDF, image, spreadsheet: a screenshot id or file link you have) to a contact\'s Impulse, encrypted so only the two of you can open it, labelled as shared with permission. Offer to redact sensitive parts first. It goes only with their yes to that exact file: call it first without approval_id, which shows them the file (a picture is sent back to them) and asks, then end your turn. Once they say yes, call it again with the same person and file and the approval_id. A yes covers that one file to that one person, once, for 30 minutes.',
-      input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' }, approval_id: { type: 'string', description: 'Their yes to sending this file to this person, from the first call.' } }, required: ['person', 'file_key'], additionalProperties: false },
+      description: 'Send an original file (a PDF, image, spreadsheet: a screenshot id or file link you have) to a contact\'s Impulse, encrypted so only the two of you can open it, labelled as shared with permission. Offer to redact sensitive parts first. It goes only with their yes to that exact file: call it with person and file_key, which shows them the file (a picture is sent back to them) and asks, then end your turn. Once they say yes, call it with approval_id alone, which sends what they said yes to. A yes covers that one file to that one person, once, for 30 minutes.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' }, approval_id: { type: 'string', description: 'Their yes to sending this file to this person, from the first call.' } }, additionalProperties: false },
       async run(i) {
+        // The wrong file passed on cannot be taken back, and the safety monitor reads only its name: so the person
+        // sees the file itself and says yes to exactly it, and the yes is checked here. What is sent is what the
+        // yes is for, so a later wake needs only its id; a person or file named beside it must be the same.
+        if (i.approval_id) {
+          const y = await yesFor(me.id, String(i.approval_id), SHARE_FILE, 'sending this file', SHARE_YES_HOLDS_MS)
+          if ('refused' in y) return `Not sent: ${y.refused}.`
+          const fileKey = String(y.meta.fileKey ?? '')
+          const to = String(y.meta.to ?? '')
+          const named = i.person ? await findContact(me, String(i.person)) : undefined
+          if ((i.file_key && String(i.file_key).replace(/^r2:/, '') !== fileKey) || (i.person && named?.userId !== to)) return 'Not sent: that yes was for another file or another person. Show them this one first (call with person and file_key).'
+          const c = (await contacts(me)).find((x) => x.userId === to)
+          const u = c ? await users.byId(to) : undefined
+          if (!c || !u) return 'Not sent: they are no longer connected with that person.'
+          const src = ownKey(me.id, fileKey) ? await getObject(fileKey) : undefined
+          if (!src) return 'Not sent: that file is no longer stored.'
+          if (!(await questions.useApproval(y.id))) return 'Not sent: that yes was already used, once. Sending it again needs a new yes.'
+          const key = `shared/${me.id}/${u.id}/${randomUUID()}`
+          await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: fileKey.split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
+          await messageAgent(me, u, `${String(y.meta.note ?? i.note ?? 'A file')} (shared with ${me.name?.split(' ')[0] ?? 'their'} permission)`, { fileKey: key })
+          await noticeGrantUse(me, c.name.split(' ')[0]!, `the file ${fileKey.split('/').pop()}`)
+          return 'Sent, encrypted for them.'
+        }
+        if (!i.person || !i.file_key) throw new Error('Give person and file_key to ask them, or approval_id once they said yes.')
         const { c, u } = await contactUser(me, String(i.person))
         // Only one of this person's own files: any other key here would be someone else's file sent on as theirs.
         const fileKey = String(i.file_key).replace(/^r2:/, '')
@@ -145,30 +168,17 @@ function peopleTools(me: User, at: Where): Tool[] {
         const src = await getObject(fileKey)
         if (!src) throw new Error('No such file.')
         const contact = c.name.split(' ')[0]!
-        // The wrong file passed on cannot be taken back, and the safety monitor reads only its name: so the person
-        // sees the file itself and says yes to exactly it, and the yes is checked here.
-        if (!i.approval_id) {
-          const name = src.meta?.name || fileKey.split('/').pop()!
-          const picture = src.contentType.startsWith('image/')
-          const r = await askYes(me.id, {
-            text: picture ? `Shall I send this picture to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong one.` : `Shall I send ${name} to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong file.`,
-            kind: SHARE_FILE,
-            summary: `sending ${picture ? 'a picture' : name} to ${contact}`,
-            meta: { fileKey, to: u.id },
-            ...(picture ? { attachments: [{ url: mediaUrl(fileKey), mime: src.contentType, name }] } : {}),
-          }, at)
-          if ('blocked' in r) return `Not shown to them (${r.blocked}), so nothing can be sent.`
-          return `Shown to them for a yes (approval ${r.id}). Nothing is sent yet. Once they say yes, call send_file_to_contact again with this person and file and approval_id ${r.id}. End your turn now.`
-        }
-        const y = await yesFor(me.id, String(i.approval_id), SHARE_FILE, 'sending this file', SHARE_YES_HOLDS_MS)
-        if ('refused' in y) return `Not sent: ${y.refused}.`
-        if (y.meta.fileKey !== fileKey || y.meta.to !== u.id) return 'Not sent: that yes was for another file or another person. Show them this one first (call without approval_id).'
-        if (!(await questions.useApproval(y.id))) return 'Not sent: that yes was already used, once. Sending it again needs a new yes.'
-        const key = `shared/${me.id}/${u.id}/${randomUUID()}`
-        await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: fileKey.split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
-        await messageAgent(me, u, `${String(i.note ?? 'A file')} (shared with ${me.name?.split(' ')[0] ?? 'their'} permission)`, { fileKey: key })
-        await noticeGrantUse(me, c.name.split(' ')[0]!, `the file ${fileKey.split('/').pop()}`)
-        return 'Sent, encrypted for them.'
+        const name = src.meta?.name || fileKey.split('/').pop()!
+        const picture = src.contentType.startsWith('image/')
+        const r = await askYes(me.id, {
+          text: picture ? `Shall I send this picture to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong one.` : `Shall I send ${name} to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong file.`,
+          kind: SHARE_FILE,
+          summary: `sending ${picture ? 'a picture' : name} to ${contact}`,
+          meta: { fileKey, to: u.id, ...(i.note ? { note: String(i.note) } : {}) },
+          ...(picture ? { attachments: [{ url: mediaUrl(fileKey), mime: src.contentType, name }] } : {}),
+        }, at)
+        if ('blocked' in r) return `Not shown to them (${r.blocked}), so nothing can be sent.`
+        return `Shown to them for a yes (approval ${r.id}). Nothing is sent yet. Once they say yes, send it with send_file_to_contact and approval_id ${r.id}. End your turn now.`
       },
     },
     {

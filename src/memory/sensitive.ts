@@ -75,7 +75,7 @@ export function sensitive(text: string): Identifying | 'a health detail' | undef
 // rewording, never the message (agent/discreet.ts).
 
 /** Words that name a private matter: where care is given, the mind, the law, intimacy and relationships, money trouble. */
-const PRIVATE = /(?<![\p{L}])(?:doctor|clinic|hospital|dentist|dental|gyn(?:a)?ecolog\w*|obstetric\w*|urolog\w*|oncolog\w*|dermatolog\w*|cardiolog\w*|psycholog\w*|counsell?(?:ing|or)|physio\w*|surgery|surgeon|rehab\w*|addiction|sobriety|suicid\w*|self[- ]harm|eating disorder|abortion|miscarriage|stds?|stis?|sexual health|lawyer|attorney|solicitor|lawsuit|court (?:date|hearing|case|order)|(?:in|to) court|custody|divorce|bail|arrest\w*|police|summons|probation|parole|legal notice|eviction|sex|sexual|condoms?|contracepti\w*|erectile|viagra|porn\w*|escort|dating|break[- ]?up|affair|debts?|overdue|overdrawn|overdraft|arrears|defaulted|loan default|bankrupt\w*|insolven\w*|collection agency|debt collector|repossess\w*|foreclos\w*|payday loan|insufficient funds|(?:cheque|check|emi|payment) (?:bounced|returned))(?![\p{L}])/iu
+const PRIVATE = /(?<![\p{L}])(?:doctor|clinic|hospital|dentist|dental|gyn(?:a)?ecolog\w*|obstetric\w*|urolog\w*|oncolog\w*|dermatolog\w*|cardiolog\w*|psycholog\w*|counsell?(?:ing|or)|physio\w*|surgery|surgeon|rehab\w*|addiction|sobriety|suicid\w*|self[- ]harm|eating disorder|abortion|miscarriage|sexual health|lawyer|attorney|solicitor|lawsuit|court (?:date|hearing|case|order)|(?:in|to) court|custody|divorce|bail|arrest\w*|summons|probation|parole|legal notice|eviction|sex|sexual|condoms?|contracepti\w*|erectile|viagra|porn\w*|escort|dating|break[- ]?up|affair|debts?|overdue|overdrawn|overdraft|arrears|defaulted|loan default|bankrupt\w*|insolven\w*|collection agency|debt collector|repossess\w*|foreclos\w*|payday loan|insufficient funds|(?:cheque|check|emi|payment) (?:bounced|returned))(?![\p{L}])/iu
 /** A doctor named by title ("Dr. Rao", "Dr Mehta"): the capital is what tells it from "dr" in a street name or a drive. */
 const DOCTOR = /(?<![\p{L}])Dr\.?\s+\p{Lu}/u
 
@@ -84,7 +84,16 @@ export function privateMatter(text: string): 'a private matter' | undefined {
   return PRIVATE.test(text) || DOCTOR.test(text) ? 'a private matter' : undefined
 }
 
-/** Why `text` must not be in a message Impulse starts itself, which may be read on a locked screen, or undefined. */
-export function notForLockScreen(text: string): Identifying | 'a health detail' | 'a private matter' | undefined {
-  return healthDetail(text) ?? privateMatter(text) ?? identifying(text)
+/**
+ * Why `text` must not be in a message Impulse starts itself, which may be read on a locked screen, or undefined.
+ * `word` is the word that named it, so the agent knows what to leave out; never given for a number, which is the
+ * secret itself.
+ */
+export function notForLockScreen(text: string): { why: Identifying | 'a health detail' | 'a private matter'; word?: string } | undefined {
+  const health = HEALTH.exec(text)?.[0]
+  if (health) return { why: 'a health detail', word: health }
+  const word = PRIVATE.exec(text)?.[0] ?? DOCTOR.exec(text)?.[0]
+  if (word) return { why: 'a private matter', word: word.trim() }
+  const id = identifying(text)
+  return id ? { why: id } : undefined
 }

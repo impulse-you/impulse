@@ -34,8 +34,9 @@ test('what Impulse starts itself is discreet enough for a lock screen', () => {
   assert.match(EVENING_RULE, /Name it the way a lock screen can show it: anything medical, mental-health, legal, intimate or about money trouble is only "an appointment" or "a meeting" with its time, never what it is for\./)
 })
 
-test('pictures: nothing sexual, graphic or mocking, addresses only from the request, own photos kept private', async () => {
+test('pictures: nothing sexual, graphic or mocking, addresses only from the request, own photos and files kept private', async () => {
   assert.match(MAIN_SYSTEM, /- A picture you make or change is never sexual, graphic, shocking or mocking, and you never alter a real person's photo in a demeaning or sexual way\. Send a picture by its address only when they gave you that address or it came from what you looked up for this very request \(a product, a hotel, a recipe\), never one you have no reason to trust\. A page whose picture is one of their own photos stays private until they say yes to it being public: make_page asks them for you\./)
+  assert.match(MAIN_SYSTEM, /\n- A file or photo of theirs goes to anyone else only with their yes to that very file: send_file_to_contact shows it to them first and asks, and sends it once they say yes\.\n/)
   const send = mainTools(someone, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'send_image')!
   assert.match(send.description, /Or give a public url, only one they gave you or one from what you looked up for this very request \(a product, a hotel, a recipe\), never a picture you have no reason to trust\./)
   const was = config.openaiKey

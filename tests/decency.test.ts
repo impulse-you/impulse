@@ -82,12 +82,22 @@ test('a private matter is told from an ordinary one by plain words', () => {
     'Your electricity bill of ₹2,400 is due on Friday',
     'The email from your bank needs a reply',
     'Turn right on Park dr. to reach the hotel',
+    // Ordinary words that only look private: a room type, a phone code, a passport step.
+    'The Std room is ₹3,200 a night',
+    'Dial the STD code first',
+    'Your passport police verification is on Monday',
   ]) assert.equal(notForLockScreen(t), undefined, t)
+  // The word that named it is given, so the agent knows what to leave out; a number never is.
+  assert.deepEqual(notForLockScreen('Your court hearing is on Monday'), { why: 'a private matter', word: 'court hearing' })
+  assert.deepEqual(notForLockScreen('Therapy at 4'), { why: 'a health detail', word: 'Therapy' })
+  assert.deepEqual(notForLockScreen('Your card 4111 1111 1111 1111 was saved'), { why: 'a card number' })
   assert.equal(privateMatter('Your court hearing is on Monday'), 'a private matter')
 })
 
 test('only what Impulse starts itself speaks first; a reply, their own reminder and a follow-up never do', () => {
   const ev = (...kinds: string[]) => kinds.map((kind) => ({ kind }))
+  const planned = [{ kind: 'timer', payload: { kind: 'reminder', planned: true } }]
+  assert.equal(speaksFirst(planned, 'reminder', true, false), true, 'a note Impulse planned around a booking, which may go at night')
   assert.equal(speaksFirst(ev('initiative'), 'checkin', false, false), true, 'a check-in or the evening note')
   assert.equal(speaksFirst(ev('timer'), 'brief', true, false), true, 'a brief is its own words')
   assert.equal(speaksFirst(ev('timer'), 'reminder', false, false), true, 'an offer it planned itself')
@@ -112,7 +122,7 @@ test('a message Impulse starts that names a private matter is held once, then dr
   console.warn = (...a: unknown[]) => void warned.push(a.join(' '))
   try {
     const first = String(await send.run({ text: 'Therapy with Dr. Rao at 4 tomorrow. Want a cab?' }))
-    assert.match(first, /^Not sent\. You started this message yourself, so it may be read on their locked screen by someone else, and it names a health detail\. Say it again without naming the matter/)
+    assert.match(first, /^Not sent\. You started this message yourself, so it may be read on their locked screen by someone else, and it names a health detail \("Therapy"\)\. Say it again without naming the matter/)
     assert.deepEqual(texts(), [], 'nothing reached them')
     // The agent says it again, still naming it: dropped, and so is anything after that names one.
     assert.equal(await send.run({ text: 'Your therapist session is at 4 tomorrow.' }), DROPPED)
@@ -129,12 +139,22 @@ test('a message Impulse starts that names a private matter is held once, then dr
   }
 })
 
-test('a picture’s caption is held the same way when Impulse starts it', opts, async () => {
+test('a picture’s caption and a voice note are held the same way when Impulse starts them', opts, async () => {
   const u = await person()
   const state: TurnState = { ended: false, sent: 0, origin: 'finding', speaksFirst: true }
-  const send = mainTools(u, state).find((t) => t.name === 'send_image')!
-  assert.match(String(await send.run({ url: 'https://example.com/a.png', caption: 'Your lab report from the clinic' })), /^Not sent\./)
+  const tools = mainTools(u, state)
+  assert.match(String(await tools.find((t) => t.name === 'send_image')!.run({ url: 'https://example.com/a.png', caption: 'Your lab report from the clinic' })), /^Not sent\./)
+  assert.equal(await tools.find((t) => t.name === 'send_voice_note')!.run({ text: 'Your lawyer called about the custody hearing.' }), DROPPED)
   assert.deepEqual(texts(), [])
+})
+
+test('a brief they set is reworded once if it names a private matter, and never dropped', opts, async () => {
+  const u = await person()
+  const state: TurnState = { ended: false, sent: 0, origin: 'brief', userScheduled: true, speaksFirst: true, requested: true }
+  const send = mainTools(u, state).find((t) => t.name === 'send_message')!
+  assert.match(String(await send.run({ text: 'Today has therapy at 4 and dinner at 8.' })), /^Not sent\./)
+  await send.run({ text: 'Today has your therapist at 4 and dinner at 8.' })
+  assert.deepEqual(texts(), ['Today has your therapist at 4 and dinner at 8.'], 'they asked for it, so the second try goes as it is')
 })
 
 test('a reply to what they asked is never held, whatever it names', opts, async () => {
@@ -259,7 +279,7 @@ test('a page with their own photo is made private and asked about; it goes publi
   assert.match(said, /It is private, because its picture is one of their own photos\. They have been asked whether it may be public \(approval \S+\)\./)
   assert.equal(wa.sent.length, before + 1)
   const ask = wa.sent.at(-1)!.message as { text: string; attachments?: unknown[] }
-  assert.equal(ask.text, 'Your page "My birthday" has your own photo at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that\'s fine.')
+  assert.equal(ask.text, 'Your page "My birthday" has a picture of yours at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that\'s fine.')
   assert.equal(ask.attachments?.length, 1)
   const id = approvalIn(said)
   // Without the yes, or before it is given, it stays private.
@@ -270,11 +290,43 @@ test('a page with their own photo is made private and asked about; it goes publi
   // A new photo is a new question: the yes was for the old one.
   assert.match(String(await t.edit_page!.run({ id: pageId, public: true, image: changed, approval_id: id })), /^Updated, but kept private: that yes was for another page or another photo/)
   assert.equal((await pages.byId(pageId))!.isPublic, false)
-  // The right yes, for this page with the photo it now has.
+  // The right yes, for this page with the photo it now has, is enough on its own: it names the page.
   const now = approvalIn(String(await t.edit_page!.run({ id: pageId, public: true })))
   await applyAnswer(now, true)
-  assert.equal(String(await t.edit_page!.run({ id: pageId, public: true, approval_id: now })), `Updated: ${String(said).split('\n')[0]!.replace(/^Page \S+: /, '')}`)
+  assert.equal(String(await t.edit_page!.run({ approval_id: now })), `Updated: ${String(said).split('\n')[0]!.replace(/^Page \S+: /, '')}`)
   assert.equal((await pages.byId(pageId))!.isPublic, true)
+  // Once public with their yes, changing its words asks nothing again; a new photo does.
+  const asks = wa.sent.length
+  assert.match(String(await t.edit_page!.run({ id: pageId, html: '<p>Party at 7</p>' })), /^Updated: \S+$/)
+  assert.equal((await pages.byId(pageId))!.isPublic, true)
+  assert.equal(wa.sent.length, asks)
+  assert.match(String(await t.edit_page!.run({ id: pageId, image: photo })), /It is private, because its picture is one of their own photos/)
+  assert.equal((await pages.byId(pageId))!.isPublic, false)
   // Taking the photo's page private again needs nothing.
   assert.match(String(await t.edit_page!.run({ id: pageId, public: false })), /^Updated: /)
+})
+
+test('a yes given in a later message sends the file from the approval id alone', opts, async () => {
+  const a = await person()
+  const b = await person('Vikram Rao', '+919800000562')
+  await accept(b, (await requestConnection(a, b.phone)).connectionId!)
+  await events.take(b.id)
+  const photo = `inbound/${a.id}/beach.jpg`
+  await putObject(photo, png(), 'image/png')
+  await events.add(a.id, 'message', { text: 'Send Vikram the beach photo', channel: 'whatsapp', providerId: 'wamid.d1' })
+  // The safety monitor reviews each call to it, and allows both.
+  const allow = { allow: true, reason: 'The person asked for it.' }
+  new ScriptedModel([{ calls: [{ name: 'send_file_to_contact', input: { person: 'Vikram', file_key: photo, note: 'The beach' } }] }, { calls: [{ name: 'end_turn' }] }], [allow]).install()
+  await agentTurn(a.id)
+  uninstall()
+  const [{ id }] = await q<{ id: string }>(`SELECT id FROM questions WHERE user_id = $1 AND kind = 'share_file'`, [a.id])
+  // They answer with 👍 on the picture, in a wake of its own.
+  await applyAnswer(id!, true)
+  await events.add(a.id, 'answer', { questionId: id, yes: true, channel: 'whatsapp', providerId: 'wamid.d2', taskResumed: false, kind: 'share_file' })
+  const m = new ScriptedModel([{ calls: [{ name: 'send_file_to_contact', input: { approval_id: id } }] }, { calls: [{ name: 'end_turn' }] }], [allow]).install()
+  await agentTurn(a.id)
+  assert.match(m.shown(), new RegExp(`That is their yes to what you showed them: send it with send_file_to_contact and approval_id ${id}\\.`))
+  assert.match(JSON.stringify(m.requests[1]!.messages.at(-1)), /Sent, encrypted for them\./)
+  const [msg] = (await events.take(b.id)).filter((e) => e.kind === 'agent_message')
+  assert.match((msg!.payload as { body: string }).body, /^The beach \(shared with Asha permission\)$/)
 })

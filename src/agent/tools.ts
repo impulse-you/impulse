@@ -153,14 +153,14 @@ export function mainTools(user: User, state: TurnState): Tool[] {
   /** Asks them whether a page with their own photo may be public, and says what the agent does next. */
   const askPublic = async (pageId: string, title: string, imageKey: string): Promise<string> => {
     const r = await askYes(user.id, {
-      text: `Your page "${title}" has your own photo at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that's fine.`,
+      text: `Your page "${title}" has a picture of yours at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that's fine.`,
       kind: PUBLIC_PHOTO,
       summary: `making the page "${title}" public with their photo on it`,
       meta: { pageId, imageKey },
       attachments: [{ url: mediaUrl(imageKey), mime: 'image/jpeg' }],
     }, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } })
     if ('blocked' in r) return `It is private, because its picture is one of their own photos, and they could not be asked (${r.blocked}). Keep it private.`
-    return `It is private, because its picture is one of their own photos. They have been asked whether it may be public (approval ${r.id}). Send them the link as usual. If they say yes, edit_page with public true and approval_id ${r.id}.`
+    return `It is private, because its picture is one of their own photos. They have been asked whether it may be public (approval ${r.id}). Send them the link as usual. If they say yes, make it public with edit_page and approval_id ${r.id}.`
   }
   /** True when `id` is their yes to this page going public with this photo, used now; otherwise why not. */
   const publicYes = async (pageId: string, imageKey: string | null | undefined, id: string): Promise<true | string> => {
@@ -518,17 +518,25 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide. A page with one of their own photos becomes public only with approval_id, their yes to exactly that page and photo; without one it stays private and they are asked.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' }, approval_id: { type: 'string', description: 'Their yes to making this page public with their photo on it.' } }, required: ['id'], additionalProperties: false },
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide. A page with one of their own photos becomes public only with approval_id, their yes to exactly that page and photo (given alone, it makes that page public); without one it stays private and they are asked.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' }, approval_id: { type: 'string', description: 'Their yes to making this page public with their photo on it.' } }, additionalProperties: false },
       async run(i) {
-        const page = await pages.byId(String(i.id))
-        if (!page || page.userId !== user.id) throw new Error(`no page ${i.id}`)
-        const isPublic = i.public !== undefined ? !!i.public : page.isPublic
-        const photo = isPublic && (str(i.image) ? await isOwnPhoto(str(i.image)!) : ownPhotoOn(page.imageKey))
+        // Their yes names the page, so a later wake needs only its id.
+        const asked = !i.id && str(i.approval_id) ? await yesFor(user.id, str(i.approval_id)!, PUBLIC_PHOTO, 'making this page public') : undefined
+        const pageId = str(i.id) ?? (asked && !('refused' in asked) ? String(asked.meta.pageId ?? '') : undefined)
+        if (!pageId) throw new Error(asked && 'refused' in asked ? `Not changed: ${asked.refused}.` : 'Give the page id.')
+        const page = await pages.byId(pageId)
+        if (!page || page.userId !== user.id) throw new Error(`no page ${pageId}`)
+        const isPublic = i.public !== undefined ? !!i.public : str(i.approval_id) ? true : page.isPublic
+        // Only becoming public, or a new picture on a public page, is asked about: a page already public with the
+        // photo it has (they said yes, or it was so before this rule) stays as it is when its words change.
+        const newImage = str(i.image)
+        const goingPublic = isPublic && (!page.isPublic || !!newImage)
+        const photo = goingPublic && (newImage ? await isOwnPhoto(newImage) : ownPhotoOn(page.imageKey))
         // Their yes covers this page with this photo: a new picture needs a new yes.
         const yes = photo && str(i.approval_id) ? await publicYes(page.id, str(i.image) ? undefined : page.imageKey, str(i.approval_id)!) : undefined
         const held = photo && yes !== true
-        const r = await pages.update(user.id, page.id, { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined || held ? { isPublic: isPublic && !held } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
+        const r = await pages.update(user.id, page.id, { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined || held || str(i.approval_id) ? { isPublic: isPublic && !held } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
         if (!held) return `Updated: ${r.url}`
         if (typeof yes === 'string') return `Updated, but kept private: ${yes}. ${r.url}`
         return `Updated: ${r.url}\n${await askPublic(page.id, r.title, r.imageKey!)}`
@@ -571,6 +579,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
+        // A voice note goes as its words where the channel takes none, so it is held like a text.
+        const held = holdIfPrivate(state, String(i.text), user.id)
+        if (held) return held
         // Unless a style is given, a voice note is read in the voice and accent they chose, else the way people around them speak.
         const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, asked: state.asked })
         if (r.sent) state.sent++

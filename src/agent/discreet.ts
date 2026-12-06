@@ -14,12 +14,13 @@ import type { Origin } from './policy.ts'
  * Whether what this wake sends is Impulse speaking first, not answering. `itself` is true when every task the wake
  * reports on was one Impulse began on its own, ahead of a deadline.
  */
-export function speaksFirst(evs: Pick<AgentEvent, 'kind'>[], origin: Origin, userScheduled: boolean, itself: boolean): boolean {
+export function speaksFirst(evs: Array<{ kind: AgentEvent['kind']; payload?: unknown }>, origin: Origin, userScheduled: boolean, itself: boolean): boolean {
   // Anything the person just wrote or answered makes this wake a reply to them.
   if (evs.some((e) => e.kind === 'message' || e.kind === 'answer' || e.kind === 'reset')) return false
   if (origin === 'checkin' || origin === 'finding' || origin === 'brief') return true
-  // A reminder they set goes in their own words; one Impulse planned itself (an offer, a birthday) does not.
-  if (origin === 'reminder') return !userScheduled
+  // A reminder they set goes in their own words; one Impulse planned itself (an offer, a birthday, a note on when
+  // to leave for a booking) does not, even when it may go at night.
+  if (origin === 'reminder') return !userScheduled || evs.some((e) => e.kind === 'timer' && !!(e.payload as { planned?: boolean } | null)?.planned)
   // Connecting an account is theirs, but what Impulse says about it afterwards is its own choice of words.
   if (origin === 'reply') return evs.some((e) => e.kind === 'connection')
   if (origin === 'task') return itself
@@ -31,13 +32,18 @@ export function speaksFirst(evs: Pick<AgentEvent, 'kind'>[], origin: Origin, use
 export interface Discretion {
   /** This wake is Impulse speaking first (speaksFirst). */
   speaksFirst?: boolean
+  /**
+   * The person asked for this message to come (a brief they set), so it is never dropped: reworded once if it names
+   * a private matter, then sent as it is.
+   */
+  requested?: boolean
   /** How many messages this wake has had held so far. */
   held?: number
 }
 
 /** What the agent is told when a message it started is held, the one time it may say it again. */
-export const heldNote = (why: string) =>
-  `Not sent. You started this message yourself, so it may be read on their locked screen by someone else, and it names ${why}. Say it again without naming the matter or quoting their mail ("your 4 pm appointment", "the email from your bank"), and let them ask for the rest.`
+export const heldNote = (why: string, word?: string) =>
+  `Not sent. You started this message yourself, so it may be read on their locked screen by someone else, and it names ${why}${word ? ` ("${word}")` : ''}. Say it again without naming the matter or quoting their mail ("your 4 pm appointment", "the email from your bank"), and let them ask for the rest.`
 
 /** What the agent is told when a second such message in the same wake is dropped. */
 export const DROPPED = 'Not sent, and it will not be: it still names something private. Do not send it again in any words. End your turn.'
@@ -48,10 +54,12 @@ export const DROPPED = 'Not sent, and it will not be: it still names something p
  */
 export function holdIfPrivate(state: Discretion, text: string, userId: string): string | undefined {
   if (!state.speaksFirst || !text) return undefined
-  const why = notForLockScreen(text)
-  if (!why) return undefined
+  const found = notForLockScreen(text)
+  if (!found) return undefined
   state.held = (state.held ?? 0) + 1
-  if (state.held === 1) return heldNote(why)
-  console.warn(`[discreet] ${userId.slice(0, 8)}: dropped a message Impulse started itself, which named ${why} after one chance to reword`)
+  // The word goes back to the agent, which wrote it; the log keeps only the kind of matter.
+  if (state.held === 1) return heldNote(found.why, found.word)
+  if (state.requested) return undefined
+  console.warn(`[discreet] ${userId.slice(0, 8)}: dropped a message Impulse started itself, which named ${found.why} after one chance to reword`)
   return DROPPED
 }

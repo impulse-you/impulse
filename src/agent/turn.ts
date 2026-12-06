@@ -316,7 +316,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // Whether this wake is Impulse speaking first, so what it says must be fit for a locked screen (discreet.ts).
   const first = speaksFirst(evs, origin, userScheduled, work.length > 0 && work.every((w) => w.itself))
   const fired = evs.filter((e) => e.kind === 'timer').map((e) => String((e.payload as { scheduleId?: string }).scheduleId ?? '')).filter(Boolean)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(first ? { speaksFirst: true } : {}), ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(first ? { speaksFirst: true, ...(origin === 'brief' ? { requested: true } : {}) } : {}), ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])

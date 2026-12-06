@@ -71,8 +71,8 @@ export const SHARE_YES_HOLDS_MS = 30 * 60_000
 
 /** What the agent does once the person said yes, by kind, for the kinds that are carried out by a tool call. */
 export const AFTER_YES: Record<string, (id: string) => string> = {
-  [SHARE_FILE]: (id) => `send it now with send_file_to_contact and approval_id ${id}`,
-  [PUBLIC_PHOTO]: (id) => `make the page public now with edit_page, public true and approval_id ${id}`,
+  [SHARE_FILE]: (id) => `send it with send_file_to_contact and approval_id ${id}`,
+  [PUBLIC_PHOTO]: (id) => `make the page public with edit_page and approval_id ${id}`,
 }
 
 // ---- Email -------------------------------------------------------------------
