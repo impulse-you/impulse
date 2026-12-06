@@ -61,13 +61,45 @@ async function theirs(userId: string, user: { name: string | null; email: string
 }
 
 /**
- * Keeps one case for `userId`, if they help improve Impulse. `secrets` are values a task typed from their vault.
- * Returns what happened: kept, off (they do not help, or no salt is set) or refused (something personal was left).
+ * Whether the person's Impulse holds anything read from their Google account: an account connected now, a note read
+ * from one (an observation, or a note with a Google source) or an order read from their mail. One indexed read each
+ * (connectors_user_provider_account_key, memory_notes_user_id_kind_idx, orders_user_id_ordered_at).
  */
-export async function keepCase(userId: string, c: CaseInput, secrets: Iterable<string> = []): Promise<'kept' | 'off' | 'refused'> {
+export async function holdsGoogleData(userId: string): Promise<boolean> {
+  const [r] = await q<{ yes: boolean }>(`SELECT EXISTS (SELECT 1 FROM connectors WHERE user_id = $1 AND provider = 'google')
+      OR EXISTS (SELECT 1 FROM memory_notes WHERE user_id = $1 AND (kind = 'observation' OR source LIKE 'google:%'))
+      OR EXISTS (SELECT 1 FROM orders WHERE user_id = $1 AND source = 'mail') AS yes`, [userId])
+  return !!r?.yes
+}
+
+/** What a case says went wrong when the words the turn or the task wrote cannot be kept. */
+const PLAIN: Record<CaseInput['kind'], string | undefined> = {
+  task_failed: 'The task did not finish.',
+  gave_up: 'A reply failed on every try and was given up on.',
+  // A correction is only what the model wrote from the conversation, so nothing of it is left to keep.
+  correction: undefined,
+}
+
+/**
+ * Keeps one case for `userId`, if they help improve Impulse. `secrets` are values a task typed from their vault.
+ * Returns what happened: kept, off (they do not help, or no salt is set), refused (something personal was left) or
+ * withheld (it would be only words that may come from their Google data).
+ *
+ * Google's Limited Use rules let what Impulse reads from Gmail, Calendar, Drive and Contacts personalise this
+ * person's own Impulse, never improve it for everyone. What was read is in every turn's context and in what tasks
+ * are told, so any words a turn or a task wrote may carry it, and removing names and numbers does not remove a
+ * fact. So for someone whose Impulse holds Google data a case keeps only what Impulse's own code wrote: its kind,
+ * the site, the kind of task and a fixed sentence. Fewer of their cases teach anything, which is the price.
+ */
+export async function keepCase(userId: string, c: CaseInput, secrets: Iterable<string> = []): Promise<'kept' | 'off' | 'refused' | 'withheld'> {
   const user = await users.byId(userId)
   const person = personKey(userId)
   if (!user || !user.trainingOptIn || user.status === 'deleted' || !person) return 'off'
+  if (await holdsGoogleData(userId)) {
+    const plain = PLAIN[c.kind]
+    if (!plain) return 'withheld'
+    c = { kind: c.kind, site: c.site, taskKind: c.taskKind, outcome: c.outcome, wrong: plain, ...(c.kind === 'task_failed' ? { asked: `${c.taskKind || 'other'} task${c.site ? ` on ${c.site}` : ''}` } : {}) }
+  }
   const known = [...(await theirs(userId, user)), ...secrets]
   const parts: Array<[string, string]> = []
   for (const [label, raw, max] of [['Asked:', c.asked, 200], ['Did:', c.did, 300], ['Went wrong:', c.wrong, 300]] as const) {

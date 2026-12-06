@@ -125,25 +125,23 @@ test('a booking task reads their preferences and fills their numbers, which neve
 
 test('the read of the past year after connecting Google fills the profile too, and a failure there redoes nothing', dbOpts, async () => {
   const { ScriptedModel } = await import('./helpers/model.ts')
-  const { jobs } = await import('../src/db/repo.ts')
-  const { runJob } = await import('../src/worker.ts')
+  const { runStep, versionsOf } = await import('../src/connect/read.ts')
+  const { q } = await import('../src/db/pool.ts')
   const { u } = await person()
   await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
   on('https://gmail.googleapis.com/gmail/v1/users/me/messages?', () => jsonResponse({ messages: [{ id: 'm1' }] }))
   on('https://gmail.googleapis.com/gmail/v1/users/me/messages/', () => jsonResponse({ id: 'm1', threadId: 't1', snippet: 'Boarding pass KL 1001 seat 22F', payload: { headers: [{ name: 'Subject', value: 'Your boarding pass' }] } }))
-  on('https://www.googleapis.com/calendar/v3/', () => jsonResponse({ items: [] }))
-  const run = async () => {
-    await jobs.add('observe_backfill', u.id, { provider: 'google', account: 'me@gmail.com' })
-    await runJob((await jobs.claim('test'))!)
-  }
   // The year's facts, then the travel profile from the same mail.
-  let model = new ScriptedModel([], [{ observations: [{ text: 'Flew KL 1001 on 1 Dec' }] }, { seat: 'window', meal: '', airlines: 'KLM', hotel_areas: '', loyalty: [] }]).install()
-  await run()
+  let model = new ScriptedModel([], [{ observations: [{ text: 'Flew KL 1001 on 1 Dec' }], orders: [] }, { seat: 'window', meal: '', airlines: 'KLM', hotel_areas: '', loyalty: [] }]).install()
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
   model.done()
   assert.equal((await vault.list(u.id))[0]!.hint, 'Window seat · Flies KLM')
-  // When the profile cannot be read (the model is busy), the job still finishes: the year is not read again.
-  model = new ScriptedModel([], [{ observations: [] }]).install()
-  await run()
+  // When the profile cannot be read (the model is busy), the step still counts as read: the year is not read again.
+  await q(`DELETE FROM google_reads`)
+  model = new ScriptedModel([], [{ observations: [], orders: [] }]).install()
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
   model.done()
-  assert.equal((await jobs.pending(u.id, 'observe_backfill')).length, 0)
+  const [c] = await q<{ id: string }>(`SELECT id FROM connectors WHERE user_id = $1`, [u.id])
+  assert.equal((await versionsOf(c!.id)).get('mail'), 1)
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'current')
 })

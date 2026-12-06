@@ -20,7 +20,7 @@ export const noteLine = (m: MemoryNote) => `- [${m.kind}${m.subject ? `: ${m.sub
 
 /**
  * Each group of what is known about the person, as much as fits its room: notes on what `query` is about first
- * (by its words or its subject), then the newest. `more` is how many notes did not fit; recall finds them.
+ * (by its words or its subject), then the newest they told Impulse, then the newest read from their accounts. `more` is how many notes did not fit; recall finds them.
  */
 export async function known(userId: string, query: string): Promise<{ groups: Known[]; more: number }> {
   const all = await memory.ofKinds(userId, KNOWN.flatMap((g) => g.kinds))
@@ -31,7 +31,9 @@ export async function known(userId: string, query: string): Promise<{ groups: Kn
   let more = 0
   const groups = KNOWN.map((g) => {
     const mine = all.filter((m) => g.kinds.includes(m.kind))
-    const ordered = [...mine.filter(on), ...mine.filter((m) => !on(m))]
+    // What the person said comes before what was read from their accounts, which can be many notes at once and
+    // must never crowd out "I'm vegetarian" said in chat.
+    const ordered = [...mine.filter(on), ...mine.filter((m) => !on(m) && !m.source), ...mine.filter((m) => !on(m) && m.source)]
     const notes: MemoryNote[] = []
     let used = 0
     for (const m of ordered) {

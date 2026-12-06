@@ -61,7 +61,9 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
-  if (timer && (timer.payload as { kind?: string }).kind === 'anticipate') return { origin: 'reminder', userScheduled: false }
+  // Planned by Impulse itself (an offer from their habits, a birthday from their contacts), not set by them: the
+  // quiet hours hold, and nothing in it counts as asked for.
+  if (timer && ['anticipate', 'birthday'].includes(String((timer.payload as { kind?: string }).kind))) return { origin: 'reminder', userScheduled: false }
   if (timer) return { origin: (timer.payload as { kind?: string }).kind === 'brief' ? 'brief' : 'reminder', userScheduled: true }
   if (kinds.has('admitted')) return { origin: 'task', userScheduled: false }
   return { origin: 'checkin', userScheduled: false }

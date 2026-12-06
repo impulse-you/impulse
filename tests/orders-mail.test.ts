@@ -8,7 +8,8 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { events } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { backfill, observe } from '../src/connect/observe.ts'
+import { observe } from '../src/connect/observe.ts'
+import { runStep } from '../src/connect/read.ts'
 import type { Seen } from '../src/orders/ledger.ts'
 
 beforeEach(async () => {
@@ -144,8 +145,9 @@ test('the read of the past year fills the ledger too, so "my usual" works from t
   const butter = (date: string, status = 'placed') => seen({ item: 'Amul butter', variant: '500 g', seller: 'Blinkit', total: '₹285', date, status })
   // Mail comes newest first: the delivery is listed before its order.
   const oldRefund = seen({ item: 'Kettle', seller: 'HomeCo', total: '$30', date: '2026-03-01', status: 'refund_promised' })
-  const model = new ScriptedModel([], [{ observations: [{ text: 'Ordered butter on 2 Nov' }], orders: [butter('2026-11-02', 'delivered'), butter('2026-11-02'), butter('2026-10-20'), oldRefund] }, read([])]).install()
-  await backfill(u.id, 'me@gmail.com')
+  // The year's mail, then the travel profile from it (nothing here), then the regular read.
+  const model = new ScriptedModel([], [{ observations: [{ text: 'Ordered butter on 2 Nov' }], orders: [butter('2026-11-02', 'delivered'), butter('2026-11-02'), butter('2026-10-20'), oldRefund] }, { seat: '', meal: '', airlines: '', hotel_areas: '', loyalty: [] }, read([])]).install()
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
   const system = String(model.decisions[0]!.system)
   assert.match(system, /order_id is always ""\. Use "" or 0/, 'no ledger to match to in the past year')
   const rows = await ledger(u.id)

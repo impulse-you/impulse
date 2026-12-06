@@ -1,14 +1,15 @@
 // Data access, typed with Drizzle over src/db/schema.ts. Rows come back in
 // camelCase with the column types the schema declares. The job claim stays
 // hand-written SQL (row locking and the one-wake-per-user rule).
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import { jobsQueued } from './wake.ts'
-import { THREAD_LOCKS } from './locks.ts'
+import { NOTE_SOURCE_LOCKS, THREAD_LOCKS } from './locks.ts'
+import { sensitive } from '../memory/sensitive.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -920,8 +921,24 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 /** The event kind that records a note being forgotten. */
 const FORGOTTEN = 'memory_forgotten'
 
-export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt'>
-const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt }
+export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source'>
+const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt, source: t.memoryNotes.source }
+
+/** A note's words with case and punctuation set aside, so the same fact said twice is one. */
+const sameWords = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+/**
+ * Whether a note's subject says which thing it is about: a person's name, or "home". Other subjects are shared by
+ * many notes (every routine is "routine"), so those notes are told apart by their words.
+ */
+const namedBySubject = (n: { kind: string; subject?: string | null }) => !!n.subject?.trim() && (n.kind === 'person' || n.subject.trim().toLowerCase() === 'home')
+/**
+ * What a note read from an account is known by once it is forgotten: a hash of its kind and what names it (a
+ * person's name, or its words), never the words themselves. A step that reads the account again leaves out a match.
+ */
+const forgottenKey = (n: { kind: string; subject: string | null; text: string }) => createHash('sha256').update(`${n.kind}\n${sameWords(namedBySubject(n) ? n.subject! : n.text)}`).digest('hex').slice(0, 32)
+
+/** A note one step of reading an account found. */
+export interface ReadNote { kind: string; subject?: string | null; text: string }
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
 
 export const memory = {
@@ -935,7 +952,7 @@ export const memory = {
    * message both use, so a thing said twice, or saved by both, is one note.
    */
   async keep(userId: string, kind: string, text: string, subject?: string): Promise<{ id: string; added: boolean }> {
-    const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+    const same = sameWords
     const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
     const old = kept.find((m) => same(m.text) === same(text))
     if (old) {
@@ -944,7 +961,67 @@ export const memory = {
     }
     return { id: await memory.add(userId, kind, text, subject), added: true }
   },
-  update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, updatedAt: new Date() }).where(mine(userId, id)),
+  /**
+   * Rewrites a note, as the person corrected it. A note read from an account becomes theirs (no source): a later read
+   * of the account must not put back what they corrected, and what they said is no longer imported data.
+   */
+  update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, source: null, updatedAt: new Date() }).where(mine(userId, id)),
+  /**
+   * Writes what one step of reading a connected account found as that step's own notes (`source`), replacing what
+   * the step wrote before, so a step run twice, or again at a new version, never leaves two of a note. A note it
+   * finds again is left as it was (same id, same time), others go, new ones are added. One step's notes at a time
+   * per person (an advisory lock), so two runs of the same step never both add.
+   *
+   * What the person said wins over what was read: a note is not written when they have a note of their own of the
+   * same kind on the same person (or home), or with the same words; nor one they had forgotten; nor a second "home" (where they
+   * live) when one is known from anywhere else. A note holding something sensitive (an ID, card or account number, a
+   * health detail) is never written. `at` dates the new notes, so a year of history never sorts above what is new.
+   * `legacy` also removes notes from before sources were kept (the old read of the past year). Returns how many
+   * notes the step now has, and how many it left out.
+   */
+  async replaceFrom(userId: string, source: string, notes: ReadNote[], o: { at?: Date; legacy?: { kind: string; subject: string } } = {}): Promise<{ kept: number; added: number; removed: number; left: number }> {
+    return tx(async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [NOTE_SOURCE_LOCKS, `${userId}:${source}`])
+      const { rows: theirs } = await c.query<{ id: string; kind: string; subject: string | null; text: string; source: string | null }>(`SELECT id, kind, subject, text, source FROM memory_notes WHERE user_id = $1`, [userId])
+      const { rows: gone } = await c.query<{ key: string }>(`SELECT payload->>'seen' AS key FROM events WHERE user_id = $1 AND kind = $2 AND payload ? 'seen'`, [userId, FORGOTTEN])
+      const forgotten = new Set(gone.map((g) => g.key))
+      // Observations are never the person's own words, even those from before sources were kept.
+      const own = theirs.filter((n) => n.source === null && n.kind !== 'observation')
+      const ownSubjects = new Set(own.filter(namedBySubject).map((n) => `${n.kind}\n${sameWords(n.subject!)}`))
+      const ownWords = new Set(own.map((n) => `${n.kind}\n${sameWords(n.text)}`))
+      const homeElsewhere = theirs.some((n) => n.source !== source && n.subject?.trim().toLowerCase() === 'home')
+      const before = theirs.filter((n) => n.source === source)
+      const keyOf = (n: { kind: string; subject?: string | null; text: string }) => `${n.kind}\n${sameWords(n.subject ?? '')}\n${sameWords(n.text)}`
+      const wanted = new Map<string, ReadNote>()
+      let left = 0
+      for (const n of notes) {
+        const text = n.text.replace(/\s+/g, ' ').trim()
+        const subject = n.subject?.replace(/\s+/g, ' ').trim() || null
+        const note = { kind: n.kind, subject, text }
+        const skip = !text || sensitive(`${subject ?? ''} ${text}`) || forgotten.has(forgottenKey(note))
+          || (namedBySubject(note) && ownSubjects.has(`${n.kind}\n${sameWords(subject!)}`)) || ownWords.has(`${n.kind}\n${sameWords(text)}`)
+          || (subject?.toLowerCase() === 'home' && homeElsewhere)
+        if (skip) left++
+        else wanted.set(keyOf(note), note)
+      }
+      const stay = before.filter((n) => wanted.has(keyOf(n)))
+      for (const n of stay) wanted.delete(keyOf(n))
+      const drop = before.filter((n) => !stay.includes(n)).map((n) => n.id)
+      if (drop.length) await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND id = ANY($2::text[])`, [userId, drop])
+      let legacy = 0
+      if (o.legacy) legacy = (await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND kind = $2 AND subject = $3 AND source IS NULL`, [userId, o.legacy.kind, o.legacy.subject])).rowCount ?? 0
+      const add = [...wanted.values()]
+      if (add.length) {
+        const at = o.at ?? new Date()
+        await c.query(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source, created_at, updated_at)
+          SELECT gen_random_uuid()::text, $1, n.kind, n.subject, n.text, $2, $3, $3 FROM jsonb_to_recordset($4::jsonb) AS n(kind text, subject text, text text)`, [userId, source, at, JSON.stringify(add)])
+      }
+      return { kept: stay.length + add.length, added: add.length, removed: drop.length + legacy, left }
+    })
+  },
+  /** Every note read by one step (its source), or by any step of a prefix such as "google:". */
+  fromSource: (userId: string, source: string) =>
+    orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), sql`${t.memoryNotes.source} LIKE ${source.replace(/[\\%_]/g, '\\$&') + '%'}`)).orderBy(asc(t.memoryNotes.kind), desc(t.memoryNotes.updatedAt)),
   /**
    * Forgets one of the person's notes, asked in chat or from Settings: the one way a note is deleted.
    * Undefined when it is not theirs. Each forgetting is recorded with its time, so nothing said before it is
@@ -956,8 +1033,10 @@ export const memory = {
     const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
     if (!gone) return undefined
     const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : {}
+    // A note read from an account is kept as a hash only, so reading the account again does not write it back.
+    const seen = gone.source ? { seen: forgottenKey(gone) } : {}
     // Stamped by the database's clock, like the messages it is compared with.
-    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit }, consumedAt: sql`now()` })
+    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit, ...seen }, consumedAt: sql`now()` })
     return gone
   },
   /** When the person last had a note forgotten: words from before then are not learned from again. */

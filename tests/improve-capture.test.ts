@@ -145,3 +145,33 @@ test('a reply given up on keeps what failed, never what they wrote', opts, async
   assert.match(c!.summary, /the model timed out/)
   assert.doesNotMatch(c!.summary, /card|declined/)
 })
+
+// Google's Limited Use rules: what Impulse reads from Gmail, Calendar, Drive or Contacts may personalise this
+// person's own Impulse and nothing else. Everyone's context holds what was read from their account (observations,
+// people, routines), so any words a turn or a task wrote may carry it. For someone whose Impulse holds Google data,
+// a case keeps only what Impulse's own code wrote: its kind, the site, the kind of task and a fixed sentence.
+test('a case of someone whose Impulse holds Google data keeps no words the turn or the task wrote', opts, async () => {
+  const { saveTokens } = await import('../src/connect/oauth.ts')
+  const read = await person()
+  await memory.add(read.id, 'observation', 'Flight to Goa on 12 Dec at 07:40, booked on the airline site', 'history')
+  const linked = await person()
+  await saveTokens(linked.id, 'google', { access_token: 'x' }, 'me@gmail.com')
+  const sourced = await person()
+  await q(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source) VALUES (gen_random_uuid()::text, $1, 'person', 'Anjali', 'Writes to Anjali most weeks', 'google:sent:me@gmail.com')`, [sourced.id])
+  const free = await person()
+  for (const u of [read, linked, sourced, free]) {
+    await q(`DELETE FROM learning_cases`)
+    const failed = await keepCase(u.id, { kind: 'task_failed', site: 'airline.example', taskKind: 'booking', asked: 'booking task on airline.example', did: 'Opened the goa flight from the mail and chose the window seat', wrong: 'the flight in the itinerary mail was sold out', outcome: 'failed' })
+    const gave = await keepCase(u.id, { kind: 'gave_up', wrong: 'A reply failed on every try and was given up on (Error: the goa itinerary was too long).', outcome: 'gave_up' })
+    const corrected = await keepCase(u.id, { kind: 'correction', wrong: 'The person asked about the goa flight from their mail and the assistant gave the wrong time.', outcome: 'corrected' })
+    const kept = await cases()
+    if (u === free) {
+      assert.deepEqual([failed, gave, corrected], ['kept', 'kept', 'kept'], 'someone with no Google data keeps the cases as before')
+      assert.match(kept.map((c) => c.summary).join('\n'), /goa/)
+      continue
+    }
+    assert.deepEqual([failed, gave, corrected], ['kept', 'kept', 'withheld'], 'a correction is all words the model wrote, so it is not kept')
+    assert.deepEqual(kept.map((c) => [c.kind, c.site, c.task_kind, c.outcome]), [['task_failed', 'airline.example', 'booking', 'failed'], ['gave_up', null, null, 'gave_up']])
+    assert.deepEqual(kept.map((c) => c.summary), ['Asked: booking task on airline.example\nWent wrong: The task did not finish.', 'Went wrong: A reply failed on every try and was given up on.'])
+  }
+})

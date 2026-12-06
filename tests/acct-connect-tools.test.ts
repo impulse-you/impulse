@@ -7,7 +7,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { events, jobs, memory, questions, type Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { backfill, observe, observeJob, queueObservations } from '../src/connect/observe.ts'
+import { observe, observeJob, queueObservations } from '../src/connect/observe.ts'
 import { GoogleError, googleTools, inFlight, pacing, patiently, slowDown } from '../src/connect/google.ts'
 import { APP_TOOLS } from '../src/connect/apps.ts'
 import { emailOf, hashOf } from '../src/connect/consent.ts'
@@ -41,7 +41,8 @@ const job = (userId: string, payload: Record<string, unknown>): Job => ({ id: 'j
 
 test('right after connecting, the new account is read, new things are noted once, and the agent is told what is most useful', opts, async () => {
   const { u } = await person({ timeZone: 'Asia/Kolkata' })
-  await saveTokens(u.id, 'google', { access_token: 'tok-new' }, 'me@gmail.com')
+  // Granted mail and calendar only: the steps of the first read that need contacts, tasks or Drive do not run.
+  await saveTokens(u.id, 'google', { access_token: 'tok-new', scope: 'openid https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events' }, 'me@gmail.com')
   await memory.add(u.id, 'observation', 'Netflix renews on the 3rd', 'google')
   googleApi({ 'tok-new': [{ id: 'm1', subject: 'Your flight to Goa' }, { id: 'm2', subject: 'Netflix renewal' }] }, [{ start: { dateTime: '2026-12-12T07:40:00+05:30' }, summary: 'Flight to Goa', location: 'BOM', attendees: [{ email: 'a@x' }] }, { start: { date: '2026-12-20' } }])
   const model = new ScriptedModel([], [{ observations: [{ text: 'Flight to Goa on 12 Dec at 07:40' }, { text: 'netflix renews on the 3rd' }], highlight: 'Book a cab to the airport for the 12th' }]).install()
@@ -57,11 +58,12 @@ test('right after connecting, the new account is read, new things are noted once
   const [told] = (await events.take(u.id)).filter((e) => e.kind === 'connection')
   assert.equal((told!.payload as { summary: string }).summary, 'Most useful now: Book a cab to the airport for the 12th Noticed: Flight to Goa on 12 Dec at 07:40 | netflix renews on the 3rd')
   assert.ok((await q<{ indexed_at: Date | null }>(`SELECT indexed_at FROM connectors WHERE user_id = $1`, [u.id]))[0]!.indexed_at, 'marked as read')
-  // Then a one-time read of the past year, queued once per account however often it is connected.
-  assert.deepEqual((await jobs.pending(u.id, 'observe_backfill')).map((j) => j.payload), [{ provider: 'google', account: 'me@gmail.com' }])
+  // The quick steps of the first read ran first (only the calendar is granted, and it held nothing to learn from);
+  // the rest is queued, once per account however often it is connected.
+  assert.deepEqual((await jobs.pending(u.id, 'google_read')).map((j) => j.payload), [{ account: 'me@gmail.com', ran: true }])
   new ScriptedModel([], [{ observations: [], highlight: '' }]).install()
   await observeJob(job(u.id, { provider: 'google', announce: true, account: 'me@gmail.com' }))
-  assert.equal((await jobs.pending(u.id, 'observe_backfill')).length, 1)
+  assert.equal((await jobs.pending(u.id, 'google_read')).length, 1)
 })
 
 test('a regular read covers every Google account under its own address; other providers and missing people are skipped', opts, async () => {
@@ -97,28 +99,6 @@ test('accounts not read for six hours are queued for a read, once each', opts, a
   await queueObservations()
   assert.equal((await jobs.pending(a.u.id, 'observe')).length, 1, 'not queued twice while one waits')
 })
-
-test('the read of the past year writes what it found only at the end, as history', opts, async () => {
-  const { u } = await person()
-  await saveTokens(u.id, 'google', { access_token: 'tok-home' }, 'me@gmail.com')
-  googleApi({ 'tok-home': [{ id: 'r1', subject: 'Your Uber receipt' }, { id: 'r2', subject: 'Order delivered' }] }, [{ start: { date: '2026-03-01' }, summary: 'Holi' }])
-  // The year's facts, then the plan for what is ahead in the calendar (nothing to offer here).
-  const model = new ScriptedModel([], [{ observations: [{ text: 'Uber to the airport at 05:10 on 12 Oct' }, { text: 'Ordered groceries on 3 Nov' }] }, { offers: [] }]).install()
-  assert.equal(await backfill(u.id, 'me@gmail.com'), 2)
-  model.done()
-  const input = String(model.decisions[0]!.messages[0]!.content)
-  assert.match(input, /^mail Tue, 1 Dec 2026 10:00:00 \+0000 \| shop@example\.com \| Your Uber receipt/)
-  assert.match(input, /calendar 2026-03-01 \| Holi/)
-  assert.match(String(calls.find((c) => c.url.includes('/messages?'))!.url), /newer_than%3A365d/)
-  const noted = await q<{ text: string; subject: string }>(`SELECT text, subject FROM memory_notes WHERE user_id = $1 ORDER BY text`, [u.id])
-  assert.deepEqual(noted.map((n) => [n.text, n.subject]), [['Ordered groceries on 3 Nov', 'history'], ['Uber to the airport at 05:10 on 12 Oct', 'history']])
-  // A read that fails part-way leaves nothing behind.
-  new ScriptedModel([], []).install()
-  await assert.rejects(backfill(u.id))
-  assert.equal((await memory.observations(u.id, 10)).length, 2)
-  assert.equal(await backfill('nobody'), undefined)
-})
-
 
 // ---- Google's tools ----------------------------------------------------------------------------------------
 

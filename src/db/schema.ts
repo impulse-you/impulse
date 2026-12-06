@@ -256,12 +256,23 @@ export const connectors = pgTable("connectors", {
 	// person connects the account again. Nothing reads or waits on a broken account until then.
 	brokenAt: timestamp("broken_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/**
+	 * The generation of the first read (connect/read.ts readGen, the sum of its steps' versions) last queued for
+	 * this account. The reads pass takes accounts below the current one, so raising a step's version reaches
+	 * everyone a batch at a time. google_reads says which steps really ran.
+	 */
+	readGen: integer("read_gen").default(0).notNull(),
+	/** A read that failed for good is taken again only after this, so a failing account is not read every minute. */
+	readRetryAt: timestamp("read_retry_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
 	uniqueIndex("connectors_user_provider_account_key").on(table.userId, table.provider, table.account),
 	// The observations pass takes Google accounts in the order they were last read, never-read first: one range
 	// of this index, so a pass that finds nothing due reads nothing.
 	index("connectors_google_read").on(sql`coalesce(${table.indexedAt}, '-infinity'::timestamp)`).where(sql`provider = 'google'`),
+	// The first-reads pass (connect/read.ts): working Google accounts below the current generation, lowest first.
+	// An account is marked current as it is taken, so once everyone is read the pass reads only the start of this.
+	index("connectors_google_first_read").on(table.readGen).where(sql`provider = 'google' AND broken_at IS NULL`).concurrently(),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -416,7 +427,14 @@ export const memoryNotes = pgTable("memory_notes", {
 	text: text().notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
+	/**
+	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (connect/read.ts).
+	 * Null for what the person said or Impulse learned in chat. "Delete imported data" removes every note that has
+	 * one, the export names it, and a step's rerun replaces only its own.
+	 */
+	source: text(),
 }, (table) => [
+	// Also serves a person's notes by source (a step replacing its own, "Delete imported data"): user_id leads it.
 	index("memory_notes_user_id_kind_idx").on(table.userId, table.kind),
 	// Where the person lives (memory.home, every turn).
 	index("memory_notes_user_id_subject").on(table.userId, sql`lower(${table.subject})`),
@@ -897,5 +915,28 @@ export const taskOutcomes = pgTable("task_outcomes", {
 			columns: [table.taskId],
 			foreignColumns: [tasks.id],
 			name: "task_outcomes_task_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * Which version of each step of the first read of a Google account has run (connect/read.ts): one row per account
+ * and step, so raising one step's version reruns only that step. Removed with the account (disconnecting it,
+ * "Delete imported data", deleting the person), so connecting it again reads it afresh. Six rows per account at
+ * most: it grows with accounts and needs no retention of its own.
+ */
+export const googleReads = pgTable("google_reads", {
+	connectorId: text("connector_id").notNull(),
+	step: text().notNull(),
+	version: integer().notNull(),
+	/** When it last ran, or found it could not (a scope not granted). */
+	doneAt: timestamp("done_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	/** Set when the step could not run (a scope not granted): it counts as read. */
+	skipped: text(),
+}, (table) => [
+	primaryKey({ columns: [table.connectorId, table.step], name: "google_reads_pkey" }),
+	foreignKey({
+			columns: [table.connectorId],
+			foreignColumns: [connectors.id],
+			name: "google_reads_connector_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
 ]);

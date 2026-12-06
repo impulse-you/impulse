@@ -12,7 +12,7 @@ import { createLink, findLink } from '../src/agent/links.ts'
 import { accessToken, authorizeUrl, connected, connectedAccess, connectedAccounts, connectedProviders, connectLink, providers, redirectUri, saveTokens, servicesOf } from '../src/connect/oauth.ts'
 import { catalog } from '../src/connect/catalog.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { backfill, observe, observeJob, queueObservations } from '../src/connect/observe.ts'
+import { observe, observeJob, queueObservations } from '../src/connect/observe.ts'
 import { allMainTools } from '../src/agent/turn.ts'
 import { connectError } from '../web/src/lib/connect-error.ts'
 

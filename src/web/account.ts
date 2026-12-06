@@ -6,7 +6,7 @@
 // way) goes too; what the contact's own assistant was told stays the
 // contact's, with the person named only as a deleted account.
 import { jobsQueued } from '../db/wake.ts'
-import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm'
 import { orm, tx } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
@@ -18,9 +18,16 @@ import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
 import { eraseCases } from '../improve/cases.ts'
+import { BIRTHDAY } from '../schedule/list.ts'
 
+/**
+ * Removes everything Impulse read from connected accounts: every note with a source (connect/read.ts), the
+ * observations (which include those from before sources were kept), the orders read from mail, the birthday
+ * reminders planned from contacts, and the accounts themselves, which takes which steps were read with them.
+ */
 export async function deleteImportedData(userId: string) {
-  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'observation')))
+  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), isNotNull(t.memoryNotes.source))))
+  await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
