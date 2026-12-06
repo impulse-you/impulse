@@ -2,14 +2,16 @@
 // costing so many; Calendar in requests), and a person's own request must never wait behind Impulse's own catching
 // up. So:
 // - every Gmail and Calendar call is counted, in memory on each copy, and written once a minute into `limits` rows,
-//   one per API per minute (and per day for Calendar), never one write per call. The capacity gauges read them.
+//   one per API per minute, never one write per call. The capacity gauges read them.
 // - bulk work (safety resyncs, the daily fallback reads) asks a shared per-minute
 //   budget first, a share of the project's limit, and is put back when over it. Live work (a person's own turn, a
 //   task, awaited mail, a push sync) never asks.
 // - any "slow down" from Google opens a 15-minute pause of bulk work, held in `limits` so every copy sees it.
 //
-// The quota figures are settings (docs/setup.md). Their defaults are the per-project figures Google's quota pages
-// gave on 2026-12-06, which a project keeps unless it asked for others (its Quotas page in the Cloud console says).
+// The quota figures are settings (docs/setup.md). Their defaults were read from the project's own Quotas on 2026-12-07
+// and match Google's published defaults: Gmail 1,200,000 units and Calendar 10,000 queries a minute for the project.
+// Calendar has no daily limit. Each person's own limits (6,000 Gmail units and 600 Calendar queries a minute) are
+// enforced by Google with a slow-down answer, which pauses Impulse's own catching up (below).
 import { allow, reopensAt, used } from '../safety/limits.ts'
 
 export type Api = 'gmail' | 'calendar'
@@ -22,14 +24,12 @@ const num = (name: string, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
-/** The project's Google limits, from the environment. The per-minute defaults are what Google publishes for every project (docs/setup.md). */
+/** The project's Google limits, from the environment. The defaults are the project's own, read on 2026-12-07 (docs/setup.md). */
 export const googleLimits = () => ({
   /** Gmail quota units per minute for the project (Google's published default: 1,200,000). */
   gmailUnitsPerMinute: num('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE', 1_200_000),
   /** Calendar requests per minute for the project (Google's published default: 10,000). */
   calendarPerMinute: num('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE', 10_000),
-  /** Calendar requests per day for the project (Google's page gives none: 1,000,000 is not checked, the console's "Queries per day" says). */
-  calendarPerDay: num('IMPULSE_GOOGLE_CALENDAR_PER_DAY', 1_000_000),
   /** The share of each per-minute limit bulk work may use, together, across every copy. */
   bulkShare: Math.min(1, num('IMPULSE_GOOGLE_BULK_SHARE', 0.3)),
 })
@@ -69,24 +69,22 @@ export function countCall(url: string, method = 'GET') {
 }
 
 const minuteOf = (t: number) => Math.floor(t / 60_000)
-const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10)
-/** The `limits` row holding the calls of one API in one minute (or, for Calendar, one UTC day). */
-export const callsKey = (api: Api, per: 'minute' | 'day', t: number) => `google:calls:${api}:${per === 'minute' ? `m${minuteOf(t)}` : `d${dayOf(t)}`}`
+/** The `limits` row holding the calls of one API in one minute. */
+export const callsKey = (api: Api, t: number) => `google:calls:${api}:m${minuteOf(t)}`
 const NO_CEILING = Number.MAX_SAFE_INTEGER
 
 /**
  * Writes what this copy counted into the shared rows: one statement per API with calls, about once a minute
- * (a copy tick, see connect/wire.ts). The minute's row is kept for two minutes and the day's for two days.
+ * (a copy tick, see connect/wire.ts). Each minute's row is kept for two minutes.
  */
 export async function flushCalls(now = Date.now()): Promise<void> {
   const take = { ...counted }
   counted.gmail = 0
   counted.calendar = 0
   try {
-    if (take.gmail) await allow(callsKey('gmail', 'minute', now), NO_CEILING, 120_000, take.gmail)
+    if (take.gmail) await allow(callsKey('gmail', now), NO_CEILING, 120_000, take.gmail)
     if (take.calendar) {
-      await allow(callsKey('calendar', 'minute', now), NO_CEILING, 120_000, take.calendar)
-      await allow(callsKey('calendar', 'day', now), NO_CEILING, 2 * 86400_000, take.calendar)
+      await allow(callsKey('calendar', now), NO_CEILING, 120_000, take.calendar)
     }
   } catch (err) {
     // Not written: counted again with the next flush rather than lost.
@@ -96,8 +94,8 @@ export async function flushCalls(now = Date.now()): Promise<void> {
   }
 }
 
-/** What every copy counted for an API in the last whole minute, or so far today. */
-export const callsIn = (api: Api, per: 'minute' | 'day', now = Date.now()) => used(callsKey(api, per, per === 'minute' ? now - 60_000 : now))
+/** What every copy counted for an API in the last whole minute. */
+export const callsIn = (api: Api, now = Date.now()) => used(callsKey(api, now - 60_000))
 
 // ---- Bulk work ----------------------------------------------------------------------------------------------
 

@@ -174,7 +174,7 @@ export const gauges: Gauge[] = [
     warnAt: GOOGLE_WARN,
     async read() {
       const { callsIn, googleLimits } = await import('./connect/quota.ts')
-      return { used: await callsIn('gmail', 'minute'), limit: googleLimits().gmailUnitsPerMinute, unit: 'Gmail units in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE') }
+      return { used: await callsIn('gmail'), limit: googleLimits().gmailUnitsPerMinute, unit: 'Gmail units in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE') }
     },
   },
   {
@@ -182,15 +182,7 @@ export const gauges: Gauge[] = [
     warnAt: GOOGLE_WARN,
     async read() {
       const { callsIn, googleLimits } = await import('./connect/quota.ts')
-      return { used: await callsIn('calendar', 'minute'), limit: googleLimits().calendarPerMinute, unit: 'Calendar requests in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE') }
-    },
-  },
-  {
-    name: 'Google Calendar requests per day',
-    warnAt: GOOGLE_WARN,
-    async read() {
-      const { callsIn, googleLimits } = await import('./connect/quota.ts')
-      return { used: await callsIn('calendar', 'day'), limit: googleLimits().calendarPerDay, unit: 'Calendar requests today (UTC)', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_DAY') }
+      return { used: await callsIn('calendar'), limit: googleLimits().calendarPerMinute, unit: 'Calendar requests in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE') }
     },
   },
   {
