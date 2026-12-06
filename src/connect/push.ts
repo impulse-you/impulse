@@ -301,8 +301,11 @@ const header = (req: IncomingMessage, name: string) => {
   const v = req.headers[name]
   return (Array.isArray(v) ? v[0] : v) ?? ''
 }
-/** Two secrets compared in constant time. */
-export const sameSecret = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+/** Two secrets compared in constant time. Lengths are compared in bytes, as timingSafeEqual throws on buffers of different length. */
+export const sameSecret = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
 
 /**
  * A Calendar notification: no body, only headers naming the channel and carrying the secret it was made with. The

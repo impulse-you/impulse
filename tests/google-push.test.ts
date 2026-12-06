@@ -12,7 +12,7 @@ import { config } from '../src/config.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { syncCalendar, upcomingEvents } from '../src/connect/calsync.ts'
-import { bucketFor, ensureWatches, queueWatchWork, SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH, tendWatch, unwatchPerson } from '../src/connect/push.ts'
+import { sameSecret, bucketFor, ensureWatches, queueWatchWork, SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH, tendWatch, unwatchPerson } from '../src/connect/push.ts'
 import { copyOf, gmailHook, MAIL_BUCKET_MS, syncMail } from '../src/connect/mailsync.ts'
 import { BULK } from '../src/db/repo.ts'
 import { forgetKeys, GOOGLE_CERTS } from '../src/connect/pubsub.ts'
@@ -190,6 +190,15 @@ test('the Calendar webhook refuses a missing or wrong secret, drops an unknown c
   assert.equal(queued[0]!.payload.connectorId, p.connector)
   assert.ok(queued[0]!.run_at.getTime() > Date.now() - 1000 && queued[0]!.run_at.getTime() <= Date.now() + 30_000)
   assert.equal(queued[0]!.priority, BULK, 'behind replies: a person waiting on Impulse is never queued behind a sync')
+})
+
+test('two secrets of the same length in characters but not in bytes are unequal, not an error', () => {
+  // Comparing lengths as text and then bytes threw, so a crafted token got a 500 where it should be refused.
+  assert.equal(sameSecret('abcé', 'abcd'), false)
+  assert.equal(sameSecret('abcd', 'abcé'), false)
+  assert.equal(sameSecret('abcé', 'abcé'), true)
+  assert.equal(sameSecret('', ''), true)
+  assert.equal(sameSecret('abcd', 'abc'), false)
 })
 
 test('an incremental sync applies adds, changes and cancellations; a 410 clears the copy and reads it all again', opts, async () => {
