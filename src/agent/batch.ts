@@ -25,7 +25,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'node:crypto'
 import { one, q, tx } from '../db/pool.ts'
-import type { Querier } from '../db/repo.ts'
 import { BULK, spend } from '../db/repo.ts'
 import { Counter } from '../metrics.ts'
 import { queueOrRun } from '../runnow.ts'
@@ -34,9 +33,9 @@ import { anthropic, batchCostOf, checkCap, decisionParams, readDecision, SpendCa
 /** How often the pass runs on the leading copy. */
 export const BATCH_PASS_MS = 5 * 60_000
 /**
- * Calls sent in one Message Batch at most (the API takes up to 100,000 requests or 256 MB). A version raised for
- * a deep-read step makes tens of calls for every account at once, so a pass must carry many: 2,000 a batch and
- * twenty batches collected a pass is 40,000 calls each five minutes, and the byte limit keeps a batch's size.
+ * Calls sent in one Message Batch at most (the API takes up to 100,000 requests or 256 MB). Everyone's calls share
+ * the pass, so it must carry many: 2,000 a batch and twenty batches collected a pass is 40,000 calls each five
+ * minutes, and the byte limit keeps a batch's size.
  */
 export const sendBatchSize = () => Number(process.env.IMPULSE_BATCH_SIZE) || 2_000
 /** The most one batch's requests may weigh, well inside the API's 256 MB. */
@@ -66,25 +65,6 @@ interface Row {
   request: DecisionRequest & { tries?: number }
   then_kind: string
   then_payload: Record<string, unknown>
-}
-
-/**
- * A group of calls answered together (claude.ts decideAllLater): row ids are `<group>_<i>`, a valid custom_id, so
- * the group's rows are found by primary key; each row's then_payload carries the group's size under this key.
- */
-const GROUP = 'batchGroup'
-const groupOf = (id: string) => (id.includes('_') ? id.slice(0, id.lastIndexOf('_')) : undefined)
-const groupIds = (group: string, of: number) => Array.from({ length: of }, (_, i) => `${group}_${i}`)
-
-/** Stores calls answered together: their `then` job runs once, when every one has its answer or has failed for good. */
-export async function storeGroup(o: { userId: string | null; group: string; asks: Array<{ purpose: string; request: DecisionRequest }>; then: string; payload: Record<string, unknown> }): Promise<void> {
-  const ids = groupIds(o.group, o.asks.length)
-  const payload = JSON.stringify({ ...o.payload, [GROUP]: { id: o.group, of: o.asks.length } })
-  await q(
-    `INSERT INTO batch_calls (id, user_id, purpose, request, then_kind, then_payload)
-     SELECT id, $2, purpose, request, $3, $4::jsonb FROM unnest($1::text[], $5::text[], $6::jsonb[]) AS a(id, purpose, request)`,
-    [ids, o.userId, o.then, payload, o.asks.map((a) => a.purpose), o.asks.map((a) => JSON.stringify(a.request))],
-  )
 }
 
 /**
@@ -189,9 +169,6 @@ function outcomeOf(purpose: string, r: Anthropic.Messages.MessageBatchResult): O
  */
 async function settle(batchId: string, id: string, said: Anthropic.Messages.MessageBatchResult | undefined): Promise<boolean> {
   const out = await tx(async (c) => {
-    // A group's calls are settled one at a time, so exactly one of them sees the group complete and queues its job.
-    const group = groupOf(id)
-    if (group) await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`batch-group:${group}`])
     const { rows: [row] } = await c.query<Row>(`SELECT id, user_id, purpose, request, then_kind, then_payload FROM batch_calls WHERE id = $1 AND batch_id = $2 AND state = 'sent' FOR UPDATE`, [id, batchId])
     if (!row) return undefined
     // Forgotten while out: settled with nothing kept and nothing queued, whatever came back.
@@ -203,15 +180,12 @@ async function settle(batchId: string, id: string, said: Anthropic.Messages.Mess
     if ('result' in o) {
       await c.query(`UPDATE batch_calls SET state = 'done', result = $2, error = NULL, done_at = now() WHERE id = $1`, [id, JSON.stringify(o.result)])
       // Bulk: no one is waiting on it, and a batch can bring thousands at once.
-      if (group) await groupDone(c, group, row)
-      else await queueOrRun(row.then_kind, row.user_id, { ...row.then_payload, result: o.result }, { id: `batch:${row.id}`, c, priority: BULK })
+      await queueOrRun(row.then_kind, row.user_id, { ...row.then_payload, result: o.result }, { id: `batch:${row.id}`, c, priority: BULK })
       return { row, done: 'done' as const }
     }
     const tries = (row.request.tries ?? 0) + 1
     if (tries >= MAX_TRIES) {
       await c.query(`UPDATE batch_calls SET state = 'done', error = $2, done_at = now(), request = jsonb_set(request, '{tries}', to_jsonb($3::int)) WHERE id = $1`, [id, o.error, tries])
-      // In a group, a call given up still counts as answered: the handler is told it has none, and decides.
-      if (group) await groupDone(c, group, row)
       return { row, done: 'failed' as const, error: o.error }
     }
     await c.query(`UPDATE batch_calls SET state = 'waiting', batch_id = NULL, sent_at = NULL, error = $2, request = jsonb_set(request, '{tries}', to_jsonb($3::int)) WHERE id = $1`, [id, o.error, tries])
@@ -230,27 +204,9 @@ async function settle(batchId: string, id: string, said: Anthropic.Messages.Mess
   if (out.done === 'failed') {
     console.error(`[batch] ${out.row.purpose} call ${out.row.id} given up after ${MAX_TRIES} tries: ${out.error}`)
     const { alertOwner } = await import('../safety/alerts.ts')
-    const what = groupOf(out.row.id) ? `its ${out.row.then_kind} job runs without that answer` : `its ${out.row.then_kind} job did not run`
-    await alertOwner(`batch-failed:${out.row.purpose}`, `A ${out.row.purpose} model call failed ${MAX_TRIES} times through the Message Batches API and was given up, so ${what}. The last error was ${out.error}`)
+    await alertOwner(`batch-failed:${out.row.purpose}`, `A ${out.row.purpose} model call failed ${MAX_TRIES} times through the Message Batches API and was given up, so its ${out.row.then_kind} job did not run. The last error was ${out.error}`)
   }
   return true
-}
-
-/**
- * Once every call of a group is done (answered, or given up), queues the group's job once, with each call's answer
- * or error in the order asked. Runs inside the settling transaction, under the group's lock.
- */
-async function groupDone(c: Querier, group: string, row: Row): Promise<void> {
-  const { [GROUP]: g, ...payload } = row.then_payload as Record<string, unknown> & { [GROUP]: { of: number } }
-  const ids = groupIds(group, g.of)
-  const { rows } = await c.query<{ id: string; state: string; result: unknown; error: string | null }>(`SELECT id, state, result, error FROM batch_calls WHERE id = ANY($1)`, [ids])
-  const by = new Map(rows.map((r) => [r.id, r]))
-  if (ids.some((id) => by.get(id)?.state !== 'done')) return
-  const answers = ids.map((id) => {
-    const r = by.get(id)!
-    return r.error === null ? { result: r.result } : { error: r.error }
-  })
-  await queueOrRun(row.then_kind, row.user_id, { ...payload, answers }, { id: `batch:${group}`, c, priority: BULK })
 }
 
 /**
