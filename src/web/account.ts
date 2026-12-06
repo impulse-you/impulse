@@ -70,7 +70,7 @@ export async function deleteAccount(userId: string) {
   const threads = threadsOf(await identities.forUser(userId), person?.phone)
   let pageIds: string[] = []
   const job = await tx(async (c) => {
-    await c.query(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`, [userId])
+    await c.query(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL, signup_place = NULL WHERE id = $1`, [userId])
     await c.query(`DELETE FROM sessions WHERE user_id = $1`, [userId])
     await c.query(`DELETE FROM identities WHERE user_id = $1`, [userId])
     if (threads.length) await c.query(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[])`, [threads])

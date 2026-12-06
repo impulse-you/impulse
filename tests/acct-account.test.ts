@@ -74,6 +74,7 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   const mine = await lived(a)
   const { page } = mine
   const theirs = await lived(b)
+  await users.update(a.u.id, { signupPlace: 'Springfield, Illinois, US' })
   await deleteAccount(a.u.id)
   for (const table of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend', 'identities', 'sessions', 'vault_items', 'tasks', 'open_loops', 'schedules', 'pages', 'memory_notes', 'connectors',
     'days', 'browser_sessions', 'exports', 'confirm_codes', 'batch_calls', 'google_mail', 'google_events']) {
@@ -87,6 +88,7 @@ test('deleting an account erases what Impulse holds about the person, and nothin
   for (const kind of ['files', 'shots', 'voice', 'images', 'previews', 'exports']) assert.deepEqual([r2.has(`${kind}/${a.u.id}/kept`), r2.has(`${kind}/${b.u.id}/kept`)], [false, true], `${kind}: theirs are gone, nobody else’s`)
   const tomb = (await users.byId(a.u.id))!
   assert.deepEqual([tomb.status, tomb.phone, tomb.name, tomb.email, tomb.agentEmail, tomb.birthDate], ['deleted', `deleted:${a.u.id}`, null, null, null, null], 'only a tombstone stays, without the number')
+  assert.equal(tomb.signupPlace, null, 'nor the place they signed up from')
   assert.equal(await users.byPhone(a.u.phone), undefined, 'the number is free to sign up again')
   assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
