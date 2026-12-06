@@ -140,7 +140,7 @@ const providerName = (id: string) => catalog().find((p) => p.id === id)?.name ??
 export async function connectionFiles(u: User, c: Clock): Promise<Array<{ path: string; content: string }>> {
   const db = orm()
   const [accounts, mail, events] = await Promise.all([
-    db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, indexedAt: t.connectors.indexedAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
+    db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
     db.select({ at: t.googleMail.at, subject: t.googleMail.subject, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)).orderBy(desc(t.googleMail.at)),
     db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, status: t.googleEvents.status }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)).orderBy(asc(t.googleEvents.starts)),
   ])
@@ -148,7 +148,7 @@ export async function connectionFiles(u: User, c: Clock): Promise<Array<{ path: 
   if (!accounts.length) list.push('You have not connected an account.')
   for (const a of accounts) {
     const can = servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s])
-    list.push(`- **${inline(providerName(a.provider))}** · ${a.account ? inline(a.account) : 'one account'} · ${a.brokenAt ? `stopped working ${c.at(a.brokenAt)}, connect it again to carry on` : 'working'} · connected ${c.at(a.createdAt)}${a.indexedAt ? ` · last read ${c.at(a.indexedAt)}` : ''}`)
+    list.push(`- **${inline(providerName(a.provider))}** · ${a.account ? inline(a.account) : 'one account'} · ${a.brokenAt ? `stopped working ${c.at(a.brokenAt)}, connect it again to carry on` : 'working'} · connected ${c.at(a.createdAt)}`)
     if (can.length) list.push(`  - Impulse may use ${can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can.at(-1)}` : can[0]}.`)
   }
   list.push('', `- ${fileLink('gmail-index.csv', 'gmail-index.csv')} · ${count(mail.length, 'mail')} from the last 90 days`, `- ${fileLink('calendar-index.csv', 'calendar-index.csv')} · ${count(events.length, 'event')}`)

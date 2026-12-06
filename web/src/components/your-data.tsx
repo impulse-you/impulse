@@ -127,8 +127,8 @@ export function Knows() {
       ) : (
         <Card><Empty>Nothing yet. Tell Impulse something to remember, like the seat you prefer or a rule to always follow.</Empty></Card>
       )}
-      <Section title="Imported data" description={observed ? `Impulse also keeps ${observed} ${observed === 1 ? 'note' : 'notes'} from what it read in your connected accounts.` : undefined}>
-        <Row title="Delete imported data" detail="Removes what Impulse imported from your connected accounts.">
+      <Section title="Imported data" description={observed ? `Impulse also keeps ${observed} ${observed === 1 ? 'thing it noticed' : 'things it noticed'} in the mail and calendar of your connected accounts.` : undefined}>
+        <Row title="Delete imported data" detail="Removes what Impulse kept from your connected accounts and disconnects them.">
           <Button size="sm" variant="outline" aria-label="Delete imported data" onClick={() => setClearing(true)}>Delete</Button>
         </Row>
       </Section>
@@ -154,7 +154,7 @@ export function Knows() {
         open={clearing}
         onOpenChange={setClearing}
         title="Delete imported data?"
-        description="What Impulse imported from your connected accounts (mail, calendar and the like) is removed. Your connections stay, and it can be imported again."
+        description="What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time."
         action="Delete"
         onConfirm={async () => {
           if (await attempt(() => api('/me/delete-imported', {}), 'Imported data deleted')) await qc.invalidateQueries()

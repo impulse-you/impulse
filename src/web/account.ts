@@ -23,10 +23,11 @@ import { eraseCases } from '../improve/cases.ts'
 import { BIRTHDAY } from '../schedule/list.ts'
 
 /**
- * Removes everything Impulse read from connected accounts: every note with a source (connect/read.ts), the
- * observations (which include those from before sources were kept), the orders read from mail, the birthday
- * reminders planned from contacts, and the accounts themselves, which takes with them which steps were read, the
- * copies of their mail and calendar (google_mail, google_events) and their push watches (google_watches).
+ * Removes everything Impulse kept from connected accounts and disconnects them: every note with a source (written
+ * by the year-long read that was removed, until the cleanup takes them), the observations noticed in new mail and
+ * the calendar (those from before sources were kept too), the orders read from mail, any birthday reminders the
+ * read planned, and the accounts themselves, which takes with them the copies of their mail and calendar
+ * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
  */
 export async function deleteImportedData(userId: string) {
   // The profile is written partly from what was read (memory/profile.ts), so it goes too, and is written afresh

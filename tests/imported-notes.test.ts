@@ -136,7 +136,8 @@ test('Delete imported data removes every note read from an account and the birth
   assert.match(line('Something read by the sent step'), /read from your Google account me@gmail\.com/)
   for (const step of ['mail', 'sent', 'calendar', 'contacts', 'tasks', 'drive']) assert.ok(memo.includes(`Something read by the ${step} step`), `the ${step} note is listed`)
   assert.ok(memo.includes('Netflix renews on the 3rd'))
-  assert.match(file.text('what-impulse-knows/about-you.md'), /Something read by the summary step/, 'the summary, until a profile exists')
+  assert.doesNotMatch(file.text('what-impulse-knows/about-you.md'), /Something read by the summary step/, 'an old summary of a read is no profile')
+  assert.match(line('Netflix renews on the 3rd'), /noticed in your Google account/, 'an observation says it was noticed in a connected account, not said in chat')
   await deleteImportedData(u.id)
   assert.deepEqual((await notes(u.id)).map((x) => x.text), ['Aisle seats'])
   assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM schedules WHERE user_id = $1`, [u.id])).map((s) => s.kind), ['reminder'])
@@ -148,6 +149,7 @@ test('a birthday reminder says Impulse planned it and asks first, and is not tak
   assert.equal(v.byImpulse, true)
   assert.match(v.detail, /never sends wishes by itself/)
   assert.doesNotMatch(v.detail.replace(/\d{2}:\d{2}/g, ''), /[:;—]/)
+  assert.doesNotMatch(v.detail, /contacts/, 'nothing plans these from contacts any more')
   const timer = { id: 'e', kind: 'timer', payload: { kind: 'birthday', title: 'x' }, createdAt: new Date() } as unknown as AgentEvent
   assert.deepEqual(originOf([timer]), { origin: 'reminder', userScheduled: false })
 })
