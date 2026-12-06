@@ -3,12 +3,12 @@
 ## Direct conversation
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · WhatsApp
 
 Hi Impulse, book me a table
 
 ---
-**<stamp>** · **Impulse**
+**<stamp>** · **Impulse** · Phone call
 
 *Impulse called +912222333444 for you by phone, for 3 minutes.*
 
@@ -17,14 +17,26 @@ Book a table for two
 > Transcript · They have a table at 8 for two.
 
 ---
-**<stamp>** · **Impulse**
+**<stamp>** · **Impulse** · WhatsApp
 
 *You starred this*
 
 Done, a table for two at 8.
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **Impulse** · WhatsApp
+
+Here is your boarding pass, at [boarding-pass.pdf](<../files/from-your-conversation/2026-11/boarding-pass.pdf>) and https://app.impulse.you/m/files/someone-else/x.pdf?s=3_3mc7YzA6yUimTXH7cboJr4vBivnUlP
+
+---
+**<stamp>** · **Impulse** · Phone call
+
+*Impulse tried to call +912222555666 for you by phone, and the call did not connect.*
+
+Ask about a cake
+
+---
+**<stamp>** · **You** · iMessage
 
 *You removed this from your chat*
 
@@ -34,36 +46,56 @@ Done, a table for two at 8.
 =SUM(A1)
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · WhatsApp
 
 *Forwarded*
 
 - [image-<id>.jpg](<../files/from-your-conversation/2026-11/image-<id>.jpg>)
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · Email
+
+<stored>
+Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, Dear Sam, END-OF-THE-LONG-LETTER
+
+---
+**<stamp>** · **You** · WhatsApp
 
 - [audio-<id>.ogg](<../files/from-your-conversation/2026-12/audio-<id>.ogg>)
   > Transcript · What can you do for me?
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · WhatsApp
 
 [a bank code, which only the person gives] is your OTP for the payment of Rs 500 at a store. Do not share it.
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · WhatsApp
 
 <stored>
 
 ## Goa gang
 
 ---
-**<stamp>** · **You**
+**<stamp>** · **You** · WhatsApp
 
 sam-in-the-group
 
 ---
-**<stamp>** · **Impulse**
+**<stamp>** · **Impulse** · WhatsApp
 
 impulse-in-the-group
+
+## Between your Impulse and Kim Lee’s
+
+---
+**<stamp>** · **Kim Lee’s Impulse**
+
+The menu (shared with Kim permission)
+
+- [menu.pdf](<../files/from-your-conversation/2026-12/menu.pdf>)
+
+---
+**<stamp>** · **Kim Lee’s Impulse**
+
+Hi, this is the Impulse for Kim.

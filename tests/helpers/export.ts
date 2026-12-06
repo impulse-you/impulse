@@ -85,6 +85,9 @@ export function shape(text: string, mask: Record<string, string> = {}): string {
     .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M/g, '<stamp>')
     .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4}/g, '<day>')
     .replace(/\b(image|audio|video|file)-[0-9a-f]{8}\b/g, '$1-<id>')
+    // A saved file's folder is the month it was saved, which is the day the test runs.
+    .replace(/files\/saved-for-you\/\d{4}-\d{2}\//g, 'files/saved-for-you/<month>/')
+    .replace(/files\/saved-for-you\/<month>\/[0-9a-f]{8}\.png/g, 'files/saved-for-you/<month>/<id>.png')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, '<utc>')
     .replace(/\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b/g, '<time>')
 }

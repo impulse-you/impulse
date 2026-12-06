@@ -46,7 +46,7 @@ export function on(prefix: string | RegExp, handler: Handler) {
   handlers.push({ match: (u) => (typeof prefix === 'string' ? u.startsWith(prefix) : prefix.test(u)), handler })
 }
 
-export const r2 = new Map<string, { data: Uint8Array; type: string; meta: Record<string, string> }>()
+export const r2 = new Map<string, { data: Uint8Array; type: string; meta: Record<string, string>; at?: Date }>()
 /** Keys whose delete storage refuses (a 500), by prefix: for a test of a storage failure part way through an erase. */
 export const failingDeletes = new Set<string>()
 const R2_HOST = /^https:\/\/[^/]+\.r2\.cloudflarestorage\.com\//
@@ -58,13 +58,13 @@ async function storage(req: Request): Promise<Response> {
   if (!rest.length || (rest.length === 1 && rest[0] === '')) {
     const prefix = url.searchParams.get('prefix') ?? ''
     const keys = [...r2.keys()].filter((k) => k.startsWith(prefix))
-    return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k.replace(/&/g, '&amp;')}</Key></Contents>`).join('')}<IsTruncated>false</IsTruncated></ListBucketResult>`)
+    return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k.replace(/&/g, '&amp;')}</Key><LastModified>${(r2.get(k)!.at ?? new Date(0)).toISOString()}</LastModified></Contents>`).join('')}<IsTruncated>false</IsTruncated></ListBucketResult>`)
   }
   const key = rest.map(decodeURIComponent).join('/')
   if (req.method === 'PUT') {
     const meta: Record<string, string> = {}
     req.headers.forEach((v, k) => { if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v })
-    r2.set(key, { data: new Uint8Array(await req.arrayBuffer()), type: req.headers.get('content-type') ?? 'application/octet-stream', meta })
+    r2.set(key, { data: new Uint8Array(await req.arrayBuffer()), type: req.headers.get('content-type') ?? 'application/octet-stream', meta, at: new Date() })
     return new Response(null, { status: 200 })
   }
   if (req.method === 'DELETE') {

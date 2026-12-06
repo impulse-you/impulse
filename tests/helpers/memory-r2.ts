@@ -15,7 +15,7 @@ const testRun = !!process.env.NODE_TEST_CONTEXT || /\.test\.[cm]?[jt]s$/.test(pr
 export const realR2 = { on: false }
 
 /** What tests stored, by bucket and key ("impulse-dev/tiles/3/1/1.png"). */
-export const objects = new Map<string, { data: Uint8Array; type: string; meta: Record<string, string> }>()
+export const objects = new Map<string, { data: Uint8Array; type: string; meta: Record<string, string>; at?: Date }>()
 
 async function answer(req: Request): Promise<Response> {
   const url = new URL(req.url)
@@ -26,7 +26,7 @@ async function answer(req: Request): Promise<Response> {
     const prefix = `${bucket}/${url.searchParams.get('prefix') ?? ''}`
     const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).map((k) => k.slice(bucket.length + 1)).sort()
     const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    return new Response(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${bucket}</Name><KeyCount>${keys.length}</KeyCount>${keys.map((k) => `<Contents><Key>${xml(k)}</Key></Contents>`).join('')}<IsTruncated>false</IsTruncated></ListBucketResult>`, { status: 200, headers: { 'content-type': 'application/xml' } })
+    return new Response(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${bucket}</Name><KeyCount>${keys.length}</KeyCount>${keys.map((k) => `<Contents><Key>${xml(k)}</Key><LastModified>${(objects.get(`${bucket}/${k}`)!.at ?? new Date(0)).toISOString()}</LastModified></Contents>`).join('')}<IsTruncated>false</IsTruncated></ListBucketResult>`, { status: 200, headers: { 'content-type': 'application/xml' } })
   }
   if (req.headers.has('range')) throw new Error('memory-r2 does not answer a Range: a test of what R2 sends for one turns realR2.on for it')
   if (req.method === 'PUT') {
@@ -36,7 +36,7 @@ async function answer(req: Request): Promise<Response> {
     if (said !== null && Number(said) !== data.length) return new Response('IncompleteBody', { status: 400 })
     const meta: Record<string, string> = {}
     req.headers.forEach((v, k) => { if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v })
-    objects.set(path, { data, type: req.headers.get('content-type') ?? 'application/octet-stream', meta })
+    objects.set(path, { data, type: req.headers.get('content-type') ?? 'application/octet-stream', meta, at: new Date() })
     return new Response(null, { status: 200 })
   }
   if (req.method === 'DELETE') {

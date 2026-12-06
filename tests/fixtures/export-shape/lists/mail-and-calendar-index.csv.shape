@@ -1,5 +1,6 @@
-When,Until,What,From or at,Kind,In your account
-<time>,,"'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,An email,sam@gmail.com
-<time>,,"Plain, with a comma",a@example.com,An email,sam@gmail.com
-2026-12-10,2026-12-10,'+cmd|calc,,An all-day event,sam@gmail.com
-<time>,<time>,'@mention -minus,"Cafe Mondegar, Mumbai","An event, not yet confirmed",sam@gmail.com
+When,Until,What,From or at,What it is,Words Impulse kept,In your account
+<time>,,"'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,"An email, starred, not read yet",,sam@gmail.com
+<time>,,"Plain, with a comma",a@example.com,An email,,sam@gmail.com
+<time>,,Your refund is on its way,refunds@bank.example,"An email Impulse was waiting for, about the refund from the bank",We have sent the money back,sam@gmail.com
+2026-12-10,2026-12-10,'+cmd|calc,,An all-day event,,sam@gmail.com
+<time>,<time>,'@mention -minus,"Cafe Mondegar, Mumbai","An event, not yet confirmed",,sam@gmail.com
