@@ -7,7 +7,7 @@ import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
+import { BULK, events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
 import { agentTurn, gaveUp } from './agent/turn.ts'
 import { bankCodeLate, reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
@@ -610,9 +610,23 @@ export async function runDue(passes: Pass[], now = Date.now(), leads: () => Prom
   return due.map((p) => p.name)
 }
 
+/**
+ * How many of a copy's workers bulk work may hold at once (IMPULSE_BULK_SHARE of them, three quarters unless set).
+ * Bulk work (syncs of pushed mail, the daily reads, habits) can hold a worker for the length of a model call; without
+ * a share kept back, a wave of it would fill every worker and a person's reply would wait for one to end. So a
+ * quarter is always left for what a person waits on, even when nothing else is queued: that is the point. At least
+ * one, so a small copy still runs bulk work, and one fewer than all when there is more than one.
+ */
+export function bulkSlots(concurrency: number): number {
+  const share = Number(process.env.IMPULSE_BULK_SHARE)
+  const n = Math.floor(concurrency * (share > 0 && share <= 1 ? share : 0.75))
+  return concurrency <= 1 ? 1 : Math.min(concurrency - 1, Math.max(1, n))
+}
+
 export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS) || DEFAULT_WORKERS) {
   const running = new Set<Promise<void>>()
   const taskSlots = Math.max(1, Math.floor(concurrency * (Number(process.env.IMPULSE_TASK_SHARE) || 0.5)))
+  const bulkRoom = bulkSlots(concurrency)
   let tasksRunning = 0
   let lastBeat = 0
   let lastScaleLog = 0
@@ -628,7 +642,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   let asked = 0
   let heard = -1
   let more = true
-  const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
+  // What this copy runs that more copies would help: not bulk work, which never adds copies (autoscaler.ts look).
+  const say = () => beat({ running: runningForScale(), capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
   // Work that must happen once, however many copies of the app are running: only the leading copy does it,
   // and it asks whether it still leads each time (see leader.ts).
   const pass = (name: string, everyMs: number, run: () => Promise<unknown>): Pass => ({ name, everyMs, last: 0, run })
@@ -668,7 +683,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
       const want = Math.min(free, CLAIM_BATCH)
-      const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning) }))
+      const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning), bulk: Math.max(0, bulkRoom - bulkBusy) }))
       heard = seen
       // Anything taken means more may wait: a batch comes back short not only when the queue is empty but when the
       // claim kept one reply and one task per person, or no more tasks than there was room for.
@@ -677,10 +692,13 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
         busy++
         const isTask = job.kind === 'task_run'
         if (isTask) tasksRunning++
+        const isBulk = (job.priority ?? 0) >= BULK
+        if (isBulk) bulkBusy++
         const p = runJob(job).finally(() => {
           running.delete(p)
           busy--
           if (isTask) tasksRunning--
+          if (isBulk) bulkBusy--
           // A worker is free, and the job's end may have let another go (the person's next reply, their next task).
           // A copy that is stopping takes nothing more, so it tells the others instead.
           if (stopping) jobsQueued()
@@ -727,9 +745,12 @@ export function stopWorker() {
   leaving.now = true
 }
 
-/** How many jobs this copy is running right now. */
+/** How many jobs this copy is running right now, and how many of them are bulk work. */
 let busy = 0
+let bulkBusy = 0
 export const runningJobs = () => busy
+/** The jobs this copy runs that count as load for the autoscaler: all but bulk work. */
+export const runningForScale = () => busy - bulkBusy
 
 
 if (import.meta.main) {
