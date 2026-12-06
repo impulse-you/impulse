@@ -927,10 +927,15 @@ const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memory
 /** A note's words with case and punctuation set aside, so the same fact said twice is one. */
 const sameWords = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
 /**
- * What a note read from an account is known by once it is forgotten: a hash of its kind and its subject (a person's
- * name) or its words, never the words themselves. A step that reads the account again leaves out what matches.
+ * Whether a note's subject says which thing it is about: a person's name, or "home". Other subjects are shared by
+ * many notes (every routine is "routine"), so those notes are told apart by their words.
  */
-const forgottenKey = (n: { kind: string; subject: string | null; text: string }) => createHash('sha256').update(`${n.kind}\n${sameWords(n.subject || n.text)}`).digest('hex').slice(0, 32)
+const namedBySubject = (n: { kind: string; subject?: string | null }) => !!n.subject?.trim() && (n.kind === 'person' || n.subject.trim().toLowerCase() === 'home')
+/**
+ * What a note read from an account is known by once it is forgotten: a hash of its kind and what names it (a
+ * person's name, or its words), never the words themselves. A step that reads the account again leaves out a match.
+ */
+const forgottenKey = (n: { kind: string; subject: string | null; text: string }) => createHash('sha256').update(`${n.kind}\n${sameWords(namedBySubject(n) ? n.subject! : n.text)}`).digest('hex').slice(0, 32)
 
 /** A note one step of reading an account found. */
 export interface ReadNote { kind: string; subject?: string | null; text: string }
@@ -968,7 +973,7 @@ export const memory = {
    * per person (an advisory lock), so two runs of the same step never both add.
    *
    * What the person said wins over what was read: a note is not written when they have a note of their own of the
-   * same kind on the same subject, or the same words; nor one they had forgotten; nor a second "home" (where they
+   * same kind on the same person (or home), or with the same words; nor one they had forgotten; nor a second "home" (where they
    * live) when one is known from anywhere else. A note holding something sensitive (an ID, card or account number, a
    * health detail) is never written. `at` dates the new notes, so a year of history never sorts above what is new.
    * `legacy` also removes notes from before sources were kept (the old read of the past year). Returns how many
@@ -982,7 +987,7 @@ export const memory = {
       const forgotten = new Set(gone.map((g) => g.key))
       // Observations are never the person's own words, even those from before sources were kept.
       const own = theirs.filter((n) => n.source === null && n.kind !== 'observation')
-      const ownSubjects = new Set(own.filter((n) => n.subject).map((n) => `${n.kind}\n${sameWords(n.subject!)}`))
+      const ownSubjects = new Set(own.filter(namedBySubject).map((n) => `${n.kind}\n${sameWords(n.subject!)}`))
       const ownWords = new Set(own.map((n) => `${n.kind}\n${sameWords(n.text)}`))
       const homeElsewhere = theirs.some((n) => n.source !== source && n.subject?.trim().toLowerCase() === 'home')
       const before = theirs.filter((n) => n.source === source)
@@ -994,7 +999,7 @@ export const memory = {
         const subject = n.subject?.replace(/\s+/g, ' ').trim() || null
         const note = { kind: n.kind, subject, text }
         const skip = !text || sensitive(`${subject ?? ''} ${text}`) || forgotten.has(forgottenKey(note))
-          || (subject && ownSubjects.has(`${n.kind}\n${sameWords(subject)}`)) || ownWords.has(`${n.kind}\n${sameWords(text)}`)
+          || (namedBySubject(note) && ownSubjects.has(`${n.kind}\n${sameWords(subject!)}`)) || ownWords.has(`${n.kind}\n${sameWords(text)}`)
           || (subject?.toLowerCase() === 'home' && homeElsewhere)
         if (skip) left++
         else wanted.set(keyOf(note), note)

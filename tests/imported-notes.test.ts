@@ -148,3 +148,24 @@ test('a birthday reminder says Impulse planned it and asks first, and is not tak
   const timer = { id: 'e', kind: 'timer', payload: { kind: 'birthday', title: 'x' }, createdAt: new Date() } as unknown as AgentEvent
   assert.deepEqual(originOf([timer]), { origin: 'reminder', userScheduled: false })
 })
+
+test('forgetting or correcting one routine leaves the other routines, which share its subject, to be read again', opts, async () => {
+  const u = await person()
+  const source = 'google:calendar:me@gmail.com'
+  const read = [
+    { kind: 'fact', subject: 'routine', text: 'Yoga every Tuesday at 19:00' },
+    { kind: 'fact', subject: 'routine', text: 'Team standup every weekday at 10:00' },
+    { kind: 'fact', subject: 'routine', text: 'Swimming every Saturday at 08:00' },
+  ]
+  await memory.replaceFrom(u.id, source, read)
+  const all = await notes(u.id)
+  await memory.forget(u.id, all.find((n) => /Yoga/.test(n.text))!.id)
+  await memory.update(u.id, all.find((n) => /Swimming/.test(n.text))!.id, 'Swimming every Sunday at 08:00')
+  const r = await memory.replaceFrom(u.id, source, read)
+  assert.equal(r.left, 1, 'only the forgotten one is left out')
+  assert.deepEqual((await notes(u.id)).map((n) => [n.text, n.source]), [
+    ['Swimming every Saturday at 08:00', source],
+    ['Swimming every Sunday at 08:00', null],
+    ['Team standup every weekday at 10:00', source],
+  ])
+})
