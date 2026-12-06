@@ -445,3 +445,41 @@ export async function decideLater(o: LaterDecision): Promise<void> {
   const { store } = await import('./batch.ts')
   await store({ userId: o.userId, purpose: o.purpose, request: { model: o.model ?? config.models.fast, system: o.system, input: o.input, schema: o.schema }, then: o.then, payload: o.payload })
 }
+
+/** What decideAllLater is given: several decisions, and the job that takes their answers together. */
+export interface LaterDecisions {
+  userId: string | null
+  asks: Array<{ purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }>
+  then: string
+  payload: Record<string, unknown>
+  /** The group's id, when the caller must know it before the answers come (connect/read.ts marks a step with it). */
+  group?: string
+}
+
+/**
+ * Several decisions that can wait, answered together through the Message Batches API: for work that needs all of
+ * its answers at once (a year of mail read in chunks). Returns the group's id once the calls are stored.
+ *
+ * The handler registered for `then` receives `{ ...payload, answers }` once, when every call has its answer or has
+ * failed for good (each tried a few times, as decideLater's are): `answers[i]` is `{ result }` or `{ error }`, in the
+ * order asked. The rest of decideLater's contract holds (JSON only, idempotent, queued through queueOrRun).
+ * In place (runsInline), each is decided at once, an error becoming its `{ error }`, and the handler runs here.
+ */
+export async function decideAllLater(o: LaterDecisions): Promise<string> {
+  const { randomUUID } = await import('node:crypto')
+  const group = o.group ?? randomUUID()
+  // The group's rows are found by `<group>_<i>`: an id with an underscore of its own would be read wrongly.
+  if (group.includes('_')) throw new Error(`a group id may not contain "_": ${group}`)
+  if (runsInline() || !o.asks.length) {
+    const answers: Array<{ result: unknown } | { error: string }> = []
+    for (const a of o.asks) {
+      answers.push(await decide<unknown>({ userId: o.userId, purpose: a.purpose, system: a.system, input: a.input, schema: a.schema, ...(a.model ? { model: a.model } : {}) })
+        .then((result) => ({ result }), (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })))
+    }
+    await runHandler(o.then, o.userId, JSON.parse(JSON.stringify({ ...o.payload, answers })) as Record<string, unknown>)
+    return group
+  }
+  const { storeGroup } = await import('./batch.ts')
+  await storeGroup({ userId: o.userId, group, asks: o.asks.map((a) => ({ purpose: a.purpose, request: { model: a.model ?? config.models.fast, system: a.system, input: a.input, schema: a.schema } })), then: o.then, payload: o.payload })
+  return group
+}

@@ -55,9 +55,6 @@ export function historyLine(e: ExportView, timeZone?: string): { title: string; 
   return { title: when(e.createdAt, timeZone), detail: parts.join(' · ') }
 }
 
-/** The dialog's title: where to look for the code. */
-export const checkTitle = (via: string | undefined) => (via === 'whatsapp' ? 'Check WhatsApp' : via === 'sms' ? 'Check your messages' : 'Enter your code')
-
 /**
  * Whether the download must open outside the app: Impulse installed on a phone's Home Screen keeps its own
  * cookies apart from the browser's (an iPhone always does), and a file it downloads may have nowhere to go.

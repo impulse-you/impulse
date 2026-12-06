@@ -16,8 +16,8 @@ import { onLive, startLive } from '@/lib/live'
 import { runningAsApp } from '@/lib/install'
 import { habits } from '@/lib/habits'
 import { useBackClose } from '@/lib/back'
-import { codeSentLine } from '@/lib/phone'
-import { checkTitle, expiresLine, historyLine, opensOutside, pageState, type Exports, type ExportView } from '@/lib/data-export'
+import { checkTitle, codeSentLine, formatPhone } from '@/lib/phone'
+import { expiresLine, historyLine, opensOutside, pageState, type Exports, type ExportView } from '@/lib/data-export'
 
 const KEY = ['exports']
 
@@ -172,7 +172,7 @@ function DownloadButton({ exp }: { exp: ExportView }) {
       >
         <Download aria-hidden /> Download
       </Button>
-      <DialogContent title={link ? (outside ? 'Your download is ready' : 'Your download has started') : checkTitle(via)} description={link ? undefined : via ? codeSentLine(via, me.data?.user.phone ?? 'your number', again) : 'Sending you a code…'} top>
+      <DialogContent title={link ? (outside ? 'Your download is ready' : 'Your download has started') : checkTitle(via)} description={link ? undefined : via ? codeSentLine(via, me.data?.user.phone ? formatPhone(me.data.user.phone) : 'your number', again) : 'Sending you a code…'} top>
         {link ? (
           outside ? (
             <div className="space-y-4">

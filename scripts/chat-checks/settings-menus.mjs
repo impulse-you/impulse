@@ -167,6 +167,8 @@ for (const [name, engine, device, plat] of DEVICES) {
     const exportOk = made.steps.length === 1 && made.steps[0].kind === 'pushState' && made.slides === 0 && made.heading === 'Download my data'
     say(`${name}, Download my data opens from Data and privacy as one new step with no slide, under its heading`, exportOk, made)
     const download = p.getByRole('button', { name: 'Download' })
+    // The page draws its state once the exports have loaded; a person with nothing to download has no button.
+    if (byArrow) await download.waitFor({ timeout: 4000 }).catch(() => {})
     if (byArrow && (await download.count())) {
       await press(download)
       const dialog = p.getByRole('dialog')

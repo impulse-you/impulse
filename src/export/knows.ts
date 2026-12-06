@@ -43,7 +43,7 @@ const PARTS: Array<{ kind: string; title: string; about: string }> = [
   { kind: 'preference', title: 'Preferences', about: 'How you like things done when you do them.' },
   { kind: 'pattern', title: 'Habits', about: 'What you do regularly, with what Impulse learned it from.' },
   { kind: 'procedure', title: 'How you like things done', about: 'Steps you showed Impulse.' },
-  { kind: 'style', title: 'How you work with Impulse', about: 'What Impulse noticed about how you work with it, such as what you check before trusting a payment.' },
+  { kind: 'style', title: 'How you deal with Impulse', about: 'What Impulse noticed about how you work with it, such as what you check before trusting a payment.' },
   { kind: 'howto', title: 'How Impulse gets around websites', about: 'Notes Impulse keeps for itself on using the sites it uses for you.' },
 ]
 /** Kept elsewhere: the profile and summary are about-you.md, observations have their own part at the end. */

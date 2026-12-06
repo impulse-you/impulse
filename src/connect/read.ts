@@ -9,7 +9,9 @@
 // connection goes through the same steps, the quick ones at once so the first message can already say something
 // it learned. A step replaces its own notes (memory.replaceFrom), so reading again never doubles one.
 import { and, eq, isNull } from 'drizzle-orm'
-import { decide } from '../agent/claude.ts'
+import { randomUUID } from 'node:crypto'
+import { decide, decideAllLater } from '../agent/claude.ts'
+import { runsInline } from '../runnow.ts'
 import { config } from '../config.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -21,7 +23,7 @@ import { currentAccount } from './oauth.ts'
 import { bulkPaused, bulkTurn, type Api } from './quota.ts'
 import { planOccasions } from './birthdays.ts'
 import { basisMark } from '../memory/recall.ts'
-import { keepOrders, readCalendar, readContacts, readDrive, readMail, readSent, readTasks, type Found, type Reader } from './readsteps.ts'
+import { askNow, calendarStep, contactsStep, driveStep, keepOrders, mailStep, sentStep, tasksStep, type Answer, type Found, type Reader, type StepReader } from './readsteps.ts'
 
 /**
  * Each step and its version, in the order an account's job reads them: the quick ones first, the year of mail
@@ -39,7 +41,7 @@ export const readGen = () => Object.values(READ_STEPS).reduce((a, b) => a + b, 0
 // meet, which those steps find (the owner, 2026-12-06: a saved birthday had made near strangers close).
 export const QUICK: ReadStep[] = ['calendar', 'tasks', 'drive']
 
-const READERS: Record<ReadStep, (r: Reader) => Promise<Found>> = { contacts: readContacts, calendar: readCalendar, tasks: readTasks, drive: readDrive, sent: readSent, mail: readMail }
+const STEPS: Record<ReadStep, StepReader> = { contacts: contactsStep, calendar: calendarStep, tasks: tasksStep, drive: driveStep, sent: sentStep, mail: mailStep }
 
 /** The scopes that let a step read, any one of them enough. Nothing is asked for that the consent screen lacks. */
 const G = 'https://www.googleapis.com/auth/'
@@ -60,9 +62,20 @@ export const sourceOf = (step: ReadStep | 'summary', account?: string) => `googl
 /** Which counted Google API each step reads, and about how much of it (Gmail units, Calendar requests). */
 const STEP_API: Record<ReadStep, Api | null> = { mail: 'gmail', sent: 'gmail', calendar: 'calendar', contacts: null, tasks: null, drive: null }
 const STEP_UNITS: Record<ReadStep, number> = { mail: 8_000, sent: 4_000, calendar: 5, contacts: 1, tasks: 1, drive: 1 }
+/** The Gmail units keeping a year of mail spends again: its traveller profile reads up to 60 messages. */
+const TRAVEL_UNITS = 400
 
 /** The job that reads one account, a step at a time. */
 export const READ_JOB = 'google_read'
+/** The job that finishes a rerun's step once its batched model calls are answered (decideAllLater's `then`). */
+export const READ_STEP_JOB = 'google_read_step'
+/** What google_reads.skipped says while a step's model calls are out in a batch: `batched:<group>`. */
+const BATCHED = 'batched:'
+/**
+ * How long a step's batched calls are waited for before the step counts as not in flight and is read afresh. A batch
+ * answers within a day; the pass looks at the account again a day after its chain ended.
+ */
+export const BATCH_WAIT_MS = 2 * 86400_000
 
 interface Account { id: string; userId: string; account: string; scopes: string[] | null; brokenAt: Date | null }
 
@@ -77,6 +90,15 @@ export async function versionsOf(connectorId: string): Promise<Map<string, numbe
   const rows = await orm().select({ step: t.googleReads.step, version: t.googleReads.version }).from(t.googleReads).where(eq(t.googleReads.connectorId, connectorId))
   return new Map(rows.map((r) => [r.step, r.version]))
 }
+
+/** Each step's row for an account: its version, and why it was skipped or that it is out in a batch. */
+async function stepsOf(connectorId: string): Promise<Map<string, { version: number; skipped: string | null; doneAt: Date }>> {
+  const rows = await q<{ step: string; version: number; skipped: string | null; done_at: Date }>(`SELECT step, version, skipped, done_at FROM google_reads WHERE connector_id = $1`, [connectorId])
+  return new Map(rows.map((r) => [r.step, { version: r.version, skipped: r.skipped, doneAt: r.done_at }]))
+}
+
+/** A step whose model calls are out in a batch, and not long enough ago to be given up on. */
+const inFlight = (r: { skipped: string | null; doneAt: Date } | undefined, now = Date.now()) => !!r?.skipped?.startsWith(BATCHED) && now - r.doneAt.getTime() < BATCH_WAIT_MS
 
 /** Records that a step ran (or could not, and why), unless the account was disconnected meanwhile. */
 async function record(connectorId: string, step: ReadStep, skipped?: string) {
@@ -104,14 +126,19 @@ async function passOver(connectorId: string, step: ReadStep): Promise<boolean> {
   return r?.skipped === 'failed twice'
 }
 
-export interface StepOutcome { step: ReadStep; status: 'ran' | 'current' | 'skipped' | 'gone'; notes?: number; learned?: string[] }
+export interface StepOutcome { step: ReadStep; status: 'ran' | 'current' | 'skipped' | 'gone' | 'batched'; notes?: number; learned?: string[] }
 
 /**
  * Runs one step for one account, unless its version has run already (or `force`). What it found replaces what it
  * found before. A step the account's grant does not allow counts as read, and is not tried again until its version
  * rises. Errors otherwise are thrown, for the job to try again.
+ *
+ * With `later` (a version rerun, which no one waits on), its model calls go through the Message Batches API at half
+ * price: the account is read now, the calls are stored, the step is marked out in a batch (google_reads.skipped is
+ * `batched:<group>`, its version unchanged), and readStepJob finishes it when the answers come. A first read, a
+ * backfill, and any copy that runs jobs in place never batch.
  */
-export async function runStep(userId: string, account: string, step: ReadStep, o: { force?: boolean } = {}): Promise<StepOutcome> {
+export async function runStep(userId: string, account: string, step: ReadStep, o: { force?: boolean; later?: boolean; ran?: boolean } = {}): Promise<StepOutcome> {
   const c = await accountOf(userId, account)
   const user = await users.byId(userId)
   if (!c || c.brokenAt || !user || user.status === 'deleted') return { step, status: 'gone' }
@@ -120,14 +147,36 @@ export async function runStep(userId: string, account: string, step: ReadStep, o
     await record(c.id, step, 'not granted')
     return { step, status: 'skipped' }
   }
+  const reader = { userId, timeZone: user.timeZone, account: c.account }
   let found: Found
   try {
-    found = await currentAccount.run(account || undefined, () => READERS[step]({ userId, timeZone: user.timeZone, account: c.account }))
+    const g = await currentAccount.run(account || undefined, () => STEPS[step].gather(reader))
+    if ('found' in g) found = g.found
+    else if (o.later && g.asks.length && !runsInline()) {
+      const group = randomUUID()
+      // A step that failed once already keeps that strike while it is out, so failing again counts it as read
+      // (passOver) rather than batching and paying for it every day.
+      const struck = (await stepsOf(c.id)).get(step)?.skipped === 'failed'
+      // Marked first: a job that dies after storing the calls finds the step in flight, not behind, and moves on.
+      await q(`INSERT INTO google_reads (connector_id, step, version, done_at, skipped) SELECT $1, $2, 0, now(), $3 WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
+        ON CONFLICT (connector_id, step) DO UPDATE SET done_at = now(), skipped = excluded.skipped`, [c.id, step, `${BATCHED}${group}`])
+      await decideAllLater({ userId, asks: g.asks.map(({ optional: _, ...a }) => a), then: READ_STEP_JOB, group, payload: { account: c.account, connectorId: c.id, step, version: READ_STEPS[step], group, struck, ran: !!o.ran } })
+      return { step, status: 'batched' }
+    } else found = STEPS[step].finish(await currentAccount.run(account || undefined, () => askNow(userId, g.asks)))
   } catch (e) {
     if (!refused(e)) throw e
     await record(c.id, step, `refused: ${String((e as Error).message).slice(0, 120)}`)
     return { step, status: 'skipped' }
   }
+  return keep(user, c, step, account, found)
+}
+
+/**
+ * Keeps what a step found, replacing what it found before, and records the step's version. With `group` (a batched
+ * rerun's answers), the version is recorded only while the step is still out in that batch.
+ */
+async function keep(user: NonNullable<Awaited<ReturnType<typeof users.byId>>>, c: Account, step: ReadStep, account: string, found: Found, group?: string): Promise<StepOutcome> {
+  const userId = user.id
   // The ledger first: writing orders again finds them there, so a retry after a failure below still starts clean.
   if (found.orders?.length) await keepOrders(userId, found.orders)
   const r = await memory.replaceFrom(userId, sourceOf(step, c.account), found.notes, { ...(found.at ? { at: found.at } : {}), ...(found.legacy ? { legacy: found.legacy } : {}) })
@@ -138,8 +187,45 @@ export async function runStep(userId: string, account: string, step: ReadStep, o
     const { travellerFromMail } = await import('../vault/traveller.ts')
     await currentAccount.run(account || undefined, () => travellerFromMail(userId)).catch((e) => console.error('[read] traveller', String(e).slice(0, 160)))
   }
-  await record(c.id, step)
+  if (group) await q(`UPDATE google_reads SET version = $3, done_at = now(), skipped = NULL WHERE connector_id = $1 AND step = $2 AND skipped = $4`, [c.id, step, READ_STEPS[step], `${BATCHED}${group}`])
+  else await record(c.id, step)
   return { step, status: 'ran', notes: r.kept, ...(found.learned?.length ? { learned: found.learned } : {}) }
+}
+
+/**
+ * Finishes a rerun's step once its batched calls are answered: what was found is kept and the version moves on,
+ * then the account's read job goes on to the next step. Only while the step is still out in this very batch, at the
+ * version it was asked for: a stale answer (the account read again meanwhile, the version raised again, or the step
+ * given up on after BATCH_WAIT_MS) changes nothing. A step whose answers cannot be used is passed over, as one that
+ * failed every try of its job is. Running twice changes nothing: the second finds the step no longer out.
+ */
+export async function readStepJob(job: Job) {
+  if (!job.userId) return
+  const p = job.payload as { account: string; connectorId: string; step: ReadStep; version: number; group: string; struck?: boolean; ran?: boolean; answers: Answer[] }
+  const c = await accountOf(job.userId, p.account)
+  const user = await users.byId(job.userId)
+  if (!c || c.id !== p.connectorId || c.brokenAt || !user || user.status === 'deleted') return
+  if (READ_STEPS[p.step] !== p.version) return
+  if ((await stepsOf(c.id)).get(p.step)?.skipped !== `${BATCHED}${p.group}`) return
+  // Bulk work, as the read job that sent the calls was: keeping the year of mail reads Gmail again (the traveller
+  // profile), so it waits out a slow-down and takes its share of the budget (quota.ts).
+  await bulkTurn(STEP_API[p.step], p.step === 'mail' ? TRAVEL_UNITS : 0)
+  let found: Found
+  try {
+    // A step that asks several things and can do without some (the year of mail) still needs one of them answered:
+    // none at all is an outage, not an empty year, and must not replace what was read before.
+    if (p.answers.length && p.answers.every((a) => 'error' in a)) throw new Error(`no answer came back: ${(p.answers[0] as { error: string }).error}`)
+    found = STEPS[p.step].finish(p.answers)
+  } catch (e) {
+    console.warn(`[read] ${p.step} rerun not kept:`, String(e).slice(0, 160))
+    // The strike it had before it went out is put back, so this failure is its second when it was.
+    await q(`UPDATE google_reads SET skipped = $3 WHERE connector_id = $1 AND step = $2 AND skipped = $4`, [c.id, p.step, p.struck ? 'failed' : null, `${BATCHED}${p.group}`])
+    await passOver(c.id, p.step)
+    await queueRead(job.userId, p.account, { ran: !!p.ran, skip: [p.step], rerun: true })
+    return
+  }
+  await keep(user, c, p.step, p.account, found, p.group)
+  await queueRead(job.userId, p.account, { ran: true, rerun: true })
 }
 
 /** Queues the account's read job, unless one is waiting already (other than `except`, the job queueing the next). */
@@ -181,14 +267,15 @@ export async function readJob(job: Job) {
   const skip = (p.skip ?? []).filter((s): s is ReadStep => s in READ_STEPS)
   const c = await accountOf(job.userId, account)
   if (!c || c.brokenAt) return
-  const v = await versionsOf(c.id)
-  const next = STEP_ORDER.find((s) => !skip.includes(s) && (v.get(s) ?? 0) < READ_STEPS[s])
+  const v = await stepsOf(c.id)
+  // A step out in a batch is not read again while it waits: its answers finish it (readStepJob).
+  const next = STEP_ORDER.find((s) => !skip.includes(s) && (v.get(s)?.version ?? 0) < READ_STEPS[s] && !inFlight(v.get(s)))
   if (next) {
     // A rerun waits its turn in the Google budget (quota.ts): a year of mail is many thousand Gmail units.
     if (p.rerun) await bulkTurn(STEP_API[next], STEP_UNITS[next])
     let out: StepOutcome
     try {
-      out = await runStep(job.userId, account, next)
+      out = await runStep(job.userId, account, next, { later: !!p.rerun, ran: !!p.ran })
     } catch (e) {
       if (job.attempts >= TRIES) {
         await passOver(c.id, next)
@@ -201,10 +288,12 @@ export async function readJob(job: Job) {
     await queueRead(job.userId, account, { ran: !!p.ran || out.status === 'ran', skip, ...rerun }, job.id)
     return
   }
-  if (p.ran) await learnFromRead(job.userId)
-  // Read through: current. With a step passed over that may still work: taken again by the pass a day from now.
-  const left = await versionsOf(c.id)
-  if (skip.some((s) => (left.get(s) ?? 0) < READ_STEPS[s])) await q(`UPDATE connectors SET read_gen = 0, read_retry_at = now() + interval '1 day' WHERE id = $1`, [c.id])
+  // Read through: current. With a step passed over that may still work, or one still out in a batch: taken again by
+  // the pass a day from now (a batch's answers carry on the chain before then, and the pass finds it current).
+  const left = await stepsOf(c.id)
+  // Learned from once, when nothing is out any more: the last step's answers carry on the chain to here.
+  if (p.ran && !STEP_ORDER.some((s) => inFlight(left.get(s)))) await learnFromRead(job.userId)
+  if (STEP_ORDER.some((s) => (left.get(s)?.version ?? 0) < READ_STEPS[s] && (skip.includes(s) || inFlight(left.get(s))))) await q(`UPDATE connectors SET read_gen = 0, read_retry_at = now() + interval '1 day' WHERE id = $1`, [c.id])
   else await q(`UPDATE connectors SET read_gen = greatest(read_gen, $2), read_retry_at = NULL WHERE id = $1`, [c.id, readGen()])
 }
 

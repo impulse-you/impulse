@@ -12,7 +12,7 @@ import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
 import { observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
-import { queueRead, queueReads, READ_JOB, readJob, READS_PASS_MS } from './read.ts'
+import { queueRead, queueReads, READ_JOB, READ_STEP_JOB, readJob, readStepJob, READS_PASS_MS } from './read.ts'
 import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
 import { flushCalls } from './quota.ts'
 import { route } from '../server.ts'
@@ -64,6 +64,8 @@ onJob('observe', observeJob)
 // The first read of a Google account, a step a job (read.ts), and the pass that brings every account up to the
 // current version of each step, a batch a minute.
 onJob(READ_JOB, readJob)
+// A rerun's step finished once its batched model calls are answered (read.ts runStep with later).
+onJob(READ_STEP_JOB, readStepJob)
 onTick('first-reads', READS_PASS_MS, () => queueReads())
 // A read of the past year queued by the code before the steps (left in the queue at a deploy) becomes the steps' job.
 onJob('observe_backfill', async (job) => {
