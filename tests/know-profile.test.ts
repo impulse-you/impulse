@@ -101,7 +101,17 @@ test('a first profile that cannot be written now is left due for the pass', opts
   assert.ok((await users.byId(u))!.profileDueAt)
 })
 
-test('the pass rewrites only those due, through decideLater, once, and clears only its own lease', opts, async () => {
+test('the pass rewrites only those due, through decideLater, once, and clears only its own lease', opts, async (t) => {
+  // decideLater answers in place here (as on a preview with its workers off), so this test is about the pass and the
+  // lease. The path through a real batch is covered in tests/batch.test.ts.
+  const before = { inline: process.env.IMPULSE_RUN_INLINE, worker: process.env.IMPULSE_WORKER }
+  Object.assign(process.env, { IMPULSE_RUN_INLINE: '1', IMPULSE_WORKER: '0' })
+  t.after(() => {
+    for (const [k, v] of [['IMPULSE_RUN_INLINE', before.inline], ['IMPULSE_WORKER', before.worker]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
   const due = await person()
   const notDue = await person()
   for (const u of [due, notDue]) await memory.add(u, 'goal', 'Wants to learn Portuguese', undefined, 'said')

@@ -125,7 +125,9 @@ test('inline, a new kind queued in a transaction runs once it has committed, and
   assert.deepEqual(await q(`SELECT 1 FROM jobs`), [])
 })
 
-test('decideLater hands the answer to its job, with the payload, once, as JSON', opts, async () => {
+test('in place, decideLater hands the answer to its job, with the payload, once, as JSON', opts, async () => {
+  // Elsewhere it is stored and sent in a batch (tests/batch.test.ts).
+  inline(true)
   const u = await someone()
   const asked: Array<Record<string, unknown>> = []
   setModelClient({
