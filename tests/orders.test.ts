@@ -250,6 +250,17 @@ test('someone with no orders sees no Past orders section and is told so by the t
   assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet.')
 })
 
+test('with nothing on record and their Google connected, past_orders says to search their mail before asking', dbOnly, async () => {
+  const user = await person()
+  const { saveTokens } = await import('../src/connect/oauth.ts')
+  await saveTokens(user.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  const tools = Object.fromEntries((await allMainTools(user, { origin: 'reply' } as never)).map((t) => [t.name, t]))
+  assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet. Before asking them, search their mail with gmail_search for past orders or bookings of what they want or from that seller. Ask them only if the mail has nothing.')
+  await bought(user.id, 'Amul butter', { seller: 'Blinkit', ago: 3 })
+  assert.equal(await tools.past_orders!.run({ query: 'saffron' }), 'Nothing they bought matches "saffron" in their orders on record. Before asking them, search their mail with gmail_search for past orders or bookings of it or from that seller. Ask them only if the mail has nothing.')
+  assert.match(String(await tools.past_orders!.run({ query: 'butter' })), /^- Amul butter from Blinkit/, 'what is on record is answered as before')
+})
+
 test('the ledger is in their download, its mail rows go with imported data, and all of it goes with the account', dbOnly, async () => {
   const user = await person()
   await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: '2026-12-28' })

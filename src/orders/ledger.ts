@@ -218,10 +218,12 @@ const near = (a: string, b: string) => Math.abs(days(a, b)) <= 1
 
 /**
  * Writes what the mail said about orders: fills in what a row lacked, moves its status on, or adds the order.
- * `history` is the year-long read on connecting: a refund it finds promised long ago is recorded but never raised,
- * since nobody wants to be told about a year-old refund the moment they connect their mail.
+ *
+ * Mail is read only as it comes and, at connect, the last 7 days of it. So a refund promised within that week whose
+ * day has already passed is raised like any other (overdueRefunds): it is recent, and worth telling them about. A
+ * refund promised long ago is never read, so it is never chased.
  */
-export async function fromMail(userId: string, seen: Seen[], o: { history?: boolean; now?: Date } = {}): Promise<number> {
+export async function fromMail(userId: string, seen: Seen[], o: { now?: Date } = {}): Promise<number> {
   const now = o.now ?? new Date()
   if (!seen.length) return 0
   const mine = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.orderedAt)).limit(READ)
@@ -255,7 +257,7 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
       if (!match.cancelBy && isoDay(s.cancel_by)) fill.cancelBy = isoDay(s.cancel_by)
       if (RANK[status] > RANK[match.status as Status] ) {
         fill.status = status
-        if (status === 'refund_promised') Object.assign(fill, { refund: text(s.refund, 60) ?? match.total, refundBy, ...(o.history ? { chasedAt: now } : {}) })
+        if (status === 'refund_promised') Object.assign(fill, { refund: text(s.refund, 60) ?? match.total, refundBy })
       }
       if (!Object.keys(fill).length) continue
       // A seller's number another row already has (the task's row, matched by item and day) would break the unique
@@ -286,7 +288,6 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
       refund: status === 'refund_promised' ? (text(s.refund, 60) ?? text(s.total, 60)) : null,
       refundBy: status === 'refund_promised' ? refundBy : null,
       source: 'mail',
-      chasedAt: o.history && status === 'refund_promised' ? now : null,
     }).onConflictDoNothing().returning()
     if (rows[0]) {
       mine.unshift(rows[0])
@@ -418,6 +419,9 @@ export async function pastOrdersText(user: User, query: string, limit = 6, now =
   ].join('\n')
 }
 
+/** What past_orders says when the ledger has nothing and their Google account is connected. */
+const MAIL_FIRST = 'Before asking them, search their mail with gmail_search for past orders or bookings {what} or from that seller. Ask them only if the mail has nothing.'
+
 /** The past_orders tool, for the main agent and for tasks: it reads only this person's own ledger. */
 export function pastOrdersTool(user: User) {
   return {
@@ -425,9 +429,16 @@ export function pastOrdersTool(user: User) {
     description: 'What the person has bought and booked before (from orders you placed and their order emails): each thing with its size, seller, price, how many times and when last, the most bought first. Use it for "my usual", "the same as last time" or "reorder", and before choosing a brand, size or store they did not name.',
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'What to look for ("butter", "Blinkit", "shoes"), or "" for everything.' } }, required: ['query'], additionalProperties: false },
     async run(i: Record<string, unknown>) {
-      const found = await usuals(user.id, String(i.query ?? ''), 15)
-      if (!found.length) return String(i.query ?? '').trim() ? `Nothing they bought matches "${i.query}". If they asked for their usual, ask which one they mean.` : 'No past orders on record yet.'
-      return found.map((u) => usualLine(u, user)).join('\n')
+      const query = String(i.query ?? '')
+      const found = await usuals(user.id, query, 15)
+      if (found.length) return found.map((u) => usualLine(u, user)).join('\n')
+      // Nothing is read up front, so a person's past orders are often only in their mail: looked up there when asked,
+      // as Instinct does, before asking them.
+      const { connected } = await import('../connect/oauth.ts')
+      if (await connected(user.id, 'google')) return query.trim()
+        ? `Nothing they bought matches "${query}" in their orders on record. ${MAIL_FIRST.replace('{what}', 'of it')}`
+        : `No past orders on record yet. ${MAIL_FIRST.replace('{what}', 'of what they want')}`
+      return query.trim() ? `Nothing they bought matches "${query}". If they asked for their usual, ask which one they mean.` : 'No past orders on record yet.'
     },
   }
 }

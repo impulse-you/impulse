@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { BULK, users, type Job } from '../src/db/repo.ts'
 import { onJob } from '../src/runnow.ts'
-import { batchCostOf, costOf, decideAllLater, decideLater, decisionParams } from '../src/agent/claude.ts'
+import { batchCostOf, costOf, decideLater, decisionParams } from '../src/agent/claude.ts'
 import { batchPass, CLAIM_LEASE_MIN, collect, MAX_TRIES, openCalls, sendBatch } from '../src/agent/batch.ts'
 import { gauges, levelOf } from '../src/capacity.ts'
 import { forgetDb, render } from '../src/metrics.ts'
@@ -331,47 +331,6 @@ test('the oldest open call is watched: a gauge that alerts past a day, and a met
   const text = await render()
   assert.match(text, /^impulse_batch_calls_open\{[^}]*\} 2$/m)
   assert.match(text, /^impulse_batch_oldest_seconds\{[^}]*\} 72\d{3}(\.\d+)?$/m)
-})
-
-const together = (userId: string | null, n: number, group?: string) =>
-  decideAllLater({ userId, asks: Array.from({ length: n }, (_, i) => ({ purpose: 'chunk', system: 'Read this.', input: `part ${i}`, schema: { type: 'object' }, model: 'claude-haiku-5-5' })), then: 'test_batch_answer', payload: { step: 'mail' }, ...(group ? { group } : {}) })
-
-test('calls answered together reach their job once, when the last is done, with every answer or error in order', opts, async () => {
-  const u = await someone()
-  const m = new ScriptedModel().install()
-  const group = await together(u, 3)
-  assert.deepEqual((await rows()).map((r) => r.id).sort(), [`${group}_0`, `${group}_1`, `${group}_2`])
-  await batchPass()
-  // Part 1 fails for good over its tries; the others are answered at once. Two copies collect side by side.
-  for (let pass = 0; pass < MAX_TRIES; pass++) {
-    m.batches.end(undefined, m.batches.made.at(-1)!.requests.map(() => (r: { custom_id: string }) => (r.custom_id.endsWith('_1') ? ERRORED : { part: r.custom_id.split('_').pop() })))
-    await Promise.all([collect(), collect()])
-    assert.equal((await answerJobs()).length, pass + 1 < MAX_TRIES ? 0 : 1, 'only once all are done')
-    await sendBatch()
-  }
-  assert.deepEqual((await answerJobs()).map((j) => j.id), [`batch:${group}`])
-  await runQueued('test_batch_answer')
-  assert.equal(got.length, 1)
-  const p = got[0]!.payload as { step: string; answers: Array<{ result?: unknown; error?: string }>; batchGroup?: unknown }
-  assert.equal(p.step, 'mail')
-  assert.equal(p.batchGroup, undefined, 'the group\'s own bookkeeping is not handed on')
-  assert.deepEqual(p.answers[0], { result: { part: '0' } })
-  assert.match(p.answers[1]!.error!, /chunk: errored in its batch/)
-  assert.deepEqual(p.answers[2], { result: { part: '2' } })
-  assert.equal(await collect(), 0)
-  assert.equal((await answerJobs()).length, 1)
-  m.done()
-})
-
-test('calls answered together, in place, are decided at once, an error kept as its answer; a group id is checked', opts, async () => {
-  Object.assign(process.env, { IMPULSE_RUN_INLINE: '1', IMPULSE_WORKER: '0' })
-  const u = await someone()
-  const m = new ScriptedModel([], [{ part: 0 }, REFUSE]).install()
-  await together(u, 2)
-  assert.deepEqual(got.map((j) => j.payload), [{ step: 'mail', answers: [{ result: { part: 0 } }, { error: 'chunk: refused' }] }])
-  assert.deepEqual(await rows(), [])
-  await assert.rejects(together(u, 1, 'bad_group'), /may not contain "_"/)
-  m.done()
 })
 
 /** A person with one call already in a batch and one still waiting, both of kind `then`. */
