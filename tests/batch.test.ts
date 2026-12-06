@@ -5,7 +5,7 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { users, type Job } from '../src/db/repo.ts'
+import { BULK, users, type Job } from '../src/db/repo.ts'
 import { onJob } from '../src/runnow.ts'
 import { batchCostOf, costOf, decideLater, decisionParams } from '../src/agent/claude.ts'
 import { batchPass, CLAIM_LEASE_MIN, collect, MAX_TRIES, openCalls, sendBatch } from '../src/agent/batch.ts'
@@ -90,7 +90,7 @@ test('a call is stored, sent once in a batch, and its answer reaches its job onc
   const [done] = await rows()
   assert.deepEqual([done!.state, done!.result, done!.error], ['done', { profile: 'Runs a bakery, in their words.' }, null])
   assert.ok(done!.done_at)
-  assert.deepEqual((await answerJobs()).map((j) => j.id), [`batch:${row!.id}`], 'one job, its id taken from the call')
+  assert.deepEqual((await q<{ id: string; priority: number }>(`SELECT id, priority FROM jobs WHERE kind = 'test_batch_answer'`)).map((j) => [j.id, j.priority]), [[`batch:${row!.id}`, BULK]], 'one job, its id taken from the call, behind what people wait on')
   assert.equal(await runQueued('test_batch_answer'), 1)
   assert.deepEqual(got.map((j) => [j.userId, j.payload]), [[u, { note: 'n1', due: '2026-12-06', result: { profile: 'Runs a bakery, in their words.' } }]])
 

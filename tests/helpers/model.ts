@@ -136,7 +136,8 @@ export class ScriptedBatches {
   }
 
   private result(id: string, custom_id: string, value: unknown, model: string) {
-    const msg = (content: unknown[], stop_reason: string) => ({ type: 'succeeded', message: { id: `msg_${custom_id}`, type: 'message', role: 'assistant', model, content, stop_reason, stop_details: null, usage: this.usage } })
+    // The API names the model it ran, which may be a dated version: what is paid is priced by the model asked for.
+    const msg = (content: unknown[], stop_reason: string) => ({ type: 'succeeded', message: { id: `msg_${custom_id}`, type: 'message', role: 'assistant', model: `${model}-20261201`, content, stop_reason, stop_details: null, usage: this.usage } })
     if (value === REFUSE) return { custom_id, result: msg([], 'refusal') }
     if (value === CUT_OFF) return { custom_id, result: msg([{ type: 'text', text: '{"profile":"Runs a bak' }], 'max_tokens') }
     if (value === ERRORED) return { custom_id, result: { type: 'errored', error: { type: 'error', error: { type: 'api_error', message: 'Internal server error' } } } }
@@ -152,6 +153,7 @@ export class ScriptedBatches {
       create: async (p: { requests: BatchRequest[] }, o?: unknown) => {
         this.calls.push(['create'])
         assert.ok(o, 'every call to the Batches API carries its own timeout')
+        assert.equal((o as { maxRetries?: number }).maxRetries, 0, 'making a batch is never retried in place: a retry could make a second one')
         const fail = this.failCreate
         this.failCreate = undefined
         if (fail && !fail.made) throw new Anthropic.APIConnectionError({ message: 'Connection error.' })

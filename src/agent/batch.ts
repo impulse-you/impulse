@@ -25,15 +25,19 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'node:crypto'
 import { one, q, tx } from '../db/pool.ts'
-import { spend } from '../db/repo.ts'
+import { BULK, spend } from '../db/repo.ts'
 import { Counter } from '../metrics.ts'
 import { queueOrRun } from '../runnow.ts'
 import { anthropic, batchCostOf, checkCap, decisionParams, readDecision, SpendCapReached, type DecisionRequest } from './claude.ts'
 
 /** How often the pass runs on the leading copy. */
 export const BATCH_PASS_MS = 5 * 60_000
-/** Calls sent in one Message Batch at most (the API takes up to 100,000 requests or 256 MB). */
-export const sendBatchSize = () => Number(process.env.IMPULSE_BATCH_SIZE) || 200
+/**
+ * Calls sent in one Message Batch at most (the API takes up to 100,000 requests or 256 MB). A version raised for
+ * a deep-read step makes tens of calls for every account at once, so a pass must carry many: 2,000 a batch and
+ * twenty batches collected a pass is 40,000 calls each five minutes, and the byte limit keeps a batch's size.
+ */
+export const sendBatchSize = () => Number(process.env.IMPULSE_BATCH_SIZE) || 2_000
 /** The most one batch's requests may weigh, well inside the API's 256 MB. */
 export const maxBatchBytes = () => Number(process.env.IMPULSE_BATCH_MAX_BYTES) || 128 * 1024 * 1024
 /** Open batches asked about in one pass, oldest first. */
@@ -44,6 +48,11 @@ export const MAX_TRIES = 3
 export const CLAIM_LEASE_MIN = 15
 /** Each call to the Batches API gives up after this, with a couple of retries (the SDK's backoff and retry-after). */
 const CALL = { timeout: 60_000, maxRetries: 2 }
+/**
+ * Making a batch is never retried in place: a retry after a timeout could make a second batch, paid for and never
+ * collected. The next pass is its retry. Its time allows for sending up to MAX_BATCH_BYTES.
+ */
+const CREATE = { timeout: 3 * 60_000, maxRetries: 0 }
 /** Reading a batch's results streams one line per call: more time, as a batch can be large. */
 const RESULTS = { timeout: 5 * 60_000, maxRetries: 2 }
 
@@ -104,7 +113,7 @@ export async function sendBatch(limit = sendBatchSize()): Promise<number> {
   if (left.length) await q(`UPDATE batch_calls SET batch_id = NULL, sent_at = NULL WHERE id = ANY($1) AND batch_id = $2`, [left, token])
   let batch: Anthropic.Messages.MessageBatch
   try {
-    batch = await anthropic().messages.batches.create({ requests }, CALL)
+    batch = await anthropic().messages.batches.create({ requests }, CREATE)
   } catch (err) {
     // Not made, or not known to be: the rows go back at once. A batch made all the same is never collected (above).
     await q(`UPDATE batch_calls SET batch_id = NULL, sent_at = NULL WHERE batch_id = $1 AND state = 'waiting'`, [token])
@@ -142,7 +151,8 @@ async function settle(batchId: string, id: string, said: Anthropic.Messages.Mess
     const o: Outcome = said ? outcomeOf(row.purpose, said) : { error: `${row.purpose}: missing from its batch's results` }
     if ('result' in o) {
       await c.query(`UPDATE batch_calls SET state = 'done', result = $2, error = NULL, done_at = now() WHERE id = $1`, [id, JSON.stringify(o.result)])
-      await queueOrRun(row.then_kind, row.user_id, { ...row.then_payload, result: o.result }, { id: `batch:${row.id}`, c })
+      // Bulk: no one is waiting on it, and a batch can bring thousands at once.
+      await queueOrRun(row.then_kind, row.user_id, { ...row.then_payload, result: o.result }, { id: `batch:${row.id}`, c, priority: BULK })
       return { row, done: 'done' as const }
     }
     const tries = (row.request.tries ?? 0) + 1
@@ -159,7 +169,8 @@ async function settle(batchId: string, id: string, said: Anthropic.Messages.Mess
   // the commit, so a settlement rolled back is never charged; a copy that dies in between leaves one call uncounted.
   if (said?.type === 'succeeded') {
     const u = said.message.usage
-    const model = said.message.model ?? out.row.request.model
+    // Priced by the model asked for, as decide does: the answer may name a dated version the price list lacks.
+    const model = out.row.request.model
     await spend.add({ userId: out.row.user_id, model, purpose: out.row.purpose, inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, usd: batchCostOf(model, u) })
   }
   if (out.done === 'failed') {
