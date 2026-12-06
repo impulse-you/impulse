@@ -47,6 +47,8 @@ export function on(prefix: string | RegExp, handler: Handler) {
 }
 
 export const r2 = new Map<string, { data: Uint8Array; type: string; meta: Record<string, string> }>()
+/** Keys whose delete storage refuses (a 500), by prefix: for a test of a storage failure part way through an erase. */
+export const failingDeletes = new Set<string>()
 const R2_HOST = /^https:\/\/[^/]+\.r2\.cloudflarestorage\.com\//
 
 async function storage(req: Request): Promise<Response> {
@@ -66,6 +68,7 @@ async function storage(req: Request): Promise<Response> {
     return new Response(null, { status: 200 })
   }
   if (req.method === 'DELETE') {
+    if ([...failingDeletes].some((p) => key.startsWith(p))) return new Response('InternalError', { status: 500 })
     r2.delete(key)
     return new Response(null, { status: 204 })
   }
@@ -130,6 +133,7 @@ export function reset() {
   sender.failSms = false
   sender.failWhatsApp = false
   r2.clear()
+  failingDeletes.clear()
   setChannels(liveChannels as never)
   // The human check: "ok" passes, anything else fails.
   on('https://challenges.cloudflare.com/turnstile/v0/siteverify', async (req) => jsonResponse({ success: new URLSearchParams(await req.text()).get('response') === 'ok' }))

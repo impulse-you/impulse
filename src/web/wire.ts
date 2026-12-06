@@ -4,4 +4,4 @@ import { onJob } from '../worker.ts'
 import { eraseJob } from './account.ts'
 
 // A deleted account whose erase failed in place is erased again here (account.ts).
-onJob('erase_account', (job) => eraseJob(job.payload))
+onJob('erase_account', (job) => eraseJob(job.payload, job.attempts))
