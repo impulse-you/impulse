@@ -79,6 +79,27 @@ docker run -d --name impulse-bouncer --network host -v "$PWD":/etc/pgbouncer:ro 
 TEST_POOLER_URL=postgresql://impulse:impulse@127.0.0.1:6433/ npm test
 ```
 
+### Previews and the database
+
+A preview runs a branch against the live database, beside the live copies on the code before it. It is a copy
+started with `IMPULSE_RUN_INLINE=1` and `IMPULSE_WORKER=0`, so it runs no workers and runs the branch's new job
+kinds in place instead of queueing them (`src/runnow.ts`). Like every copy, it migrates before it serves
+(`scripts/migrate.ts`). What it may do to the database:
+
+1. **It may only add.** It applies a new table, a new nullable column (or one with a default) and an index built
+   concurrently. It refuses a migration that drops, renames, changes a column's type, sets a column not null, adds a
+   not-null column without a default, truncates, deletes or updates, and says that a preview shares the live
+   database (`NOT_ADDITIVE` in `src/db/migrations.ts`). The live code still reads and writes what such a change
+   would take away.
+2. **No migration is skipped.** Every migration in the journal that is not recorded is applied, in the journal's
+   order, even when a later one is recorded already (a preview applied its own first). The log names each such
+   migration.
+3. **It can be kept off the schema.** With `IMPULSE_SKIP_MIGRATE=1`, `scripts/migrate.ts` does nothing and says so.
+
+**A migration a preview applied is frozen.** It is in the live database's record under its name. Editing it or
+making it again stops the next migration run with an error that names it. A later fix to the schema is a new
+migration.
+
 ## iMessage: Linq
 
 The sign-up code went to `ops@impulse.you`. Run it yourself, so the code and the

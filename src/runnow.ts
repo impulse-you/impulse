@@ -21,6 +21,7 @@
 // - with a fixed id (`id`) is run every time it is asked for: nothing is stored to say it already ran.
 import { randomUUID } from 'node:crypto'
 import { afterCommit } from './db/pool.ts'
+import { runsInline } from './preview.ts'
 import { jobs, type Job, type Querier } from './db/repo.ts'
 
 export type JobHandler = (job: Job, beat: () => Promise<void>) => Promise<void>
@@ -36,8 +37,8 @@ export function onJob(kind: string, f: JobHandler) {
 /** The handler registered for `kind`, if any. */
 export const handlerOf = (kind: string): JobHandler | undefined => handlers.get(kind)
 
-/** Whether this copy runs the new job kinds in place: asked to, and running no workers of its own. */
-export const runsInline = () => process.env.IMPULSE_RUN_INLINE === '1' && process.env.IMPULSE_WORKER === '0'
+/** Whether this copy runs the new job kinds in place: asked to, and running no workers of its own (a preview). */
+export { runsInline } from './preview.ts'
 
 /** Runs the handler of `kind` in place, as a job run inline (see above). Throws when no handler is registered. */
 export async function runHandler(kind: string, userId: string | null, payload: Record<string, unknown>): Promise<void> {
