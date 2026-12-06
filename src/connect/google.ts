@@ -29,10 +29,7 @@ export async function patiently<T>(request: () => Promise<T>): Promise<T> {
     try {
       return await request()
     } catch (e) {
-      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message)) throw e
-      // Bulk work stands aside for a while on every copy (quota.ts); this request itself keeps trying.
-      await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
-      if (i >= WAITS.length) throw e
+      if (!(e instanceof GoogleError) || !slowDown(e.status, e.message) || i >= WAITS.length) throw e
       await pacing.wait(WAITS[i]! * 1000 * (0.8 + Math.random() * 0.4))
     }
   }
@@ -49,7 +46,13 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
     })
     const text = await r.text()
     const d = text ? (JSON.parse(text) as Json) : {}
-    if (!r.ok) throw new GoogleError(r.status, d.error?.message ?? text.slice(0, 200))
+    if (!r.ok) {
+      const message = String(d.error?.message ?? text.slice(0, 200))
+      // Google said slow down: bulk work stands aside for a while on every copy (quota.ts), and this request itself
+      // keeps trying (patiently). Here rather than in patiently, which stays free of the database.
+      if (slowDown(r.status, message)) await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
+      throw new GoogleError(r.status, message)
+    }
     return d
   })
 }
@@ -104,7 +107,7 @@ export async function findDraft(userId: string, to: string, subject: string): Pr
 const GMAIL_PAGE = 500
 
 /** A message as a search returns it: its headers and Gmail's snippet (the start of its text), never its body. */
-export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string }
+export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string; labels: string[]; internalDate: string }
 
 /**
  * Up to `max` messages matching `query`, newest first, page after page: Gmail lists at most 500 a page, and the read
@@ -121,7 +124,7 @@ export async function searchMail(userId: string, query: string, max = 10, o: { h
   const wanted = ['From', 'Subject', 'Date', ...(o.headers ?? [])].map((h) => `metadataHeaders=${h}`).join('&')
   return inFlight(found.slice(0, max), max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
     const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&${wanted}`)
-    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '' }
+    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '', labels: ((full.labelIds ?? []) as unknown[]).map(String), internalDate: String(full.internalDate ?? '') }
   })
 }
 

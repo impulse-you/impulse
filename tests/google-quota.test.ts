@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, users, type Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
-import { gapi, GoogleError, pacing } from '../src/connect/google.ts'
+import { gapi, GoogleError, pacing, patiently } from '../src/connect/google.ts'
 import { BulkWait, bulkTurn, callsIn, flushCalls, gmailUnits, openPause, PAUSE_KEY, pausedUntil } from '../src/connect/quota.ts'
 import { queueReads, readJob, READ_JOB } from '../src/connect/read.ts'
 import { observeJob } from '../src/connect/observe.ts'
@@ -132,6 +132,17 @@ test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and
   await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [PAUSE_KEY])
   await bulkTurn('gmail', 1)
   assert.equal((await jobs.pending(id, READ_JOB)).length, 0)
+})
+
+test('only an answer from Google opens the pause: patiently itself never touches the database', opts, async () => {
+  // patiently is used by code with no database at all (tests/inflight.test.ts); a pause written from it once kept
+  // such a process waiting on a database connection for minutes.
+  let n = 0
+  await patiently(async () => {
+    if (++n === 1) throw new GoogleError(429, 'Too many requests')
+    return 'ok'
+  })
+  assert.equal(await pausedUntil(), undefined)
 })
 
 test("busyFor treats Google's quota 403 as busy, and any other 403 as a failure", () => {

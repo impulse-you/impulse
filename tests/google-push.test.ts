@@ -528,6 +528,36 @@ test('more new mail than one sync reads is never skipped: the cursor stops after
   m.done()
 })
 
+test('the read without push keeps the same copies as the push sync, once each', opts, async () => {
+  const p = await connected()
+  mail('real', { subject: 'Your passport appointment' })
+  mail('promo', { subject: '50% off everything', labels: ['INBOX', 'CATEGORY_PROMOTIONS'] })
+  mail('otp', { subject: 'Your OTP for a payment', snippet: '482911 is your one-time password for a payment of USD 40 at Store' })
+  // The six-hourly read asks Gmail for a week of mail (not only the inbox): Gmail lists the promotion too.
+  on(`${GMAIL}/messages?`, () => jsonResponse({ messages: [...gm.msgs.values()].map((m) => ({ id: m.id, threadId: m.threadId })) }))
+  const m = new ScriptedModel([], [DISTILLED, DISTILLED]).install()
+  await observe(p.userId, 'google')
+  const rows = async () => q<{ message_id: string; subject: string; snippet: string | null }>(`SELECT message_id, subject, snippet FROM google_mail WHERE connector_id = $1 ORDER BY message_id`, [p.connector])
+  assert.deepEqual((await rows()).map((r) => r.message_id), ['otp', 'real'], 'Promotions never kept')
+  assert.equal((await rows()).find((r) => r.message_id === 'otp')!.snippet, null, 'no snippet for a payment code')
+  await observe(p.userId, 'google')
+  assert.equal((await rows()).length, 2, 'read again, kept once')
+  m.done()
+})
+
+test('syncMailNow on an account with no watch fills its copies from the last week, with no model', opts, async () => {
+  const p = await connected()
+  mail('a', { subject: 'Flight confirmed' })
+  mail('b', { subject: 'Weekly deals', labels: ['INBOX', 'CATEGORY_PROMOTIONS'] })
+  mail('c', { subject: 'Rent receipt' })
+  new ScriptedModel([], []).install()
+  const { syncMailNow } = await import('../src/connect/mailsync.ts')
+  assert.deepEqual(await syncMailNow(p.connector), { read: 2, stored: 2, distilled: false, fallback: true })
+  assert.deepEqual((await q<{ message_id: string }>(`SELECT message_id FROM google_mail ORDER BY message_id`)).map((r) => r.message_id), ['a', 'c'])
+  assert.equal((await q(`SELECT 1 FROM google_watches`)).length, 0, 'no watch, and no cursor, is made by it')
+  assert.deepEqual(await syncMailNow(p.connector), { read: 2, stored: 0, distilled: false, fallback: true }, 'again: nothing new kept')
+})
+
 test('something worth raising in new mail brings the check-in forward, under its own rules', opts, async () => {
   const p = await connected()
   await ensureWatches(p.userId)

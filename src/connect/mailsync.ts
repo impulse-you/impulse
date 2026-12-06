@@ -40,23 +40,48 @@ const AT_ONCE = 5
 
 interface Copy { messageId: string; threadId: string; at: Date; sender: string; subject: string; snippet: string | null; labels: string[] }
 
-/** A fetched message as its copy: subject and snippet with any bank code hidden, and no snippet at all for a payment's code. */
-export function copyOf(m: Json): Copy | undefined {
-  const labels = ((m.labelIds ?? []) as string[]).map(String)
-  if (leftOut(labels)) return undefined
-  const subject = header(m, 'Subject')
-  const snippet = String(m.snippet ?? '')
-  const all = `${subject} ${snippet}`
-  const at = Number(m.internalDate) > 0 ? new Date(Number(m.internalDate)) : new Date(header(m, 'Date'))
+/**
+ * A message as its copy, by the one set of rules every read that keeps copies follows (the push sync, the read of the
+ * last week without push, the daily safety read): headers only; Promotions, Social, spam, drafts and sent mail never
+ * kept; subject and snippet with any bank code hidden; and no snippet at all for a mail that carries a payment's code.
+ */
+export function copyFrom(h: { id: string; threadId?: string; labels: string[]; internalDate?: string; date?: string; from: string; subject: string; snippet: string }): Copy | undefined {
+  if (leftOut(h.labels)) return undefined
+  const all = `${h.subject} ${h.snippet}`
+  const at = Number(h.internalDate) > 0 ? new Date(Number(h.internalDate)) : new Date(h.date ?? '')
   return {
-    messageId: String(m.id),
-    threadId: String(m.threadId ?? m.id),
+    messageId: h.id,
+    threadId: h.threadId || h.id,
     at: Number.isNaN(at.getTime()) ? new Date() : at,
-    sender: header(m, 'From'),
-    subject: hideBankCodes(subject, snippet),
-    snippet: aboutPayment(all) && codeIn(all) ? null : hideBankCodes(snippet, subject),
-    labels,
+    sender: h.from,
+    subject: hideBankCodes(h.subject, h.snippet),
+    snippet: aboutPayment(all) && codeIn(all) ? null : hideBankCodes(h.snippet, h.subject),
+    labels: h.labels,
   }
+}
+
+/** A message as Gmail gives it (format=metadata), as its copy (copyFrom). */
+export const copyOf = (m: Json): Copy | undefined =>
+  copyFrom({ id: String(m.id), threadId: m.threadId ? String(m.threadId) : undefined, labels: ((m.labelIds ?? []) as unknown[]).map(String), internalDate: m.internalDate ? String(m.internalDate) : undefined, date: header(m, 'Date'), from: header(m, 'From'), subject: header(m, 'Subject'), snippet: String(m.snippet ?? '') })
+
+/** Keeps copies of an account's mail, once each: a copy already kept is left as it is. */
+export async function keepCopies(c: { id: string; userId: string; account: string }, copies: Copy[]): Promise<void> {
+  if (!copies.length) return
+  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels)
+    SELECT $1, $2, $3, m.id, m.thread, m.at, m.sender, m.subject, m.snippet, string_to_array(m.labels, ' ')
+    FROM unnest($4::text[], $5::timestamp[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]) AS m(id, at, sender, subject, snippet, labels, thread)
+    WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
+    ON CONFLICT (connector_id, message_id) DO NOTHING`,
+  [c.id, c.userId, c.account, copies.map((m) => m.messageId), copies.map((m) => m.at), copies.map((m) => m.sender), copies.map((m) => m.subject), copies.map((m) => m.snippet), copies.map((m) => m.labels.join(' ')), copies.map((m) => m.threadId)])
+}
+
+/**
+ * Keeps copies of mail an account's read found without push (observe.ts: the six-hourly or daily read, or the safety
+ * read beside push), by the same rules as the push sync. The account is the one the read is acting on.
+ */
+export async function keepReadMail(userId: string, account: string | undefined, heads: Parameters<typeof copyFrom>[0][]): Promise<void> {
+  const c = await one<{ id: string; userId: string; account: string }>(`SELECT id, user_id AS "userId", account FROM connectors WHERE user_id = $1 AND provider = 'google' ${account ? 'AND account = $2' : ''} ORDER BY created_at LIMIT 1`, account ? [userId, account.toLowerCase()] : [userId])
+  if (c) await keepCopies(c, heads.map(copyFrom).filter((m): m is Copy => !!m))
 }
 
 /** The inbox mail added since `cursor`, oldest first, and where Gmail's history now stands. Throws 404 as Google does. */
@@ -103,21 +128,23 @@ async function lastWeek(c: Conn): Promise<{ ids: string[]; latest: string }> {
 export interface MailSync { read: number; stored: number; distilled: boolean; fallback: boolean; more?: boolean }
 
 /**
- * Syncs one pushed mailbox from its cursor (see the top of this file). Returns what it did, or undefined when the
- * account is gone, broken or has no cursor (no watch was ever started).
+ * Syncs one pushed mailbox from its cursor (see the top of this file). An account with no cursor (no watch was ever
+ * started) has the last week's mail kept as copies, and nothing more. Returns what it did, or undefined when the
+ * account is gone or broken.
  */
 export async function syncMail(connectorId: string): Promise<MailSync | undefined> {
   const c = await connectorById(connectorId)
   if (!c || c.brokenAt) return undefined
   const w = await one<{ cursor: string | null }>(`SELECT cursor FROM google_watches WHERE connector_id = $1 AND kind = 'gmail'`, [c.id])
-  if (!w?.cursor) return undefined
-  const cursor = w.cursor
+  const cursor = w?.cursor ?? undefined
   return currentAccount.run(c.account || undefined, async () => {
     let found: { ids: string[]; latest: string; more?: boolean }
     let fallback = false
     try {
-      const r = await sinceCursor(c, cursor)
-      fallback = r === 'too much'
+      // No cursor (no watch was ever started): the last week, for its copies.
+      const r = cursor ? await sinceCursor(c, cursor) : 'too much'
+      if (!cursor) fallback = true
+      fallback ||= r === 'too much'
       found = r === 'too much' ? await lastWeek(c) : r
     } catch (e) {
       // Gmail no longer keeps history that far back.
@@ -139,14 +166,10 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
       }
     })
     const fresh = fetched.filter((m): m is Copy => !!m)
-    if (fresh.length) {
-      await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels)
-        SELECT $1, $2, $3, m.id, m.thread, m.at, m.sender, m.subject, m.snippet, string_to_array(m.labels, ' ')
-        FROM unnest($4::text[], $5::timestamp[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]) AS m(id, at, sender, subject, snippet, labels, thread)
-        WHERE EXISTS (SELECT 1 FROM connectors WHERE id = $1)
-        ON CONFLICT (connector_id, message_id) DO NOTHING`,
-      [c.id, c.userId, c.account, fresh.map((m) => m.messageId), fresh.map((m) => m.at), fresh.map((m) => m.sender), fresh.map((m) => m.subject), fresh.map((m) => m.snippet), fresh.map((m) => m.labels.join(' ')), fresh.map((m) => m.threadId)])
-    }
+    await keepCopies(c, fresh)
+    // An account with no Gmail watch (syncMailNow, to fill its copies): only the copies, which the six-hourly read
+    // already distils.
+    if (!cursor) return { read: ids.length, stored: fresh.length, distilled: false, fallback: true }
     const mail = [...have.values(), ...fresh].sort((a, b) => b.at.getTime() - a.at.getTime())
     let distilled = false
     if (mail.length) {
