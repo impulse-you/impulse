@@ -9,8 +9,8 @@ import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { passkeyChallenges, passkeys, sessions } from '../db/schema.ts'
 import { users } from '../db/repo.ts'
-import { AuthError, SESSION_TTL_MS, SESSION_TTL_S } from './auth.ts'
-import { hashToken, newToken } from './tokens.ts'
+import { AuthError, SESSION_TTL_S, signInFrom, startSession } from './auth.ts'
+import { hashToken } from './tokens.ts'
 
 export const PASSKEY_AFTER_MS = Number(process.env.IMPULSE_PASSKEY_AFTER_MS ?? 3 * 86400_000)
 const rpID = () => new URL(config.publicUrl).hostname
@@ -101,7 +101,7 @@ route('POST', '/api/auth/passkey/options', async (_req, res) => {
   json(res, 200, { key, options })
 })
 
-route('POST', '/api/auth/passkey/verify', async (_req, res, ctx) => {
+route('POST', '/api/auth/passkey/verify', async (req, res, ctx) => {
   const b = body<{ key: string; response: { id: string } & Record<string, unknown> }>(ctx)
   const c = await takeChallenge(`auth:${b.key}`)
   if (!c) throw new AuthError('That took too long. Try again.')
@@ -118,7 +118,6 @@ route('POST', '/api/auth/passkey/verify', async (_req, res, ctx) => {
   await orm().update(passkeys).set({ counter: v.authenticationInfo!.newCounter }).where(eq(passkeys.id, pk.id))
   const user = await users.byId(pk.userId)
   if (!user || user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
-  const token = newToken(32)
-  await orm().insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) })
+  const token = await startSession(user, 'passkey', signInFrom(req.headers, req.socket.remoteAddress))
   json(res, 200, { ok: true, needsProfile: !user.name || !user.email }, { 'set-cookie': `imp_s=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_S}` })
 })

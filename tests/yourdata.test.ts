@@ -1,5 +1,5 @@
 // What Impulse keeps about a person, shown to them and theirs to remove: reminders and routines, memories and
-// house rules, a download of all of it, and today's usage. Every route answers for the signed-in person's own
+// house rules, and today's usage. Every route answers for the signed-in person's own
 // things only.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import './helpers/no-numbers.ts'
@@ -23,7 +23,6 @@ import { usage, usageLine } from '../src/agent/usage.ts'
 import { learnFrom } from '../src/memory/learn.ts'
 import type { AgentEvent } from '../src/db/repo.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
-import { vault } from '../src/vault/vault.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 let server: Server
@@ -277,67 +276,7 @@ test('a preference the pass learns is kept as a preference and never retired; on
   assert.deepEqual(kept, ['pattern:sunday-milk', 'preference:links-with-answers', 'preference:maggi-plain'], 'the preference moved across and the old one stayed; only the lapsed routine went')
 })
 
-test('the download has what Impulse keeps, and never what is in the vault', opts, async () => {
-  const sam = await person()
-  const other = await person('Kim Lee')
-  const { habit } = await someNotes(sam.u)
-  assert.equal((await call('DELETE', `/api/memories/${habit}`, sam.cookie)).status, 200)
-  const { once } = await someSchedules(sam.u)
-  await schedules.cancel(sam.u.id, once)
-  await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key) VALUES ('pg-trip', $1, 'Goa trip', 'Three days in Goa', false, 'pages/pg-trip.html')`, [sam.u.id])
-  await q(`INSERT INTO page_data (page_id, data) VALUES ('pg-trip', '{"e-1": {"what": "Boat", "amount": 40}}')`)
-  // Values that must never leave the vault, each one distinct enough to find anywhere in the file.
-  await vault.add(sam.u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit.com'])
-  await vault.add(sam.u.id, 'card', 'Travel card', { name: 'SAM CARDHOLDER', number: '5555 5555 5555 4444', exp_month: '7', exp_year: '2031', zip: '560099' })
-  await vault.add(sam.u.id, 'personal', 'Home', { address_line1: '42 Lavelle Road', city: 'Bengaluru', postal_code: '560001', id_number: 'ABCDE1234F', date_of_birth: '1990-05-01' })
-
-  assert.equal((await call('POST', '/api/me/export')).status, 401, 'signed out, nothing')
-  const r = await call('POST', '/api/me/export', sam.cookie, {})
-  assert.equal(r.status, 200)
-  assert.match(r.headers.get('content-disposition') ?? '', /^attachment; filename="impulse-data-\d{4}-\d{2}-\d{2}\.json"$/)
-  for (const secret of ['sam.private.login', 'hunter2', 'JBSWY3DPEHPK3PXP', 'SAM CARDHOLDER', '5555', '4444', '2031', '560099', 'Lavelle', 'Bengaluru', '560001', 'ABCDE1234F', '1990-05-01', 'blinkit.com', 'sealed']) {
-    assert.ok(!r.text.includes(secret), `the file never holds "${secret}"`)
-  }
-  const d = r.data
-  assert.deepEqual(d.vault.map((v: { kind: string; name: string }) => [v.kind, v.name]).sort(), [['card', 'Travel card'], ['login', 'Blinkit'], ['personal', 'Home']], 'vault items by name only')
-  assert.deepEqual(d.houseRules.map((x: { rule: string }) => x.rule), ['Never book Ryanair'])
-  assert.deepEqual(d.memories.map((m: { kind: string }) => m.kind).sort(), ['howto', 'observation', 'person', 'preference', 'said_once'], 'every note it keeps, not only those listed in Settings')
-  assert.deepEqual(d.forgottenHabits.map((f: { habit: string }) => f.habit), ['Leaves for the airport about 2h45m before domestic flights'], 'and what it keeps of a habit they had it forget')
-  assert.ok(!r.text.includes('evidence'), 'never the evidence a forgotten habit was learned from')
-  assert.deepEqual(d.schedules.map((x: { title: string; status: string }) => [x.title, x.status]), [['Market recap', 'running'], ['Call mum', 'stopped or done'], ['Office', 'running']])
-  assert.equal(d.schedules[0].repeats, 'Every weekday at 19:15')
-  assert.deepEqual(d.pages.map((p: { title: string; summary: string }) => [p.title, p.summary]), [['Goa trip', 'Three days in Goa']])
-  assert.deepEqual(d.pages[0].entered, { 'e-1': { what: 'Boat', amount: 40 } }, 'what was entered on a page goes with it')
-  assert.equal(d.account.phone, sam.u.phone)
-  assert.deepEqual(d.summary, [
-    '5 notes Impulse remembers about you, and 1 house rule.',
-    '2 reminders and routines running, and 1 stopped or done.',
-    '1 page Impulse made for you.',
-    '3 items in your vault, by name only.',
-    '0 connected accounts.',
-    '1 habit you asked Impulse to forget, kept only so it does not learn it again.',
-  ])
-  // Someone else's download has none of it.
-  const theirs = await call('POST', '/api/me/export', other.cookie, {})
-  for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', sam.u.phone]) assert.ok(!theirs.text.includes(mine), `another person's file has no "${mine}"`)
-})
-
-test('a person can download their data a few times a day, then is told when they can again', opts, async () => {
-  const saved = process.env.IMPULSE_LIMITS
-  delete process.env.IMPULSE_LIMITS
-  try {
-    const sam = await person()
-    const other = await person('Kim Lee')
-    for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/me/export', sam.cookie, {})).status, 200)
-    const sixth = await call('POST', '/api/me/export', sam.cookie, {})
-    assert.equal(sixth.status, 429)
-    assert.equal(sixth.data.error, 'You can download your data 5 times a day. Try again tomorrow.')
-    assert.equal((await call('POST', '/api/me/export', other.cookie, {})).status, 200, 'the limit is per person')
-  } finally {
-    if (saved === undefined) delete process.env.IMPULSE_LIMITS
-    else process.env.IMPULSE_LIMITS = saved
-  }
-})
+// The download of all of it is the data export: tests/export.test.ts.
 
 test("today's usage reaches the agent as a share of the allowance, with when it resets and what happens past it", opts, async () => {
   const saved = { allowance: process.env.IMPULSE_DAILY_ALLOWANCE_USD, slow: process.env.IMPULSE_SLOW_REPLY_SECONDS, admins: process.env.IMPULSE_ADMIN_PHONES }

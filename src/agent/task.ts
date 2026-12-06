@@ -38,6 +38,9 @@ import { known, recallTool } from '../memory/recall.ts'
 import { selfLine } from '../voice/persona.ts'
 import { aheadCovers } from './ahead.ts'
 import { currencyInfo, currencyOfCountry, formatMoney, limitCurrency, moneyIn, priceOf } from '../money.ts'
+import { eq } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { browserSessions } from '../db/schema.ts'
 import { personaFor } from '../voice/voices.ts'
 import { afterRun } from '../improve/runs.ts'
 import { generalLessons, siteLessons } from '../improve/lessons.ts'
@@ -362,9 +365,31 @@ export function setBrowserFactory(f: ((userId: string, keepCountry?: boolean) =>
 
 /**
  * The person's browser for a task. A new task starts in their own country; a resumed one finds the browser
- * where it left it (`keepCountry`), which may be abroad, half-way through something.
+ * where it left it (`keepCountry`), which may be abroad, half-way through something. Each time it is taken is
+ * kept (browser_sessions) with the task's title, for the activity of their data export, and closed when it is
+ * let go. A copy that stops while holding it leaves the end empty.
  */
-async function acquireBrowser(userId: string, keepCountry = false): Promise<BrowserLease> {
+export async function acquireBrowser(userId: string, keepCountry = false, task?: { id: string; title: string }): Promise<BrowserLease> {
+  const lease = await leaseBrowser(userId, keepCountry)
+  const [kept] = await orm().insert(browserSessions).values({ userId, taskId: task?.id ?? null, title: task?.title ?? null }).returning({ id: browserSessions.id })
+    .catch((err) => (console.warn('[task] browser session not kept', String(err).slice(0, 160)), [undefined]))
+  if (!kept) return lease
+  const release = lease.release.bind(lease)
+  let ended = false
+  lease.release = async () => {
+    if (ended) return
+    ended = true
+    try {
+      await release()
+    } finally {
+      await orm().update(browserSessions).set({ endedAt: new Date() }).where(eq(browserSessions.id, kept.id))
+        .catch((err) => console.warn('[task] browser session not closed', String(err).slice(0, 160)))
+    }
+  }
+  return lease
+}
+
+async function leaseBrowser(userId: string, keepCountry: boolean): Promise<BrowserLease> {
   if (browserFactory) return browserFactory(userId, keepCountry)
   try {
     return await e2b().browser(userId, { keepCountry })
@@ -1122,7 +1147,7 @@ export async function runTask(job: Job, heartbeat: () => Promise<void> = async (
   // this task made, with its outcome not yet seen, counts as ordered here too: the finish is checked against it.
   const paid = (await questions.unsettled({ userId: user.id, taskId: task.id })).length > 0
   const s: RunState = { stop: false, ordered: paid, careful: task.careful, finishAttempts: 0, cancelled: false, added: addedIn(task.notes).length, lessons: new Set(), ...(taken.code ? { bankCode: taken.code } : {}) }
-  const session = openSession(() => acquireBrowser(user.id, !!resume))
+  const session = openSession(() => acquireBrowser(user.id, !!resume, { id: task.id, title: task.title }))
   if (taken.code) session.secrets.add(taken.code)
   let handOver = false
   const posted: Posted = { startedAt: Date.now(), count: 0, lastAt: 0, lastNote: '' }

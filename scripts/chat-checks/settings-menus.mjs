@@ -150,6 +150,44 @@ for (const [name, engine, device, plat] of DEVICES) {
     say(`${name}, ${title} opens ${href} under its heading, at its top${phone ? ' with Settings still selected' : ''}, and ${byArrow ? 'its arrow' : 'Back'} returns to Settings where it was (${before}px), focus on its row with no ring`, Object.values(r).every(Boolean), { ...r, before, ...back, opened })
   }
 
+  // A page under a page: Download my data, opened from Data and privacy. Its row makes one new step with no slide,
+  // its arrow and Back both return to Data and privacy, and opened straight from a link its arrow goes there in
+  // its place. Its code dialog, when there is an export to download, closes on Back and leaves the page where it is.
+  await p.goto(base + '/settings', { waitUntil: 'load' })
+  await press(p.locator('main nav a[href="/settings/privacy"]'))
+  await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+  const exportRow = p.locator('main a[href="/settings/export"]')
+  await exportRow.waitFor({ timeout: 6000 })
+  for (const byArrow of [true, false]) {
+    await p.evaluate(() => ((window.__steps = []), (window.__slides = 0)))
+    await press(exportRow)
+    await p.waitForURL((u) => u.pathname === '/settings/export', { timeout: 5000 }).catch(() => {})
+    await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Download my data', null, { timeout: 4000 }).catch(() => {})
+    const made = await p.evaluate(() => ({ steps: window.__steps, slides: window.__slides, heading: document.querySelector('main h1')?.textContent, history: !!document.querySelector('main h2, main [class*="font-serif"]') }))
+    const exportOk = made.steps.length === 1 && made.steps[0].kind === 'pushState' && made.slides === 0 && made.heading === 'Download my data'
+    say(`${name}, Download my data opens from Data and privacy as one new step with no slide, under its heading`, exportOk, made)
+    const download = p.getByRole('button', { name: 'Download' })
+    if (byArrow && (await download.count())) {
+      await press(download)
+      const dialog = p.getByRole('dialog')
+      const shown = await dialog.waitFor({ timeout: 4000 }).then(() => true, () => false)
+      const code = await p.locator('[role=dialog] input[autocomplete="one-time-code"][inputmode="numeric"]').count()
+      await p.goBack()
+      await p.waitForTimeout(600)
+      say(`${name}, the download's code dialog shows the code field, and Back closes it and stays on the page`, shown && code === 1 && (await dialog.count()) === 0 && path(p) === '/settings/export')
+    }
+    if (byArrow) await press(p.getByRole('link', { name: 'Back', exact: true }))
+    else await p.goBack()
+    await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(300)
+    say(`${name}, ${byArrow ? 'its arrow' : 'Back'} returns to Data and privacy (${path(p)})`, path(p) === '/settings/privacy')
+  }
+  await p.goto(base + '/settings/export', { waitUntil: 'load' })
+  await p.getByRole('link', { name: 'Back', exact: true }).waitFor({ timeout: 8000 })
+  await press(p.getByRole('link', { name: 'Back', exact: true }))
+  await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+  say(`${name}, /settings/export opened from a link, its arrow goes to Data and privacy (${path(p)})`, path(p) === '/settings/privacy')
+
   // Opened straight from a link, the arrow goes to Settings in the page's place: Back from there leaves Settings.
   await p.goto(base + '/vault', { waitUntil: 'load' })
   const last = rows.at(-1)

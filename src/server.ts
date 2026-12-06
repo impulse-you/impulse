@@ -19,7 +19,7 @@ import { handleInbound } from './gateway/inbound.ts'
 import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gateway/intake.ts'
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
-import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
+import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signInFrom, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
 import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
@@ -246,6 +246,7 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
     ...(b.country ? { country: b.country } : {}),
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
     ...(b.invite ? { invite: b.invite } : {}),
+    from: signInFrom(req.headers, req.socket.remoteAddress),
   })
   if (from) await uncount(tries)
   await codeEnteredBy(from, device?.id)
@@ -334,7 +335,8 @@ route('POST', '/api/me/channel', async (_req, res, ctx) => {
 
 route('GET', '/api/links/:token', async (_req, res, ctx) => {
   const l = await findLink(ctx.params.token!)
-  if (!l || l.usedAt || l.expiresAt < new Date()) return json(res, 410, { error: 'This link has expired or was already used. Ask Impulse for a new one.' })
+  // An export's download link opens only as a download (export/routes.ts), never as a page here.
+  if (!l || l.usedAt || l.expiresAt < new Date() || l.purpose === 'export') return json(res, 410, { error: 'This link has expired or was already used. Ask Impulse for a new one.' })
   if (ctx.user?.id !== l.userId) return json(res, 401, { error: 'Sign in to continue.', needsSignIn: true })
   json(res, 200, { purpose: l.purpose, meta: l.meta, expiresAt: l.expiresAt })
 })
@@ -343,7 +345,7 @@ route('GET', '/api/links/:token', async (_req, res, ctx) => {
 
 /** A small standalone page for something that doesn't exist (a page someone made and later removed, a bad link). */
 // The logo comes from the app: this page is also served on the files host, which has no /brand.
-function notFoundHtml(title: string, text: string): string {
+export function notFoundHtml(title: string, text: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title} · Impulse</title>
 <style>body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:12vh 1.25rem 2.5rem;box-sizing:border-box;background:#fbfbfa;color:#16171a;font:16px/1.5 ui-sans-serif,system-ui,sans-serif;text-align:center}img{height:2.5rem;margin-bottom:3rem}small{color:#9a9ca1;letter-spacing:.05em}h1{font:400 2rem/1.2 ui-serif,Georgia,serif;margin:.75rem 0 0}p{margin:.75rem 0 0;color:#55575d;max-width:24rem}a.b{display:inline-flex;align-items:center;height:2.75rem;padding:0 1.5rem;margin-top:2rem;border-radius:999px;background:#16171a;color:#fbfbfa;text-decoration:none;font-size:.9rem;font-weight:500}</style></head>
 <body><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><small>404</small><h1>${title}</h1><p>${text}</p><a class="b" href="${config.siteUrl}">Go to impulse.you</a></body></html>`

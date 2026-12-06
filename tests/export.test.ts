@@ -1,0 +1,366 @@
+// The data export, as Instinct's: a zip of readable files the person asks for on /settings/export, is told about
+// when it is ready, and downloads once after a fresh code. Read back with a zip reader of the test's own and with
+// Info-ZIP's unzip, searched for anything that is never theirs to take (vault values, other people's words).
+import { api, codesSent, fakeDist, hasDb, opts, person, reset, startServer, stopServer, stray, wa, wipe } from './helpers/acct-standins.ts'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { closeDb, q } from '../src/db/pool.ts'
+import { config } from '../src/config.ts'
+import { identities, memory, schedules, type User } from '../src/db/repo.ts'
+import { vault } from '../src/vault/vault.ts'
+import { putObject } from '../src/storage/r2.ts'
+import { runHandler } from '../src/runnow.ts'
+import { decode } from '../src/db/changes.ts'
+import { readyText } from '../src/export/flow.ts'
+import { exportOf, unzip } from './helpers/export.ts'
+
+const saved = { template: config.whatsapp.signinTemplate, limits: process.env.IMPULSE_LIMITS, inline: process.env.IMPULSE_RUN_INLINE, worker: process.env.IMPULSE_WORKER }
+before(async () => {
+  fakeDist()
+  await startServer()
+})
+beforeEach(async () => {
+  reset()
+  config.whatsapp.signinTemplate = 'impulse_signin'
+  process.env.IMPULSE_LIMITS = '0'
+  if (hasDb) await wipe()
+})
+afterEach(() => {
+  assert.deepEqual(stray, [], 'nothing reached a real service')
+})
+after(async () => {
+  config.whatsapp.signinTemplate = saved.template
+  for (const [k, v] of [['IMPULSE_LIMITS', saved.limits], ['IMPULSE_RUN_INLINE', saved.inline], ['IMPULSE_WORKER', saved.worker]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  await stopServer()
+  if (hasDb) await closeDb()
+})
+
+const said = (u: User, body: string, o: { dir?: 'in' | 'out'; kind?: string; meta?: unknown; at?: string; channel?: string } = {}) =>
+  q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, meta, created_at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7)`, [u.id, o.channel ?? 'whatsapp', o.dir ?? 'in', o.kind ?? 'text', body, o.meta === undefined ? null : JSON.stringify(o.meta), o.at ?? new Date().toISOString()])
+
+/** A stored file the conversation carries, as the app keeps it ("r2:" and its key). */
+async function stored(u: User, name: string, data: Uint8Array, mime: string) {
+  const key = `inbound/${u.id}/${name}`
+  await putObject(key, data, mime)
+  return { url: `r2:${key}`, mime, name }
+}
+
+/** Someone with a little of everything Impulse keeps, and values distinct enough to find anywhere. */
+async function seed() {
+  const sam = await person({ name: 'Sam Rao', timeZone: 'Asia/Kolkata' })
+  const u = sam.u
+  await q(`UPDATE users SET birth_date = '1990-04-14', gender = 'female', language = 'en', signup_place = 'Pune, Maharashtra, IN', training_opt_in = false WHERE id = $1`, [u.id])
+  await identities.upsert(u.id, 'whatsapp', u.phone)
+  await said(u, 'Hi Impulse, book me a table', { at: '2026-11-20T10:00:00Z' })
+  await said(u, 'Done, a table for two at 8.', { dir: 'out', at: '2026-11-20T10:01:00Z' })
+  await said(u, '# Not a heading\n---\n<script>alert(1)</script>\n=SUM(A1)', { at: '2026-11-21T10:00:00Z', channel: 'imessage' })
+  const pic = await stored(u, 'pic.jpg', randomBytes(2000), 'image/jpeg')
+  await said(u, '', { at: '2026-11-22T10:00:00Z', meta: { attachments: [pic] } })
+  const voice = await stored(u, 'note.ogg', randomBytes(1500), 'audio/ogg')
+  await said(u, 'What can you do for me?', { kind: 'voice_note', at: '2026-12-01T10:00:00Z', meta: { audio: voice } })
+  await said(u, '482913 is your OTP for the payment of Rs 500 at a store. Do not share it.', { at: '2026-12-02T10:00:00Z' })
+  await q(`INSERT INTO calls (id, user_id, medium, direction, peer, purpose, status, summary, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'pstn', 'out', '+912222333444', $2, 'ended', 'They have a table at 8 for two.', '2026-11-20T10:00:30Z', '2026-11-20T10:03:30Z')`, [u.id, JSON.stringify({ purpose: 'Book a table for two' })])
+  await memory.add(u.id, 'rule', 'Never book Ryanair')
+  await memory.add(u.id, 'person', 'Allergic to peanuts', 'Priya (wife)', 'said')
+  await memory.add(u.id, 'person', 'Works at Infosys and knows Rahul Mehta', 'priya', 'inferred')
+  await memory.add(u.id, 'person', 'College friend', 'Rahul Mehta')
+  await memory.add(u.id, 'preference', 'Prefers aisle seats', 'flights')
+  await memory.add(u.id, 'observation', 'Flight 6E 204 on 12 Dec', 'google')
+  await memory.add(u.id, 'howto', 'Log in with the OTP', 'swiggy.com')
+  await memory.add(u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
+  await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'memory_forgotten', $2, now())`, [u.id, JSON.stringify({ kind: 'pattern', key: 'gym', text: 'Goes to the gym on Mondays' })])
+  await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'consent', '{"setting":"trainingOptIn","value":false}', now())`, [u.id])
+  await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-11-20', '- 10:00 (WhatsApp) Booked a table for two.'), ($1, '2026-12-01', '- Asked what Impulse can do.')`, [u.id])
+  await q(`INSERT INTO tasks (id, user_id, title, status, instructions, notes, result) VALUES ('task-sam', $1, 'Book a table', 'done', 'A table for two at 8', E'Called the restaurant\\n[paused at site] waiting for: nothing\\n[the person added] make it 8.30', 'Booked for 8.30')`, [u.id])
+  await schedules.add({ userId: u.id, kind: 'cron', title: 'Market recap', cron: '15 19 * * 1-5', nextRunAt: new Date('2026-12-07T13:45:00Z'), instructions: 'Send a market recap' })
+  const once = await schedules.add({ userId: u.id, kind: 'reminder', title: 'Call mum', cron: null, nextRunAt: new Date('2026-12-06T12:30:00Z'), instructions: 'Remind them to call mum' })
+  await schedules.cancel(u.id, once)
+  await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key) VALUES ('pg-trip', $1, 'Goa trip', 'Three days in Goa', false, 'pages/pg-trip.html')`, [u.id])
+  await putObject('pages/pg-trip.html', '<p class="lede">Three days in Goa.</p>', 'text/html')
+  await q(`INSERT INTO page_data (page_id, data) VALUES ('pg-trip', '{"e-1": {"what": "Boat", "amount": 40}}')`)
+  await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, 'Masala wafers', 'QuickMart', '₹55', now(), 'task')`, [u.id])
+  await q(`INSERT INTO invites (code, kind, owner_id, used) VALUES ('inv-sam', 'user', $1, 2)`, [u.id])
+  await q(`INSERT INTO browser_sessions (id, user_id, title, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'Order wafers', '2026-11-26T05:09:00Z', '2026-11-26T05:12:00Z')`, [u.id])
+  const [conn] = await q<{ id: string }>(`INSERT INTO connectors (id, user_id, provider, account, scopes, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@gmail.com', ARRAY['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly'], '\\x00') RETURNING id`, [u.id])
+  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma')`, [conn!.id, u.id])
+  await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, status, updated) VALUES ($1, $2, 'sam@gmail.com', 'e1', '2026-12-10T00:00:00Z', '2026-12-11T00:00:00Z', true, '+cmd|calc', 'confirmed', now()), ($1, $2, 'sam@gmail.com', 'e2', '2026-12-12T09:00:00Z', '2026-12-12T10:00:00Z', false, '@mention -minus', 'tentative', now())`, [conn!.id, u.id])
+  // Values that must never leave the vault.
+  await vault.add(u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit-secret-site.example'])
+  await vault.add(u.id, 'card', 'Travel card', { name: 'SAM CARDHOLDER', number: '5555 5555 5555 4444', exp_month: '7', exp_year: '2031', zip: '560099' })
+
+  // Someone else: their own things, a trusted link to Sam, and a group they share with Sam.
+  const kim = await person({ name: 'Kim Lee' })
+  await said(kim.u, 'kim-private-message-zebra')
+  await memory.add(kim.u.id, 'person', 'kim-private-note-walrus', 'Kim friend')
+  await q(`INSERT INTO connections (id, from_user_id, to_user_id, status, grant_text) VALUES (gen_random_uuid()::text, $1, $2, 'active', 'Free or busy only'), (gen_random_uuid()::text, $2, $1, 'active', 'Food preferences')`, [u.id, kim.u.id])
+  await q(`INSERT INTO agent_messages (id, from_user_id, to_user_id, body) VALUES (gen_random_uuid()::text, $1, $2, 'Hi, this is the Impulse for Kim.')`, [kim.u.id, u.id])
+  await q(`INSERT INTO groups (id, channel, external_id, name) VALUES ('grp-1', 'whatsapp', 'g1', 'Goa gang')`)
+  await q(`INSERT INTO group_members (group_id, external_id, user_id) VALUES ('grp-1', $1, $2), ('grp-1', $3, $4)`, [u.phone, u.id, kim.u.phone, kim.u.id])
+  await q(`INSERT INTO messages (id, group_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'sam-in-the-group', $1), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'kim-in-the-group-giraffe', $2), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'out', 'text', 'impulse-in-the-group', NULL)`, [JSON.stringify({ from: u.phone }), JSON.stringify({ from: kim.u.phone })])
+  return { sam, kim }
+}
+
+const LAYOUT = ['README.md', 'account.md', 'conversation-history.md', 'what-impulse-knows/about-you.md', 'what-impulse-knows/memory.md', 'what-impulse-knows/timeline/2026-11.md', 'what-impulse-knows/timeline/2026-12.md', 'tasks.md', 'peers.md', 'activity.md', 'files/index.md', 'files/Goa trip/index.html', 'files/Goa trip/entered.json', 'connections/accounts.md', 'connections/gmail-index.csv', 'connections/calendar-index.csv', 'orders.md']
+
+test('the zip opens in unzip and holds every file of the layout for a person with a little of everything', opts, async () => {
+  const { sam } = await seed()
+  const x = await exportOf(sam.u.id)
+  for (const f of LAYOUT) assert.ok(x.files.has(f), `${f} is in it`)
+  const atts = [...x.files.keys()].filter((k) => k.startsWith('conversations/attachments/')).sort()
+  assert.equal(atts.length, 3, `the picture, the voice note and its transcript: ${atts.join(', ')}`)
+  assert.match(atts.join(' '), /2026-11\/image-[0-9a-f]{8}\.jpg/)
+  const audio = atts.find((a) => a.endsWith('.ogg'))!
+  assert.equal(x.text(audio.replace('.ogg', '.transcript.txt')), 'What can you do for me?\n')
+  const dir = await mkdtemp(join(tmpdir(), 'impulse-export-test-'))
+  try {
+    await writeFile(join(dir, 'x.zip'), x.zip)
+    assert.match(execFileSync('unzip', ['-t', join(dir, 'x.zip')], { encoding: 'utf8' }), /No errors detected/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+  assert.equal(x.built.size, x.zip.length)
+  const [row] = await q<{ status: string; size: number; r2_key: string; ok: boolean }>(`SELECT status, size::int AS size, r2_key, expires_at - ready_at = interval '7 days' AS ok FROM exports WHERE id = $1`, [x.exportId])
+  assert.deepEqual(row, { status: 'ready', size: x.zip.length, r2_key: `exports/${sam.u.id}/${x.exportId}.zip`, ok: true })
+})
+
+test("nothing of another person's, no vault value and no bank code is anywhere in it", opts, async () => {
+  const { sam, kim } = await seed()
+  const x = await exportOf(sam.u.id)
+  for (const secret of ['sam.private.login', 'hunter2', 'JBSWY3DPEHPK3PXP', 'SAM CARDHOLDER', '5555 5555', '560099', 'blinkit-secret-site', 'sealed', '482913', 'kim-private-message-zebra', 'kim-private-note-walrus', 'kim-in-the-group-giraffe', kim.u.phone, `tok-${sam.u.id}`]) {
+    assert.ok(!x.all.includes(secret), `the export never holds "${secret}"`)
+  }
+  // Kim's name is Sam's to see (a trusted person), and what the two assistants wrote; Kim's number is not.
+  assert.match(x.text('peers.md'), /\*\*Kim Lee\*\* · connected/)
+  assert.match(x.text('peers.md'), /What your Impulse may share with them · Free or busy only/)
+  assert.match(x.text('peers.md'), /Kim Lee’s Impulse\*\*\n\nHi, this is the Impulse for Kim\./)
+  const history = x.text('conversation-history.md')
+  const group = history.slice(history.indexOf('## Goa gang · WhatsApp'))
+  assert.ok(group.includes('sam-in-the-group') && group.includes('impulse-in-the-group'), 'their own words in the group, and Impulse\'s')
+  // And Kim's export has nothing of Sam's.
+  const theirs = await exportOf(kim.u.id)
+  for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', 'Book a table', 'sam-in-the-group', sam.u.phone]) assert.ok(!theirs.all.includes(mine), `Kim's export has no "${mine}"`)
+})
+
+test('everything the old download held is in it, in words: account, rules, notes with where each came from, schedules, pages, vault names, accounts, orders, forgotten habits', opts, async () => {
+  const { sam } = await seed()
+  const x = await exportOf(sam.u.id)
+  const account = x.text('account.md')
+  for (const line of ['- **Name** · Sam Rao', `- **Phone number** · ${sam.u.phone}`, '- **Email** · ', '- **Impulse email address** · ', '- **Time zone** · Asia/Kolkata', '- **Language** · en', '- **Birthday** · 1990-04-14', '- **Help improve Impulse** · No', '- Signed up · Pune, Maharashtra, IN', '- **Blinkit** · Login · added', '- **Travel card** · Card · added', '2 people joined', '- **Age check** · birthday 1990-04-14, minimum age 18']) assert.ok(account.includes(line), `account.md has "${line}"`)
+  assert.match(account, /- \*\*Help improve Impulse\*\* · No\n {2}- [^\n]+ · turned off/, 'the consent and its history')
+  const memo = x.text('what-impulse-knows/memory.md')
+  assert.match(memo, /## Priya \(wife\)\n\n\*Person\* · \[\[priya-wife\]\]\n\n- Allergic to peanuts \*\(you said so · you or Impulse in chat\)\*\n- Works at Infosys and knows Rahul Mehta \*\(inferred · you or Impulse in chat\)\*\n\nMentions \[\[rahul-mehta\]\]\n\nLast updated /, 'one entry for Priya, whatever case or "(wife)" a note used, with its basis and a link')
+  for (const part of ['# House rules', '- Never book Ryanair', '# Preferences', '**Flights** · Prefers aisle seats', '# How Impulse gets around websites', 'Log in with the OTP', '# Habits you asked Impulse to forget', 'Goes to the gym on Mondays', '# Observations', 'Flight 6E 204 on 12 Dec']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
+  assert.ok(memo.indexOf('# Observations') > memo.indexOf('# Habits you asked'), 'observations last')
+  assert.match(x.text('what-impulse-knows/about-you.md'), /Sam runs a bakery in Pune, in their words\./)
+  assert.match(x.text('what-impulse-knows/timeline/2026-11.md'), /## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\./)
+  const tasks = x.text('tasks.md')
+  assert.match(tasks, /## Book a table\n\n\*Done · started [^*]+\*\n\n\*\*What was asked\*\*\n\nA table for two at 8\n\n\*\*Progress\*\*\n\n- Called the restaurant\n- You added this · make it 8\.30\n\n\*\*Result\*\*\n\nBooked for 8\.30/)
+  assert.ok(!tasks.includes('[paused'), "the app's own lines are left out")
+  assert.match(tasks, /## Market recap\n\n\*Routine · Running · [^*]+\*\n\nEvery weekday at 19:15\./)
+  assert.match(tasks, /## Call mum\n\n\*Reminder · Stopped or done · /, 'a stopped one too')
+  assert.match(x.text('files/index.md'), /\*\*\[Goa trip\]\(<Goa trip\/index\.html>\)\*\* · private · created [^·]+· updated [^·]+· http[^\n]+\/p\/pg-trip\n {2}- Three days in Goa/)
+  assert.match(x.text('files/Goa trip/index.html'), /Three days in Goa\./)
+  assert.deepEqual(JSON.parse(x.text('files/Goa trip/entered.json')), { 'e-1': { what: 'Boat', amount: 40 } })
+  assert.match(x.text('connections/accounts.md'), /\*\*Google\*\* · sam@gmail\.com · working · connected [^\n]+\n {2}- Impulse may use Gmail and Calendar\./)
+  assert.match(x.text('orders.md'), /## Masala wafers\n\n\*Placed · ordered [^·]+· from QuickMart · total ₹55 · placed by Impulse\*/)
+  const activity = x.text('activity.md')
+  assert.match(activity, /- \*\*Nov 26, 2026 at 10:39 AM\*\* \(ended Nov 26, 2026 at 10:42 AM\) · Order wafers/)
+  assert.match(activity, /## 2026-11\n\n- \*\*Browser sessions\*\* · 1 session \(1 day active\)\n- \*\*Browser time\*\* · 3 minutes \(1 day active\)\n- \*\*Calls\*\* · 1 call \(1 day active\)\n- \*\*Call time\*\* · 3 minutes \(1 day active\)\n- \*\*Messages on iMessage\*\* · 1 message \(1 day active\)\n- \*\*Messages on WhatsApp\*\* · 3 messages \(2 days active\)/)
+})
+
+test('what someone wrote cannot change the structure of a file, and CSV cells never run as formulas', opts, async () => {
+  const { sam } = await seed()
+  const x = await exportOf(sam.u.id)
+  const history = x.text('conversation-history.md')
+  assert.ok(history.includes('\\# Not a heading\n\\---\n\\<script\\>alert(1)\\</script\\>\n=SUM(A1)'), 'a heading, a rule and HTML are escaped')
+  assert.ok(!/^# Not a heading/m.test(history) && !/^---\n<script>/m.test(history))
+  assert.match(history, /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Call\*\* · Phone\n\n\*Impulse called \+912222333444 for you, for 3 minutes\.\*\n\nBook a table for two\n\n\*\*What was said\*\*\n\nThey have a table at 8 for two\./, 'a call, with what was said on it, in its place')
+  assert.equal(x.text('connections/gmail-index.csv'), 'date,subject,account\r\n2026-12-02T08:00:00.000Z,"Plain, with a comma",sam@gmail.com\r\n2026-12-01T08:00:00.000Z,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\r\n')
+  assert.equal(x.text('connections/calendar-index.csv'), "start,end,all_day,title,status\r\n2026-12-10T00:00:00.000Z,2026-12-11T00:00:00.000Z,yes,'+cmd|calc,confirmed\r\n2026-12-12T09:00:00.000Z,2026-12-12T10:00:00.000Z,no,'@mention -minus,tentative\r\n")
+  const { csvCell } = await import('../src/export/md.ts')
+  assert.deepEqual(['-1+2', '@x', '\tx', 'ok', 'a\nb'].map(csvCell), ["'-1+2", "'@x", "'\tx", 'ok', '"a\nb"'])
+})
+
+test('past the size limit the oldest files are left out, and the README and the conversation say so', opts, async () => {
+  const sam = await person({ timeZone: 'UTC' })
+  for (const [i, day] of ['2026-09-01', '2026-10-01', '2026-11-01'].entries()) {
+    const f = await stored(sam.u, `big-${i}.jpg`, randomBytes(20_000), 'image/jpeg')
+    await said(sam.u, `photo ${i}`, { at: `${day}T10:00:00Z`, meta: { attachments: [f] } })
+  }
+  const gone = { url: `r2:inbound/${sam.u.id}/never-stored.jpg`, mime: 'image/jpeg' }
+  await said(sam.u, 'a lost photo', { at: '2026-11-02T10:00:00Z', meta: { attachments: [gone] } })
+  const whole = await exportOf(sam.u.id, { room: 4096 })
+  assert.equal([...whole.files.keys()].filter((k) => k.endsWith('.jpg')).length, 3)
+  const x = await exportOf(sam.u.id, { room: 4096, caps: { maxBytes: whole.built.size - 10_000 } })
+  const jpgs = [...x.files.keys()].filter((k) => k.endsWith('.jpg')).sort()
+  assert.deepEqual(jpgs.map((k) => k.split('/')[2]), ['2026-10', '2026-11'], 'the two newest went in')
+  assert.ok(x.built.size <= whole.built.size - 10_000)
+  assert.deepEqual([x.built.left, x.built.gone], [1, 1])
+  assert.match(x.text('README.md'), /1 older file was left out, because the export reached its size limit of 2 GB\./)
+  assert.match(x.text('README.md'), /1 file is no longer kept, so could not be added\./)
+  const history = x.text('conversation-history.md')
+  assert.match(history, /photo 0\n\n- image-[0-9a-f]{8}\.jpg \*\(left out of this export for its size\)\*/)
+  assert.match(history, /photo 2\n\n- \[image-[0-9a-f]{8}\.jpg\]\(<conversations\/attachments\/2026-11\//)
+  assert.match(history, /a lost photo\n\n- image-[0-9a-f]{8}\.jpg \*\(no longer kept\)\*/)
+})
+
+test('a person with nothing yet gets every file, each saying so, and a README that says the timeline starts later', opts, async () => {
+  const sam = await person()
+  const x = await exportOf(sam.u.id)
+  for (const f of LAYOUT.filter((f) => !f.includes('timeline') && !f.includes('Goa'))) assert.ok(x.files.has(f), f)
+  assert.match(x.text('README.md'), /Your timeline starts once Impulse has written a summary of a day with you\./)
+  assert.match(x.text('what-impulse-knows/about-you.md'), /has not written a profile of you yet/)
+  assert.match(x.text('conversation-history.md'), /No messages yet\./)
+})
+
+// ---- Asking for it, being told, and downloading it ---------------------------------------------------------
+
+/** Someone who wrote on WhatsApp a minute ago, so Impulse can write back there. */
+async function reachable() {
+  const sam = await person({ timeZone: 'Asia/Kolkata' })
+  await identities.upsert(sam.u.id, 'whatsapp', sam.u.phone)
+  await said(sam.u, 'hello', { at: new Date(Date.now() - 60_000).toISOString() })
+  return sam
+}
+const told = () => wa.sent.filter((m) => JSON.stringify(m).includes('data export is ready'))
+
+test('asking makes one export and queues its job; asking again while it is prepared gives the same one', opts, async () => {
+  const sam = await reachable()
+  assert.equal((await api('/api/me/exports', { body: {} })).status, 401)
+  const a = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
+  assert.equal(a.status, 200)
+  assert.equal(a.data.export.status, 'preparing')
+  const b = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
+  assert.equal(b.data.export.id, a.data.export.id, 'tapping twice makes one export')
+  const jobs = await q<{ id: string; payload: { exportId: string } }>(`SELECT id, payload FROM jobs WHERE kind = 'export' AND user_id = $1`, [sam.u.id])
+  assert.deepEqual(jobs, [{ id: `export:${a.data.export.id}`, payload: { exportId: a.data.export.id } }])
+  const list = await api('/api/me/exports', { cookie: sam.cookie })
+  assert.equal(list.data.current.id, a.data.export.id)
+  assert.equal(list.data.history.length, 1)
+})
+
+test('five exports a day per person, then a plain sentence; another person is not held back', opts, async () => {
+  delete process.env.IMPULSE_LIMITS
+  const sam = await person()
+  const kim = await person()
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await api('/api/me/exports', { cookie: sam.cookie, body: {} })).status, 200)
+    await q(`UPDATE exports SET status = 'failed' WHERE user_id = $1`, [sam.u.id])
+  }
+  const sixth = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
+  assert.equal(sixth.status, 429)
+  assert.equal(sixth.data.error, 'You can ask for your data 5 times a day. Try again tomorrow.')
+  assert.equal((await api('/api/me/exports', { cookie: kim.cookie, body: {} })).status, 200)
+})
+
+test('when it is ready the person is told once on their own app, however often the job runs', opts, async () => {
+  const sam = await reachable()
+  const id = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  await runHandler('export', sam.u.id, { exportId: id })
+  assert.equal(told().length, 1, JSON.stringify(wa.sent))
+  assert.ok(JSON.stringify(told()[0]).includes(JSON.stringify(readyText()).slice(1, -1)))
+  assert.doesNotMatch(readyText(), /[;:—](?!\/\/)/, 'no colons, semicolons or em dashes, the link aside')
+  await runHandler('export', sam.u.id, { exportId: id })
+  assert.equal(told().length, 1, 'a rebuild or a retry sends nothing more')
+  const v = (await api('/api/me/exports', { cookie: sam.cookie })).data.current
+  assert.equal(v.status, 'ready')
+  assert.ok(v.size > 0 && v.expiresAt)
+})
+
+test('a failed build is marked failed and tells nobody; one prepared too long is shown as failed', opts, async () => {
+  const sam = await reachable()
+  const id = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  // The page Impulse made is in storage no more and its stored body cannot be read: a build that cannot finish.
+  await q(`INSERT INTO pages (id, user_id, title, kind, r2_key) VALUES ('pg-bad', $1, 'Bad guide', 'guide', 'pages/pg-bad.json')`, [sam.u.id])
+  await putObject('pages/pg-bad.json', 'not json', 'application/json')
+  await q(`UPDATE exports SET status = 'preparing' WHERE id = $1`, [id])
+  await runHandler('export', sam.u.id, { exportId: id })
+  // A guide that cannot be drawn is written as stored, so that much still works.
+  assert.equal((await q<{ status: string }>(`SELECT status FROM exports WHERE id = $1`, [id]))[0]!.status, 'ready')
+  const second = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  await q(`UPDATE users SET status = 'deleted' WHERE id = $1`, [sam.u.id])
+  wa.sent.length = 0
+  await runHandler('export', sam.u.id, { exportId: second })
+  const [row] = await q<{ status: string; error: string }>(`SELECT status, error FROM exports WHERE id = $1`, [second])
+  assert.equal(row!.status, 'failed')
+  assert.match(row!.error, /account is gone/)
+  assert.equal(told().length, 0)
+  await q(`UPDATE users SET status = 'active' WHERE id = $1`, [sam.u.id])
+  const [old] = await q<{ id: string }>(`INSERT INTO exports (id, user_id, created_at) VALUES (gen_random_uuid()::text, $1, now() + interval '1 minute' - interval '3 hours') RETURNING id`, [sam.u.id])
+  await q(`DELETE FROM exports WHERE id <> $1`, [old!.id])
+  assert.equal((await api('/api/me/exports', { cookie: sam.cookie })).data.current.status, 'failed', 'its job is gone, so it says so')
+})
+
+test('downloading takes a fresh code; the right one gives a link that downloads once and then never again', opts, async () => {
+  const sam = await reachable()
+  const kim = await person()
+  const id = (await api('/api/me/exports', { cookie: sam.cookie, body: {} })).data.export.id as string
+  assert.equal((await api(`/api/me/exports/${id}/code`, { cookie: sam.cookie, body: {} })).status, 409, 'not before it is ready')
+  await runHandler('export', sam.u.id, { exportId: id })
+  assert.equal((await api(`/api/me/exports/${id}/code`, { cookie: kim.cookie, body: {} })).status, 404, "another person's export is not theirs to ask for")
+  const sent = await api(`/api/me/exports/${id}/code`, { cookie: sam.cookie, body: {} })
+  assert.deepEqual([sent.status, sent.data], [200, { via: 'sms' }], 'a number in North America gets a text first, as for sign-in')
+  const code = codesSent.at(-1)!.code
+  const wrong = await api(`/api/me/exports/${id}/download`, { cookie: sam.cookie, body: { code: code === '000000' ? '111111' : '000000' } })
+  assert.deepEqual([wrong.status, wrong.data.error], [400, "That code isn't right."])
+  assert.equal((await api(`/api/me/exports/${id}/download`, { cookie: kim.cookie, body: { code } })).status, 404)
+  const ok = await api(`/api/me/exports/${id}/download`, { cookie: sam.cookie, body: { code } })
+  assert.equal(ok.status, 200)
+  const url = new URL(ok.data.url as string)
+  assert.equal(url.pathname, '/api/exports/download')
+  assert.equal((await api(`/api/me/exports/${id}/download`, { cookie: sam.cookie, body: { code } })).status, 400, 'the code is used up')
+  // The link opens without a sign-in (an iPhone's Home Screen app and Safari share no cookies).
+  const got = await fetch(`${(await import('./helpers/acct-standins.ts')).base}${url.pathname}${url.search}`)
+  assert.equal(got.status, 200)
+  assert.equal(got.headers.get('content-type'), 'application/zip')
+  assert.match(got.headers.get('content-disposition') ?? '', /^attachment; filename="impulse-data-\d{4}-\d{2}-\d{2}\.zip"$/)
+  assert.equal(got.headers.get('cache-control'), 'no-store')
+  const files = unzip(new Uint8Array(await got.arrayBuffer()))
+  assert.ok(files.has('README.md') && files.has('account.md'))
+  const again = await fetch(`${(await import('./helpers/acct-standins.ts')).base}${url.pathname}${url.search}`)
+  assert.equal(again.status, 410, 'once only')
+  await again.text()
+  // A link made for anything else is no download, and the download link is no secure-link page.
+  const bad = await fetch(`${(await import('./helpers/acct-standins.ts')).base}/api/exports/download?t=nonsense`)
+  assert.equal(bad.status, 404)
+  await bad.text()
+  const { createLink } = await import('../src/agent/links.ts')
+  const other = await createLink(sam.u.id, 'card', { exportId: id })
+  assert.equal((await fetch(`${(await import('./helpers/acct-standins.ts')).base}/api/exports/download?t=${other.token}`).then(async (r) => (await r.text(), r.status))), 404)
+  const link = await createLink(sam.u.id, 'export', { exportId: id }, { ttlMs: 60_000 })
+  assert.equal((await api(`/api/links/${link.token}`, { cookie: sam.cookie })).status, 410)
+  // Expired: no code, no download.
+  await q(`UPDATE exports SET expires_at = now() - interval '1 minute' WHERE id = $1`, [id])
+  assert.equal((await api(`/api/me/exports/${id}/code`, { cookie: sam.cookie, body: {} })).status, 410)
+  const late = await fetch(`${(await import('./helpers/acct-standins.ts')).base}/api/exports/download?t=${link.token}`)
+  assert.equal(late.status, 410)
+  await late.text()
+})
+
+test('on a copy that runs new jobs in place, asking builds the export straight after, with nothing in the jobs table', opts, async () => {
+  process.env.IMPULSE_RUN_INLINE = '1'
+  process.env.IMPULSE_WORKER = '0'
+  try {
+    const sam = await reachable()
+    const r = await api('/api/me/exports', { cookie: sam.cookie, body: {} })
+    assert.equal(r.status, 200)
+    for (let i = 0; i < 100 && (await api('/api/me/exports', { cookie: sam.cookie })).data.current.status !== 'ready'; i++) await new Promise((res) => setTimeout(res, 50))
+    assert.equal((await api('/api/me/exports', { cookie: sam.cookie })).data.current.status, 'ready')
+    assert.deepEqual(await q(`SELECT 1 FROM jobs WHERE kind = 'export'`), [])
+    assert.equal(told().length, 1)
+  } finally {
+    delete process.env.IMPULSE_RUN_INLINE
+    delete process.env.IMPULSE_WORKER
+  }
+})
+
+test('the old one-file JSON download is gone, and the page hears of a change to its exports', opts, async () => {
+  const sam = await person()
+  assert.equal((await api('/api/me/export', { cookie: sam.cookie, body: {} })).status, 404)
+  assert.deepEqual(decode(`e|u|${sam.u.id}|`), { what: 'e', scope: 'u', id: sam.u.id })
+})

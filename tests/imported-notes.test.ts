@@ -9,7 +9,7 @@ import { memory, users } from '../src/db/repo.ts'
 import { sensitive } from '../src/memory/sensitive.ts'
 import { known } from '../src/memory/recall.ts'
 import { deleteImportedData } from '../src/web/account.ts'
-import { exportFor } from '../src/web/yourdata.ts'
+import { exportOf } from './helpers/export.ts'
 import { scheduleView } from '../src/schedule/list.ts'
 import { originOf } from '../src/agent/turn.ts'
 import type { AgentEvent } from '../src/db/repo.ts'
@@ -129,11 +129,14 @@ test('Delete imported data removes every note read from an account and the birth
     await memory.replaceFrom(u.id, `google:${step}:me@gmail.com`, [{ kind: step === 'mail' || step === 'tasks' ? 'observation' : step === 'summary' ? 'summary' : 'person', subject: `${step} subject`, text: `Something read by the ${step} step` }])
   }
   await q(`INSERT INTO schedules (id, user_id, kind, title, cron, next_run_at, payload) VALUES (gen_random_uuid()::text, $1, 'birthday', 'Anjali''s birthday tomorrow', '0 10 13 3 *', now() + interval '90 days', '{}'), (gen_random_uuid()::text, $1, 'reminder', 'Call mum', NULL, now() + interval '1 day', '{}')`, [u.id])
-  const file = await exportFor((await users.byId(u.id))!)
-  const from = Object.fromEntries(file.memories.map((m) => [m.note, m.from]))
-  assert.equal(from['Aisle seats'], 'you or Impulse in chat')
-  assert.equal(from['Something read by the sent step'], 'read from your Google account me@gmail.com')
-  assert.equal(file.memories.length, 9, 'every kind of read note is listed')
+  const file = await exportOf(u.id)
+  const memo = file.text('what-impulse-knows/memory.md')
+  const line = (words: string) => memo.split('\n').find((l) => l.includes(words)) ?? ''
+  assert.match(line('Aisle seats'), /you or Impulse in chat/)
+  assert.match(line('Something read by the sent step'), /read from your Google account me@gmail\.com/)
+  for (const step of ['mail', 'sent', 'calendar', 'contacts', 'tasks', 'drive']) assert.ok(memo.includes(`Something read by the ${step} step`), `the ${step} note is listed`)
+  assert.ok(memo.includes('Netflix renews on the 3rd'))
+  assert.match(file.text('what-impulse-knows/about-you.md'), /Something read by the summary step/, 'the summary, until a profile exists')
   await deleteImportedData(u.id)
   assert.deepEqual((await notes(u.id)).map((x) => x.text), ['Aisle seats'])
   assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM schedules WHERE user_id = $1`, [u.id])).map((s) => s.kind), ['reminder'])

@@ -35,7 +35,7 @@ function Address({ value }: { value: string }) {
   return parts ? <>{parts[0]}<wbr />{parts[1]}</> : <>{value}</>
 }
 
-export { AccountManagementPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
+export { AccountManagementPage, ExportPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
 
 interface Connector {
   id: string

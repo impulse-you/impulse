@@ -8,10 +8,10 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, Moon, Smartphone, Sun } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, Download, Moon, Smartphone, Sun } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Card, Empty, Row, Section } from '@/components/ui/card'
+import { Card, Empty, LinkRow, Row, Section } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { ErrorText, Progress, Switch } from '@/components/ui/misc'
@@ -20,7 +20,8 @@ import { useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { habits } from '@/lib/habits'
 import { NotificationsRow, notificationsOffered } from '@/components/chat/push-card'
-import { DownloadRow, Knows, Reminders } from '@/components/your-data'
+import { Knows, Reminders } from '@/components/your-data'
+import { DataExport } from '@/components/data-export'
 import { usageNote } from '@/lib/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { VoiceSection } from '@/components/voice-picker'
@@ -31,16 +32,16 @@ import { shownMoney } from '@/lib/money'
  * Settings comes back where it was. Opened any other way (a link in a message, a reload of a page reached some
  * other way), it goes to Settings in this page's place, so a Back from there does not return here.
  */
-function BackToSettings() {
+function BackToSettings({ to = '/settings' }: { to?: '/settings' | '/settings/privacy' }) {
   const router = useRouter()
   const fromRow = useRouterState({ select: (s) => !!s.location.state.fromSettings })
   // The phone's own arrow: a chevron on an iPhone, an arrow on Android and a computer.
   const Icon = habits() === 'ios' ? ChevronLeft : ArrowLeft
   return (
     <Link
-      to="/settings"
+      to={to}
       replace
-      aria-label="Back to Settings"
+      aria-label={to === '/settings' ? 'Back to Settings' : 'Back'}
       className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-colors hover:bg-mist active:bg-mist"
       onClick={(e) => {
         if (!fromRow || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -54,14 +55,14 @@ function BackToSettings() {
 }
 
 /** One of Settings' pages: the way back and its title, a line on what it is for, then what it holds. */
-function SettingsPage({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+function SettingsPage({ title, description, children, back }: { title: string; description?: string; children: ReactNode; back?: '/settings/privacy' }) {
   useTitle(title)
   return (
     <div className="space-y-6">
       <div>
         {/* The arrow's own padding sits outside the page's edge, so its icon lines up with the cards below. */}
         <div className="-ml-2.5 flex items-center gap-1">
-          <BackToSettings />
+          <BackToSettings {...(back ? { to: back } : {})} />
           <h1 className="font-serif text-2xl sm:text-3xl">{title}</h1>
         </div>
         {description ? <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{description}</p> : null}
@@ -222,12 +223,21 @@ export function PrivacyPage() {
   return (
     <SettingsPage title="Data and privacy">
       <Card className="divide-y divide-line/70">
-        <DownloadRow />
+        <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" detail="A zip of everything Impulse keeps for you" />
         <Row title="Help improve Impulse" detail="Impulse learns from tasks that went wrong to get better for everyone. Names, numbers and anything personal are removed first, and what is kept is deleted after 90 days. Turning this off applies from now on.">
           <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
         </Row>
         <Row title="Google data deletion" detail="You haven't asked for your Google data to be deleted." />
       </Card>
+    </SettingsPage>
+  )
+}
+
+/** Download my data: the export, opened from Data and privacy, so its Back goes there. */
+export function ExportPage() {
+  return (
+    <SettingsPage title="Download my data" description="Everything Impulse keeps for you, in one file you can open on any computer. Once it is ready, you can download it for 7 days." back="/settings/privacy">
+      <DataExport />
     </SettingsPage>
   )
 }

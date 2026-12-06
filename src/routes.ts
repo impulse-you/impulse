@@ -2,6 +2,7 @@
 import './web/api.ts'
 import './web/wire.ts'
 import './web/yourdata.ts'
+import './export/routes.ts'
 import './web/admin.ts'
 import './vault/routes.ts'
 import './agent/wire.ts'

@@ -13,7 +13,7 @@ import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { EXPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
-import { identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
+import { events, identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
@@ -219,5 +219,16 @@ export async function updateAccount(userId: string, f: { name?: string; training
       set.autopayCurrency = code
     }
   }
-  if (Object.keys(set).length) await users.update(userId, set)
+  if (!Object.keys(set).length) return
+  // Each privacy setting that really changes is kept as a consent, with its new value, so the person's export can
+  // show the history of their choices and not only where they stand now.
+  const was = set.trainingOptIn !== undefined || set.connectionsOn !== undefined ? await users.byId(userId) : undefined
+  await users.update(userId, set)
+  for (const setting of CONSENTS) {
+    const value = set[setting]
+    if (was && value !== undefined && value !== was[setting]) await events.note(userId, 'consent', { setting, value })
+  }
 }
+
+/** The settings whose changes are kept as consents (the export's account.md shows their history). */
+export const CONSENTS = ['trainingOptIn', 'connectionsOn'] as const
