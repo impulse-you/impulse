@@ -72,7 +72,7 @@ test('Delete imported data removes every note that came from an account and the 
   const file = await exportOf(u.id)
   const memo = file.text('what-impulse-knows/memory.md')
   const line = (words: string) => memo.split('\n').find((l) => l.includes(words)) ?? ''
-  assert.equal(line('Aisle seats'), '- Flights: Aisle seats', 'what came from chat carries no source, as the default')
+  assert.equal(line('Aisle seats'), '- Flights · Aisle seats', 'what came from chat carries no source, as the default')
   assert.match(line('Something read by the sent step'), /read from your Google account me@gmail\.com/)
   for (const step of ['mail', 'sent', 'calendar', 'contacts', 'tasks', 'drive']) assert.ok(memo.includes(`Something read by the ${step} step`), `the ${step} note is listed`)
   assert.ok(memo.includes('Netflix renews on the 3rd'))

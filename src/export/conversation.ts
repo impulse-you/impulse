@@ -113,12 +113,12 @@ export class Conversation {
     const text = hideBankCodes(m.body ?? '')
     const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**`, '']
     const audio = m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined) : undefined
-    if (m.kind === 'reaction') lines.push(`*Reacted: ${inline(text)}*`)
+    if (m.kind === 'reaction') lines.push(`*Reacted ${inline(text)}*`)
     else if (m.kind === 'location') {
       const place = [meta.label, meta.address].filter((x) => typeof x === 'string' && x).map(inline).join(', ')
-      lines.push(`*Shared a location: ${[place, typeof meta.lat === 'number' && typeof meta.lon === 'number' ? `${meta.lat}, ${meta.lon}` : ''].filter(Boolean).join(' · ')}*`)
+      lines.push(`*Shared a location · ${[place, typeof meta.lat === 'number' && typeof meta.lon === 'number' ? `${meta.lat}, ${meta.lon}` : ''].filter(Boolean).join(' · ')}*`)
     } else if (m.kind === 'voice_note') {
-      if (audio) lines.push(audio, ...(text ? [`  > Transcript: ${inline(text)}`] : []))
+      if (audio) lines.push(audio, ...(text ? [`  > Transcript · ${inline(text)}`] : []))
       else if (text) lines.push(`*Voice note* ${inline(text)}`)
     } else if (text) lines.push(block(text))
     else if (m.kind !== 'text') lines.push(`*${inline(m.kind.replace(/_/g, ' '))}*`)
@@ -141,10 +141,10 @@ export class Conversation {
     // A call is an entry of the transcript like a message, from whoever rang: its line in italics, as Instinct
     // writes what is not a message's own words, then why, then what was said as its transcript.
     const how = k.medium === 'pstn' ? 'by phone' : `on ${CHANNEL_WORDS[k.medium] ?? inline(k.medium)}`
-    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*Call: ${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
+    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
     const why = p.purpose ?? p.reason
     if (why) lines.push('', block(hideBankCodes(why)))
-    if (k.summary) lines.push('', `> Transcript: ${inline(hideBankCodes(k.summary))}`)
+    if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(k.summary))}`)
     lines.push('')
     return lines.join('\n')
   }

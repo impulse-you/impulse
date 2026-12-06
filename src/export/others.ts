@@ -34,9 +34,9 @@ export async function peersMd(u: User, c: Clock): Promise<string> {
     const first = [mine, theirs].filter(Boolean).map((l) => l!.createdAt).sort((a, b) => a.getTime() - b.getTime())[0]!
     const state = mine?.status === 'blocked' ? 'blocked' : mine?.status === 'active' && theirs?.status === 'active' ? 'connected' : 'requested'
     const last = said.filter((m) => m.fromUserId === id || m.toUserId === id).at(-1)
-    out.push(`- **${inline(names.get(id) ?? 'Someone')}** — ${state} ${c.at(first)}${last ? ` · last message ${c.at(last.createdAt)}` : ''}`)
-    out.push(`  - What your Impulse may share: ${mine?.grantText ? inline(mine.grantText) : 'nothing set yet'}`)
-    out.push(`  - What theirs may share: ${theirs?.grantText ? inline(theirs.grantText) : 'nothing set yet'}`)
+    out.push(`- **${inline(names.get(id) ?? 'Someone')}** · ${state} ${c.at(first)}${last ? ` · last message ${c.at(last.createdAt)}` : ''}`)
+    out.push(`  - What your Impulse may share · ${mine?.grantText ? inline(mine.grantText) : 'nothing set yet'}`)
+    out.push(`  - What theirs may share · ${theirs?.grantText ? inline(theirs.grantText) : 'nothing set yet'}`)
   }
   for (const id of new Set(said.map((m) => (m.fromUserId === u.id ? m.toUserId : m.fromUserId)))) {
     const name = names.get(id) ?? 'Someone'
@@ -92,7 +92,7 @@ export async function activityMd(u: User, c: Clock, monthly: Monthly, callMinute
   // As Instinct's activity.md: each browser session oldest first, then a summary of each month.
   const out = ['# Browser sessions', '']
   if (!browsing.length) out.push('None yet.')
-  for (const s of browsing) out.push(`- **${c.at(s.startedAt)}** (${s.endedAt ? `ended ${c.at(s.endedAt)}` : 'still open, or the copy running it stopped'}): ${s.title ? inline(s.title) : 'a task'}`)
+  for (const s of browsing) out.push(`- **${c.at(s.startedAt)}** (${s.endedAt ? `ended ${c.at(s.endedAt)}` : 'still open, or the copy running it stopped'}) · ${s.title ? inline(s.title) : 'a task'}`)
   out.push('', '# Monthly usage summary', '')
   for (const month of [...monthly.keys()].sort()) {
     out.push(`## ${month}`, '')
@@ -100,7 +100,7 @@ export async function activityMd(u: User, c: Clock, monthly: Monthly, callMinute
     for (const u of USAGE) {
       for (const what of [...byWhat.keys()].filter(u.key).sort()) {
         const e = byWhat.get(what)!
-        out.push(`- **${inline(u.label(what))}:** ${count(e.n, u.unit)} (${count(e.days.size, 'day')} active)`)
+        out.push(`- **${inline(u.label(what))}** ${count(e.n, u.unit)} (${count(e.days.size, 'day')} active)`)
       }
     }
     out.push('')
@@ -129,7 +129,7 @@ export async function pageFiles(u: User, c: Clock): Promise<Array<{ path: string
     if (html) files.push({ path: `files/${folder}/index.html`, content: html })
     if (entered.has(p.id)) files.push({ path: `files/${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })
     const title = html ? fileLink(p.title, `${folder}/index.html`) : `${inline(p.title)} *(its page is no longer kept)*`
-    index.push(`- **${title}** — ${p.isPublic ? 'public' : 'private'} · published · created ${c.at(p.createdAt)} · updated ${c.at(p.updatedAt)} · ${inline(pageLink(p))}`)
+    index.push(`- **${title}** · ${p.isPublic ? 'public' : 'private'} · published · created ${c.at(p.createdAt)} · updated ${c.at(p.updatedAt)} · ${inline(pageLink(p))}`)
     if (p.summary) index.push(`  - ${inline(p.summary)}`)
   }
   files.push({ path: 'files/index.md', content: index.join('\n') + '\n\n' })
@@ -176,10 +176,10 @@ export async function connectionFiles(u: User, c: Clock): Promise<Array<{ path: 
     const state = a.brokenAt ? 'needs reconnecting' : 'connected'
     const parts = a.provider === 'google' ? GOOGLE_PARTS.filter((g) => g.has.some((s) => servicesOf(a.provider, a.scopes ?? []).includes(s))) : [{ name: providerName(a.provider), has: [] as Service[], scope: /./ }]
     for (const [i, part] of parts.entries()) {
-      list.push(`- **${inline(part.name)}** — ${a.account ? inline(a.account) : 'one account'} · ${state} · connected ${c.at(a.createdAt)}`)
+      list.push(`- **${inline(part.name)}** · ${a.account ? inline(a.account) : 'one account'} · ${state} · connected ${c.at(a.createdAt)}`)
       // What Google granted, as it named it: the scopes of this part, and the account's own sign-in ones under the first.
       const scopes = (a.scopes ?? []).filter((s) => part.scope.test(s) || (i === 0 && !GOOGLE_PARTS.some((g) => g.scope.test(s))))
-      if (scopes.length) list.push(`  - Permissions: ${scopes.map(inline).join(', ')}`)
+      if (scopes.length) list.push(`  - Permissions · ${scopes.map(inline).join(', ')}`)
     }
   }
   return [
