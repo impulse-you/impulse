@@ -107,7 +107,7 @@ test('a habit forgotten while the call was out is not written back, and a call o
   m.batches.end(undefined, [PATTERNS])
   await batchPass()
   await runQueued(PATTERNS_WRITTEN)
-  assert.deepEqual(await habits(u), ['preference:corner-shop'])
+  assert.deepEqual(await habits(u), [], 'asked before the forget: none of it is written, and the next look asks again')
 
   // A call still out when they delete imported data is scrubbed: its answer writes nothing.
   const v = await person()
@@ -123,21 +123,69 @@ test('a habit forgotten while the call was out is not written back, and a call o
   assert.deepEqual(await habits(v), [])
 })
 
-test('offers are planned only when what they are planned from changed, from the last 30 days of observations', opts, async () => {
+/** Early in today in their zone (Europe/London), so a run 12 hours on is still today for them. */
+const morning = () => new Date(Math.floor(Date.now() / DAY) * DAY + 5 * 3600_000)
+
+test('offers are asked for again only when what they are planned from changed, or on a new day', opts, async () => {
   const u = await person()
-  const m = new ScriptedModel([], [{ offers: [] }, { offers: [] }]).install()
-  const now = new Date()
-  // An old flight is not something coming up.
-  await q(`INSERT INTO memory_notes (id, user_id, kind, text, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'observation', 'Flight to Goa booked, PNR AB12', now() - interval '40 days', now() - interval '40 days')`, [u])
-  assert.deepEqual(await anticipate(u, now), [])
-  assert.equal(m.decisions.length, 0, 'nothing dated ahead: no model')
-  await memory.add(u, 'observation', 'Flight to Lisbon on Friday at 07:40, PNR XY34')
-  await anticipate(u, now)
+  const now = morning()
+  const m = new ScriptedModel([], [
+    { offers: [{ key: 'checkin-lisbon', at: new Date(now.getTime() + 3600_000).toISOString(), offer: 'Check in for the Lisbon flight', deadline: null, mode: 'ask', habit: null }] },
+    { offers: [] }, { offers: [] }, { offers: [] },
+  ]).install()
+  // Noticed weeks ago, still ahead: a booking is not forgotten for being noticed early.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'observation', 'Flight to Lisbon on Friday at 07:40, PNR XY34', now() - interval '40 days', now() - interval '40 days')`, [u])
+  assert.equal((await anticipate(u, now)).length, 1)
   assert.equal(m.decisions.length, 1)
-  await anticipate(u, new Date(now.getTime() + 6 * 3600_000 + 60_000))
-  assert.equal(m.decisions.length, 1, 'the same things ahead: not asked again')
+  // The offer it planned does not make the next look ask again.
+  await anticipate(u, new Date(now.getTime() + 6 * 3600_000))
+  assert.equal(m.decisions.length, 1, 'the same things ahead, the same day: not asked again')
   await memory.add(u, 'observation', 'Dentist on Thursday at 10:00, reply needed by Wednesday')
-  await anticipate(u, new Date(now.getTime() + 12 * 3600_000 + 60_000))
+  await anticipate(u, new Date(now.getTime() + 12 * 3600_000))
   assert.equal(m.decisions.length, 2, 'something new ahead: asked')
+  // A new day asks again with nothing changed: something dated may have come within a week by time alone.
+  await anticipate(u, new Date(now.getTime() + DAY))
+  assert.equal(m.decisions.length, 3)
+  await anticipate(u, new Date(now.getTime() + DAY + 6 * 3600_000))
+  assert.equal(m.decisions.length, 3)
+  await anticipate(u, new Date(now.getTime() + 2 * DAY))
+  assert.equal(m.decisions.length, 4)
   m.done()
+})
+
+test('an answer that came back before a note was forgotten is not written after it', opts, async () => {
+  const u = await person()
+  const m = new ScriptedModel().install()
+  await habitsFor(u)
+  await batchPass()
+  m.batches.end(undefined, [PATTERNS])
+  await batchPass()
+  // Its job is queued; they forget a note it may have been learned from before it runs.
+  const [fact] = await q<{ id: string }>(`SELECT id FROM memory_notes WHERE user_id = $1 AND kind = 'fact' LIMIT 1`, [u])
+  await memory.forget(u, fact!.id)
+  assert.equal(await runQueued(PATTERNS_WRITTEN), 1)
+  assert.deepEqual(await habits(u), [], 'nothing written from before the forget')
+  // The next look asks again: the forget is news.
+  await habitsFor(u, new Date(Date.now() + DAY + 60_000))
+  assert.equal((await calls()).length, 2)
+})
+
+test('a habit holding something sensitive is never written', opts, async () => {
+  const u = await person()
+  const m = new ScriptedModel().install()
+  await habitsFor(u)
+  const logged: string[] = []
+  const was = console.warn
+  console.warn = (...a: unknown[]) => void logged.push(a.join(' '))
+  try {
+    await answer(m, { patterns: [
+      ...PATTERNS.patterns,
+      { key: 'card-used', type: 'preference', pattern: 'Pays with the card 4111 1111 1111 1111', evidence: 'every order', confidence: 'high' },
+    ] })
+  } finally {
+    console.warn = was
+  }
+  assert.deepEqual(await habits(u), ['preference:corner-shop', 'pattern:sunday-milk'])
+  assert.ok(logged.some((l) => /\[patterns\] 1 left out: it held something sensitive/.test(l)), 'counted in the log')
+  assert.ok(!logged.some((l) => /4111/.test(l)), 'never the content')
 })
