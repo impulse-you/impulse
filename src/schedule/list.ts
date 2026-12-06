@@ -1,6 +1,6 @@
 // Every schedule a person has, in words: what it is, when it next goes off and how often. The agent's
-// list_schedules, Settings' "Reminders and routines" and the data export all read it from here, so what the
-// person sees and what the agent says never disagree.
+// list_schedules and the data export both read it from here, so what the person reads in their export and what the
+// agent tells them never disagree. Settings has no page for them, as Instinct has none: they ask Impulse.
 import { schedules, type Schedule } from '../db/repo.ts'
 import { describeCron } from './cron.ts'
 
@@ -19,7 +19,11 @@ export const SCHEDULE_KINDS: Record<string, string> = {
   birthday: 'Birthday',
 }
 
-/** A reminder the day before a close contact's birthday or anniversary, planned from their Google contacts (connect/read.ts). */
+/**
+ * A reminder the day before a close contact's birthday or anniversary. The year-long read of a Google account once
+ * planned these from contacts; nothing plans new ones now. Those still kept are shown as Impulse's own, and go
+ * with "Delete imported data".
+ */
 export const BIRTHDAY = 'birthday'
 
 export interface ScheduleView {
@@ -59,7 +63,7 @@ export function scheduleView(s: Row, timeZone: string): ScheduleView {
   else if (s.cron) detail = `${describeCron(s.cron) ?? 'Repeats on a set schedule'}.${next ? ` Next ${next}.` : ''}`
   else detail = next ? `Once, ${next}.` : 'Not timed.'
   if (s.kind === 'anticipate') detail += ' Impulse planned this from your habits.'
-  if (s.kind === BIRTHDAY) detail += ' Impulse planned this from your Google contacts and asks you first. It never sends wishes by itself.'
+  if (s.kind === BIRTHDAY) detail += ' Impulse planned this and asks you first. It never sends wishes by itself.'
   return { id: s.id, kind: s.kind, label: SCHEDULE_KINDS[s.kind] ?? 'Scheduled', title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' || s.kind === BIRTHDAY }
 }
 

@@ -1,6 +1,6 @@
-// What Impulse keeps about a person, shown to them and theirs to remove: reminders and routines, memories and
-// house rules, a download of all of it, and today's usage. Every route answers for the signed-in person's own
-// things only.
+// What Impulse keeps about a person, theirs to see and remove by asking it in chat: their reminders and routines,
+// and what it remembers (Settings has no page for either, as Instinct has none), and today's usage. Every tool
+// answers for the person's own things only.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import './helpers/no-numbers.ts'
 import { after, before, beforeEach, test } from 'node:test'
@@ -18,12 +18,11 @@ import { mainTools } from '../src/agent/tools.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { learnPatterns } from '../src/memory/patterns.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { groupNotes, noteView, usageNote, type Note } from '../web/src/lib/your-data.ts'
+import { usageNote } from '../web/src/lib/usage.ts'
 import { usage, usageLine } from '../src/agent/usage.ts'
 import { learnFrom } from '../src/memory/learn.ts'
 import type { AgentEvent } from '../src/db/repo.ts'
 import { LocalKek, setKek } from '../src/vault/kms.ts'
-import { vault } from '../src/vault/vault.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 let server: Server
@@ -59,6 +58,8 @@ const call = async (method: string, path: string, cookie?: string, body?: unknow
   return { status: r.status, headers: r.headers, text: await r.clone().text(), data: (await r.json().catch(() => ({}))) as Record<string, any> }
 }
 const tool = (u: User, name: string) => mainTools(u, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === name)!
+/** What they remember is forgotten by asking in chat: the agent's update_memory with forget. */
+const forget = (u: User, id: string) => tool(u, 'update_memory').run({ id, forget: true })
 
 async function someSchedules(u: User) {
   const daily = await schedules.add({ userId: u.id, kind: 'cron', title: 'Market recap', cron: '15 19 * * 1-5', nextRunAt: new Date('2026-12-07T13:45:00Z'), instructions: 'Send a market recap' })
@@ -67,50 +68,47 @@ async function someSchedules(u: User) {
   return { daily, once, place: place!.id }
 }
 
-test('reminders and routines: every one listed in words, only to its owner', opts, async () => {
-  const sam = await person()
-  const other = await person('Kim Lee')
-  await someSchedules(sam.u)
-  assert.equal((await call('GET', '/api/schedules')).status, 401, 'signed out, nothing')
-  const mine = (await call('GET', '/api/schedules', sam.cookie)).data.schedules as Array<{ title: string; label: string; detail: string }>
-  assert.deepEqual(mine.map((s) => [s.title, s.label, s.detail]), [
-    ['Call mum', 'Reminder', 'Once, Sun 6 Dec at 18:00.'],
-    ['Market recap', 'Routine', 'Every weekday at 19:15. Next Mon 7 Dec at 19:15.'],
-    ['Office', 'Place', 'Each time you arrive, from the locations you share.'],
-  ])
-  assert.deepEqual((await call('GET', '/api/schedules', other.cookie)).data.schedules, [], 'another person sees none of them')
-})
-
-test('another person cannot delete a reminder; its owner can, once', opts, async () => {
+test('reminders and routines are listed by asking, in words, and only their owner\'s; the page and its endpoints are gone', opts, async () => {
   const sam = await person()
   const other = await person('Kim Lee')
   const { daily } = await someSchedules(sam.u)
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, other.cookie)).status, 404, "another person's id is refused")
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`)).status, 401)
+  const listed = String(await tool(sam.u, 'list_schedules').run({}))
+  for (const line of ['Reminder "Call mum". Once, Sun 6 Dec at 18:00.', 'Routine "Market recap". Every weekday at 19:15. Next Mon 7 Dec at 19:15.', 'Place "Office". Each time you arrive, from the locations you share.']) assert.ok(listed.includes(line), line)
+  assert.equal(await tool(other.u, 'list_schedules').run({}), 'Nothing scheduled.', 'another person sees none of them')
+  // There is no Reminders and routines page any more, as Instinct has none: its list and delete answer not found.
+  assert.equal((await call('GET', '/api/schedules', sam.cookie)).status, 404)
+  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 404)
+  assert.equal((await schedules.all(sam.u.id)).length, 3, 'nothing was stopped')
+})
+
+test('a reminder is cancelled by asking, once, and only by its owner', opts, async () => {
+  const sam = await person()
+  const other = await person('Kim Lee')
+  const { daily } = await someSchedules(sam.u)
+  assert.match(String(await tool(other.u, 'cancel_schedule').run({ id: daily })), /No running schedule/, "another person's Impulse cannot stop it")
   assert.equal((await schedules.all(sam.u.id)).length, 3, 'still there for its owner')
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 200)
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 404, 'already gone')
-  assert.equal((await call('DELETE', '/api/schedules/no-such-id', sam.cookie)).status, 404)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: daily }), 'Stopped.')
+  assert.match(String(await tool(sam.u, 'cancel_schedule').run({ id: daily })), /No running schedule/, 'already stopped')
   assert.deepEqual((await schedules.all(sam.u.id)).map((s) => s.title).sort(), ['Call mum', 'Office'])
 })
 
-test('a deleted schedule never fires: not when due, not at a place, not if it had just gone off', opts, async () => {
+test('a cancelled schedule never fires: not when due, not at a place, not if it had just gone off', opts, async () => {
   const sam = await person()
   const { daily, once, place } = await someSchedules(sam.u)
   // Both are due; one is deleted first.
   await q(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE id IN ($1, $2)`, [daily, once])
-  assert.equal((await call('DELETE', `/api/schedules/${once}`, sam.cookie)).status, 200)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: once }), 'Stopped.')
   await fireSchedules(new Date())
   const fired = (await events.pending(sam.u.id)).filter((e) => e.kind === 'timer').map((e) => e.payload.scheduleId)
   assert.deepEqual(fired, [daily], 'only the one still there went off')
-  // The routine went off a moment ago and the agent has not got to it yet: deleting it now drops that too.
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 200)
+  // The routine went off a moment ago and the agent has not got to it yet: cancelling it now drops that too.
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: daily }), 'Stopped.')
   assert.deepEqual((await events.pending(sam.u.id)).filter((e) => e.kind === 'timer'), [], 'nothing left to say about it')
   // A place: arriving there no longer does anything.
-  assert.equal((await call('DELETE', `/api/schedules/${place}`, sam.cookie)).status, 200)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: place }), 'Stopped.')
   await onLocation(sam.u.id, { lat: 12.97, lon: 77.59 })
   assert.deepEqual((await events.pending(sam.u.id)).filter((e) => e.kind === 'timer'), [])
-  // And asked in chat, the same: the agent's cancel says when there was nothing to stop.
+  // The agent's cancel says when there was nothing to stop.
   const again = await schedules.add({ userId: sam.u.id, kind: 'reminder', title: 'Pay rent', cron: null, nextRunAt: new Date(Date.now() - 60_000), instructions: 'Pay rent' })
   assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: again }), 'Stopped.')
   assert.match(String(await tool(sam.u, 'cancel_schedule').run({ id: again })), /No running schedule/)
@@ -146,37 +144,22 @@ async function someNotes(u: User) {
   }
 }
 
-test('what Impulse knows: its notes by kind, only to their owner; what it keeps for itself is counted, not listed', opts, async () => {
+test('the What Impulse knows page is gone: its list and its delete answer not found, and nothing is deleted', opts, async () => {
   const sam = await person()
-  const other = await person('Kim Lee')
-  await someNotes(sam.u)
-  assert.equal((await call('GET', '/api/memories')).status, 401)
-  const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[]; observed: number }
-  assert.deepEqual(r.notes.map((n) => n.kind).sort(), ['pattern', 'person', 'preference', 'rule', 'said_once'], 'observations and site notes are not listed; a new kind is')
-  assert.equal(r.observed, 1)
-  assert.deepEqual(groupNotes(r.notes).map((g) => [g.title, g.notes.length]), [['House rules', 1], ['Preferences', 1], ['People', 1], ['Habits', 1], ['Other notes', 1]])
-  assert.deepEqual((await call('GET', '/api/memories', other.cookie)).data, { notes: [], observed: 0 }, 'another person sees none of them')
+  const { rule } = await someNotes(sam.u)
+  assert.equal((await call('GET', '/api/memories', sam.cookie)).status, 404)
+  assert.equal((await call('DELETE', `/api/memories/${rule}`, sam.cookie)).status, 404)
+  assert.deepEqual((await memory.rules(sam.u.id)).map((r) => r.text), ['Never book Ryanair'])
 })
 
-test('a note reads as a line: its subject over it, a habit over its evidence', () => {
-  const n = (kind: string, text: string, subject: string | null = null): Note => ({ id: 'x', kind, subject, text, updatedAt: '' })
-  assert.deepEqual(noteView(n('person', 'Allergic to peanuts', 'Priya (wife)')), { title: 'Priya (wife)', detail: 'Allergic to peanuts' })
-  assert.deepEqual(noteView(n('preference', 'Orders from Blinkit', 'groceries')), { title: 'Groceries', detail: 'Orders from Blinkit' })
-  assert.deepEqual(noteView(n('rule', 'Never book Ryanair')), { title: 'Never book Ryanair' })
-  assert.deepEqual(noteView(n('pattern', 'Leaves 2h45m before flights (evidence: 3 Nov, 18 Nov; Uber both times; confidence high)', 'airport-departure')), { title: 'Leaves 2h45m before flights', detail: 'Based on 3 Nov, 18 Nov; Uber both times' })
-  assert.deepEqual(noteView(n('pattern', 'Reorders milk on Sundays', 'milk')), { title: 'Reorders milk on Sundays' })
-  assert.deepEqual(groupNotes([]), [])
-})
-
-test('another person cannot delete a note; its owner can, once', opts, async () => {
+test('a note is forgotten by asking, once, and only by its owner', opts, async () => {
   const sam = await person()
   const other = await person('Kim Lee')
   const { rule } = await someNotes(sam.u)
-  assert.equal((await call('DELETE', `/api/memories/${rule}`, other.cookie)).status, 404, "another person's id is refused")
-  assert.equal((await call('DELETE', `/api/memories/${rule}`)).status, 401)
+  assert.match(String(await forget(other.u, rule)), /No note/, "another person's Impulse cannot forget it")
   assert.deepEqual((await memory.rules(sam.u.id)).map((r) => r.text), ['Never book Ryanair'], 'still there for its owner')
-  assert.equal((await call('DELETE', `/api/memories/${rule}`, sam.cookie)).status, 200)
-  assert.equal((await call('DELETE', `/api/memories/${rule}`, sam.cookie)).status, 404, 'already gone')
+  assert.equal(await forget(sam.u, rule), 'Done.')
+  assert.match(String(await forget(sam.u, rule)), /No note/, 'already gone')
   assert.deepEqual(await memory.rules(sam.u.id), [])
 })
 
@@ -187,7 +170,7 @@ test('a deleted note or house rule no longer reaches the agent', opts, async () 
   assert.match(before, /## House rules \(always follow\)\n- Never book Ryanair/)
   assert.match(before, /Prefers aisle seats/)
   assert.match(before, /Allergic to peanuts/)
-  for (const id of [rule, seat]) assert.equal((await call('DELETE', `/api/memories/${id}`, sam.cookie)).status, 200)
+  for (const id of [rule, seat]) assert.equal(await forget(sam.u, id), 'Done.')
   const ctx = await buildContext(sam.u, [])
   assert.doesNotMatch(ctx, /Ryanair/)
   assert.doesNotMatch(ctx, /## House rules/)
@@ -205,7 +188,7 @@ test('a forgotten habit is not learned again by the daily pass', opts, async () 
   const sam = await person()
   const { habit } = await someNotes(sam.u)
   for (const t of ['Goa trip', 'Delhi trip', 'Mumbai trip']) await memory.add(sam.u.id, 'timeline', `${t} in November`)
-  assert.equal((await call('DELETE', `/api/memories/${habit}`, sam.cookie)).status, 200)
+  assert.equal(await forget(sam.u, habit), 'Done.')
   // The model finds the same habit in the same history, and one new one.
   const model = new ScriptedModel([], [{ patterns: [
     { key: 'airport-departure', pattern: 'Leaves for the airport about 2h45m before domestic flights', evidence: '3 Nov, 18 Nov', confidence: 'high' },
@@ -277,67 +260,7 @@ test('a preference the pass learns is kept as a preference and never retired; on
   assert.deepEqual(kept, ['pattern:sunday-milk', 'preference:links-with-answers', 'preference:maggi-plain'], 'the preference moved across and the old one stayed; only the lapsed routine went')
 })
 
-test('the download has what Impulse keeps, and never what is in the vault', opts, async () => {
-  const sam = await person()
-  const other = await person('Kim Lee')
-  const { habit } = await someNotes(sam.u)
-  assert.equal((await call('DELETE', `/api/memories/${habit}`, sam.cookie)).status, 200)
-  const { once } = await someSchedules(sam.u)
-  await schedules.cancel(sam.u.id, once)
-  await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key) VALUES ('pg-trip', $1, 'Goa trip', 'Three days in Goa', false, 'pages/pg-trip.html')`, [sam.u.id])
-  await q(`INSERT INTO page_data (page_id, data) VALUES ('pg-trip', '{"e-1": {"what": "Boat", "amount": 40}}')`)
-  // Values that must never leave the vault, each one distinct enough to find anywhere in the file.
-  await vault.add(sam.u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit.com'])
-  await vault.add(sam.u.id, 'card', 'Travel card', { name: 'SAM CARDHOLDER', number: '5555 5555 5555 4444', exp_month: '7', exp_year: '2031', zip: '560099' })
-  await vault.add(sam.u.id, 'personal', 'Home', { address_line1: '42 Lavelle Road', city: 'Bengaluru', postal_code: '560001', id_number: 'ABCDE1234F', date_of_birth: '1990-05-01' })
-
-  assert.equal((await call('POST', '/api/me/export')).status, 401, 'signed out, nothing')
-  const r = await call('POST', '/api/me/export', sam.cookie, {})
-  assert.equal(r.status, 200)
-  assert.match(r.headers.get('content-disposition') ?? '', /^attachment; filename="impulse-data-\d{4}-\d{2}-\d{2}\.json"$/)
-  for (const secret of ['sam.private.login', 'hunter2', 'JBSWY3DPEHPK3PXP', 'SAM CARDHOLDER', '5555', '4444', '2031', '560099', 'Lavelle', 'Bengaluru', '560001', 'ABCDE1234F', '1990-05-01', 'blinkit.com', 'sealed']) {
-    assert.ok(!r.text.includes(secret), `the file never holds "${secret}"`)
-  }
-  const d = r.data
-  assert.deepEqual(d.vault.map((v: { kind: string; name: string }) => [v.kind, v.name]).sort(), [['card', 'Travel card'], ['login', 'Blinkit'], ['personal', 'Home']], 'vault items by name only')
-  assert.deepEqual(d.houseRules.map((x: { rule: string }) => x.rule), ['Never book Ryanair'])
-  assert.deepEqual(d.memories.map((m: { kind: string }) => m.kind).sort(), ['howto', 'observation', 'person', 'preference', 'said_once'], 'every note it keeps, not only those listed in Settings')
-  assert.deepEqual(d.forgottenHabits.map((f: { habit: string }) => f.habit), ['Leaves for the airport about 2h45m before domestic flights'], 'and what it keeps of a habit they had it forget')
-  assert.ok(!r.text.includes('evidence'), 'never the evidence a forgotten habit was learned from')
-  assert.deepEqual(d.schedules.map((x: { title: string; status: string }) => [x.title, x.status]), [['Market recap', 'running'], ['Call mum', 'stopped or done'], ['Office', 'running']])
-  assert.equal(d.schedules[0].repeats, 'Every weekday at 19:15')
-  assert.deepEqual(d.pages.map((p: { title: string; summary: string }) => [p.title, p.summary]), [['Goa trip', 'Three days in Goa']])
-  assert.deepEqual(d.pages[0].entered, { 'e-1': { what: 'Boat', amount: 40 } }, 'what was entered on a page goes with it')
-  assert.equal(d.account.phone, sam.u.phone)
-  assert.deepEqual(d.summary, [
-    '5 notes Impulse remembers about you, and 1 house rule.',
-    '2 reminders and routines running, and 1 stopped or done.',
-    '1 page Impulse made for you.',
-    '3 items in your vault, by name only.',
-    '0 connected accounts.',
-    '1 habit you asked Impulse to forget, kept only so it does not learn it again.',
-  ])
-  // Someone else's download has none of it.
-  const theirs = await call('POST', '/api/me/export', other.cookie, {})
-  for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', sam.u.phone]) assert.ok(!theirs.text.includes(mine), `another person's file has no "${mine}"`)
-})
-
-test('a person can download their data a few times a day, then is told when they can again', opts, async () => {
-  const saved = process.env.IMPULSE_LIMITS
-  delete process.env.IMPULSE_LIMITS
-  try {
-    const sam = await person()
-    const other = await person('Kim Lee')
-    for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/me/export', sam.cookie, {})).status, 200)
-    const sixth = await call('POST', '/api/me/export', sam.cookie, {})
-    assert.equal(sixth.status, 429)
-    assert.equal(sixth.data.error, 'You can download your data 5 times a day. Try again tomorrow.')
-    assert.equal((await call('POST', '/api/me/export', other.cookie, {})).status, 200, 'the limit is per person')
-  } finally {
-    if (saved === undefined) delete process.env.IMPULSE_LIMITS
-    else process.env.IMPULSE_LIMITS = saved
-  }
-})
+// The download of all of it is the data export: tests/export.test.ts.
 
 test("today's usage reaches the agent as a share of the allowance, with when it resets and what happens past it", opts, async () => {
   const saved = { allowance: process.env.IMPULSE_DAILY_ALLOWANCE_USD, slow: process.env.IMPULSE_SLOW_REPLY_SECONDS, admins: process.env.IMPULSE_ADMIN_PHONES }
@@ -393,17 +316,15 @@ const learner = (...notes: Array<Record<string, unknown>>) => {
 }
 const peanuts = { kind: 'person', subject: 'Priya (wife)', text: 'Priya (wife) is allergic to peanuts', replaces: '' }
 
-test('what Impulse learned from one mention is listed and deleted like anything else it remembers', opts, async () => {
+test('what Impulse learned from one mention is forgotten like anything else it remembers', opts, async () => {
   const saved = process.env.IMPULSE_LEARN
   process.env.IMPULSE_LEARN = '1'
   try {
     const sam = await person()
     const a = learner(peanuts, { kind: 'preference', subject: 'flights', text: 'Prefers aisle seats', replaces: '' }, { kind: 'fact', subject: 'home', text: 'Lives in Indiranagar, Bengaluru', replaces: '' })
     assert.equal(await learnFrom(sam.u, [wrote('my wife Priya is allergic to peanuts, I always take an aisle seat, we live in Indiranagar', 1)], a.judge), 3)
-    const listed = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
-    assert.deepEqual(groupNotes(listed.notes).map((g) => [g.title, g.notes.map((n) => noteView(n).title)]), [['Preferences', ['Flights']], ['People', ['Priya (wife)']], ['About you', ['Home']]])
-    const priya = listed.notes.find((n) => n.kind === 'person')!
-    assert.equal((await call('DELETE', `/api/memories/${priya.id}`, sam.cookie)).status, 200)
+    const priya = (await memory.all(sam.u.id)).find((n) => n.kind === 'person')!
+    assert.equal(await forget(sam.u, priya.id), 'Done.')
     assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.subject).sort(), ['flights', 'home'])
   } finally {
     if (saved === undefined) delete process.env.IMPULSE_LEARN
@@ -418,9 +339,9 @@ test('a deleted note stays deleted unless they say it again: never learned back 
     const sam = await person()
     const said = wrote('my wife Priya is allergic to peanuts', 2)
     assert.equal(await learnFrom(sam.u, [said], learner(peanuts).judge), 1)
-    // They delete it in Settings while the same wake, holding that message, is still being answered.
+    // They ask for it to be forgotten while the same wake, holding that message, is still being answered.
     const id = (await memory.all(sam.u.id)).find((n) => n.kind === 'person')!.id
-    assert.equal((await call('DELETE', `/api/memories/${id}`, sam.cookie)).status, 200)
+    assert.equal(await forget(sam.u, id), 'Done.')
     const again = learner(peanuts)
     assert.equal(await learnFrom(sam.u, [said], again.judge), 0)
     assert.equal(again.seen.length, 0, 'words from before the deletion are not even read')
@@ -441,15 +362,27 @@ test('a deleted note stays deleted unless they say it again: never learned back 
   }
 })
 
-test('forgotten in chat or in Settings, the same way: the agent is told not to save back what was said before', opts, async () => {
+test('forgotten in chat: the agent is told not to save back what was said before', opts, async () => {
   const sam = await person()
   await q(`INSERT INTO messages (id, user_id, channel, direction, kind, body, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', 'in', 'text', 'my wife Priya is allergic to peanuts', now() - interval '5 minutes')`, [sam.u.id])
   const note = await memory.add(sam.u.id, 'person', 'Priya (wife) is allergic to peanuts', 'Priya (wife)')
   assert.doesNotMatch(await buildContext(sam.u, []), /## Notes they deleted/, 'nothing deleted, nothing said')
   assert.equal(await tool(sam.u, 'update_memory').run({ id: note, forget: true }), 'Done.')
   const ctx = await buildContext(sam.u, [])
-  assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in the conversation below\. Save it only if they say it again after that\./)
+  assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in their last few days above or the conversation below\. Save it only if they say it again after that\./)
   assert.doesNotMatch(ctx.split('## Notes they deleted')[0]!, /allergic/, 'and the note itself is gone from what it knows')
   const kinds = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kinds.map((k) => k.payload), [{ kind: 'person' }], 'only that a note was forgotten, never its words')
 })
+
+test('a style note is forgotten like any other, and the profile goes with it, to be written again', opts, async () => {
+  const sam = await person()
+  await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
+  const style = await memory.add(sam.u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
+  assert.equal(await forget(sam.u, style), 'Done.')
+  assert.deepEqual(await memory.all(sam.u.id), [], 'the profile, written partly from it, goes too')
+  assert.ok((await users.byId(sam.u.id))!.profileDueAt)
+  const kept = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
+  assert.deepEqual(kept.map((k) => k.payload.kind), ['style'], 'forgotten through the same path, which keeps no words')
+})
+

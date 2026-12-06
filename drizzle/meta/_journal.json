@@ -323,6 +323,55 @@
       "when": 1796514786948,
       "tag": "0045_first_read_index",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796551687492,
+      "tag": "0046_match_instinct",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796551691791,
+      "tag": "0047_match_instinct_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796552445527,
+      "tag": "0048_export_reads_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796595043915,
+      "tag": "0049_audit_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796596755559,
+      "tag": "0050_channel_lookups",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796599521868,
+      "tag": "0051_review_fix_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796600490647,
+      "tag": "0052_open_loops_lookups",
+      "breakpoints": true
     }
   ]
 }

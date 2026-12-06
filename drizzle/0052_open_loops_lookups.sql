@@ -1,0 +1,2 @@
+CREATE INDEX CONCURRENTLY "open_loops_user_id" ON "open_loops" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "open_loops_closed" ON "open_loops" USING btree ("closed_at") WHERE "open_loops"."closed_at" is not null;

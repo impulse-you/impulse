@@ -45,6 +45,31 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/contacts.readonly',
 ]
 
+/**
+ * Each permission Google can grant, as a person reads it (the export, export/words.ts): what Impulse may read, and
+ * what it may also change. The short names are what Google reports for openid, email and profile.
+ */
+export const SCOPE_WORDS: Record<string, string> = {
+  openid: 'Confirm it is you',
+  email: 'See your email address',
+  profile: 'See your name and picture',
+  'https://www.googleapis.com/auth/userinfo.email': 'See your email address',
+  'https://www.googleapis.com/auth/userinfo.profile': 'See your name and picture',
+  'https://www.googleapis.com/auth/gmail.modify': 'Read, send and organise your mail',
+  'https://www.googleapis.com/auth/gmail.readonly': 'Read your mail',
+  'https://www.googleapis.com/auth/gmail.send': 'Send mail for you',
+  'https://www.googleapis.com/auth/gmail.settings.basic': 'Read and change your mail settings',
+  'https://www.googleapis.com/auth/calendar.events': 'Read and change your calendar events',
+  'https://www.googleapis.com/auth/calendar.readonly': 'Read your calendars',
+  'https://www.googleapis.com/auth/calendar': 'Read and change your calendars',
+  'https://www.googleapis.com/auth/tasks': 'Read and change your tasks',
+  'https://www.googleapis.com/auth/drive': 'Read and change your files in Drive',
+  'https://www.googleapis.com/auth/documents': 'Read and change your documents',
+  'https://www.googleapis.com/auth/spreadsheets': 'Read and change your spreadsheets',
+  'https://www.googleapis.com/auth/presentations': 'Read and change your presentations',
+  'https://www.googleapis.com/auth/contacts.readonly': 'Read your contacts',
+}
+
 export function providers(): Record<string, Provider> {
   return {
     google: {
@@ -351,6 +376,9 @@ route('POST', '/api/connectors/:provider/disconnect', async (_req, res, ctx) => 
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
   // One account when named (a person may have several Google accounts connected), else all of the provider.
   const account = String(JSON.parse(ctx.raw || '{}').account ?? '').trim().toLowerCase()
+  // Google is told to stop pushing for it while the account still lets Impulse in (push.ts); never at the cost of
+  // the disconnect itself.
+  if (ctx.params.provider === 'google') await (await import('./push.ts')).stopWatchesFirst(ctx.user.id, account || undefined)
   await orm().delete(connectors).where(account ? and(theirs(ctx.user.id, ctx.params.provider!), eq(connectors.account, account)) : theirs(ctx.user.id, ctx.params.provider!))
   json(res, 200, { ok: true })
 })

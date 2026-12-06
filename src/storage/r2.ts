@@ -103,7 +103,12 @@ export async function deleteObject(key: string) {
 
 /** Every key under a prefix (S3 ListObjectsV2, following continuation tokens). */
 export async function listKeys(prefix: string): Promise<string[]> {
-  const keys: string[] = []
+  return (await listObjects(prefix)).map((o) => o.key)
+}
+
+/** Every object under a prefix with when it was last written, as the list answers it (no read of each). */
+export async function listObjects(prefix: string): Promise<Array<{ key: string; at: Date }>> {
+  const out: Array<{ key: string; at: Date }> = []
   let token: string | undefined
   do {
     const q = new URLSearchParams({ 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) })
@@ -111,16 +116,25 @@ export async function listKeys(prefix: string): Promise<string[]> {
       if (!r.ok) throw new Error(`R2 list ${prefix} failed: ${r.status}`)
       return r.text()
     })
-    for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) keys.push(m[1]!.replace(/&amp;/g, '&'))
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const key = /<Key>([^<]+)<\/Key>/.exec(m[1]!)?.[1]
+      if (!key) continue
+      const at = new Date(/<LastModified>([^<]+)<\/LastModified>/.exec(m[1]!)?.[1] ?? 0)
+      out.push({ key: key.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'), at: Number.isNaN(at.getTime()) ? new Date(0) : at })
+    }
     token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xml.match(/<NextContinuationToken>([^<]+)</)?.[1] : undefined
   } while (token)
-  return keys
+  return out
 }
 
 /** Deletes everything under a prefix; returns how many objects went. */
 export async function deletePrefix(prefix: string): Promise<number> {
   const keys = await listKeys(prefix)
-  for (const k of keys) await deleteObject(k)
+  // Past a key that fails, the rest are still deleted: one stuck file must not keep every other one. Then it says how
+  // many failed (never which: a key names a person), so the caller can try again.
+  let failed = 0
+  for (const k of keys) await deleteObject(k).catch(() => failed++)
+  if (failed) throw new Error(`R2 delete under a prefix left ${failed} of ${keys.length} key(s)`)
   return keys.length
 }
 

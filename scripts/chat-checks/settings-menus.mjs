@@ -73,7 +73,10 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.goto(base + '/settings', { waitUntil: 'load' })
   await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 })
   const rows = await p.$$eval('main nav a[href^="/settings/"]', (as) => as.map((a) => ({ href: a.getAttribute('href'), title: a.querySelector('div.min-w-0 > div')?.textContent ?? '' })))
-  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 5)
+  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 3)
+  // What Impulse knows and Reminders and routines have no page any more (as Instinct has neither): no row opens them.
+  say(`${name}, no row opens What Impulse knows`, !rows.some((r) => r.href === '/settings/memory' || /what impulse knows/i.test(r.title)))
+  say(`${name}, no row opens Reminders and routines`, !rows.some((r) => r.href === '/settings/reminders' || /reminders/i.test(r.title)))
 
   // The Action Button is an iPhone's: its row is in Contact on an iPhone and a computer, never on Android.
   const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
@@ -149,6 +152,73 @@ for (const [name, engine, device, plat] of DEVICES) {
     }
     say(`${name}, ${title} opens ${href} under its heading, at its top${phone ? ' with Settings still selected' : ''}, and ${byArrow ? 'its arrow' : 'Back'} returns to Settings where it was (${before}px), focus on its row with no ring`, Object.values(r).every(Boolean), { ...r, before, ...back, opened })
   }
+
+  // A page under a page: Download my data, opened from Data and privacy. Its row makes one new step with no slide,
+  // its arrow and Back both return to Data and privacy, and opened straight from a link its arrow goes there in
+  // its place. Its code dialog, when there is an export to download, closes on Back and leaves the page where it is.
+  await p.goto(base + '/settings', { waitUntil: 'load' })
+  await press(p.locator('main nav a[href="/settings/privacy"]'))
+  await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+  const exportRow = p.locator('main a[href="/settings/export"]')
+  await exportRow.waitFor({ timeout: 6000 })
+  for (const byArrow of [true, false]) {
+    await p.evaluate(() => ((window.__steps = []), (window.__slides = 0)))
+    await press(exportRow)
+    await p.waitForURL((u) => u.pathname === '/settings/export', { timeout: 5000 }).catch(() => {})
+    await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Download my data', null, { timeout: 4000 }).catch(() => {})
+    const made = await p.evaluate(() => ({ steps: window.__steps, slides: window.__slides, heading: document.querySelector('main h1')?.textContent, history: !!document.querySelector('main h2, main [class*="font-serif"]') }))
+    const exportOk = made.steps.length === 1 && made.steps[0].kind === 'pushState' && made.slides === 0 && made.heading === 'Download my data'
+    say(`${name}, Download my data opens from Data and privacy as one new step with no slide, under its heading`, exportOk, made)
+    const download = p.getByRole('button', { name: 'Download' })
+    // The page draws its state once the exports have loaded; a person with nothing to download has no button.
+    if (byArrow) await download.waitFor({ timeout: 4000 }).catch(() => {})
+    if (byArrow && (await download.count())) {
+      await press(download)
+      const dialog = p.getByRole('dialog')
+      const shown = await dialog.waitFor({ timeout: 4000 }).then(() => true, () => false)
+      const code = await p.locator('[role=dialog] input[autocomplete="one-time-code"][inputmode="numeric"]').count()
+      await p.goBack()
+      await p.waitForTimeout(600)
+      say(`${name}, the download's code dialog shows the code field, and Back closes it and stays on the page`, shown && code === 1 && (await dialog.count()) === 0 && path(p) === '/settings/export')
+    }
+    if (byArrow) await press(p.getByRole('link', { name: 'Back', exact: true }))
+    else await p.goBack()
+    await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+    await p.waitForTimeout(300)
+    say(`${name}, ${byArrow ? 'its arrow' : 'Back'} returns to Data and privacy (${path(p)})`, path(p) === '/settings/privacy')
+  }
+  await p.goto(base + '/settings/export', { waitUntil: 'load' })
+  await p.getByRole('link', { name: 'Back', exact: true }).waitFor({ timeout: 8000 })
+  await press(p.getByRole('link', { name: 'Back', exact: true }))
+  await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
+  say(`${name}, /settings/export opened from a link, its arrow goes to Data and privacy (${path(p)})`, path(p) === '/settings/privacy')
+
+  // The old address of Reminders and routines lands on Settings, with its rows.
+  await p.goto(base + '/settings/reminders', { waitUntil: 'load' })
+  await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 }).catch(() => {})
+  say(`${name}, /settings/reminders lands on Settings (${path(p)})`, path(p) === '/settings' && (await p.locator('main nav a[href^="/settings/"]').count()) >= 3)
+  // The old address of What Impulse knows, which may sit in a message already sent, lands on Data and privacy.
+  await p.goto(base + '/settings/memory', { waitUntil: 'load' })
+  await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Data and privacy', null, { timeout: 6000 }).catch(() => {})
+  say(`${name}, /settings/memory lands on Data and privacy (${path(p)})`, path(p) === '/settings/privacy' && (await p.locator('main h1').textContent()) === 'Data and privacy')
+  // Delete imported data is a row there now: its dialog says what goes, Cancel keeps everything, Delete does it.
+  const clear = p.getByRole('button', { name: 'Delete imported data' })
+  await clear.waitFor({ timeout: 6000 })
+  await press(clear)
+  const asked = p.getByRole('alertdialog').or(p.getByRole('dialog'))
+  const opened = await asked.waitFor({ timeout: 4000 }).then(() => true, () => false)
+  const words = opened ? await asked.textContent() : ''
+  say(`${name}, Delete imported data asks first, saying what is removed and that accounts are disconnected`, opened && /Delete imported data\?/.test(words) && words.includes('What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time.'))
+  await press(asked.getByRole('button', { name: 'Cancel' }))
+  await asked.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {})
+  say(`${name}, Cancel closes it and stays on Data and privacy`, (await asked.count()) === 0 && path(p) === '/settings/privacy')
+  await press(clear)
+  await asked.waitFor({ timeout: 4000 }).catch(() => {})
+  const deleted = p.waitForResponse((r) => r.url().endsWith('/api/me/delete-imported') && r.request().method() === 'POST', { timeout: 6000 }).catch(() => undefined)
+  await press(asked.getByRole('button', { name: 'Delete', exact: true }))
+  const answer = await deleted
+  const toast = await p.getByText('Imported data deleted').waitFor({ timeout: 4000 }).then(() => true, () => false)
+  say(`${name}, Delete removes it from Data and privacy and says so`, answer?.status() === 200 && toast, { status: answer?.status(), toast })
 
   // Opened straight from a link, the arrow goes to Settings in the page's place: Back from there leaves Settings.
   await p.goto(base + '/vault', { waitUntil: 'load' })

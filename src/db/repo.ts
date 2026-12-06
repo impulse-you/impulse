@@ -1,15 +1,14 @@
 // Data access, typed with Drizzle over src/db/schema.ts. Rows come back in
 // camelCase with the column types the schema declares. The job claim stays
 // hand-written SQL (row locking and the one-wake-per-user rule).
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { canonicalZone } from '../zones.ts'
 import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import { jobsQueued } from './wake.ts'
-import { NOTE_SOURCE_LOCKS, THREAD_LOCKS } from './locks.ts'
-import { sensitive } from '../memory/sensitive.ts'
+import { THREAD_LOCKS } from './locks.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -34,6 +33,41 @@ export const BULK = 2
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
 const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
+/**
+ * "Really active" (#304): the one rule for who gets Google push and how often their accounts are looked at, written
+ * once here for every pass to share. Someone is really active when they used Impulse this week (a message to it, a
+ * call or a group message: USED_AT within 7 days) and either wrote on at least ACTIVE_DAYS of the last 30 local days
+ * (`active_days`, kept by the nightly day job) or joined less than 30 days ago, so nobody's first weeks are slower
+ * than before. The use this week comes first, so a stale count never keeps a quiet person in. Until the nightly
+ * job has counted someone (`active_at` is null), their last use alone decides, so nobody who used it this week
+ * loses their reads the day this ships.
+ */
+export const ACTIVE_DAYS = 8
+/** How recent a use keeps someone really active. */
+export const ACTIVE_WITHIN_DAYS = 7
+/** How recent a use keeps someone read at all (once a day when not really active). */
+export const RECENT_WITHIN_DAYS = 30
+/**
+ * When the person last used Impulse, as SQL over the users row aliased `u`: a message to it, a call, a group message
+ * (users.touch). Rows from before last_used_at was kept fall back to their last message.
+ */
+const USED_AT = (u: string) => `greatest(${u}.last_used_at, ${u}.last_user_msg_at)`
+/** The really-active rule as SQL, over the users row aliased `u`, as of `now` (a timestamp expression). */
+export const reallyActiveSql = (u: string, now: string) =>
+  `(${USED_AT(u)} > ${now}::timestamp - interval '${ACTIVE_WITHIN_DAYS} days' AND (${u}.active_at IS NULL OR ${u}.active_days >= ${ACTIVE_DAYS} OR ${u}.created_at > ${now}::timestamp - interval '30 days'))`
+/**
+ * Whether the person wrote within RECENT_WITHIN_DAYS, as SQL over the users row aliased `u`: false, never null, for
+ * someone who never wrote. Impulse's own background work (habits, check-ins, the evening look, the regular look) is
+ * for these people only, so a dormant account costs nothing; users.touch brings someone back the moment they write.
+ */
+export const recentSql = (u: string, now: string) => `coalesce(${USED_AT(u)} > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days', false)`
+/** How far a pass moves someone who has not written this month: they are read again about once a week, for nothing. */
+const DORMANT_WAIT = `interval '7 days'`
+/** Whether this person is really active (see reallyActiveSql). One read by primary key. */
+export async function reallyActive(userId: string, now = new Date()): Promise<boolean> {
+  return !!(await one(`SELECT 1 FROM users u WHERE u.id = $1 AND ${reallyActiveSql('u', '$2')}`, [userId, now]))
+}
+
 /** Active people whose stored zone the database does not know: for them "daytime" would silently mean UTC. Should always be empty. */
 export async function unknownZones(): Promise<Array<{ id: string; timeZone: string }>> {
   return q<{ id: string; timeZone: string }>(`SELECT id, time_zone AS "timeZone" FROM users WHERE status = 'active' AND time_zone NOT IN (SELECT name FROM pg_timezone_names) LIMIT 50`)
@@ -49,7 +83,7 @@ export type Querier = Pick<ReturnType<typeof db>, 'query'>
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit' | 'autopayCurrency'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit' | 'autopayCurrency' | 'nextDayAt' | 'activeDays' | 'activeAt' | 'profileDueAt' | 'signupPlace'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
@@ -87,8 +121,31 @@ export const users = {
     for (const k of Object.keys(patch).filter((k) => !(k in set))) kept = sql`(${kept} - ${k}::text)`
     await orm().update(t.users).set({ proactive: sql`nullif(${kept} || ${JSON.stringify(set)}::jsonb, '{}'::jsonb)` }).where(eq(t.users.id, id))
   },
-  touch: (id: string, who: 'user' | 'agent') =>
-    orm().update(t.users).set(who === 'user' ? { lastUserMsgAt: new Date() } : { lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)),
+  /**
+   * Notes when the person (or Impulse) last wrote, or that the person used Impulse another way.
+   * - 'user': they wrote to Impulse. Both last_user_msg_at (what waits on their answer reads it: the back-off on
+   *   unanswered messages, the nudges, WhatsApp's 24 hours) and last_used_at.
+   * - 'use': they used it without writing to it: a call from a number the network vouches for, a message in a group.
+   *   Only last_used_at, so someone who ignored two check-ins and then posts in a family group has not answered them.
+   * - 'agent': Impulse wrote to them.
+   * Use after a quiet week also puts their Google accounts first in line for the background read (connect/observe.ts),
+   * in the same statement: someone dormant is not read at all, and someone quiet for a week may have just become
+   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in and
+   * evening passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
+   * again. The check is on the use before this event, so for everyone who used it this week it is a constant false
+   * and touches nothing more. One statement per event either way.
+   */
+  async touch(id: string, who: 'user' | 'use' | 'agent') {
+    if (who === 'agent') return void (await orm().update(t.users).set({ lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)))
+    await q(`WITH was AS (SELECT ${USED_AT('users')} AS at FROM users WHERE id = $1),
+        wrote AS (UPDATE users SET last_used_at = $2,${who === 'user' ? ' last_user_msg_at = $2,' : ''}
+            next_habits_at = CASE WHEN ${recentSql('users', '$2')} THEN next_habits_at ELSE least(next_habits_at, $2) END,
+            next_initiative_at = CASE WHEN ${recentSql('users', '$2')} THEN next_initiative_at ELSE least(next_initiative_at, $2) END,
+            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END
+          WHERE id = $1)
+      UPDATE connectors SET indexed_at = NULL WHERE user_id = $1 AND provider = 'google'
+        AND (SELECT coalesce(at, '-infinity'::timestamp) FROM was) < $2::timestamp - interval '${ACTIVE_WITHIN_DAYS} days'`, [id, new Date()])
+  },
   active: async () => (await orm().select().from(t.users).where(eq(t.users.status, 'active'))) as User[],
 }
 
@@ -324,7 +381,9 @@ export const messages = {
   },
   /** Whether anything was ever sent to the person on a channel. */
   async sentOn(userId: string, channel: string): Promise<boolean> {
-    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
+    // Ordered, though any one will do: without an order Postgres bets that a scan of every message finds one soon,
+    // and for someone never sent one on that app it read them all. Ordered, messages_user_channel_direction serves it.
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).orderBy(desc(t.messages.createdAt)).limit(1))
   },
   /** Whether the person wrote anything after a time. */
   async inboundAfter(userId: string, after: Date, kind?: string): Promise<boolean> {
@@ -335,7 +394,7 @@ export const messages = {
 // ---- Jobs ------------------------------------------------------------------
 
 /** `holder` is the claim that holds the job (see jobs.claim); a job's completion counts only from its holder. */
-export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string }
+export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string; /** Set by a claim: BULK and above is Impulse's own catching up. */ priority?: number }
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
 /** How many tries a job has (a task has one: see jobs.claim). */
@@ -420,10 +479,12 @@ export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(${THREAD_LOCKS}, hashte
 const CLAIM = `WITH free AS MATERIALIZED (
          SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
          WHERE j.locked_at IS NULL AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+           AND ($6::int IS NULL OR $6 > 0 OR j.priority < ${BULK})
          ORDER BY j.priority, j.run_at LIMIT $5 FOR UPDATE SKIP LOCKED),
        stale AS MATERIALIZED (
          SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
          WHERE ${STALE_HOLD} AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+           AND ($6::int IS NULL OR $6 > 0 OR j.priority < ${BULK})
          LIMIT $5 FOR UPDATE SKIP LOCKED),
        cand AS (SELECT * FROM free UNION ALL SELECT * FROM stale),
        one AS (
@@ -431,8 +492,9 @@ const CLAIM = `WITH free AS MATERIALIZED (
          WHERE c.kind NOT IN ('agent_turn', 'task_run') OR c.user_id IS NULL OR c.theirs = 1),
        pick AS MATERIALIZED (
          SELECT id, kind, user_id, $1 || '/' || gen_random_uuid() AS holder FROM (
-           SELECT o.*, row_number() OVER (PARTITION BY o.kind = 'task_run' ORDER BY o.priority, o.run_at) AS nth FROM one o) x
-         WHERE x.kind <> 'task_run' OR x.nth <= $3
+           SELECT o.*, row_number() OVER (PARTITION BY o.kind = 'task_run' ORDER BY o.priority, o.run_at) AS nth,
+             row_number() OVER (PARTITION BY o.priority >= ${BULK} ORDER BY o.priority, o.run_at) AS nb FROM one o) x
+         WHERE (x.kind <> 'task_run' OR x.nth <= $3) AND (x.priority < ${BULK} OR $6::int IS NULL OR x.nb <= $6)
          ORDER BY x.priority, x.run_at LIMIT $5),
        turns AS (
          INSERT INTO running_turns (user_id, job_id, holder, heartbeat_at)
@@ -442,7 +504,7 @@ const CLAIM = `WITH free AS MATERIALIZED (
          RETURNING job_id)
        UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = p.holder, attempts = jobs.attempts + 1
        FROM pick p WHERE jobs.id = p.id AND (p.kind <> 'agent_turn' OR p.user_id IS NULL OR p.id IN (SELECT job_id FROM turns))
-       RETURNING jobs.id, jobs.kind, jobs.user_id AS "userId", jobs.payload, jobs.attempts, jobs.locked_by AS holder`
+       RETURNING jobs.id, jobs.kind, jobs.user_id AS "userId", jobs.payload, jobs.attempts, jobs.locked_by AS holder, jobs.priority`
 
 /**
  * Lets the person's next reply go when one ends (`ended`: the SQL of the jobs it ended, with their id and the holder
@@ -466,6 +528,16 @@ export const jobs = {
     return r!.id
   },
   /**
+   * Queues a job under an id of the caller's, once: while a job with that id is kept, queueing it again does
+   * nothing. For work that many events share (every Gmail push in one half hour is one sync, its id naming the
+   * account and the half hour). Returns whether this call queued it.
+   */
+  async addOnce(id: string, kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0, c: Querier = db()): Promise<boolean> {
+    const r = await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`, [id, kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])
+    if (r.rowCount) jobsQueued(runAt, c)
+    return !!r.rowCount
+  },
+  /**
    * Claims the next due job. A job whose worker stopped heartbeating for two
    * minutes is reclaimed. task_run jobs are never retried automatically: a
    * task may have placed an order before it died, so the task runner checks
@@ -477,13 +549,14 @@ export const jobs = {
   },
   /**
    * Claims up to `n` due jobs in one round trip, for a copy with that many workers free: at most `tasks` of them
-   * tasks, and at most one reply and one task per person (CLAIM).
+   * tasks, at most `bulk` of them bulk work (priority BULK; no limit when not given), and at most one reply and one
+   * task per person (CLAIM).
    */
-  async claimMany(worker: string, n: number, o: { tasksAtOnce?: number; tasks?: number; thread?: string } = {}, c?: Querier): Promise<Job[]> {
+  async claimMany(worker: string, n: number, o: { tasksAtOnce?: number; tasks?: number; thread?: string; bulk?: number } = {}, c?: Querier): Promise<Job[]> {
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
     const tasksAtOnce = o.tasksAtOnce ?? Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)
-    return (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, Math.max(0, o.tasks ?? n), o.thread ?? null, Math.max(1, n)])).rows
+    return (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, Math.max(0, o.tasks ?? n), o.thread ?? null, Math.max(1, n), o.bulk === undefined ? null : Math.max(0, o.bulk)])).rows
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under
@@ -919,109 +992,57 @@ export class PgSandboxRegistry implements SandboxRegistry, SweepFacts {
 // ---- Memory ----------------------------------------------------------------
 
 /** The event kind that records a note being forgotten. */
-const FORGOTTEN = 'memory_forgotten'
+export const FORGOTTEN = 'memory_forgotten'
 
-export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source'>
-const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt, source: t.memoryNotes.source }
+export type MemoryNote = Pick<typeof t.memoryNotes.$inferSelect, 'id' | 'kind' | 'subject' | 'text' | 'updatedAt' | 'source' | 'basis'>
+
+/**
+ * How Impulse came to know a note (memory_notes.basis): the person said it, Impulse inferred it, or it was read
+ * from an account but did not clearly concern them, so it is confirmed before it is relied on.
+ */
+export const BASES = ['said', 'inferred', 'unconfirmed'] as const
+export type Basis = (typeof BASES)[number]
+/** A basis as given from outside (a model's answer, a tool's input): one of BASES, else none. */
+export const basisOf = (x: unknown): Basis | null => (BASES as readonly unknown[]).includes(x) ? (x as Basis) : null
+const NOTE = { id: t.memoryNotes.id, kind: t.memoryNotes.kind, subject: t.memoryNotes.subject, text: t.memoryNotes.text, updatedAt: t.memoryNotes.updatedAt, source: t.memoryNotes.source, basis: t.memoryNotes.basis }
 
 /** A note's words with case and punctuation set aside, so the same fact said twice is one. */
 const sameWords = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
-/**
- * Whether a note's subject says which thing it is about: a person's name, or "home". Other subjects are shared by
- * many notes (every routine is "routine"), so those notes are told apart by their words.
- */
-const namedBySubject = (n: { kind: string; subject?: string | null }) => !!n.subject?.trim() && (n.kind === 'person' || n.subject.trim().toLowerCase() === 'home')
-/**
- * What a note read from an account is known by once it is forgotten: a hash of its kind and what names it (a
- * person's name, or its words), never the words themselves. A step that reads the account again leaves out a match.
- */
-const forgottenKey = (n: { kind: string; subject: string | null; text: string }) => createHash('sha256').update(`${n.kind}\n${sameWords(namedBySubject(n) ? n.subject! : n.text)}`).digest('hex').slice(0, 32)
-
-/** A note one step of reading an account found. */
-export interface ReadNote { kind: string; subject?: string | null; text: string }
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
 
 export const memory = {
-  async add(userId: string, kind: string, text: string, subject?: string): Promise<string> {
-    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null }).returning({ id: t.memoryNotes.id })
+  /** Adds a note. `basis` says how Impulse knows it; none (as for every note from before it was kept) when not given. */
+  async add(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<string> {
+    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null, basis: basisOf(basis) }).returning({ id: t.memoryNotes.id })
     return r!.id
   },
   /**
    * Saves a note unless the same one is already kept: the same kind, and the same words once case and
    * punctuation are set aside. The one already kept is freshened instead. What `remember` and learning from a
    * message both use, so a thing said twice, or saved by both, is one note.
+   *
+   * The note kept becomes "said" when the person said it again (what they said wins over any inference), and
+   * otherwise keeps its own basis. A note with none is from before bases were kept, and most of those are what the
+   * person said, so being inferred again never marks one as inferred.
    */
-  async keep(userId: string, kind: string, text: string, subject?: string): Promise<{ id: string; added: boolean }> {
+  async keep(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<{ id: string; added: boolean }> {
     const same = sameWords
+    const given = basisOf(basis)
     const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
     const old = kept.find((m) => same(m.text) === same(text))
     if (old) {
-      await orm().update(t.memoryNotes).set({ updatedAt: new Date() }).where(mine(userId, old.id))
+      await orm().update(t.memoryNotes).set({ updatedAt: new Date(), ...(given === 'said' ? { basis: given } : {}) }).where(mine(userId, old.id))
       return { id: old.id, added: false }
     }
-    return { id: await memory.add(userId, kind, text, subject), added: true }
+    return { id: await memory.add(userId, kind, text, subject, given), added: true }
   },
   /**
-   * Rewrites a note, as the person corrected it. A note read from an account becomes theirs (no source): a later read
-   * of the account must not put back what they corrected, and what they said is no longer imported data.
+   * Rewrites a note, as the person corrected it. A note that came from an account becomes theirs (no source): what
+   * they said is no longer imported data, so "Delete imported data" keeps it. Its basis
+   * stays unless `basis` is given (the person correcting it in their own words gives "said").
    */
-  update: (userId: string, id: string, text: string) => orm().update(t.memoryNotes).set({ text, source: null, updatedAt: new Date() }).where(mine(userId, id)),
-  /**
-   * Writes what one step of reading a connected account found as that step's own notes (`source`), replacing what
-   * the step wrote before, so a step run twice, or again at a new version, never leaves two of a note. A note it
-   * finds again is left as it was (same id, same time), others go, new ones are added. One step's notes at a time
-   * per person (an advisory lock), so two runs of the same step never both add.
-   *
-   * What the person said wins over what was read: a note is not written when they have a note of their own of the
-   * same kind on the same person (or home), or with the same words; nor one they had forgotten; nor a second "home" (where they
-   * live) when one is known from anywhere else. A note holding something sensitive (an ID, card or account number, a
-   * health detail) is never written. `at` dates the new notes, so a year of history never sorts above what is new.
-   * `legacy` also removes notes from before sources were kept (the old read of the past year). Returns how many
-   * notes the step now has, and how many it left out.
-   */
-  async replaceFrom(userId: string, source: string, notes: ReadNote[], o: { at?: Date; legacy?: { kind: string; subject: string } } = {}): Promise<{ kept: number; added: number; removed: number; left: number }> {
-    return tx(async (c) => {
-      await c.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [NOTE_SOURCE_LOCKS, `${userId}:${source}`])
-      const { rows: theirs } = await c.query<{ id: string; kind: string; subject: string | null; text: string; source: string | null }>(`SELECT id, kind, subject, text, source FROM memory_notes WHERE user_id = $1`, [userId])
-      const { rows: gone } = await c.query<{ key: string }>(`SELECT payload->>'seen' AS key FROM events WHERE user_id = $1 AND kind = $2 AND payload ? 'seen'`, [userId, FORGOTTEN])
-      const forgotten = new Set(gone.map((g) => g.key))
-      // Observations are never the person's own words, even those from before sources were kept.
-      const own = theirs.filter((n) => n.source === null && n.kind !== 'observation')
-      const ownSubjects = new Set(own.filter(namedBySubject).map((n) => `${n.kind}\n${sameWords(n.subject!)}`))
-      const ownWords = new Set(own.map((n) => `${n.kind}\n${sameWords(n.text)}`))
-      const homeElsewhere = theirs.some((n) => n.source !== source && n.subject?.trim().toLowerCase() === 'home')
-      const before = theirs.filter((n) => n.source === source)
-      const keyOf = (n: { kind: string; subject?: string | null; text: string }) => `${n.kind}\n${sameWords(n.subject ?? '')}\n${sameWords(n.text)}`
-      const wanted = new Map<string, ReadNote>()
-      let left = 0
-      for (const n of notes) {
-        const text = n.text.replace(/\s+/g, ' ').trim()
-        const subject = n.subject?.replace(/\s+/g, ' ').trim() || null
-        const note = { kind: n.kind, subject, text }
-        const skip = !text || sensitive(`${subject ?? ''} ${text}`) || forgotten.has(forgottenKey(note))
-          || (namedBySubject(note) && ownSubjects.has(`${n.kind}\n${sameWords(subject!)}`)) || ownWords.has(`${n.kind}\n${sameWords(text)}`)
-          || (subject?.toLowerCase() === 'home' && homeElsewhere)
-        if (skip) left++
-        else wanted.set(keyOf(note), note)
-      }
-      const stay = before.filter((n) => wanted.has(keyOf(n)))
-      for (const n of stay) wanted.delete(keyOf(n))
-      const drop = before.filter((n) => !stay.includes(n)).map((n) => n.id)
-      if (drop.length) await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND id = ANY($2::text[])`, [userId, drop])
-      let legacy = 0
-      if (o.legacy) legacy = (await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND kind = $2 AND subject = $3 AND source IS NULL`, [userId, o.legacy.kind, o.legacy.subject])).rowCount ?? 0
-      const add = [...wanted.values()]
-      if (add.length) {
-        const at = o.at ?? new Date()
-        await c.query(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source, created_at, updated_at)
-          SELECT gen_random_uuid()::text, $1, n.kind, n.subject, n.text, $2, $3, $3 FROM jsonb_to_recordset($4::jsonb) AS n(kind text, subject text, text text)`, [userId, source, at, JSON.stringify(add)])
-      }
-      return { kept: stay.length + add.length, added: add.length, removed: drop.length + legacy, left }
-    })
-  },
-  /** Every note read by one step (its source), or by any step of a prefix such as "google:". */
-  fromSource: (userId: string, source: string) =>
-    orm().select(NOTE).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), sql`${t.memoryNotes.source} LIKE ${source.replace(/[\\%_]/g, '\\$&') + '%'}`)).orderBy(asc(t.memoryNotes.kind), desc(t.memoryNotes.updatedAt)),
+  update: (userId: string, id: string, text: string, basis?: Basis | null) =>
+    orm().update(t.memoryNotes).set({ text, source: null, updatedAt: new Date(), ...(basisOf(basis) ? { basis: basisOf(basis) } : {}) }).where(mine(userId, id)),
   /**
    * Forgets one of the person's notes, asked in chat or from Settings: the one way a note is deleted.
    * Undefined when it is not theirs. Each forgetting is recorded with its time, so nothing said before it is
@@ -1029,14 +1050,15 @@ export const memory = {
    * note's words are not kept, except for a habit: the daily pass reads the same history every day and would
    * write it back, so its key and its one sentence are kept, never the evidence, and the export lists them.
    */
-  async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
-    const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
+  async forget(userId: string, id: string, c: Querier = db()): Promise<MemoryNote | undefined> {
+    // In the caller's transaction when given one (memory/forget.ts), so the note and what was made from it go together.
+    const { rows: [gone] } = await c.query<MemoryNote>(`DELETE FROM memory_notes WHERE id = $1 AND user_id = $2 RETURNING id, kind, subject, text, updated_at AS "updatedAt", source, basis`, [id, userId])
     if (!gone) return undefined
-    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : {}
-    // A note read from an account is kept as a hash only, so reading the account again does not write it back.
-    const seen = gone.source ? { seen: forgottenKey(gone) } : {}
+    // A note on how they deal with Impulse is written by the nightly day job (memory/day.ts) by its subject: the
+    // subject alone is kept, so that job never writes it again.
+    const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : gone.kind === 'style' ? { key: gone.subject } : {}
     // Stamped by the database's clock, like the messages it is compared with.
-    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit, ...seen }, consumedAt: sql`now()` })
+    await c.query(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid()::text, $1, $2, $3, now(), now())`, [userId, FORGOTTEN, JSON.stringify({ kind: gone.kind, ...habit })])
     return gone
   },
   /** When the person last had a note forgotten: words from before then are not learned from again. */
@@ -1341,13 +1363,16 @@ async function claimPeople(claim: string, params: unknown[], o?: { kind: string;
  * tonight's look (evening_at, twelve hours) are the ones to look at. Anyone taken late (a backlog that ran past
  * their hour) is moved on with nothing done, as before: the evening note belongs to the evening.
  */
+// Served by users_next_evening. Someone who has not written this month is moved a week on with nothing queued.
 const EVENING = `due AS (
       SELECT u.id, ${ZONE} AS zone,
+        ${recentSql('u', '$1')} AS recent,
         extract(hour from ($1::timestamptz at time zone ${ZONE})) = 20
-          AND u.last_user_msg_at IS NOT NULL AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
+          AND ${recentSql('u', '$1')} AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
       FROM users u WHERE u.status = 'active' AND u.next_evening_at <= $1
       ORDER BY u.next_evening_at LIMIT $2 FOR UPDATE SKIP LOCKED),
-    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END, next_evening_at = ${nextLocal('$1', 'd.zone', 20)}
+    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END,
+        next_evening_at = CASE WHEN d.recent THEN ${nextLocal('$1', 'd.zone', 20)} ELSE ${nextLocal(`($1::timestamp + ${DORMANT_WAIT})`, 'd.zone', 20)} END
       FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
 
 /** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
@@ -1361,6 +1386,39 @@ export async function queueEvening(now: Date, limit: number) {
 }
 
 /**
+ * The nightly day pass's claim (memory/day.ts): people whose next 03:00 has come, at most `limit`, in the order it
+ * came, each moved on to their following 03:00 in the same statement, so two copies never take the same person and a
+ * pass never reads everyone. The ones to look at wrote to Impulse, or heard from it, since the start of their local
+ * yesterday, and so is anyone who wrote in the last 30 days whose active days were never counted. Unlike the evening
+ * note, someone taken late is still done: their day is over either way.
+ */
+const DAY = `due AS (
+      SELECT u.id, ${ZONE} AS zone FROM users u WHERE u.status = 'active' AND u.next_day_at <= $1
+      ORDER BY u.next_day_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_day_at = ${nextLocal('$1', 'd.zone', 3)}
+      FROM due d WHERE u.id = d.id
+      RETURNING u.id, u.time_zone,
+        coalesce(greatest(u.last_user_msg_at, u.last_agent_msg_at) >= ((date_trunc('day', $1::timestamptz at time zone d.zone) - interval '1 day') at time zone d.zone), false)
+          OR (u.active_at IS NULL AND coalesce(u.last_user_msg_at >= $1::timestamp - interval '30 days', false)) AS take)`
+
+/** The day claim, queueing a `day` job for each person to look at (see DAY). */
+export async function queueDays(now: Date, limit: number) {
+  return claimPeople(DAY, [now, limit], { kind: 'day', at: now, priority: BULK })
+}
+
+/**
+ * The profile pass's claim (memory/profile.ts): people whose profile is due, at most `limit`, soonest first. Each
+ * is leased forward by `leaseMs` in the same statement, so the pass does not take them again while their rewrite is
+ * out; storing the rewrite clears the lease (only if it is still the one taken here).
+ */
+export async function queueProfiles(now: Date, limit: number, leaseMs: number) {
+  return claimPeople(`taken AS (UPDATE users u SET profile_due_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
+      SELECT id FROM users WHERE status = 'active' AND profile_due_at IS NOT NULL AND profile_due_at <= $1
+      ORDER BY profile_due_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, leaseMs], { kind: 'profile', at: now, priority: BULK })
+}
+
+/**
  * The check-in pass's claim. The people to consider for an unprompted message are quiet since `before` ($1),
  * not considered since `before`, and in their daytime at `now` ($2), longest-waiting first. Only people whose
  * next_initiative_at has come are read, at most `limit` ($3), so a pass never walks everyone (it used to load
@@ -1368,21 +1426,24 @@ export async function queueEvening(now: Date, limit: number) {
  * on: those taken are marked considered and come round again a quiet spell later. Someone at night comes round
  * at their next 09:00, and someone who has spoken since comes round a quiet spell after they last did.
  */
+// Served by users_next_initiative. Someone who has not written this month is moved a week on with nothing queued.
 const QUIET = `due AS (
       SELECT u.id, ${ZONE} AS zone,
         extract(hour from ($2::timestamptz at time zone ${ZONE})) between 9 and 20 AS day,
+        ${recentSql('u', '$2')} AS recent,
         u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
           AND (u.initiative_at IS NULL OR u.initiative_at < $1) AS quiet
       FROM users u WHERE u.status = 'active' AND u.next_initiative_at <= $2
       ORDER BY u.next_initiative_at LIMIT $3 FOR UPDATE SKIP LOCKED),
     taken AS (UPDATE users u SET
-        initiative_at = CASE WHEN d.day AND d.quiet THEN $2 ELSE u.initiative_at END,
+        initiative_at = CASE WHEN d.day AND d.quiet AND d.recent THEN $2 ELSE u.initiative_at END,
         next_initiative_at = CASE
+          WHEN NOT d.recent THEN $2::timestamp + ${DORMANT_WAIT}
           WHEN NOT d.day THEN ${nextLocal('$2', 'd.zone', 9)}
           WHEN d.quiet OR u.last_user_msg_at IS NULL THEN $2::timestamp + ($2::timestamp - $1::timestamp)
           ELSE greatest(u.last_user_msg_at, u.last_agent_msg_at, u.initiative_at) + ($2::timestamp - $1::timestamp)
         END
-      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AS take)`
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AND d.recent AS take)`
 
 /**
  * The next people to consider for an unprompted message (see QUIET), taken and marked so two copies never take
@@ -1399,11 +1460,12 @@ export async function queueQuiet(before: Date, now: Date, limit: number) {
 
 /**
  * The habits pass's claim: people whose next look has come, at most `limit`, each moved on by `everyMs` and
- * queued a `habits` job in the same statement.
+ * queued a `habits` job in the same statement. Someone who has not written this month is moved a week on and gets
+ * no job. Served by users_next_habits.
  */
 export async function queueHabits(now: Date, limit: number, everyMs: number) {
-  return claimPeople(`taken AS (UPDATE users u SET next_habits_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
-      SELECT id FROM users WHERE status = 'active' AND next_habits_at <= $1
-      ORDER BY next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
+  return claimPeople(`due AS (SELECT u.id, ${recentSql('u', '$1')} AS recent FROM users u WHERE u.status = 'active' AND u.next_habits_at <= $1
+      ORDER BY u.next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_habits_at = CASE WHEN d.recent THEN $1::timestamp + $3 * interval '1 millisecond' ELSE $1::timestamp + ${DORMANT_WAIT} END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.recent AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
 }

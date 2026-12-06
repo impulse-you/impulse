@@ -19,7 +19,7 @@ import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { isoDay, localDate, readTotal, usuals } from '../src/orders/ledger.ts'
 import { deleteAccount, deleteImportedData } from '../src/web/account.ts'
 import { cleanupDeleted } from '../src/web/cleanup.ts'
-import { exportFor } from '../src/web/yourdata.ts'
+import { exportOf } from './helpers/export.ts'
 import '../src/routes.ts'
 
 const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
@@ -250,19 +250,28 @@ test('someone with no orders sees no Past orders section and is told so by the t
   assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet.')
 })
 
+test('with nothing on record and their Google connected, past_orders says to search their mail before asking', dbOnly, async () => {
+  const user = await person()
+  const { saveTokens } = await import('../src/connect/oauth.ts')
+  await saveTokens(user.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  const tools = Object.fromEntries((await allMainTools(user, { origin: 'reply' } as never)).map((t) => [t.name, t]))
+  assert.equal(await tools.past_orders!.run({ query: '' }), 'No past orders on record yet. Before asking them, search their mail with gmail_search for past orders or bookings of what they want or from that seller. Ask them only if the mail has nothing.')
+  await bought(user.id, 'Amul butter', { seller: 'Blinkit', ago: 3 })
+  assert.equal(await tools.past_orders!.run({ query: 'saffron' }), 'Nothing they bought matches "saffron" in their orders on record. Before asking them, search their mail with gmail_search for past orders or bookings of it or from that seller. Ask them only if the mail has nothing.')
+  assert.match(String(await tools.past_orders!.run({ query: 'butter' })), /^- Amul butter from Blinkit/, 'what is on record is answered as before')
+})
+
 test('the ledger is in their download, its mail rows go with imported data, and all of it goes with the account', dbOnly, async () => {
   const user = await person()
   await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: '2026-12-28' })
   await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, '2 × Cream wafers', 'QuickMart', '₹55', now(), 'task')`, [user.id])
-  const d = await exportFor(user)
-  assert.ok(d.summary.includes('2 orders and bookings Impulse knows of, from what it placed for you and your order emails.'))
-  assert.deepEqual(d.orders.map((o) => [o.item, o.size, o.seller, o.total, o.orderNumber, o.returnBy, o.status, o.from]), [
-    ['Running shoes', 'UK 9', 'Run Shop', '£89', 'RS-1', '2026-12-28', 'placed', 'your email'],
-    ['2 × Cream wafers', null, 'QuickMart', '₹55', null, null, 'placed', 'placed by Impulse'],
-  ])
+  const d = (await exportOf(user.id)).table('lists/purchases-and-bookings.csv').rows.map((r) => [r.What, r.From, r['Price paid'], r['Where it stands'], r['Return or cancel by'], r['How Impulse knows it']])
+  assert.deepEqual(d, [
+    ['2 × Cream wafers', 'QuickMart', '₹55', 'Ordered', '', 'Impulse placed it for you'],
+    ['Running shoes, UK 9', 'Run Shop, order RS-1', '£89', 'Ordered, refund of £89', 'Return by 2026-12-28', 'Read in your order emails'],
+  ], 'newest first, one entry each')
   const none = await person('+12025550192')
-  assert.ok(!(await exportFor(none)).summary.some((l) => l.includes('orders')), 'no line when there are none')
-  assert.deepEqual((await exportFor(none)).orders, [])
+  assert.deepEqual((await exportOf(none.id)).table('lists/purchases-and-bookings.csv').rows, [])
 
   // "Delete imported data" takes what was read from mail, and keeps what Impulse placed.
   await deleteImportedData(user.id)

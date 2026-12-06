@@ -56,11 +56,6 @@ export async function reopensAt(key: string): Promise<Date | undefined> {
   return r ? new Date(Date.now() + Number(r.left) * 1000) : undefined
 }
 
-/** Removes counters whose window has passed (called now and then by the worker). */
-export async function sweepLimits() {
-  await orm().execute(sql`DELETE FROM limits WHERE reset_at < now() - interval '1 day'`)
-}
-
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
   return Number.isFinite(n) && n > 0 ? n : fallback
@@ -182,8 +177,10 @@ export const ceilings = {
   placeNamesPerPersonPerDay: () => num('IMPULSE_PLACE_NAMES_PER_PERSON_PER_DAY', 200),
   /** Link cards one person may have made in a day, while typing and under messages together. Each fetches another site's page. */
   linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
-  /** Downloads of everything Impulse keeps, per person per day. Each reads every note, page and schedule they have. */
+  /** Exports of everything Impulse keeps, asked for per person per day. Each reads every message, note, page and file they have. */
   exportsPerPersonPerDay: () => num('IMPULSE_EXPORTS_PER_PERSON_PER_DAY', 5),
+  /** Codes sent to a signed-in person to confirm a step (downloading their export), per person per day. Each is a paid message. */
+  confirmCodesPerPersonPerDay: () => num('IMPULSE_CONFIRM_CODES_PER_PERSON_PER_DAY', 5),
   /** Changes a minute to what is entered on one page (pages/store.ts). A few people ticking a list by hand make a handful; a script fills it in a second. */
   pageWritesPerPagePerMinute: () => num('IMPULSE_PAGE_WRITES_PER_PAGE_PER_MINUTE', 120),
   /** Changes a minute to what is entered on pages, from one network, whichever pages they are. */

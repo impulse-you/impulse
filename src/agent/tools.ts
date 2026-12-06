@@ -2,12 +2,12 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { progressOf } from './context.ts'
+import { INVITE_OFFERED, ONBOARDING, ONBOARDING_ASKED, isTimeNote, progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
 import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
-import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { basisOf, events, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
@@ -19,16 +19,22 @@ import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
 import { orm, q } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
-import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { isOwnPhoto, ownPhotoOn, PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { pageDataTool } from '../pages/store.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
+import { notKept } from '../memory/sensitive.ts'
+import { inventory } from '../memory/inventory.ts'
+import { markProfileDue } from '../memory/profile.ts'
+import { forgetNote } from '../memory/forget.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
+import { holdIfPrivate, type Discretion } from './discreet.ts'
+import { AFTER_YES, askYes, PUBLIC_PHOTO, SHARE_FILE, yesFor } from '../connect/consent.ts'
 
-export interface TurnState {
+export interface TurnState extends Discretion {
   ended: boolean
   sent: number
   origin: Origin
@@ -55,6 +61,8 @@ const WRITTEN: Record<string, string> = {
   purchase: 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).',
   email: 'Sending an email in their name needs their yes in words, or 👍 on the email you showed them.',
   mail_cleanup: 'An inbox clean-up needs their yes in words, or 👍 on the plan you showed them.',
+  [SHARE_FILE]: 'Sending a file of theirs to someone else needs their yes in words, or 👍 on the file you showed them.',
+  [PUBLIC_PHOTO]: 'Making a page with their own photo public needs their yes in words, or 👍 on your ask.',
   [AHEAD]: 'A yes ahead of time to buy something later needs their yes in words, or 👍 on what you showed them.',
 }
 
@@ -132,6 +140,26 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       state.undelivered = true
       throw err
     })
+  /** Asks them whether a page with their own photo may be public, and says what the agent does next. */
+  const askPublic = async (pageId: string, title: string, imageKey: string): Promise<string> => {
+    const r = await askYes(user.id, {
+      text: `Your page "${title}" has a picture of yours at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that's fine.`,
+      kind: PUBLIC_PHOTO,
+      summary: `making the page "${title}" public with their photo on it`,
+      meta: { pageId, imageKey },
+      attachments: [{ url: mediaUrl(imageKey), mime: 'image/jpeg' }],
+    }, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } })
+    if ('blocked' in r) return `It is private, because its picture is one of their own photos, and they could not be asked (${r.blocked}). Keep it private.`
+    return `It is private, because its picture is one of their own photos. They have been asked whether it may be public (approval ${r.id}). Send them the link as usual. If they say yes, make it public with edit_page and approval_id ${r.id}.`
+  }
+  /** True when `id` is their yes to this page going public with this photo, used now; otherwise why not. */
+  const publicYes = async (pageId: string, imageKey: string | null | undefined, id: string): Promise<true | string> => {
+    const y = await yesFor(user.id, id, PUBLIC_PHOTO, 'making this page public')
+    if ('refused' in y) return y.refused
+    if (y.meta.pageId !== pageId || !imageKey || y.meta.imageKey !== imageKey) return 'that yes was for another page or another photo. A new picture needs a new yes'
+    if (!(await questions.useApproval(y.id))) return 'that yes was already used, once'
+    return true
+  }
   return [
     {
       name: 'send_message',
@@ -154,11 +182,14 @@ export function mainTools(user: User, state: TurnState): Tool[] {
             additionalProperties: false,
           },
           effect: { type: 'string', enum: ['confetti', 'loud'], description: 'iMessage effect, rarely, for real celebrations.' },
+          getting_to_know: { type: 'string', enum: Object.keys(ONBOARDING), description: 'Set when this message asks one of the Getting to know them questions, which are asked once ever.' },
         },
         required: ['text'],
         additionalProperties: false,
       },
       async run(i) {
+        const held = holdIfPrivate(state, String(i.text), user.id)
+        if (held) return held
         const r = await send({ kind: 'text', text: String(i.text), ...(i.reply_to ? { replyTo: String(i.reply_to) } : {}), ...(i.effect ? { effect: i.effect as 'confetti' | 'loud' } : {}) }, { taskId: str(i.task_id) ?? null })
         if (r.sent && i.ask_yes_no && r.messageId) {
           const id = await route(user, r.channel)
@@ -172,6 +203,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           const from = str(i.reply_to) ?? (r.channel ? await messages.lastInboundProviderId(user.id, r.channel) : undefined)
           await loops.open(user.id, str(w.about)!, str(w.need)!, { replyTo: from ?? null, channel: r.channel ?? null })
         }
+        // Asked once ever, answered or not (agent/context.ts).
+        if (r.sent && typeof i.getting_to_know === 'string' && i.getting_to_know in ONBOARDING) await events.note(user.id, ONBOARDING_ASKED, { question: i.getting_to_know })
         return sentText(r)
       },
     },
@@ -185,7 +218,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'send_image',
-      description: 'Send files to the person: photos, screenshots, PDFs or documents. Use file_ids for files already stored for them: anything they sent you (attachment ids like r2:inbound/…), screenshots from tasks, images you made, files from tasks. When they ask for a file back, send the file itself, not a description of it. Or give a public url. Each file goes as its own message; the caption goes with the first.',
+      description: 'Send files to the person: photos, screenshots, PDFs or documents. Use file_ids for files already stored for them: anything they sent you (attachment ids like r2:inbound/…), screenshots from tasks, images you made, files from tasks. When they ask for a file back, send the file itself, not a description of it. Or give a public url, only one they gave you or one from what you looked up for this very request (a product, a hotel, a recipe), never a picture you have no reason to trust. Each file goes as its own message; the caption goes with the first.',
       input_schema: {
         type: 'object',
         properties: {
@@ -201,6 +234,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
+        // A caption is read on a locked screen like any text.
+        const held = holdIfPrivate(state, str(i.caption) ?? '', user.id)
+        if (held) return held
         let ids = [...(Array.isArray(i.file_ids) ? i.file_ids.map(String) : []), ...(i.screenshot_id ? [String(i.screenshot_id)] : [])].slice(0, 10)
         // Screenshots of one moment (the cart, then the bill below it) arrive as one picture under the text, not as a
         // captioned message followed by bare ones that read like repeats.
@@ -228,7 +264,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           const named = await fileName(user.id, id)
           files.push({ url: mediaUrl(key), mime: o.contentType || 'application/octet-stream', ...(named.name ? named : o.meta?.name ? { name: o.meta.name } : {}) })
         }
-        if (str(i.url)) files.push({ url: str(i.url)!, mime: /\.pdf($|\?)/i.test(str(i.url)!) ? 'application/pdf' : 'image/png' })
+        // Only a web address. This value is stored on the message as it is, and a stored "r2:" address is later
+        // signed for whoever reads the chat, with none of the checks above: a storage key given here read any file
+        // whose key could be named.
+        const url = str(i.url)
+        if (url && !/^https:\/\//i.test(url)) throw new Error('url must be a public https address. For a stored file, give its id in file_ids.')
+        if (url) files.push({ url, mime: /\.pdf($|\?)/i.test(url) ? 'application/pdf' : 'image/png' })
         if (!files.length) throw new Error('Give file_ids, screenshot_id or url.')
         const sent: string[] = []
         for (const [n, f] of files.entries()) {
@@ -260,6 +301,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (r.resumed) return 'Recorded; the task resumed.'
         if (i.yes && qn.kind === 'email') return `Recorded. Now send it with gmail_send (or outlook_send, for Outlook) and approval_id ${qn.id}.`
         if (i.yes && qn.kind === 'mail_cleanup') return `Recorded. Now run it with gmail_cleanup action run and approval_id ${qn.id}.`
+        if (i.yes && AFTER_YES[qn.kind]) return `Recorded. Now ${AFTER_YES[qn.kind]!(qn.id)}.`
         if (i.yes && qn.kind === AHEAD) return `Recorded. Now set up the watch or schedule that buys it, with approval id ${qn.id} in its instructions, so the task it starts gives it to request_purchase_approval as advance_approval_id.`
         return 'Recorded.'
       },
@@ -357,16 +399,25 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'remember',
-      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save only what they said or what happened in this conversation, written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
+      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save what they said or what happened in this conversation, or what you concluded from it (basis inferred), written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
       input_schema: {
         type: 'object',
-        properties: { kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] }, subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' }, text: { type: 'string' } },
-        required: ['kind', 'text'],
+        properties: {
+          kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] },
+          subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' },
+          text: { type: 'string' },
+          basis: { type: 'string', enum: ['said', 'inferred'], description: 'said when they told you, inferred when you concluded it from what they said or did.' },
+        },
+        required: ['kind', 'text', 'basis'],
         additionalProperties: false,
       },
       async run(i) {
-        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject))
+        const refused = notKept(`${str(i.subject) ?? ''} ${String(i.text)}`)
+        if (refused) return refused
+        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject), i.basis === 'inferred' ? 'inferred' : 'said')
         if (!added) return `Already remembered (id ${id}).`
+        // What they want done and where their time goes are what the profile leads with.
+        if (i.kind === 'goal' || isTimeNote({ kind: String(i.kind), subject: str(i.subject) })) await markProfileDue(user.id)
         // Memory stays useful when it stays small: past a point, tidy before adding more.
         const n = await memory.count(user.id, String(i.kind))
         return n > MEMORY_TIDY_AT
@@ -376,15 +427,24 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'update_memory',
-      description: 'Correct a memory (one correction sticks) or remove it (forget=true).',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Correct a memory (one correction sticks) or remove it (forget=true). basis said when they corrected or confirmed it themselves; leave it out to keep how it was known.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' }, basis: { type: 'string', enum: ['said', 'inferred'] } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        if (i.forget) return (await memory.forget(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
-        await memory.update(user.id, String(i.id), String(i.text ?? ''))
+        // Nothing made from it may go on saying it: the profile, and rewrites still out (memory/forget.ts).
+        if (i.forget) return (await forgetNote(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
+        const refused = notKept(String(i.text ?? ''))
+        if (refused) return refused
+        await memory.update(user.id, String(i.id), String(i.text ?? ''), basisOf(i.basis))
         return 'Done.'
       },
     },
     recallTool(user.id),
+    {
+      name: 'what_i_know',
+      description: 'Everything you hold about the person, in groups: what they told you, what came from each connected account (with counts), what you inferred or have not confirmed, what you do not hold, what trusted people\'s Impulses can get, and where they manage it. Call it whenever they ask what you know about them. full: true when they ask for every detail.',
+      input_schema: { type: 'object', properties: { full: { type: 'boolean' } }, additionalProperties: false },
+      run: (i) => inventory(user, { full: i.full === true }),
+    },
     // A yes in advance to buy something later, recorded the way a purchase's yes is (ahead.ts).
     aheadTool(user, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }),
     {
@@ -438,20 +498,39 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'make_page',
-      description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts.`,
+      description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts. A page whose picture is one of their own photos is made private and they are asked whether it may be public; it becomes public only with their yes (edit_page with approval_id).`,
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
-        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
-        return `Page ${p.id}: ${p.url}`
+        // A photo of theirs goes on a page anyone can open only with their yes to that page and that photo.
+        const photo = !!i.public && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
+        return photo ? `Page ${p.id}: ${p.url}\n${await askPublic(p.id, String(i.title), p.imageKey!)}` : `Page ${p.id}: ${p.url}`
       },
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide. A page with one of their own photos becomes public only with approval_id, their yes to exactly that page and photo (given alone, it makes that page public); without one it stays private and they are asked.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' }, approval_id: { type: 'string', description: 'Their yes to making this page public with their photo on it.' } }, additionalProperties: false },
       async run(i) {
-        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
-        return `Updated: ${r.url}`
+        // Their yes names the page, so a later wake needs only its id.
+        const asked = !i.id && str(i.approval_id) ? await yesFor(user.id, str(i.approval_id)!, PUBLIC_PHOTO, 'making this page public') : undefined
+        const pageId = str(i.id) ?? (asked && !('refused' in asked) ? String(asked.meta.pageId ?? '') : undefined)
+        if (!pageId) throw new Error(asked && 'refused' in asked ? `Not changed: ${asked.refused}.` : 'Give the page id.')
+        const page = await pages.byId(pageId)
+        if (!page || page.userId !== user.id) throw new Error(`no page ${pageId}`)
+        const isPublic = i.public !== undefined ? !!i.public : str(i.approval_id) ? true : page.isPublic
+        // Only becoming public, or a new picture on a public page, is asked about: a page already public with the
+        // photo it has (they said yes, or it was so before this rule) stays as it is when its words change.
+        const newImage = str(i.image)
+        const goingPublic = isPublic && (!page.isPublic || !!newImage)
+        const photo = goingPublic && (newImage ? await isOwnPhoto(newImage) : ownPhotoOn(page.imageKey))
+        // Their yes covers this page with this photo: a new picture needs a new yes.
+        const yes = photo && str(i.approval_id) ? await publicYes(page.id, str(i.image) ? undefined : page.imageKey, str(i.approval_id)!) : undefined
+        const held = photo && yes !== true
+        const r = await pages.update(user.id, page.id, { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined || held || str(i.approval_id) ? { isPublic: isPublic && !held } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
+        if (!held) return `Updated: ${r.url}`
+        if (typeof yes === 'string') return `Updated, but kept private: ${yes}. ${r.url}`
+        return `Updated: ${r.url}\n${await askPublic(page.id, r.title, r.imageKey!)}`
       },
     },
     {
@@ -491,6 +570,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
       input_schema: { type: 'object', properties: { text: { type: 'string' }, style: { type: 'string' }, reply_to: { type: 'string' } }, required: ['text'], additionalProperties: false },
       async run(i) {
+        // A voice note goes as its words where the channel takes none, so it is held like a text.
+        const held = holdIfPrivate(state, String(i.text), user.id)
+        if (held) return held
         // Unless a style is given, a voice note is read in the voice and accent they chose, else the way people around them speak.
         const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, asked: state.asked })
         if (r.sent) state.sent++
@@ -520,10 +602,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'get_invite_link',
-      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
+      description: 'The person\'s invite link, to share Impulse with friends. Whenever they ask for it, give it. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const inv = await inviteFor(user.id)
+        // Given once, it is never offered again unasked (agent/context.ts).
+        await events.note(user.id, INVITE_OFFERED, {})
         return `${inv.link} (it has no limit; ${inv.used} ${inv.used === 1 ? 'person has' : 'people have'} joined with it)`
       },
     },
@@ -578,7 +662,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'When the person asks to delete their account or their data: give them the link to confirm it in Settings (you never delete it yourself). Deleting imported data only removes what came from connected accounts.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
-        return `Send them the page for what they asked. To delete the account: ${appLink('/settings/account-management')} (Delete account, which asks them to type DELETE). To delete only imported data: ${appLink('/settings/memory')} (Delete imported data, at the bottom).`
+        return `Send them the page for what they asked. To delete the account: ${appLink('/settings/account-management')} (Delete account, which asks them to type DELETE). To delete only imported data: ${appLink('/settings/privacy')} (Delete imported data).`
       },
     },
     {

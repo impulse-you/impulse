@@ -14,6 +14,10 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 - **Nothing is spent, sent in the person's name, booked or deleted without their recorded yes.** The yes is checked
   in code, not only in the prompt.
 - **Limits are per person, per group or per network, never on totals.** Restrict fraud and abuse, not growth.
+- **Impulse keeps a floor on decency whatever the person's own language, and is discreet in what it starts
+  itself.** Every prompt that speaks carries the rules (`tests/decency-prompts.test.ts`). A message it starts must
+  be fit for a locked screen, and a file or photo of theirs reaches anyone else only with their recorded yes, both
+  checked in code (`src/agent/discreet.ts`, `tests/decency.test.ts`).
 
 ## Architecture
 
@@ -70,7 +74,35 @@ Impulse is built for millions of people. Every change holds these:
 - **No hot rows.** Nothing updates one shared row per message, turn or model call. Totals are cached or rolled up.
 - **State that must hold across copies lives in Postgres.** Memory is only a cache that may be lost.
 - **The app never polls for what can be pushed,** and a check that finds nothing new costs one indexed read.
+  Google is read by push for people who are really active (`reallyActiveSql` in `src/db/repo.ts`), and Impulse's own
+  catching up on Google (daily and safety reads) asks the quota budget first and waits out a slow-down
+  (`src/connect/quota.ts`). A person's own work never waits for it.
 - **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
+- **Impulse's own background work is for people who used it recently;** a dormant account costs nothing. A pass
+  takes only people who wrote this month (`recentSql` in `src/db/repo.ts`), moves the rest a week on in the same
+  statement, and `users.touch` brings them back the moment they write.
+
+## People's data
+
+- **Every new kind of personal data ships whole, in the same change:** its place in the export (`src/export/`), its
+  delete in the account erase, a retention rule, and "Delete imported data" when it came from a connected account.
+- **A fact carries how it is known.** A note's `basis` says whether the person said it, Impulse inferred it, or it
+  is unconfirmed, and its `source` says which account it was read from. Never state an inference as a fact.
+- **What came from Google stays that person's.** It is used for their own Impulse, their export and their deletion,
+  and never reaches "Help improve Impulse" (Google's Limited Use rule). No new permissions are asked without the
+  owner's decision.
+- **Sensitive values never land in notes, summaries, copies or the export.** ID, card and account numbers, codes
+  and passwords go to the vault or nowhere, on every path. Health details are never kept from what Impulse notices
+  in a connected account, and are kept only when the person tells Impulse themselves (an allergy, a diet).
+  `src/memory/sensitive.ts` is the check in code, and every path that stores text a model wrote goes through it.
+- **Nothing is read from a connected account ahead of need.** Connecting one reads the last week of mail and the
+  coming calendar, once. After that Impulse learns from what arrives (push, or the regular look) and looks the rest
+  up at the moment it is needed. Never add a read of an account's past, or a backfill of one.
+- **Google is read by push.** Work that nobody is waiting on (daily reads, safety resyncs) takes from the shared
+  bulk budget and pauses when Google says slow down. What a person is waiting for is never paused.
+- **A model call nobody is waiting on goes through `decideLater`,** at the batch price.
+- **A job kind added in a change is queued through `queueOrRun`** (`src/runnow.ts`), so a preview that shares the
+  database never hands it to workers that do not know it yet.
 
 ## Interface
 

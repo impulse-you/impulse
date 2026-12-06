@@ -1,0 +1,2 @@
+CREATE INDEX CONCURRENTLY "agent_messages_from_user_id_created_at" ON "agent_messages" USING btree ("from_user_id","created_at");--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "invites_owner_id" ON "invites" USING btree ("owner_id");

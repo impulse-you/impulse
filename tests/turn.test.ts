@@ -79,6 +79,9 @@ test('on a first conversation the agent is told to introduce itself; afterwards 
   const m1 = new ScriptedModel([{ calls: [say('Hi Sam, I am Impulse.'), end] }])
   await turn(u, 'hey', m1)
   assert.match(m1.shown(), /## This is your first conversation with them/)
+  // The intro asks one thing, what to get done or hand off first, and does not lead with the invite link.
+  assert.match(m1.shown(), /Then ask one question: what they would most like to get done or hand off first \(set getting_to_know "goal" on that message\)\./)
+  assert.doesNotMatch(m1.shown(), /## This is your first conversation with them\n[^#]*get_invite_link/)
   const m2 = new ScriptedModel([{ calls: [say('Sure.'), end] }])
   await turn(u, 'can you help me book a table?', m2)
   assert.doesNotMatch(m2.shown(), /first conversation/)

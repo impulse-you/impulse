@@ -12,6 +12,7 @@ import { deleteAccount } from '../src/web/account.ts'
 import { newDevice } from '../src/safety/device.ts'
 import { allMainTools } from '../src/agent/turn.ts'
 import { seal } from '../src/vault/kms.ts'
+import { applyAnswer } from '../src/agent/answers.ts'
 
 before(async () => {
   await startServer()
@@ -260,7 +261,13 @@ test('a file sent to a contact’s Impulse is sealed for that pair, and opens on
   const c = await person({ name: 'Cyrus' })
   r2.set(`shots/${a.u.id}/ticket.pdf`, { data: new TextEncoder().encode('%PDF ticket'), type: 'application/pdf', meta: {} })
   const ta = await tools(a.u)
-  assert.equal(await ta.send_file_to_contact!.run({ person: 'Vikram', file_key: `shots/${a.u.id}/ticket.pdf`, note: 'The train ticket' }), 'Sent, encrypted for them.')
+  // It goes only with their yes to that file (decency.test.ts has the rest): asked on WhatsApp, where they just wrote.
+  await identities.upsert(a.u.id, 'whatsapp', a.u.phone)
+  await users.touch(a.u.id, 'user')
+  const ask = String(await ta.send_file_to_contact!.run({ person: 'Vikram', file_key: `shots/${a.u.id}/ticket.pdf`, note: 'The train ticket' }))
+  const approval = /approval_id (\S+)\./.exec(ask)![1]!
+  await applyAnswer(approval, true)
+  assert.equal(await ta.send_file_to_contact!.run({ person: 'Vikram', file_key: `shots/${a.u.id}/ticket.pdf`, note: 'The train ticket', approval_id: approval }), 'Sent, encrypted for them.')
   const [stored] = [...r2.entries()].filter(([k]) => k.startsWith(`shared/${a.u.id}/${b.u.id}/`))
   assert.ok(stored, 'kept under the pair’s own prefix')
   assert.ok(!new TextDecoder('latin1').decode(stored![1].data).includes('%PDF ticket'), 'not in the clear')

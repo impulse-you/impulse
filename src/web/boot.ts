@@ -6,11 +6,9 @@
 // The server already knows the answers when it sends the page, so it sends them with it. The app starts with
 // its data and asks for nothing before it draws.
 import type { User } from '../db/repo.ts'
-import { identities, messages } from '../db/repo.ts'
-import { numbers, numbersFor } from '../gateway/numbers.ts'
+import { identities } from '../db/repo.ts'
+import { numbers, numbersFor, textedMessagesLine } from '../gateway/numbers.ts'
 import { usage } from '../agent/usage.ts'
-import { listSchedules } from '../schedule/list.ts'
-import { listNotes } from './yourdata.ts'
 import { isAdmin } from './admin.ts'
 import { connectorList, inviteFor } from './api.ts'
 import { passkeyState } from './passkeys.ts'
@@ -19,9 +17,10 @@ import { publicUser } from '../server.ts'
 
 /** What `GET /api/me` answers. */
 export async function meData(u: User) {
-  const [ids, n, texted] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({})), messages.lastInboundAt(u.id, 'imessage').catch(() => undefined)])
+  const [ids, n] = await Promise.all([identities.forUser(u.id), numbers().catch(() => ({}))])
+  const texted = await textedMessagesLine(u.id, ids)
   // The app's own chat is not an address to show anyone: its id there is the account's own.
-  return { user: publicUser(u), channels: ids.filter((i) => i.channel !== 'app').map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, !!texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
+  return { user: publicUser(u), channels: ids.filter((i) => i.channel !== 'app').map((i) => ({ channel: i.channel, address: i.externalId })), numbers: numbersFor(n, texted), ...(isAdmin(u.phone) ? { admin: true } : {}) }
 }
 
 /**
@@ -59,6 +58,11 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   // (then Chat) or in a browser (then Settings), which the server cannot tell. Whatever start address a phone
   // remembers for an app installed earlier, it lands here.
   if (path === '/') return user ? (complete(user) ? undefined : '/profile') : '/signin'
+  // The What Impulse knows page is gone (as Instinct has none). Its address may sit in a message already sent, so it
+  // lands on Data and privacy, where Delete imported data now is.
+  if (/^\/settings\/memory\/?$/.test(path)) return '/settings/privacy'
+  // So is Reminders and routines: reminders are listed and cancelled by asking Impulse. Its address lands on Settings.
+  if (/^\/settings\/reminders\/?$/.test(path)) return '/settings'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
   // A chat address goes to the start instead, which knows whether it is the installed app (then Chat) or a browser
@@ -83,17 +87,15 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
   // as it was then. Drawn from last time's copy while the server's answer was still on the way, that picture was out
   // of date, and the list changed under the person's finger as the swipe ended (the owner, 2026-12-05).
   const chatty = CHATTY.test(pathname)
-  const [me, invites, passkeys, used, connectors, scheduled, memories, chats] = await Promise.all([
+  const [me, invites, passkeys, used, connectors, chats] = await Promise.all([
     meData(u),
     workspace ? inviteFor(u.id) : undefined,
     settings ? passkeyState(u.id, token) : undefined,
     settings ? usage(u) : undefined,
     settings || step ? connectorList(u.id) : undefined,
-    settings ? listSchedules(u) : undefined,
-    settings ? listNotes(u.id) : undefined,
     chatty ? chatList(u).catch(() => undefined) : undefined,
   ])
-  return { me, ...(chats ? { chats } : {}), ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}), ...(scheduled ? { schedules: { schedules: scheduled } } : {}), ...(memories ? { memories } : {}) }
+  return { me, ...(chats ? { chats } : {}), ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}) }
 }
 
 /** Characters that could end the block or start a tag, and the two line separators JSON allows but older script parsers do not. */

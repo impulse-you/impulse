@@ -23,6 +23,7 @@ let n = 0
 const someone = () => users.create(`+1202556${String(++n).padStart(4, '0')}`, { status: 'active', timeZone: 'Asia/Kolkata', agentEmail: `rt${n}@mail.impulse.you` })
 const ago = (days: number) => new Date(Date.now() - days * 86400_000)
 const count = async (sql: string, params: unknown[] = []) => Number((await q<{ n: string }>(sql, params))[0]!.n)
+const ids = async (sql: string) => (await q<{ id: string }>(sql)).map((r) => r.id)
 
 async function seed(userId: string) {
   const job = (id: string, done: Date | null) => q(`INSERT INTO jobs (id, kind, user_id, payload, done_at, created_at) VALUES ($1, 'agent_turn', $2, '{}', $3, $4)`, [id, userId, done, done ?? new Date()])
@@ -52,6 +53,114 @@ test('each rule removes only what is past its age, and only of its own kind', op
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM seen_events ORDER BY id`)).map((r) => r.id), ['seen-29d'], 'webhook ids are kept 30 days')
   assert.deepEqual((await q<{ id: string }>(`SELECT id FROM events ORDER BY id`)).map((r) => r.id), ['check-89d', 'initiative-200d', 'message-200d'], 'check-ins considered go after 90 days; what the person said and what was sent are theirs')
   assert.equal(done.jobs + done.deadJobs + done.seenEvents + done.initiativeChecks, 5)
+})
+
+test('the timeline’s companions are kept as long as their rules say: browser use and export rows a year, codes a day, mail copies 90 days, past calendar events 14 days, batched calls a week once done', opts, async () => {
+  const u = await someone()
+  const other = await someone()
+  await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) VALUES ('c1', $1, 'google', 'me@gmail.com', '\\x00')`, [u.id])
+  await q(`INSERT INTO days (user_id, day, text, created_at) VALUES ($1, '2020-01-01', 'long ago', $2)`, [u.id, ago(2000)])
+  for (const [id, at] of [['bs-366d', ago(366)], ['bs-364d', ago(364)]] as const) await q(`INSERT INTO browser_sessions (id, user_id, started_at) VALUES ($1, $2, $3)`, [id, u.id, at])
+  for (const [id, status, at] of [['ex-old-expired', 'expired', ago(366)], ['ex-old-failed', 'failed', ago(366)], ['ex-young-expired', 'expired', ago(364)]] as const) await q(`INSERT INTO exports (id, user_id, status, created_at) VALUES ($1, $2, $3, $4)`, [id, u.id, status, at])
+  await q(`INSERT INTO confirm_codes (user_id, purpose, code_hash, sent_at, expires_at, via) VALUES ($1, 'export', 'h', $2, $2, 'whatsapp')`, [u.id, ago(1.1)])
+  await q(`INSERT INTO confirm_codes (user_id, purpose, code_hash, sent_at, expires_at, via) VALUES ($1, 'export', 'h', now(), now() + interval '10 minutes', 'whatsapp')`, [other.id])
+  for (const [id, at] of [['m-91d', ago(91)], ['m-89d', ago(89)]] as const) await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject) VALUES ('c1', $1, 'me@gmail.com', $2, 't', $3, 'a@b.com', 's')`, [u.id, id, at])
+  for (const [id, ends] of [['e-ended-15d', ago(15)], ['e-ended-13d', ago(13)], ['e-ahead-60d', ago(-60)]] as const) await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, title, status, updated) VALUES ('c1', $1, 'me@gmail.com', $2, $3, $3, 't', 'confirmed', now())`, [u.id, id, ends])
+  for (const [id, done, made] of [['b-done-8d', ago(8), ago(9)], ['b-done-6d', ago(6), ago(9)], ['b-waiting-old', null, ago(30)]] as const) await q(`INSERT INTO batch_calls (id, user_id, purpose, request, then_kind, then_payload, state, created_at, done_at) VALUES ($1, $2, 'p', '{}', 'k', '{}', $3, $4, $5)`, [id, u.id, done ? 'done' : 'waiting', made, done])
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT day::text AS id FROM days`), ['2020-01-01'], 'the timeline is the person’s, never removed by age')
+  assert.deepEqual(await ids(`SELECT id FROM browser_sessions`), ['bs-364d'])
+  assert.deepEqual(await ids(`SELECT id FROM exports`), ['ex-young-expired'], 'an export’s row stays a year')
+  assert.deepEqual(await ids(`SELECT user_id AS id FROM confirm_codes`), [other.id], 'a code goes a day after it was sent')
+  assert.deepEqual(await ids(`SELECT message_id AS id FROM google_mail`), ['m-89d'])
+  assert.deepEqual(await ids(`SELECT event_id AS id FROM google_events ORDER BY ends`), ['e-ended-13d', 'e-ahead-60d'], 'only the past side of the window is trimmed')
+  assert.deepEqual(await ids(`SELECT id FROM batch_calls ORDER BY id`), ['b-done-6d', 'b-waiting-old'], 'a call not done is never removed')
+  assert.deepEqual([r.browserSessions, r.exportRows, r.confirmCodes, r.googleMail, r.googleEvents, r.batchCalls], [1, 2, 1, 1, 1, 1])
+})
+
+test('an export’s file is removed once it expires, and its row marked expired; a removal that fails is tried again next pass', opts, async () => {
+  const u = await someone()
+  const add = (id: string, status: string, expires: Date | null) => q(`INSERT INTO exports (id, user_id, status, r2_key, expires_at) VALUES ($1, $2, $3, $4, $5)`, [id, u.id, status, `exports/${u.id}/${id}.zip`, expires])
+  await add('gone-by', 'ready', ago(1))
+  await add('still-good', 'ready', ago(-1))
+  await add('preparing', 'preparing', null)
+  const removed: string[] = []
+  let fail = true
+  const removeFile = async (key: string) => {
+    if (fail) throw new Error('storage went away')
+    removed.push(key)
+  }
+  const first = await retentionPass({ removeFile })
+  assert.equal(first.exportFiles, 0)
+  assert.deepEqual(await ids(`SELECT id FROM exports WHERE status = 'ready' ORDER BY id`), ['gone-by', 'still-good'], 'a file not removed stays ready, so it is tried again')
+  fail = false
+  const second = await retentionPass({ removeFile })
+  assert.equal(second.exportFiles, 1)
+  assert.deepEqual(removed, [`exports/${u.id}/gone-by.zip`])
+  assert.deepEqual(await q(`SELECT id, status FROM exports ORDER BY id`), [{ id: 'gone-by', status: 'expired' }, { id: 'preparing', status: 'preparing' }, { id: 'still-good', status: 'ready' }])
+  await retentionPass({ removeFile })
+  assert.equal(removed.length, 1, 'once')
+})
+
+test('the clean-up reports how far behind the new rules are too', opts, async () => {
+  const u = await someone()
+  await q(`INSERT INTO confirm_codes (user_id, purpose, code_hash, sent_at, expires_at, via) VALUES ($1, 'export', 'h', $2, $2, 'sms')`, [u.id, ago(3)])
+  const behind = await backlogHours()
+  assert.ok(behind > 47 && behind < 49, `a code sent 3 days ago is two days past its one: ${behind}`)
+  await q(`DELETE FROM confirm_codes`)
+  await q(`INSERT INTO exports (id, user_id, status, expires_at) VALUES ('late', $1, 'ready', $2)`, [u.id, ago(1)])
+  const late = await backlogHours()
+  assert.ok(late > 23 && late < 25, `an export file a day past its expiry: ${late}`)
+})
+
+test('what expires goes a day after it expires: sign-ins, secure links, passkey challenges and limit windows', opts, async () => {
+  const u = await someone()
+  for (const [id, expires] of [['s-gone', ago(2)], ['s-just', ago(0.5)], ['s-live', ago(-300)]] as const) await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)`, [id, u.id, expires])
+  // A device's notifications go with the sign-in they were turned on under.
+  await q(`INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth) VALUES ('p-gone', $1, 's-gone', 'https://push.example/a', 'k', 'a')`, [u.id])
+  for (const [id, expires] of [['l-gone', ago(2)], ['l-live', ago(-1)]] as const) await q(`INSERT INTO secure_links (id, user_id, purpose, expires_at) VALUES ($1, $2, 'login', $3)`, [id, u.id, expires])
+  for (const [key, expires] of [['c-gone', ago(2)], ['c-live', ago(-0.001)]] as const) await q(`INSERT INTO passkey_challenges (key, challenge, expires_at) VALUES ($1, 'x', $2)`, [key, expires])
+  for (const [key, reset] of [['k-gone', ago(2)], ['k-just', ago(0.5)], ['k-live', ago(-1)]] as const) await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, 1, $2)`, [key, reset])
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT id FROM sessions ORDER BY id`), ['s-just', 's-live'], 'a sign-in that lapsed goes a day later (its record for the export is kept as an event)')
+  assert.deepEqual(await ids(`SELECT id FROM push_subscriptions`), [])
+  assert.deepEqual(await ids(`SELECT id FROM secure_links`), ['l-live'])
+  assert.deepEqual(await ids(`SELECT key AS id FROM passkey_challenges`), ['c-live'])
+  assert.deepEqual(await ids(`SELECT key AS id FROM limits ORDER BY key`), ['k-just', 'k-live'], 'a counter goes a day after its window closed')
+  assert.deepEqual([r.sessions, r.secureLinks, r.passkeyChallenges, r.limits], [1, 1, 1, 1])
+  await q(`INSERT INTO limits (key, count, reset_at) VALUES ('k-late', 1, $1)`, [ago(3)])
+  const behind = await backlogHours()
+  assert.ok(behind > 47 && behind < 49, `a counter whose window closed 3 days ago is two days past its one: ${behind}`)
+})
+
+test('a connect link made again leaves the old one revoked, and it goes a day later; the live one stays however old', opts, async () => {
+  const u = await someone()
+  for (const [token, made, revoked] of [['old-gone', ago(400), ago(2)], ['old-just', ago(30), ago(0.5)], ['live', ago(400), null]] as const) await q(`INSERT INTO connect_links (token, user_id, created_at, revoked_at) VALUES ($1, $2, $3, $4)`, [token, u.id, made, revoked])
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT token AS id FROM connect_links ORDER BY token`), ['live', 'old-just'], 'a revoked link answers as an unknown one (people.ts linkOwner), so nothing needs it')
+  assert.equal(r.connectLinks, 1)
+  await q(`INSERT INTO connect_links (token, user_id, revoked_at) VALUES ('late', $1, $2)`, [u.id, ago(3)])
+  const behind = await backlogHours()
+  assert.ok(behind > 47 && behind < 49, `a link revoked 3 days ago is two days past its one: ${behind}`)
+})
+
+test('a closed loop goes a year after it closed; one still open is never removed, however old', opts, async () => {
+  const u = await someone()
+  const loop = (id: string, opened: Date, closed: Date | null) => q(`INSERT INTO open_loops (id, user_id, about, need, opened_at, closed_at, outcome) VALUES ($1, $2, 'the order', 'the address', $3, $4, $5)`, [id, u.id, opened, closed, closed ? 'answered' : null])
+  await loop('closed-366d', ago(400), ago(366))
+  await loop('closed-364d', ago(400), ago(364))
+  await loop('open-old', ago(800), null)
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT id FROM open_loops ORDER BY id`), ['closed-364d', 'open-old'], 'only the export reads a closed loop (your-decisions.csv), as the person’s history')
+  assert.equal(r.closedLoops, 1)
+  await loop('closed-368d', ago(400), ago(368))
+  const behind = await backlogHours()
+  assert.ok(behind > 71 && behind < 73, `a loop closed 368 days ago is three days past its year: ${behind}`)
+})
+
+test('limit windows are no longer swept in one unbounded statement: the hourly clean-up takes them in batches', async () => {
+  // The worker called it every 6 hours; with it gone, nothing can (the typecheck holds the worker to that).
+  assert.equal('sweepLimits' in (await import('../src/safety/limits.ts')), false)
 })
 
 test('the work is taken in bounded batches, and the next pass carries on where the last stopped', opts, async () => {

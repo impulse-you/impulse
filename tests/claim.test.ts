@@ -3,7 +3,7 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { jobs, type Job } from '../src/db/repo.ts'
+import { BULK, jobs, type Job } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { retentionPass } from '../src/db/retention.ts'
 
@@ -52,6 +52,23 @@ test('a batch takes no more tasks than the copy has room for, nor more than a pe
   assert.deepEqual((await jobs.claimMany('copy-a', 10, { tasks: 0 })).map((j) => j.id), [], 'no room for a task')
   assert.deepEqual(ids(await jobs.claimMany('copy-a', 10, { tasks: 2 })), [t1, t3].sort(), 'two, and one of them per person')
   assert.deepEqual(ids(await jobs.claimMany('copy-a', 10, { tasksAtOnce: 2 })), [t2, t4].sort())
+})
+
+test('a batch takes no more bulk work than the copy has room for, and still takes what a person waits on', opts, async () => {
+  const b1 = await jobs.add('observe', 'u1', {}, ago(4000), BULK)
+  const b2 = await jobs.add('observe', 'u2', {}, ago(3000), BULK)
+  const b3 = await jobs.add('google_mail_sync', 'u3', {}, ago(2000), BULK)
+  const reply = await jobs.add('agent_turn', 'u9', {}, ago(500))
+  const evening = await jobs.add('evening', 'u8', {}, ago(400), 1)
+  assert.deepEqual(ids(await jobs.claimMany('copy-a', 10, { bulk: 0 })), [reply, evening].sort(), 'no room for bulk: only what has a person or a moment behind it')
+  const two = await jobs.claimMany('copy-a', 10, { bulk: 2 })
+  assert.deepEqual(two.map((j) => j.id), [b1, b2], 'room for two: the oldest two')
+  assert.deepEqual(two.map((j) => j.priority), [BULK, BULK], 'each says its priority, so the copy can count its bulk work')
+  assert.deepEqual((await jobs.claimMany('copy-a', 10)).map((j) => j.id), [b3], 'with no limit given, as before')
+  // A bulk job whose worker died is taken over only by a copy with room for bulk work.
+  await q(`UPDATE jobs SET heartbeat_at = now() - interval '3 minutes' WHERE id = $1`, [b1])
+  assert.deepEqual(await jobs.claimMany('copy-b', 10, { bulk: 0 }), [])
+  assert.deepEqual((await jobs.claimMany('copy-b', 10, { bulk: 1 })).map((j) => j.id), [b1])
 })
 
 test('every way a reply ends lets the person\'s next one go', opts, async () => {

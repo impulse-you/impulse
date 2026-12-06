@@ -38,6 +38,8 @@ export interface Gauge {
   read(w?: Window): Promise<Reading | undefined>
   /** A figure about now, not a ceiling: alert only once it reaches its limit (the threshold), at most once an hour. */
   over?: boolean
+  /** A ceiling that warns earlier than 70%, as this part of its limit (Google's quotas warn at 60%). */
+  warnAt?: number
 }
 
 const WARN = 0.7
@@ -60,11 +62,15 @@ export function thresholds() {
     webhookFailures: n('IMPULSE_ALERT_WEBHOOK_FAILURES', 5),
     /** Seconds queries waited for a database connection without a break. */
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
-    /** Days the first-reads pass would take to bring every Google account up to the current version of each step. */
-    readsDays: n('IMPULSE_ALERT_READS_DAYS', 7),
+    dayHours: n('IMPULSE_ALERT_DAY_HOURS', 6),
+    profileHours: n('IMPULSE_ALERT_PROFILE_HOURS', 6),
+    /** Hours the oldest model call sent through the Message Batches API has waited for its answer. */
+    batchHours: n('IMPULSE_ALERT_BATCH_HOURS', 24),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
+    /** Google push watches with under 12 hours left, which the renewal pass should have renewed a day ahead. */
+    watchesOverdue: n('IMPULSE_ALERT_WATCHES_OVERDUE', 50),
   }
 }
 /** The fewest calls or sends in a window that a failure rate is judged on: two failures of three say nothing yet. */
@@ -99,6 +105,9 @@ const fetchJson = async (url: string, init: RequestInit = {}) => {
 }
 
 // ---- The gauges -----------------------------------------------------------------------
+
+const GOOGLE_WARN = 0.6
+const GOOGLE_RAISE = (setting: string) => `Ask Google for more on the project's Quotas page in the Cloud console (APIs and services), then set ${setting} to the new figure. Bulk work takes IMPULSE_GOOGLE_BULK_SHARE of it at most.`
 
 export const gauges: Gauge[] = [
   {
@@ -159,16 +168,65 @@ export const gauges: Gauge[] = [
       return { used: Math.round(await backlogHours()), limit: 48, unit: 'hours behind', raise: 'Look for [retention] errors in the log; if it only runs out of time, raise IMPULSE_RETENTION_BATCHES (batches of IMPULSE_RETENTION_BATCH rows per rule per hour).' }
     },
   },
+  // Google's per-project quotas (connect/quota.ts): what every copy counted, against the limits set from the Cloud
+  // console. They warn at 60%, earlier than other ceilings, since the bulk work alone may use 30%.
   {
-    // The first reads of Google accounts (connect/read.ts): every account behind a step's version waits for the pass,
-    // a batch a minute. Raising a version makes everyone behind on purpose, so what alerts is how long the pass would
-    // take to catch up at its pace, not how many wait.
-    name: 'First reads of Google accounts',
+    name: 'Google Gmail quota units per minute',
+    warnAt: GOOGLE_WARN,
     async read() {
-      const { readsBehind, readsBatch, READS_PASS_MS } = await import('./connect/read.ts')
-      const behind = await readsBehind()
-      const perDay = readsBatch() * (86400_000 / READS_PASS_MS)
-      return { used: Math.round((behind / perDay) * 10) / 10, limit: thresholds().readsDays, unit: 'days to read every account behind', raise: 'Raise IMPULSE_READS_BATCH (accounts the first-reads pass takes a minute), within Gmail\'s per-project quota, and look for google_read errors in the log.', note: `${behind} account(s) behind` }
+      const { callsIn, googleLimits } = await import('./connect/quota.ts')
+      return { used: await callsIn('gmail'), limit: googleLimits().gmailUnitsPerMinute, unit: 'Gmail units in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE') }
+    },
+  },
+  {
+    name: 'Google Calendar requests per minute',
+    warnAt: GOOGLE_WARN,
+    async read() {
+      const { callsIn, googleLimits } = await import('./connect/quota.ts')
+      return { used: await callsIn('calendar'), limit: googleLimits().calendarPerMinute, unit: 'Calendar requests in the last minute', raise: GOOGLE_RAISE('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE') }
+    },
+  },
+  {
+    // A push watch Google ends unless renewed (connect/push.ts). The renewal pass renews a day ahead, so one with
+    // under 12 hours left was missed: past the limit, mail and calendar changes are about to go unseen.
+    name: 'Google push watches overdue for renewal',
+    over: true,
+    async read() {
+      const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM google_watches WHERE expires_at < now() + interval '12 hours'`)
+      return { used: r!.n, limit: thresholds().watchesOverdue, unit: 'watches', raise: 'Look for [push] errors in the log: the renewal pass (google-watches) may be failing or paused. Accounts without a live watch are read the old way meanwhile.' }
+    },
+  },
+  {
+    // The nightly day pass (memory/day.ts): everyone whose 03:00 has come waits for it, a batch a minute. What alerts
+    // is how long it would take at that pace to reach everyone already due, since a day is kept for the morning.
+    name: 'Nightly day pass',
+    async read() {
+      const { daysBehind, dayBatch, DAY_PASS_MS } = await import('./memory/day.ts')
+      const behind = await daysBehind()
+      const perHour = dayBatch() * (3600_000 / DAY_PASS_MS)
+      return { used: Math.round((behind / perHour) * 10) / 10, limit: thresholds().dayHours, unit: 'hours to reach everyone due', raise: 'Raise IMPULSE_DAY_BATCH (people the day pass takes a minute), and look for day job errors in the log.', note: `${behind} person(s) due` }
+    },
+  },
+  {
+    // The profile pass (memory/profile.ts): people whose profile is due wait for it, a batch a pass. What alerts is how
+    // long it would take at that pace to take everyone already due.
+    name: 'Profile rewrites',
+    async read() {
+      const { profilesDue, profileBatch, PROFILE_PASS_MS } = await import('./memory/profile.ts')
+      const due = await profilesDue()
+      const perHour = profileBatch() * (3600_000 / PROFILE_PASS_MS)
+      return { used: Math.round((due / perHour) * 10) / 10, limit: thresholds().profileHours, unit: 'hours to rewrite every profile due', raise: 'Raise IMPULSE_PROFILE_BATCH (people the profile pass takes a pass), and look for profile job errors in the log.', note: `${due} person(s) due` }
+    },
+  },
+  {
+    // Model calls no one waits on go through the Message Batches API (agent/batch.ts): the API answers a batch
+    // within 24 hours, so a call open for longer means the pass is not running, cannot send, or keeps failing.
+    name: 'Model calls waiting for a batch',
+    over: true,
+    async read() {
+      const { openCalls } = await import('./agent/batch.ts')
+      const o = await openCalls()
+      return { used: Math.round((o.oldestMs / 3600_000) * 10) / 10, limit: thresholds().batchHours, unit: 'hours the oldest batched call has waited', raise: 'Look for [batch] and [pass] batch-calls errors in the log: the pass may not be running, a spending cap may be holding calls back, or the Batches API may be failing.', note: `${o.count} call(s) open` }
     },
   },
   {
@@ -355,10 +413,10 @@ export interface Status {
 export type Alert = (key: string, text: string, every?: number) => Promise<void>
 
 /** How full a reading is: a ceiling warns at 70% and again at 90%, a figure about now only once it reaches its limit. */
-export function levelOf(g: Pick<Gauge, 'over'>, r: Reading): Status['level'] {
+export function levelOf(g: Pick<Gauge, 'over' | 'warnAt'>, r: Reading): Status['level'] {
   const part = r.limit > 0 ? r.used / r.limit : 0
   if (g.over) return part >= 1 ? 'critical' : 'ok'
-  return part >= CRITICAL ? 'critical' : part >= WARN ? 'warn' : 'ok'
+  return part >= CRITICAL ? 'critical' : part >= (g.warnAt ?? WARN) ? 'warn' : 'ok'
 }
 
 /** Reads each gauge in `list` over `w`, keeps the readings when `keep`, and alerts on any that are filling up. */

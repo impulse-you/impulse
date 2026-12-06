@@ -7,7 +7,7 @@ import { mayRaise, prefsOf, type Kind } from './agent/pace.ts'
 import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
-import { events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
+import { BULK, events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
 import { agentTurn, gaveUp } from './agent/turn.ts'
 import { bankCodeLate, reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
@@ -19,6 +19,8 @@ import { endedJob, holding, JobLost, lostJob } from './held.ts'
 import { closePassLocks, deadlineFor, drain, inParallel, runPass } from './passes.ts'
 import * as liveness from './liveness.ts'
 import { tx } from './db/pool.ts'
+import { handlerOf } from './runnow.ts'
+import { slowDown } from './connect/quota.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -26,11 +28,9 @@ export const NUDGE_AFTER_MS = 30 * 60_000
 export const LET_GO_AFTER_MS = 48 * 3600_000
 const INITIATIVE_QUIET_MS = 4 * 3600_000
 
-/** Job kinds other modules handle (observations, connectors, voice). */
-const handlers = new Map<string, (job: Job, beat: () => Promise<void>) => Promise<void>>()
-export function onJob(kind: string, f: (job: Job, beat: () => Promise<void>) => Promise<void>) {
-  handlers.set(kind, f)
-}
+// Job kinds other modules handle are registered in runnow.ts, so that a job can also be run in place there
+// (queueOrRun) by modules this one imports, such as agent/claude.ts.
+export { onJob } from './runnow.ts'
 
 /**
  * How long to wait before trying again, when an error means a provider asked us to slow down (a rate limit, an
@@ -44,7 +44,11 @@ export function busyFor(err: unknown): number | undefined {
   // Only real signals: an HTTP status of 429 or 529 (on the error, or as our adapters write it, "<api> 429:"),
   // the Claude API's error types, WhatsApp's rate-limit codes, Telegram's flood reply. Not any "429" in a
   // message (a total of ₹429 is not a rate limit) and not a database's "concurrent update".
-  const busy = status === 429 || status === 529 || /\s(429|529):|rate_limit_error|overloaded_error|\(#130429\)|\(#131056\)|too many requests/i.test(text)
+  // Bulk Google work told to wait its turn (connect/quota.ts) says for how long.
+  if (typeof (err as { waitMs?: unknown })?.waitMs === 'number') return (err as { waitMs: number }).waitMs
+  // Google's 403 that means a quota was used up (not one that refuses for good, such as a missing permission).
+  const googleQuota = /^Google 403:/.test(text) && slowDown(403, text)
+  const busy = status === 429 || status === 529 || googleQuota || /\s(429|529):|rate_limit_error|overloaded_error|\(#130429\)|\(#131056\)|too many requests/i.test(text)
   if (!busy) return undefined
   const h = e?.headers
   const header = h && typeof (h as { get?: unknown }).get === 'function' ? (h as { get: (k: string) => string | null }).get('retry-after') : (h as Record<string, string> | undefined)?.['retry-after']
@@ -89,7 +93,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number, err: unkno
     else if (job.kind === 'initiative') await personJob(job, (zone, now) => { const h = localHour(now, zone); return h >= 9 && h <= 20 }, (id, now) => considerInitiative(id, now))
     else if (job.kind === 'evening') await personJob(job, (zone, now) => localHour(now, zone) === 20, async (id, now) => considerEvening((await users.byId(id))!, now))
     else {
-      const h = handlers.get(job.kind)
+      const h = handlerOf(job.kind)
       if (!h) throw new Error(`no handler for job ${job.kind}`)
       await h(job, beat)
     }
@@ -160,7 +164,8 @@ export async function fireDue(ids: string[], now = new Date()) {
       userId: s.userId,
       kind: 'timer',
       // When it was due, so a timer fired late is not presented as on time (schedule/late.ts).
-      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString() },
+      // `planned`: Impulse set it itself (one keyed to a booking or a habit), so what it says is its own words.
+      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString(), ...((s.payload as { key?: string } | null)?.key ? { planned: true } : {}) },
     })), c)
     // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
     // kept under. Queued in the same transaction, so a firing whose turn could not be queued is not moved on.
@@ -335,10 +340,16 @@ export const EVENING_BATCH = 5_000
  * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
  */
 export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
+  // A message the send would hold back is not worth deciding on, nor a reply turn to write it.
+  const held = await heldBackNow(userId, now)
+  if (held) {
+    await events.note(userId, 'initiative_check', { reason: `held back (${held})` }, now)
+    return false
+  }
   const verdict = await check(userId, now)
   // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
-  const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
-  if (verdict.worth && !held) {
+  const turnedDown = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
+  if (verdict.worth && !turnedDown) {
     await events.add(userId, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
     return true
   }
@@ -350,8 +361,14 @@ export async function considerInitiative(userId: string, now: Date, check: Check
     await events.add(userId, 'initiative', { reason: people, kind: 'people' })
     return true
   }
-  await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
+  await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(turnedDown ? { held: verdict.kind } : {}) }, now)
   return false
+}
+
+/** Why a message Impulse starts would be held back for this person now (outbox.ts heldBack), or undefined. */
+async function heldBackNow(userId: string, now: Date) {
+  const u = await users.byId(userId)
+  return u ? (await import('./agent/outbox.ts')).heldBack(u, now) : undefined
 }
 
 /** Queues a check-in job for each person due one (see INITIATIVE_EVERY_MS). Returns how many it queued. */
@@ -406,6 +423,7 @@ export async function considerEvening(u: { id: string; timeZone: string }, now: 
   const prefs = prefsOf(await users.byId(u.id))
   // Nobody is asked to decide about check-ins they have turned off.
   if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
+  if (await heldBackNow(u.id, now)) return false
   const verdict = await check(u.id, now)
   const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
   const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)
@@ -478,9 +496,10 @@ export async function eveningCheck(userId: string, now: Date): Promise<{ worth: 
   let calendar = ''
   const { connected } = await import('./connect/oauth.ts')
   if (await connected(userId, 'google').catch(() => false)) {
-    const { gapi } = await import('./connect/google.ts')
-    const d = await gapi(userId, `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=20&timeMin=${now.toISOString()}&timeMax=${new Date(now.getTime() + 36 * 3600_000).toISOString()}`).catch(() => ({ items: [] }))
-    calendar = ((d.items ?? []) as Array<Record<string, any>>).map((e) => `- ${e.start?.dateTime ?? e.start?.date}: ${e.summary ?? ''}${e.location ? ` @ ${e.location}` : ''}${e.recurringEventId ? ' (repeats)' : ''}`).join('\n')
+    // From the calendar's copy while its Calendar push is live, otherwise from Google (connect/calsync.ts).
+    const { upcomingEvents } = await import('./connect/calsync.ts')
+    const evs = await upcomingEvents(userId, now, new Date(now.getTime() + 36 * 3600_000), { max: 20, timeZone: u.timeZone }).catch(() => [])
+    calendar = evs.map((e) => `- ${e.start}: ${e.title}${e.location ? ` @ ${e.location}` : ''}${e.repeats ? ' (repeats)' : ''}`).join('\n')
   }
   const known = await memory.observations(userId, 40)
   const recent = await messages.recent(userId, 30)
@@ -526,7 +545,7 @@ In reason, say in one line exactly what to do or raise, most pressing first.`
  */
 export const EVENING_RULE = `It is evening for the person a personal assistant works for. You decide whether it should send them one of its two light check-ins tonight. There are only these two.
 
-- night_before: tomorrow has something on it they would want to walk into prepared: an appointment, a booking, a flight or a train, a meeting with someone, something due. A short note: what it is and when, and the one thing you could take off their plate for it if there is one (a cab, directions, a document to have ready). Not for the routine things of every day or every week (a daily stand-up, the gym), not for something you already spoke about today, and not when tomorrow is empty.
+- night_before: tomorrow has something on it they would want to walk into prepared: an appointment, a booking, a flight or a train, a meeting with someone, something due. A short note: what it is and when, and the one thing you could take off their plate for it if there is one (a cab, directions, a document to have ready). Name it the way a lock screen can show it: anything medical, mental-health, legal, intimate or about money trouble is only "an appointment" or "a meeting" with its time, never what it is for. Not for the routine things of every day or every week (a daily stand-up, the gym), not for something you already spoke about today, and not when tomorrow is empty.
 - weekend: only when today is Thursday. One line asking about their weekend, with one concrete suggestion that fits what is known about them. Not if the weekend has already come up in the conversation this week, and not if they have something booked for it that you know of (then there is nothing to ask).
 
 If both fit, choose night_before. Say worth=false (kind none) otherwise. In reason, say in one line exactly what to say or raise.`
@@ -592,9 +611,23 @@ export async function runDue(passes: Pass[], now = Date.now(), leads: () => Prom
   return due.map((p) => p.name)
 }
 
+/**
+ * How many of a copy's workers bulk work may hold at once (IMPULSE_BULK_SHARE of them, three quarters unless set).
+ * Bulk work (syncs of pushed mail, the daily reads, habits) can hold a worker for the length of a model call; without
+ * a share kept back, a wave of it would fill every worker and a person's reply would wait for one to end. So a
+ * quarter is always left for what a person waits on, even when nothing else is queued: that is the point. At least
+ * one, so a small copy still runs bulk work, and one fewer than all when there is more than one.
+ */
+export function bulkSlots(concurrency: number): number {
+  const share = Number(process.env.IMPULSE_BULK_SHARE)
+  const n = Math.floor(concurrency * (share > 0 && share <= 1 ? share : 0.75))
+  return concurrency <= 1 ? 1 : Math.min(concurrency - 1, Math.max(1, n))
+}
+
 export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS) || DEFAULT_WORKERS) {
   const running = new Set<Promise<void>>()
   const taskSlots = Math.max(1, Math.floor(concurrency * (Number(process.env.IMPULSE_TASK_SHARE) || 0.5)))
+  const bulkRoom = bulkSlots(concurrency)
   let tasksRunning = 0
   let lastBeat = 0
   let lastScaleLog = 0
@@ -610,7 +643,8 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
   let asked = 0
   let heard = -1
   let more = true
-  const say = () => beat({ running: busy, capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
+  // What this copy runs that more copies would help: not bulk work, which never adds copies (autoscaler.ts look).
+  const say = () => beat({ running: runningForScale(), capacity: concurrency, calls: liveCalls(), draining: stopping }).catch((e) => console.error('[replica]', String(e).slice(0, 160)))
   // Work that must happen once, however many copies of the app are running: only the leading copy does it,
   // and it asks whether it still leads each time (see leader.ts).
   const pass = (name: string, everyMs: number, run: () => Promise<unknown>): Pass => ({ name, everyMs, last: 0, run })
@@ -622,7 +656,6 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     pass('queue-age', 60_000, () => watchQueue()),
     pass('stranded-tasks', 60_000, () => sweepStranded()),
     ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', INITIATIVE_EVERY_MS, () => queueInitiative()), pass('evening', EVENING_EVERY_MS, () => queueEvenings())] : []),
-    pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
     pass('zones', 6 * 3600_000, () => reportUnknownZones()),
     pass('replicas', 6 * 3600_000, () => sweepReplicas()),
     ...(scalingOn() ? [pass('scale', 30_000, async () => {
@@ -651,7 +684,7 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
       // A task holds its worker for minutes (a browser at work); a reply for seconds. Tasks may take at most
       // half the workers, so a burst of them can never leave replies waiting.
       const want = Math.min(free, CLAIM_BATCH)
-      const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning) }))
+      const got = await timed(claimSeconds, {}, jobs.claimMany(WORKER, want, { tasks: Math.max(0, taskSlots - tasksRunning), bulk: Math.max(0, bulkRoom - bulkBusy) }))
       heard = seen
       // Anything taken means more may wait: a batch comes back short not only when the queue is empty but when the
       // claim kept one reply and one task per person, or no more tasks than there was room for.
@@ -660,10 +693,13 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
         busy++
         const isTask = job.kind === 'task_run'
         if (isTask) tasksRunning++
+        const isBulk = (job.priority ?? 0) >= BULK
+        if (isBulk) bulkBusy++
         const p = runJob(job).finally(() => {
           running.delete(p)
           busy--
           if (isTask) tasksRunning--
+          if (isBulk) bulkBusy--
           // A worker is free, and the job's end may have let another go (the person's next reply, their next task).
           // A copy that is stopping takes nothing more, so it tells the others instead.
           if (stopping) jobsQueued()
@@ -710,9 +746,12 @@ export function stopWorker() {
   leaving.now = true
 }
 
-/** How many jobs this copy is running right now. */
+/** How many jobs this copy is running right now, and how many of them are bulk work. */
 let busy = 0
+let bulkBusy = 0
 export const runningJobs = () => busy
+/** The jobs this copy runs that count as load for the autoscaler: all but bulk work. */
+export const runningForScale = () => busy - bulkBusy
 
 
 if (import.meta.main) {

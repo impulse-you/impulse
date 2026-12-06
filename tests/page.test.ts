@@ -107,14 +107,12 @@ test('a signed-in page arrives with its data in it, so the app asks for nothing 
   assert.equal(r.headers.get('cache-control'), 'private, no-store', 'a page with a person\'s details is never kept')
   const html = await r.text()
   const boot = bootOf(html)!
-  assert.deepEqual(Object.keys(boot).sort(), ['connectors', 'invites', 'me', 'memories', 'passkeys', 'schedules', 'usage'])
+  assert.deepEqual(Object.keys(boot).sort(), ['connectors', 'invites', 'me', 'passkeys', 'usage'])
   // The same answers the app would have got by asking.
   const api = async (path: string) => (await fetch(base + path, { headers: { cookie } })).json()
   assert.deepEqual(boot.me, await api('/api/me'))
   assert.deepEqual(boot.connectors, await api('/api/connectors'))
   assert.deepEqual(boot.invites, await api('/api/invites'))
-  assert.deepEqual(boot.schedules, await api('/api/schedules'))
-  assert.deepEqual(boot.memories, await api('/api/memories'))
   assert.equal(boot.me.user.id, u.id)
   assert.equal(boot.usage.percent, (await api('/api/usage')).percent)
   assert.deepEqual(boot.passkeys.passkeys, [])
@@ -154,8 +152,17 @@ test("Settings' own pages are pages of the workspace, each sent with Settings' d
   const half = await person({ name: null, email: null, phone: '+12025550712' })
   assert.deepEqual(await where('/settings/general', half.cookie), [302, '/profile?next=%2Fsettings%2Fgeneral'])
   // Each carries what Settings carries, so going back to Settings, or on to another of its pages, asks for nothing.
-  const html = await (await get('/settings/memory', cookie)).text()
-  assert.deepEqual(Object.keys(bootOf(html)!).sort(), ['connectors', 'invites', 'me', 'memories', 'passkeys', 'schedules', 'usage'])
+  const html = await (await get('/settings/general', cookie)).text()
+  assert.deepEqual(Object.keys(bootOf(html)!).sort(), ['connectors', 'invites', 'me', 'passkeys', 'usage'])
+  // The What Impulse knows page is gone (as Instinct has none): its address, which may sit in a message already
+  // sent, lands on Data and privacy, where Delete imported data now is.
+  assert.deepEqual(await where('/settings/memory', cookie), [302, '/settings/privacy'])
+  assert.deepEqual(await where('/settings/memory/', cookie), [302, '/settings/privacy'])
+  assert.deepEqual(await where('/settings/memory'), [302, '/settings/privacy'], 'signed out too, then on to sign-in from there')
+  // So is Reminders and routines (reminders are listed and cancelled by asking Impulse): its address lands on Settings.
+  assert.deepEqual(await where('/settings/reminders', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/settings/reminders/', cookie), [302, '/settings'])
+  assert.deepEqual(await where('/settings/reminders'), [302, '/settings'], 'signed out too')
   assert.deepEqual([...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]), ['/assets/settings-s1.js', '/assets/card-c1.js'])
   // Only one plain word under Settings is a page of it.
   for (const p of ['/settings/a/b', '/settings/Account', '/settings/x_y', '/settings/-a']) assert.equal((await get(p, cookie)).status, 404, p)
@@ -207,7 +214,7 @@ test('an address the app does not have is answered as not found; a missing file 
 
 test('on a shared Messages line, a person is told that number only once a text of theirs has arrived on it', opts, async () => {
   const { numbersFor } = await import('../src/gateway/numbers.ts')
-  const { messages } = await import('../src/db/repo.ts')
+  const { identities, messages } = await import('../src/db/repo.ts')
   const all = { whatsapp: '+15551560517', imessage: '+12052611117', call: '+16592157624' }
   delete process.env.LINQ_SHARED_LINE
   assert.deepEqual(numbersFor(all, false), all, 'a line of Impulse\'s own is shown to everyone')
@@ -222,10 +229,26 @@ test('on a shared Messages line, a person is told that number only once a text o
     try {
       const { u, cookie } = await person()
       const mine = async () => (await (await fetch(base + '/api/me', { headers: { cookie } })).json() as { numbers: Record<string, string> }).numbers
-      assert.equal((await mine()).imessage, undefined)
-      assert.equal((await mine()).whatsapp, all.whatsapp)
-      await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'Hello', meta: {}, taskId: null })
-      assert.equal((await mine()).imessage, all.imessage)
+      // Their messages are read only once they have an iMessage identity, made as their first text arrives: every
+      // page they open asks, and for someone who never texted it used to walk their whole history.
+      const realLast = messages.lastInboundAt
+      let asked = 0
+      messages.lastInboundAt = async (...a) => (asked++, realLast.apply(messages, a))
+      try {
+        assert.equal((await mine()).imessage, undefined)
+        assert.equal((await mine()).whatsapp, all.whatsapp)
+        assert.equal(asked, 0, 'no iMessage identity: their messages are not read')
+        // As inbound.ts records a first text: the identity, then the message.
+        await identities.upsert(u.id, 'imessage', u.phone, { agentAddr: 'chat_1' })
+        await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'Hello', meta: {}, taskId: null })
+        assert.equal((await mine()).imessage, all.imessage)
+        assert.equal(asked, 1)
+        delete process.env.LINQ_SHARED_LINE
+        assert.equal((await mine()).imessage, all.imessage)
+        assert.equal(asked, 1, 'on a line of Impulse\'s own everyone is told the number, and nothing is read')
+      } finally {
+        messages.lastInboundAt = realLast
+      }
     } finally {
       Object.assign(providers, real)
       forgetNumbers()

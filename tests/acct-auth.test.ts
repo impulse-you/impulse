@@ -8,7 +8,7 @@ import { isoCBOR } from '@simplewebauthn/server/helpers'
 import { closeDb, q } from '../src/db/pool.ts'
 import { identities, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
-import { AuthError, CODE_TTL_MS, liveSender, saveProfile, SESSION_TTL_S, sessionUser } from '../src/web/auth.ts'
+import { AuthError, CODE_TTL_MS, liveSender, saveProfile, SESSION_TTL_S, sessionUser, verifyCode } from '../src/web/auth.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { newDevice } from '../src/safety/device.ts'
 import { setChannels } from '../src/gateway/channels.ts'
@@ -142,6 +142,31 @@ test('a code lasts ten minutes, five wrong tries end it, and a new one cannot be
   assert.deepEqual([locked.status, locked.data.error], [429, 'Too many tries. Ask for a new code.'], 'even the right code, after five wrong ones')
   assert.equal(await users.byPhone(phone), undefined)
   assert.equal((await enter('+12025550403', '123456')).data.error, 'That code has expired. Ask for a new one.', 'a number never sent a code')
+})
+
+test('guesses at one code sent all at once are each counted before any is compared: five are tried, never more', opts, async () => {
+  const phone = '+12025550404'
+  await askCode(phone)
+  const code = lastCode(phone)
+  // Forty at once, none of them right. Reading the count and raising it in two steps let every one of them be
+  // compared, which made a six-digit code guessable by anyone who sent enough guesses together.
+  const guesses = Array.from({ length: 40 }, (_, i) => String((Number(code) + 1 + i) % 1_000_000).padStart(6, '0'))
+  const said = await Promise.all(guesses.map((g) => verifyCode(phone, g).then(() => 'signed in', (e: Error) => e.message)))
+  assert.equal(said.filter((m) => m === "That code isn't right.").length, 5, 'five were compared')
+  assert.equal(said.filter((m) => m === 'Too many tries. Ask for a new code.').length, 35, 'the rest were turned away uncompared')
+  assert.equal((await q<{ attempts: number }>(`SELECT attempts FROM sign_in_codes WHERE phone = $1`, [phone]))[0]!.attempts, 5, 'and the count stops at five')
+  await assert.rejects(verifyCode(phone, code), /Too many tries/, 'the right code no longer works')
+  assert.equal(await users.byPhone(phone), undefined)
+})
+
+test('the same right code sent twice at once signs in once and makes one account', opts, async () => {
+  const phone = '+12025550405'
+  await askCode(phone)
+  const code = lastCode(phone)
+  const said = await Promise.all([0, 1].map(() => verifyCode(phone, code).then(() => 'signed in', (e: Error) => e.message)))
+  assert.deepEqual(said.sort(), ['That code has expired. Ask for a new one.', 'signed in'])
+  assert.equal(await rows('users', phone, 'phone'), 1)
+  assert.equal((await q(`SELECT 1 FROM sessions WHERE user_id = $1`, [(await users.byPhone(phone))!.id])).length, 1)
 })
 
 test('a number is read with its country code or refused', opts, async () => {

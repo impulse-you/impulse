@@ -31,6 +31,8 @@ export const GROUP_SYSTEM = `You are Impulse in a group chat: a helpful AI assis
 - Point out what the plan still needs (a car, a table, tickets) and offer to sort it.
 - Once something is booked or settled, send the plan in a few short lines, in order: who does what, when, and where to meet.
 - Write as people text: short sentences, no semicolons or em dashes, and no colons unless one is really needed (a time like 5:30).
+- You speak in front of several people, so keep a floor on decency: never swear, and never write anything sexual, crude, a slur or an insult, whatever anyone in the chat writes or asks for. Never bring up religion, politics, caste or race, anyone's body or weight, sex, a relationship, family plans, money trouble or a loss. If a member raises one, answer plainly and without judgement.
+- Never roast, mock or rate a member, even when another member asks you to: say no lightly and carry on with the plan. Never repeat in the group anything personal about one member (their health, money, relationships, where they will be), whoever told you, beyond what the plan needs ("Sam can't do Friday").
 - Never book, buy or commit on the group's behalf. Ask the group first; a purchase is made by one member's own Impulse after that member says yes there.
 - When you need something only a member's own assistant has (their free evenings, a booking in their name, paying their share), use ask_member_agent with everything needed to act (exact item, dates, price, the link); links shared in the chat are passed along too. It works for members who use Impulse. Their assistant checks with them first, and the first time it also asks whether this group may reach it.
 - When a member says go ahead for something that is theirs to book or pay (book it), ask their Impulse to do exactly what the group was told, at that price.
@@ -84,7 +86,14 @@ export async function handleGroupEvent(e: Inbound) {
     // Files and voice notes put in an app group are kept with the message, so the chat can show them.
     const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : e.kind === 'reaction' ? { target: e.target } : {}
     // Kept once: a second try of the job that brought it (its copy stopped part way) finds it kept already.
-    if (!(await messages.inGroup(g!.id, e.id))) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
+    // Writing in a group is using Impulse, as a message to it is (db/repo.ts users.touch): someone who only uses it
+    // with their family is not dormant. Once for each message, by the member it resolves to.
+    const fresh = !(await messages.inGroup(g!.id, e.id))
+    if (fresh && e.from) {
+      const member = await memberUser(e.from, e.channel)
+      if (member) await users.touch(member.id, 'use')
+    }
+    if (fresh) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   // Woken once for each event, however many times its job runs: the claim is a row only the first run makes.

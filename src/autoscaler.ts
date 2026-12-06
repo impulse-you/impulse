@@ -182,7 +182,8 @@ async function alert(key: string, text: string) {
 export async function look(now = new Date()): Promise<Sight> {
   const here = (await alive(now)).filter((r) => !r.draining)
   // Check-ins and evening notes count too: they have an hour to keep, and without copies for them they miss it.
-  // Bulk work (habits, reading mail) does not add copies; it runs when workers are free.
+  // Bulk work (habits, reading mail) does not add copies, waiting or running: it runs in its share of the workers
+  // there are (worker.ts bulkSlots), and each copy's `running` leaves it out (worker.ts runningForScale).
   const w = await jobs.waiting(undefined, TIMELY)
   return {
     copies: here.length,

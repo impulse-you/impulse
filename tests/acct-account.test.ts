@@ -1,6 +1,6 @@
 // Account changes and deletion (R14.4, R14.5), the account endpoints of Settings, the owner's dashboard, and the
 // rule under all of them: one person can never read or change another's account.
-import { api, fakeDist, hasDb, opts, person, r2, reset, rows, startServer, stopServer, stray, wipe } from './helpers/acct-standins.ts'
+import { api, failingDeletes, fakeDist, hasDb, opts, person, r2, reset, rows, startServer, stopServer, stray, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
@@ -54,25 +54,41 @@ async function lived(who: Awaited<ReturnType<typeof person>>) {
   const page = await pages.create(id, 'Trip', '<p>x</p>')
   r2.set(`profiles/${id}.tgz`, { data: new Uint8Array([1]), type: 'application/gzip', meta: {} })
   r2.set(`inbound/${id}/photo.jpg`, { data: new Uint8Array([2]), type: 'image/jpeg', meta: {} })
-  for (const kind of ['files', 'shots', 'voice', 'images', 'previews']) r2.set(`${kind}/${id}/kept`, { data: new Uint8Array([3]), type: 'application/octet-stream', meta: {} })
-  return { page }
+  for (const kind of ['files', 'shots', 'voice', 'images', 'previews', 'exports']) r2.set(`${kind}/${id}/kept`, { data: new Uint8Array([3]), type: 'application/octet-stream', meta: {} })
+  // The timeline, browser use, exports, a confirm code, a batched model call, and copies of Google mail and calendar.
+  const [{ id: connector }] = await q<{ id: string }>(`SELECT id FROM connectors WHERE user_id = $1 AND provider = 'google'`, [id])
+  await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-12-05', '- 09:10 on WhatsApp, asked for a table')`, [id])
+  await q(`INSERT INTO browser_sessions (id, user_id, title) VALUES (gen_random_uuid(), $1, 'Book a table')`, [id])
+  await q(`INSERT INTO exports (id, user_id, status, r2_key) VALUES (gen_random_uuid(), $1, 'ready', $2)`, [id, `exports/${id}/kept`])
+  await q(`INSERT INTO confirm_codes (user_id, purpose, code_hash, expires_at, via) VALUES ($1, 'export', 'h', now() + interval '10 minutes', 'whatsapp')`, [id])
+  await q(`INSERT INTO batch_calls (id, user_id, purpose, request, then_kind, then_payload) VALUES (gen_random_uuid(), $1, 'profile', '{}', 'profile_write', '{}')`, [id])
+  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject) VALUES ($1, $2, 'me@gmail.com', 'm1', 't1', now(), 'a@b.com', 'Hello')`, [connector, id])
+  await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, title, status, updated) VALUES ($1, $2, 'me@gmail.com', 'e1', now(), now() + interval '1 hour', 'Dentist', 'confirmed', now())`, [connector, id])
+  await q(`INSERT INTO google_watches (connector_id, kind, cursor) VALUES ($1, 'gmail', '1')`, [connector])
+  return { page, connector }
 }
 
 test('deleting an account erases what Impulse holds about the person, and nothing of anyone else’s', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   const b = await person({ name: 'Vikram Rao' })
-  const { page } = await lived(a)
+  const mine = await lived(a)
+  const { page } = mine
   const theirs = await lived(b)
+  await users.update(a.u.id, { signupPlace: 'Springfield, Illinois, US' })
   await deleteAccount(a.u.id)
-  for (const table of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend', 'identities', 'sessions', 'vault_items', 'tasks', 'open_loops', 'schedules', 'pages', 'memory_notes', 'connectors']) {
+  for (const table of ['messages', 'questions', 'events', 'jobs', 'secure_links', 'sandboxes', 'spend', 'identities', 'sessions', 'vault_items', 'tasks', 'open_loops', 'schedules', 'pages', 'memory_notes', 'connectors',
+    'days', 'browser_sessions', 'exports', 'confirm_codes', 'batch_calls', 'google_mail', 'google_events']) {
     assert.equal(await rows(table, a.u.id), 0, `${table}: theirs are gone`)
     assert.ok((await rows(table, b.u.id)) > 0, `${table}: someone else’s stay`)
   }
+  const watches = async (connector: string) => (await q(`SELECT 1 FROM google_watches WHERE connector_id = $1`, [connector])).length
+  assert.deepEqual([await watches(mine.connector), await watches(theirs.connector)], [0, 1], 'their Google watches go with their accounts, nobody else’s')
   assert.ok(!r2.has(`pages/${page.id}.html`) && !r2.has(`profiles/${a.u.id}.tgz`) && !r2.has(`inbound/${a.u.id}/photo.jpg`), 'their stored files are gone')
   assert.ok(r2.has(`pages/${theirs.page.id}.html`) && r2.has(`profiles/${b.u.id}.tgz`) && r2.has(`inbound/${b.u.id}/photo.jpg`), 'and nobody else’s')
-  for (const kind of ['files', 'shots', 'voice', 'images', 'previews']) assert.deepEqual([r2.has(`${kind}/${a.u.id}/kept`), r2.has(`${kind}/${b.u.id}/kept`)], [false, true], `${kind}: theirs are gone, nobody else’s`)
+  for (const kind of ['files', 'shots', 'voice', 'images', 'previews', 'exports']) assert.deepEqual([r2.has(`${kind}/${a.u.id}/kept`), r2.has(`${kind}/${b.u.id}/kept`)], [false, true], `${kind}: theirs are gone, nobody else’s`)
   const tomb = (await users.byId(a.u.id))!
   assert.deepEqual([tomb.status, tomb.phone, tomb.name, tomb.email, tomb.agentEmail, tomb.birthDate], ['deleted', `deleted:${a.u.id}`, null, null, null, null], 'only a tombstone stays, without the number')
+  assert.equal(tomb.signupPlace, null, 'nor the place they signed up from')
   assert.equal(await users.byPhone(a.u.phone), undefined, 'the number is free to sign up again')
   assert.equal((await users.byId(b.u.id))!.status, 'active')
 })
@@ -115,6 +131,76 @@ test('deleting an account that fails part way still deletes it at once, and the 
   } finally {
     await q(`DROP TRIGGER IF EXISTS erase_fails ON tasks`)
   }
+})
+
+test('a storage failure during an erase keeps its job, with nothing of the person readable meanwhile, and the next run finishes it', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  // Storage refuses to delete two of their folders this time.
+  failingDeletes.add(`inbound/${a.u.id}/`).add(`shots/${a.u.id}/`)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200, 'the person is told it is deleted')
+  // Every row went first, so nothing of theirs can be read while the files wait.
+  for (const table of ['messages', 'tasks', 'vault_items', 'memory_notes', 'connectors', 'pages', 'schedules', 'days']) assert.equal(await rows(table, a.u.id), 0, table)
+  // Past the failed key, the rest of the folder and every other folder went.
+  assert.deepEqual([...r2.keys()].filter((k) => k.includes(a.u.id)).sort(), [`inbound/${a.u.id}/photo.jpg`, `shots/${a.u.id}/kept`])
+  const [erase] = await q<{ id: string }>(`SELECT id FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL`)
+  assert.ok(erase, 'its job is kept, to run again')
+  // A run that fails again, not yet the last: it fails, so the worker tries again, and nobody is alerted yet.
+  const said: string[] = []
+  const log = console.error
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
+  try {
+    await assert.rejects(eraseJob({ userId: a.u.id }, 1), /2 stored folder\(s\) were not removed/)
+    assert.deepEqual(said.filter((x) => x.startsWith('[alert]')), [])
+    // Its last try: the owner is told how many folders are left, never their names.
+    await assert.rejects(eraseJob({ userId: a.u.id }, 5))
+    const alert = said.find((x) => x.startsWith('[alert]'))
+    assert.match(alert ?? '', /An account erase left 2 stored folder\(s\) after its last try/)
+    assert.ok(!alert!.includes(a.u.id), 'no name of a folder or a person')
+  } finally {
+    console.error = log
+  }
+  // Storage works again: the next run finishes, and nothing of theirs is stored.
+  failingDeletes.clear()
+  await eraseJob({ userId: a.u.id }, 2)
+  assert.deepEqual([...r2.keys()].filter((k) => k.includes(a.u.id)), [])
+})
+
+test('a file someone shared with the erased person is removed with the erase, retried like the rest when storage fails', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  await lived(a)
+  // Vikram sent Asha a file: it is kept under Vikram's folder, found only by the message that carried it.
+  const key = `shared/${b.u.id}/${a.u.id}/menu`
+  r2.set(key, { data: new Uint8Array([9]), type: 'application/octet-stream', meta: {} })
+  await q(`INSERT INTO agent_messages (id, from_user_id, to_user_id, body, file_key) VALUES (gen_random_uuid()::text, $1, $2, 'The menu', $3)`, [b.u.id, a.u.id, key])
+  failingDeletes.add(key)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200)
+  assert.equal(await rows('agent_messages', a.u.id, 'to_user_id'), 0, 'the message that named it is gone')
+  assert.ok(r2.has(key), 'storage refused this time')
+  const [erase] = await q<{ payload: { shared?: string[] } }>(`SELECT payload FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL AND run_at < now() + interval '30 minutes'`)
+  assert.deepEqual(erase!.payload.shared, [key], 'its key rides in the job, since no row names it any more')
+  failingDeletes.clear()
+  await eraseJob(erase!.payload, 2)
+  assert.ok(!r2.has(key))
+})
+
+test('an erase is run again an hour and a day later, so what a turn or task wrote after it is swept too', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200)
+  const later = await q<{ id: string; payload: { userId: string }; minutes: number }>(`SELECT id, payload, round(extract(epoch from run_at - now()) / 60)::int AS minutes FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL ORDER BY run_at`)
+  assert.deepEqual(later.map((j) => [j.id, j.minutes]), [[`erase:${a.u.id}:hour`, 60], [`erase:${a.u.id}:day`, 1440]])
+  // A reply that was running writes a note after the erase.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text) VALUES (gen_random_uuid()::text, $1, 'fact', 'Said while the erase ran')`, [a.u.id])
+  await eraseJob(later[0]!.payload, 1)
+  assert.equal(await rows('memory_notes', a.u.id), 0)
+  // With nothing left, a rerun finds nothing and changes nothing.
+  await eraseJob(later[1]!.payload, 1)
+  assert.equal(await rows('memory_notes', a.u.id), 0)
 })
 
 test('an account whose erase never finished is found and erased by the clean-up', opts, async () => {
@@ -254,11 +340,19 @@ test('deleting imported data removes what was read from connected accounts and t
     await memory.add(who.u.id, 'fact', 'Vegetarian')
     await saveTokens(who.u.id, 'google', { access_token: 't' }, 'x@gmail.com')
     await saveTokens(who.u.id, 'slack', { access_token: 's' })
+    // Copies of their mail and calendar, and the push watches that keep them current.
+    const [{ id: connector }] = await q<{ id: string }>(`SELECT id FROM connectors WHERE user_id = $1 AND provider = 'google'`, [who.u.id])
+    await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject) VALUES ($1, $2, 'x@gmail.com', 'm1', 't1', now(), 'a@b.com', 'Hello')`, [connector, who.u.id])
+    await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, title, status, updated) VALUES ($1, $2, 'x@gmail.com', 'e1', now(), now() + interval '1 hour', 'Dentist', 'confirmed', now())`, [connector, who.u.id])
+    await q(`INSERT INTO google_watches (connector_id, kind, channel_id, token) VALUES ($1, 'calendar', $2, 'secret')`, [connector, `ch-${who.u.id}`])
   }
+  const watched = async (who: typeof a) => (await q(`SELECT 1 FROM google_watches WHERE channel_id = $1`, [`ch-${who.u.id}`])).length
   assert.equal((await api('/api/me/delete-imported', { body: {} })).status, 401)
   assert.equal((await api('/api/me/delete-imported', { cookie: a.cookie, body: {} })).status, 200)
   assert.deepEqual((await memory.all(a.u.id)).map((m) => m.kind), ['fact'])
   assert.equal(await rows('connectors', a.u.id), 0)
+  assert.deepEqual([await rows('google_mail', a.u.id), await rows('google_events', a.u.id), await watched(a)], [0, 0, 0], 'the copies of their mail and calendar go, and the watches')
+  assert.deepEqual([await rows('google_mail', b.u.id), await rows('google_events', b.u.id), await watched(b)], [1, 1, 1], 'someone else’s stay')
   assert.equal((await users.byId(a.u.id))!.status, 'active', 'the account stays')
   assert.equal((await memory.all(b.u.id)).length, 3, 'someone else’s is untouched')
   assert.equal(await rows('connectors', b.u.id), 2)

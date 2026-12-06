@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
+import { identifying } from '../memory/sensitive.ts'
 import { memory, type User } from '../db/repo.ts'
 import type { Tool } from './claude.ts'
 import { localToDate } from './tools.ts'
@@ -178,7 +179,11 @@ export async function followThrough(user: User, b: Booking, now = new Date()): P
   const calendar = await addToCalendar(user, b, start, end.getTime() > start.getTime() ? end : new Date(start.getTime() + LASTS[b.kind]))
   // Kept among what is coming up, so the evening note, the check-ins and the habit planner know of it too.
   const local = start.toLocaleString('en-GB', { timeZone: user.timeZone, dateStyle: 'medium', ...(DATE_ONLY.test(b.start) ? {} : { timeStyle: 'short' }) })
-  await memory.keep(user.id, 'observation', `Booked ${b.kind === 'other' ? '' : `${b.kind} `}${b.title}${b.for ? ` for ${b.for}` : ''}, ${local}${b.reference ? `, reference ${b.reference}` : ''}`, 'booking')
+  // Kept with its reference, unless that, or the booking itself, holds a number that identifies someone (a passport
+  // number given as a reference): never kept as a note (memory/sensitive.ts).
+  const booked = `Booked ${b.kind === 'other' ? '' : `${b.kind} `}${b.title}${b.for ? ` for ${b.for}` : ''}, ${local}`
+  const note = b.reference && !identifying(`${booked}, reference ${b.reference}`) ? `${booked}, reference ${b.reference}` : booked
+  if (!identifying(note)) await memory.keep(user.id, 'observation', note, 'booking')
   if (b.kind !== 'flight') return `${calendar} Tell them in one line where you say it is booked.`
   const { plans, said, open } = flightPlans(user, b, start, now)
   await plan(user.id, plans)

@@ -19,15 +19,36 @@
 // - learning_cases and task_outcomes: removed after 90 days. Retired and rejected lessons: 90 days after.
 // - page_data: at most one row of 64 KB per page, removed with its page (the foreign key cascades), and so with
 //   the account. Pages do not expire, so neither does what was entered on them.
+// - days: the person's timeline, one row per local day, theirs and never removed by age. Erased with the account.
+// - browser_sessions: removed a year after they started.
+// - exports: the zip is removed 7 days after it was ready (expires_at), the row a year after it was made.
+// - confirm_codes: one per person and purpose, removed when used or a day after it was sent.
+// - google_mail: removed 90 days after the mail's date. google_events: removed once ended more than 14 days ago.
+//   Both go with their account's connector (disconnecting it, "Delete imported data", erasing the account).
+// - google_watches: at most two per connected account, removed with it. Needs no retention of its own. Its daily_at
+//   and renew_tried_at are the passes' own markers (connect/push.ts).
+// - users.last_used_at: when the person last used Impulse in any way, one value per person, erased with them.
+// - batch_calls: removed 7 days after they are done.
+// - sessions, secure_links and passkey_challenges: removed a day after they expire. A lapsed sign-in's record for
+//   the export is its sign_in event, which stays; its notifications (push_subscriptions) go with it.
+// - limits: a counter is removed a day after its window closed.
+// - connect_links: one live link per person, kept however old; a revoked one (made again) is removed a day later.
+// - open_loops: one still open is kept until it closes; a closed one is removed a year after it closed (only the
+//   export reads it then, as the person's decisions).
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
-// the parent. Every hot read already bounds created_at or reads a person's latest rows through
-// (user_id, created_at), so it prunes to the newest partitions; retention then drops a whole old partition of
-// spend or of check-in events instead of deleting rows. Move to it with a new partitioned table filled in
-// batches behind the old one, then a rename in one short transaction.
+// the parent. Most hot reads bound created_at or read a person's latest rows through (user_id, created_at), and
+// those prune to the newest partitions; retention then drops a whole old partition of spend or of check-in events
+// instead of deleting rows. Not every read of messages does, though, and these must change before messages can be
+// partitioned: a message found by its id (the primary key, which on a partitioned table must also hold created_at;
+// repo.ts messages.mergeMeta and keepAudio), and a message found by its provider's id
+// (messages_provider_id_idx: byProviderId, byProviderIdFor, the delivery and failure updates, a group's duplicate
+// check, ack and glance). Each would read every partition. Each needs the message's time carried beside its id, or
+// a small lookup table from id to time. Move to it with a new partitioned table filled in batches behind the old
+// one, then a rename in one short transaction.
 import { randomUUID } from 'node:crypto'
-import { customType, pgTable, varchar, timestamp, text, integer, foreignKey, index, jsonb, unique, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
+import { customType, pgTable, varchar, timestamp, text, integer, smallint, bigint, foreignKey, index, jsonb, unique, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" })
@@ -37,7 +58,22 @@ export const sessions = pgTable("sessions", {
 	userId: text("user_id").notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	// How the person signed in and from where, for the sign-ins and devices of their data export. Kept as long as
+	// the session is (signing out removes it). Null for sessions from before these were kept.
+	/** "code" (a code sent to their phone) or "passkey". */
+	method: text(),
+	/** The address the sign-in came from (http.ts clientAddress). */
+	network: text(),
+	/** The browser's user agent, as sent. */
+	agent: text(),
+	/** Country and city from the edge's headers, only when the request came through the edge (fromEdge). */
+	country: text(),
+	city: text(),
 }, (table) => [
+	// A person's sessions: their sign-ins and devices in the export, and every session ended when the account goes.
+	index("sessions_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a sign-in a day after it lapsed.
+	index("sessions_expires_at").on(table.expiresAt).concurrently(),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -125,10 +161,18 @@ export const messages = pgTable("messages", {
 	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
 	index("messages_provider_id_idx").on(table.providerId),
 	index("messages_user_id_created_at_idx").on(table.userId, table.createdAt),
+	// A person's latest message on one app and in one direction: when their last WhatsApp message came (every send
+	// there, and every app open on a shared Messages line), its provider id (WhatsApp's typing), and whether anything
+	// was ever sent to them on iMessage (every send there). Without it, someone who never wrote on that app had
+	// every message read. One index serves all three, at one entry per message.
+	index("messages_user_channel_direction").on(table.userId, table.channel, table.direction, table.createdAt).concurrently(),
 	// Reactions on a page of the Chat screen: without it, opening Chat read every message the person ever had.
 	index("messages_user_reactions").on(table.userId, table.createdAt).where(sql`kind = 'reaction'`),
 	// The last place a person shared (every turn): without it, someone who never shared one had every message read.
 	index("messages_user_location").on(table.userId, table.createdAt).where(sql`kind = 'location' AND direction = 'in'`),
+	// The last notice of a kind sent to a person (messages.lastNoticeAt: a task's progress line, the line saying a
+	// reply failed): without it, someone never sent one had every message read. Holds only notices.
+	index("messages_user_notice").on(table.userId, table.createdAt).where(sql`meta->>'notice' IS NOT NULL`).concurrently(),
 ]);
 
 export const seenEvents = pgTable("seen_events", {
@@ -198,6 +242,8 @@ export const users = pgTable("users", {
 	/** When the Chat screen last asked for news (it does every few seconds while it is on screen); null once it was put away. Seen in the last 10 s means a message can simply appear there, with no notification. */
 	appSeenAt: timestamp("app_seen_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
+	/** When the person last used Impulse in any way (a message, a call, a group message). Null until they do. */
+	lastUsedAt: timestamp("last_used_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
@@ -216,11 +262,28 @@ export const users = pgTable("users", {
 	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
+	/** When the nightly day pass (memory/day.ts) next looks at them: their next local night, once it has looked once. */
+	nextDayAt: timestamp("next_day_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
+	/**
+	 * On how many distinct local days of the last 30 they wrote to Impulse, as of `activeAt` (refreshed by the
+	 * nightly day job). Read with last_user_msg_at, so a stale count never keeps a quiet person counted as active.
+	 */
+	activeDays: smallint("active_days").default(0).notNull(),
+	activeAt: timestamp("active_at", { precision: 3, mode: 'date' }),
+	/** Set when what Impulse has learned means their profile ("about you") should be written again; cleared when it is. */
+	profileDueAt: timestamp("profile_due_at", { precision: 3, mode: 'date' }),
+	/** "City, region, country" from the edge's headers when they signed up, for their data export. */
+	signupPlace: text("signup_place"),
 }, (table) => [
 	// The check-in and evening passes take people in the order they fall due.
 	index("users_next_initiative").on(table.nextInitiativeAt).where(sql`status = 'active'`),
 	index("users_next_evening").on(table.nextEveningAt).where(sql`status = 'active'`),
 	index("users_next_habits").on(table.nextHabitsAt).where(sql`status = 'active'`),
+	// The nightly day pass takes people in the order they fall due, as the evening pass does.
+	index("users_next_day").on(table.nextDayAt).where(sql`status = 'active'`).concurrently(),
+	// The people whose profile is due to be written again, oldest first. Holds only those, so a pass finding none
+	// reads nothing.
+	index("users_profile_due").on(table.profileDueAt).where(sql`profile_due_at IS NOT NULL AND status = 'active'`).concurrently(),
 	uniqueIndex("users_agent_email_key").on(table.agentEmail),
 	uniqueIndex("users_phone_key").on(table.phone),
 ]);
@@ -256,13 +319,9 @@ export const connectors = pgTable("connectors", {
 	// person connects the account again. Nothing reads or waits on a broken account until then.
 	brokenAt: timestamp("broken_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	/**
-	 * The generation of the first read (connect/read.ts readGen, the sum of its steps' versions) last queued for
-	 * this account. The reads pass takes accounts below the current one, so raising a step's version reaches
-	 * everyone a batch at a time. google_reads says which steps really ran.
-	 */
+	/** Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this any more. It stays so copies on older code keep working through the deploy; a later cleanup drops it. */
 	readGen: integer("read_gen").default(0).notNull(),
-	/** A read that failed for good is taken again only after this, so a failing account is not read every minute. */
+	/** Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this any more. It stays so copies on older code keep working through the deploy; a later cleanup drops it. */
 	readRetryAt: timestamp("read_retry_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
@@ -270,9 +329,11 @@ export const connectors = pgTable("connectors", {
 	// The observations pass takes Google accounts in the order they were last read, never-read first: one range
 	// of this index, so a pass that finds nothing due reads nothing.
 	index("connectors_google_read").on(sql`coalesce(${table.indexedAt}, '-infinity'::timestamp)`).where(sql`provider = 'google'`),
-	// The first-reads pass (connect/read.ts): working Google accounts below the current generation, lowest first.
-	// An account is marked current as it is taken, so once everyone is read the pass reads only the start of this.
+	// Retired (#304) with read_gen: nothing reads it any more. It stays so copies on older code keep working through
+	// the deploy; a later cleanup drops it.
 	index("connectors_google_first_read").on(table.readGen).where(sql`provider = 'google' AND broken_at IS NULL`).concurrently(),
+	// A Gmail push names only the mailbox's address: the accounts it is (more than one person may connect a mailbox).
+	index("connectors_google_account").on(table.account).where(sql`provider = 'google'`).concurrently(),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -290,7 +351,12 @@ export const secureLinks = pgTable("secure_links", {
 	usedAt: timestamp("used_at", { precision: 3, mode: 'date' }),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (table) => [
+	// A person's links (a trusted contact's connect link, the erase).
+	index("secure_links_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes them a day after they expire.
+	index("secure_links_expires_at").on(table.expiresAt).concurrently(),
+]);
 
 export const vaultItems = pgTable("vault_items", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -319,7 +385,10 @@ export const invites = pgTable("invites", {
 	capacity: integer().default(1).notNull(),
 	used: integer().default(0).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (table) => [
+	// A person's invite links: their own link in Settings, the links and join counts in their export, the erase.
+	index("invites_owner_id").on(table.ownerId).concurrently(),
+]);
 
 export const connections = pgTable("connections", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -341,7 +410,12 @@ export const connectLinks = pgTable("connect_links", {
 	userId: text("user_id").notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	revokedAt: timestamp("revoked_at", { precision: 3, mode: 'date' }),
-});
+}, (table) => [
+	// A person's connect link (made or revoked from Settings, the erase).
+	index("connect_links_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a revoked link a day later. Holds only revoked links.
+	index("connect_links_revoked").on(table.revokedAt).where(sql`revoked_at IS NOT NULL`).concurrently(),
+]);
 
 export const agentMessages = pgTable("agent_messages", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -353,6 +427,8 @@ export const agentMessages = pgTable("agent_messages", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("agent_messages_to_user_id_created_at_idx").on(table.toUserId, table.createdAt),
+	// What a person's assistant sent others, in order: the export's peers file, and the erase of both directions.
+	index("agent_messages_from_user_id_created_at").on(table.fromUserId, table.createdAt).concurrently(),
 ]);
 
 export const groups = pgTable("groups", {
@@ -428,11 +504,17 @@ export const memoryNotes = pgTable("memory_notes", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
 	/**
-	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (connect/read.ts).
+	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (the read of a Google account's past year, retired in #304; older notes still carry it).
 	 * Null for what the person said or Impulse learned in chat. "Delete imported data" removes every note that has
-	 * one, the export names it, and a step's rerun replaces only its own.
+	 * one, and the export names it.
 	 */
 	source: text(),
+	/**
+	 * How Impulse came to know it: "said" (the person said it), "inferred" (Impulse worked it out) or "unconfirmed"
+	 * (read from an account, but not clearly about the person, so to be checked before it is relied on). Null for
+	 * notes from before it was kept. Read from an account is told by `source`, not here.
+	 */
+	basis: text(),
 }, (table) => [
 	// Also serves a person's notes by source (a step replacing its own, "Delete imported data"): user_id leads it.
 	index("memory_notes_user_id_kind_idx").on(table.userId, table.kind),
@@ -592,6 +674,8 @@ export const groupMembers = pgTable("group_members", {
 	joinedAt: timestamp("joined_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.groupId, table.externalId], name: "group_members_pkey"}),
+	// The groups a person is in: the unread count on every app notification, a live stream connecting, the chat list.
+	index("group_members_user_id").on(table.userId).concurrently(),
 ]);
 
 /** Early access to new features (R1.9): a person joins by asking the agent; a feature is opened per person. */
@@ -610,7 +694,10 @@ export const limits = pgTable("limits", {
 	key: text().primaryKey().notNull(),
 	count: integer().default(0).notNull(),
 	resetAt: timestamp("reset_at", { precision: 3, mode: 'date' }).notNull(),
-});
+}, (table) => [
+	// For the retention pass, which removes a counter a day after its window closed.
+	index("limits_reset_at").on(table.resetAt).concurrently(),
+]);
 
 // ---- Running as more than one copy -----------------------------------------
 // What a single process could keep in its own memory has to be shared once there are several copies of the app.
@@ -642,7 +729,10 @@ export const passkeyChallenges = pgTable("passkey_challenges", {
 	challenge: text().notNull(),
 	userId: text("user_id"),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
-});
+}, (table) => [
+	// Clearing those long past, as each new one is made (web/passkeys.ts) and by the retention pass.
+	index("passkey_challenges_expires_at").on(table.expiresAt).concurrently(),
+]);
 
 /**
  * Which copy holds a card's security code in its memory, and until when. Never the code itself: it is not
@@ -696,6 +786,10 @@ export const openLoops = pgTable("open_loops", {
 }, (table) => [
 	index("open_loops_user_open").on(table.userId).where(sql`${table.closedAt} is null`),
 	index("open_loops_open_since").on(table.openedAt).where(sql`${table.closedAt} is null`),
+	// All of a person's loops, closed ones included: the export's decisions and the account's erase.
+	index("open_loops_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a loop a year after it closed. Holds only closed loops.
+	index("open_loops_closed").on(table.closedAt).where(sql`${table.closedAt} is not null`).concurrently(),
 ]);
 
 /** The last reading of each limit Impulse depends on (capacity.ts): one line per limit, shown on the dashboard. */
@@ -919,10 +1013,9 @@ export const taskOutcomes = pgTable("task_outcomes", {
 ]);
 
 /**
- * Which version of each step of the first read of a Google account has run (connect/read.ts): one row per account
- * and step, so raising one step's version reruns only that step. Removed with the account (disconnecting it,
- * "Delete imported data", deleting the person), so connecting it again reads it afresh. Six rows per account at
- * most: it grows with accounts and needs no retention of its own.
+ * Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this table any more.
+ * It stays so copies on older code keep working through the deploy; a later cleanup drops it. It held which version
+ * of each step of that read had run, one row per account and step, and goes with the account.
  */
 export const googleReads = pgTable("google_reads", {
 	connectorId: text("connector_id").notNull(),
@@ -939,4 +1032,254 @@ export const googleReads = pgTable("google_reads", {
 			foreignColumns: [connectors.id],
 			name: "google_reads_connector_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * The person's day, as Instinct keeps a timeline: short bullets with times and channels, one row per local day,
+ * written once by the nightly day job (memory/day.ts). The last few go into their context; the export holds them
+ * all. The person's own, kept until they erase the account.
+ * Read by: a person's latest days and every day in order, both through the primary key.
+ */
+export const days = pgTable("days", {
+	userId: text("user_id").notNull(),
+	/** The day in the person's own time zone. */
+	day: date().notNull(),
+	text: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.day], name: "days_pkey" }),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "days_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * Each time a task used the person's own browser, for the activity of their data export (browser_leases holds
+ * only who uses it now). Written when the browser is taken and when it is let go; one left open by a copy that
+ * stopped keeps a null end. Retention: removed a year after it started (db/retention.ts).
+ */
+export const browserSessions = pgTable("browser_sessions", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	taskId: text("task_id"),
+	title: text(),
+	startedAt: timestamp("started_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	endedAt: timestamp("ended_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	// A person's sessions in order (the export), and their latest open one (closing it when the browser is let go).
+	index("browser_sessions_user_started").on(table.userId, table.startedAt),
+	// For the retention pass, which removes them by age.
+	index("browser_sessions_started").on(table.startedAt),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "browser_sessions_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * The person's data exports (src/export/), newest first on /settings/export. status is "preparing", "ready",
+ * "failed" or "expired". The zip is kept under exports/<userId>/ until expires_at (7 days after it was ready):
+ * the retention pass then removes the file and marks the row expired. The row is removed a year after it was made.
+ */
+export const dataExports = pgTable("exports", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	status: text().default('preparing').notNull(),
+	/** The zip's key in storage, once it is built. */
+	r2Key: text("r2_key"),
+	/** In bytes. An export may be up to 2 GB, past what an integer holds. */
+	size: bigint({ mode: 'number' }),
+	/** Why it failed, for the people who run Impulse. Never shown as it is. */
+	error: text(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	readyAt: timestamp("ready_at", { precision: 3, mode: 'date' }),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	// A person's exports, newest first (the page, and the export history).
+	index("exports_user_created").on(table.userId, table.createdAt),
+	// Files past their time, for the retention pass. Holds only exports whose file is still kept.
+	index("exports_ready_expires").on(table.expiresAt).where(sql`status = 'ready'`),
+	// For the retention pass, which removes rows by age.
+	index("exports_created").on(table.createdAt),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "exports_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * A code sent to a signed-in person to confirm a step (downloading their export), one per person and purpose,
+ * kept apart from sign_in_codes so signing in is untouched. Removed when used, and by the retention pass a day
+ * after it was sent.
+ */
+export const confirmCodes = pgTable("confirm_codes", {
+	userId: text("user_id").notNull(),
+	purpose: text().notNull(),
+	codeHash: text("code_hash").notNull(),
+	attempts: integer().default(0).notNull(),
+	sentAt: timestamp("sent_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	/** The channel it went by ("whatsapp", "sms"), so a code that did not arrive is sent again another way. */
+	via: text().notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.userId, table.purpose], name: "confirm_codes_pkey" }),
+	// For the retention pass, which removes them by age.
+	index("confirm_codes_sent_at").on(table.sentAt),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "confirm_codes_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * Copies of the headers of recent mail in a connected Google account, written by every read of its mail
+ * (connect/mailsync.ts), so new mail is read once rather than a week of it every few hours. Only the date, the
+ * sender and the subject are kept; the subject passes hideBankCodes first. `snippet` is always null: it is never
+ * stored. Under the account's connector, so disconnecting it removes them, as does "Delete imported data".
+ * Retention: removed 90 days after the mail's date (db/retention.ts).
+ */
+export const googleMail = pgTable("google_mail", {
+	connectorId: text("connector_id").notNull(),
+	userId: text("user_id").notNull(),
+	/** The Google account's address, as on the connector. */
+	account: text().notNull(),
+	messageId: text("message_id").notNull(),
+	threadId: text("thread_id").notNull(),
+	/** The mail's date. */
+	at: timestamp({ precision: 3, mode: 'date' }).notNull(),
+	sender: text().notNull(),
+	/** "" when the mail has none. */
+	subject: text().notNull(),
+	/** Never written (always null): kept only because the schema of #304 is frozen. */
+	snippet: text(),
+	labels: text().array().default(sql`'{}'::text[]`).notNull(),
+}, (table) => [
+	// One copy per message per account: a sync that sees it again changes nothing. Also counts an account's mail.
+	primaryKey({ columns: [table.connectorId, table.messageId], name: "google_mail_pkey" }),
+	// A person's mail by date (the export's index, what came lately).
+	index("google_mail_user_at").on(table.userId, table.at),
+	// For the retention pass, which removes them by age.
+	index("google_mail_at").on(table.at),
+	foreignKey({
+			columns: [table.connectorId],
+			foreignColumns: [connectors.id],
+			name: "google_mail_connector_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * The calendar of a connected Google account, from 14 days back to 30 ahead, kept current by Calendar push
+ * (connect/). What reads the calendar on its own reads this while the account's watch is live. All-day events
+ * hold their dates as midnight UTC. Under the account's connector, so disconnecting it removes them, as does
+ * "Delete imported data". Retention: an event is removed once it ended more than 14 days ago (db/retention.ts).
+ * Only the past side is trimmed: a sync by token never sends an unchanged event again, so an event further ahead
+ * is kept until it passes.
+ */
+export const googleEvents = pgTable("google_events", {
+	connectorId: text("connector_id").notNull(),
+	userId: text("user_id").notNull(),
+	account: text().notNull(),
+	eventId: text("event_id").notNull(),
+	starts: timestamp({ precision: 3, mode: 'date' }).notNull(),
+	ends: timestamp({ precision: 3, mode: 'date' }).notNull(),
+	allDay: boolean("all_day").default(false).notNull(),
+	title: text().notNull(),
+	location: text(),
+	/**
+	 * Google's status: "confirmed" or "tentative". A cancelled event is deleted, not stored: a sync by token sends
+	 * one with little more than its id. A missing title is stored as "".
+	 */
+	status: text().notNull(),
+	/** When Google last changed it. */
+	updated: timestamp({ precision: 3, mode: 'date' }).notNull(),
+}, (table) => [
+	// One row per event per account; also counts an account's events.
+	primaryKey({ columns: [table.connectorId, table.eventId], name: "google_events_pkey" }),
+	// A person's events in a time range (what is coming up, the evening check, the digest).
+	index("google_events_user_starts").on(table.userId, table.starts),
+	// For the retention pass, which removes them once past.
+	index("google_events_ends").on(table.ends),
+	foreignKey({
+			columns: [table.connectorId],
+			foreignColumns: [connectors.id],
+			name: "google_events_connector_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * A push watch on a connected Google account (connect/): its Calendar channel (kind "calendar") or its Gmail watch
+ * (kind "gmail"), with where its sync has reached (`cursor`: Calendar's sync token, Gmail's history id). A row may
+ * hold a cursor with no live watch. Removed with the account's connector. One row per account and kind at most.
+ */
+export const googleWatches = pgTable("google_watches", {
+	connectorId: text("connector_id").notNull(),
+	kind: text().notNull(),
+	/** The Calendar channel's id, which each notification names. Null for Gmail, which names the mailbox. */
+	channelId: text("channel_id"),
+	/** Google's id for what the Calendar channel watches, needed to stop it. */
+	resourceId: text("resource_id"),
+	/** The secret Calendar sends back with each notification, checked before anything is stored. */
+	token: text(),
+	cursor: text(),
+	/** When Google ends the watch unless it is renewed. Null when none is live. */
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }),
+	/** When the account was last read in full and the read succeeded. Only a successful full sync writes it. */
+	checkedAt: timestamp("checked_at", { precision: 3, mode: 'date' }),
+	/** When the daily pass last took this watch for its daily turn: the pass's own marker, apart from checked_at. */
+	dailyAt: timestamp("daily_at", { precision: 3, mode: 'date' }),
+	/** When the renewal pass last took this watch: a renewal not done is tried again an hour later, not every minute. */
+	renewTriedAt: timestamp("renew_tried_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.connectorId, table.kind], name: "google_watches_pkey" }),
+	// A Calendar notification names its channel.
+	uniqueIndex("google_watches_channel").on(table.channelId),
+	// The renewal pass: watches that end soonest.
+	index("google_watches_expires").on(table.expiresAt),
+	// What the daily pass claimed by before it had daily_at. Copies on older code still claim by it during the deploy;
+	// a later cleanup can drop it.
+	index("google_watches_checked").on(sql`coalesce(${table.checkedAt}, '-infinity'::timestamp)`),
+	// The daily pass: watches whose daily turn came longest ago (never first).
+	index("google_watches_daily").on(sql`coalesce(${table.dailyAt}, '-infinity'::timestamp)`),
+	foreignKey({
+			columns: [table.connectorId],
+			foreignColumns: [connectors.id],
+			name: "google_watches_connector_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]);
+
+/**
+ * Model calls sent through the Message Batches API at half price (agent/claude.ts decideLater), with the job
+ * that takes each result. state is "waiting" (not sent yet), "sent" (in batch `batch_id`) or "done" (the result
+ * or error stored and the `then` job queued, once). Retention: removed 7 days after it was done (db/retention.ts).
+ */
+export const batchCalls = pgTable("batch_calls", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id"),
+	purpose: text().notNull(),
+	/** What decide would send: { model, system, input, schema }. */
+	request: jsonb().notNull(),
+	/** The job kind that takes the result, and what it is given beside it. */
+	thenKind: text("then_kind").notNull(),
+	thenPayload: jsonb("then_payload").notNull(),
+	state: text().default('waiting').notNull(),
+	batchId: text("batch_id"),
+	result: jsonb(),
+	error: text(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	sentAt: timestamp("sent_at", { precision: 3, mode: 'date' }),
+	doneAt: timestamp("done_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	// The calls not done, by state and age: those waiting to be sent, oldest first (and the oldest's age for the
+	// gauge), and those sent, to collect their batches. Holds only calls not done.
+	index("batch_calls_open").on(table.state, table.createdAt).where(sql`done_at IS NULL`),
+	// For the retention pass, which removes them after they are done.
+	index("batch_calls_done").on(table.doneAt),
+	// A person's calls, removed with the account.
+	index("batch_calls_user").on(table.userId),
 ]);

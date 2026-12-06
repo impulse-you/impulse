@@ -11,6 +11,7 @@ import { getObject, putObject } from '../storage/r2.ts'
 import { localMidnight } from '../agent/usage.ts'
 import type { Tool } from '../agent/claude.ts'
 import { fetchWith } from '../http.ts'
+import { FROM_PHOTO, isOwnPhoto } from '../pages/pages.ts'
 
 export const IMAGE_MODEL = process.env.IMPULSE_IMAGE_MODEL ?? 'gpt-image-2'
 export const IMAGES_PER_DAY = 50
@@ -21,9 +22,9 @@ async function madeToday(u: User): Promise<number> {
   return Number(r?.n ?? 0)
 }
 
-async function keep(u: User, b64: string): Promise<string> {
+async function keep(u: User, b64: string, meta: Record<string, string> = {}): Promise<string> {
   const key = `images/${u.id}/${randomUUID()}.png`
-  await putObject(key, Buffer.from(b64, 'base64'), 'image/png')
+  await putObject(key, Buffer.from(b64, 'base64'), 'image/png', meta)
   // Through the ledger, so the picture counts against the person's allowance and the caps at once.
   await spendLedger.add({ userId: u.id, model: IMAGE_MODEL, purpose: 'image', inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, usd: 0.04 })
   return key
@@ -34,7 +35,7 @@ export function imageTools(u: User): Tool[] {
   return [
     {
       name: 'make_image',
-      description: `Create an image from a description (a poster, an invitation, a logo idea, an illustration). Returns an id to send with send_image. Limit ${IMAGES_PER_DAY} a day.`,
+      description: `Create an image from a description (a poster, an invitation, a logo idea, an illustration). Returns an id to send with send_image. Limit ${IMAGES_PER_DAY} a day. Never anything sexual, graphic, shocking or mocking, and never a real person shown in a demeaning or sexual way: say no to such a request in one line.`,
       input_schema: { type: 'object', properties: { prompt: { type: 'string' }, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] } }, required: ['prompt'], additionalProperties: false },
       async run(i) {
         if ((await madeToday(u)) >= IMAGES_PER_DAY) return `Today's ${IMAGES_PER_DAY} images are used; more tomorrow.`
@@ -46,7 +47,7 @@ export function imageTools(u: User): Tool[] {
     },
     {
       name: 'edit_image',
-      description: 'Retouch or change a photo the person sent (attachment id r2:inbound/…) or an image you made: remove an object, change the background, fix lighting. Returns a new image id.',
+      description: 'Retouch or change a photo the person sent (attachment id r2:inbound/…) or an image you made: remove an object, change the background, fix lighting. Returns a new image id. Never make it sexual, graphic, shocking or mocking, and never change a real person in it in a demeaning or sexual way (undressing, mocking their body or face): say no to that in one line.',
       input_schema: { type: 'object', properties: { image_id: { type: 'string' }, instructions: { type: 'string' } }, required: ['image_id', 'instructions'], additionalProperties: false },
       async run(i) {
         if ((await madeToday(u)) >= IMAGES_PER_DAY) return `Today's ${IMAGES_PER_DAY} images are used; more tomorrow.`
@@ -61,7 +62,8 @@ export function imageTools(u: User): Tool[] {
         const r = await fetchWith('images', 'https://api.openai.com/v1/images/edits', { method: 'POST', headers: headers(), body: form })
         const d = (await r.json()) as { data?: Array<{ b64_json: string }>; error?: { message: string } }
         if (!r.ok || !d.data?.[0]) throw new Error(`image edit: ${d.error?.message ?? r.status}`)
-        return `Image id: ${await keep(u, d.data[0].b64_json)}`
+        // A photo of theirs, changed, is still theirs: it is kept off a public page without their yes (pages.ts).
+        return `Image id: ${await keep(u, d.data[0].b64_json, await isOwnPhoto(key) ? FROM_PHOTO : {})}`
       },
     },
   ]

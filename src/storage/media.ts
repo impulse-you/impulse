@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config } from '../config.ts'
 import { appLink } from '../agent/outbox.ts'
 import { getObject } from './r2.ts'
+import { linkable } from './keys.ts'
 import { timed, type TimedFetch } from '../http.ts'
 
 function sign(key: string): string {
@@ -15,6 +16,8 @@ function sign(key: string): string {
 }
 
 export function mediaUrl(key: string): string {
+  // A link opens without a login, so the folders that must never leave this way are refused here, whoever asks.
+  if (!linkable(key)) throw new Error('This file cannot be linked.')
   return appLink(`/m/${key.split('/').map(encodeURIComponent).join('/')}?s=${sign(key)}`)
 }
 
@@ -22,6 +25,7 @@ export function mediaUrl(key: string): string {
 export const mediaSignature = (key: string): string => sign(key)
 
 export function verifyMedia(key: string, s: string): boolean {
+  if (!linkable(key)) return false
   const want = Buffer.from(sign(key))
   const got = Buffer.from(s)
   return want.length === got.length && timingSafeEqual(want, got)

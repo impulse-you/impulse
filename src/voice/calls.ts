@@ -225,6 +225,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email), in the Impulse app, or by calling, as now. The Impulse app is added to the phone's home screen from the browser (Settings shows how), not from an app store; its Chat screen holds the whole conversation from every app, and they can message and call Impulse there. Impulse never rings them in the app: an urgent call goes to their phone number. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
+- Never swear, and never say anything sexual, crude, a slur or an insult, even when they talk that way. If they ask for that, say no in a sentence, without a lecture, and carry on. Never bring up religion, politics, their body or weight, a relationship, money trouble or a loss unless they do.
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${personAccentLine(u)}`
 
 /** Introduces the briefing (see brief.ts) that follows the instructions on a call with the person themself. */
@@ -294,6 +295,7 @@ Goal: ${purpose}
 What you know and may agree to: ${details}
 - Be polite and efficient. Don't agree to anything beyond the details (price, time window, card holds); if they need something else, say you'll check and call back.
 - Never give card numbers or other sensitive details.
+- Stay decent whatever the other side says: never swear, and never say anything sexual, crude, a slur or an insult.
 - When done (or if it can't be done), call end_call with the outcome and the key details (time, confirmation, name of the person you spoke to).${accentLine(accentFor(undefined, phone), accentPlace(undefined, phone))}`
 
 export function conciergePlan(u: User, callId: string, purpose: string, details: string, replyTo: string | null, phone = ''): CallPlan {
@@ -624,6 +626,9 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   // Their standing instructions hold on a call as they do in chat ("speak to me in a British accent"). They are
   // private, so only where we know it is them: a call we placed to them, or a caller the network vouches for.
   const itIsThem = c.direction === 'in' ? p.verified === true : p.person === true
+  // Ringing Impulse is using it, as a message is (db/repo.ts users.touch): someone who only calls is not dormant. Only
+  // when the network vouches for the caller, since a caller ID can be faked.
+  if (c.direction === 'in' && itIsThem) await users.touch(u.id, 'use')
   const rules = itIsThem ? await memory.rules(u.id) : []
   const withRules = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
   // And what Impulse knows of them, as the chat agent has on every turn: without it the voice told a caller it
@@ -784,6 +789,8 @@ export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, acc
   const id = randomUUID()
   await orm().insert(calls).values({ id, userId: u.id, medium: 'whatsapp', direction: 'in', peer: u.phone, status: 'connecting' })
   changed.thread(u.id)
+  // Calling is using Impulse, as a message is; WhatsApp vouches for who is calling.
+  await users.touch(u.id, 'use')
   // WhatsApp itself tells us who is calling, so the caller is trusted. Impulse answers first.
   const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)

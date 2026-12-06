@@ -134,7 +134,9 @@ export const sends = new Counter('impulse_sends_total', 'Messages handed to a ch
 export const webhooks = new Counter('impulse_webhooks_total', 'Webhook requests answered, by source and HTTP status. A 5xx was not stored, and the provider sends it again.')
 export const listenLost = new Counter('impulse_listen_lost_total', 'Times this copy lost its listening connection. Until it is back, its workers ask for work every quarter second and Chat changes are not heard.')
 export const webhookUnreadable = new Counter('impulse_webhook_unreadable_total', 'Signed webhook bodies that could not be read and were dropped, by source.')
+export const googlePushDropped = new Counter('impulse_google_push_dropped_total', 'Google push notifications acknowledged and dropped, by kind (calendar, gmail) and why: a channel or mailbox no longer watched, or a body that could not be read.')
 export const pageWrites = new Counter('impulse_page_data_writes_total', 'Changes sent to what is entered on pages, by result: ok, or why it was refused (full, locked, limited, bad, gone).')
+export const exportsBuilt = new Counter('impulse_exports_total', 'Data exports built, by result: ready, or failed (the error is on the exports row).')
 
 /** Times `work` into `h` under `labels`, whether it ends well or not. */
 export async function timed<T>(h: Histogram, labels: Labels, work: Promise<T>): Promise<T> {
@@ -184,7 +186,7 @@ export function sendRefused(channel: string, code: string, err: unknown): unknow
 export const modelFailed = (status: string) => status !== '200' && status !== '429'
 
 /** The webhooks Impulse answers, by path: anything else is "other", so a made-up path adds no series. */
-const WEBHOOKS = new Set(['whatsapp', 'telegram', 'twilio/sms', 'twilio/status', 'twilio/voice', 'linq', 'resend'])
+const WEBHOOKS = new Set(['whatsapp', 'telegram', 'twilio/sms', 'twilio/status', 'twilio/voice', 'linq', 'resend', 'google/calendar', 'google/gmail'])
 export const webhookSource = (path: string) => {
   const s = path.replace(/^\/api\/webhooks\//, '').replace(/\/+$/, '')
   return WEBHOOKS.has(s) ? s : 'other'
@@ -239,8 +241,9 @@ export interface DbFigures {
   dbBytes: number
   /** The largest tables, indexes and all. */
   tables: Array<{ name: string; bytes: number }>
-  /** Working Google accounts with a step of their first read still behind its version (connect/read.ts). */
-  readsBehind: number
+  /** Model calls through the Message Batches API not answered yet, and how long the oldest has waited (agent/batch.ts). */
+  batchOpen: number
+  batchOldestS: number
 }
 
 /** How long a reading from Postgres is reused: a scraper every 15 s or faster costs one read. */
@@ -265,14 +268,14 @@ export function forgetDb() {
 async function readDb(): Promise<DbFigures> {
   const { jobs } = await import('./db/repo.ts')
   const { q } = await import('./db/pool.ts')
-  const { readsBehind } = await import('./connect/read.ts')
-  const [g, [n], size, behind] = await Promise.all([
+  const { openCalls } = await import('./agent/batch.ts')
+  const [g, [n], size, batch] = await Promise.all([
     jobs.gauges(),
     q<{ usage: number }>(`SELECT pg_notification_queue_usage() AS usage`),
     sizes(),
-    readsBehind(),
+    openCalls(),
   ])
-  return { ...g, notifyUsage: Number(n!.usage), ...size, readsBehind: behind }
+  return { ...g, notifyUsage: Number(n!.usage), ...size, batchOpen: batch.count, batchOldestS: batch.oldestMs / 1000 }
 }
 
 /** The database's size and its five largest tables, from the catalog: no table is read. */
@@ -337,7 +340,8 @@ export async function render(now = Date.now()): Promise<string> {
       ...family('impulse_notify_queue_usage', 'How full the LISTEN/NOTIFY queue is, 0 to 1.', [[{}, d.notifyUsage]]),
       ...family('impulse_db_bytes', 'The size of the database.', [[{}, d.dbBytes]]),
       ...family('impulse_db_table_bytes', 'The largest tables, indexes included.', d.tables.map((t) => [{ table: t.name }, t.bytes])),
-      ...family('impulse_google_reads_behind', 'Working Google accounts with a step of their first read behind its version, waiting for the first-reads pass.', [[{}, d.readsBehind]]),
+      ...family('impulse_batch_calls_open', 'Model calls through the Message Batches API not answered yet (waiting to be sent, or in a batch).', [[{}, d.batchOpen]]),
+      ...family('impulse_batch_oldest_seconds', 'How long the oldest model call through the Message Batches API has waited for its answer.', [[{}, d.batchOldestS]]),
     )
   } catch (err) {
     out.push(...family('impulse_db_up', 'Whether Postgres answered this scrape.', [[{}, 0]]))

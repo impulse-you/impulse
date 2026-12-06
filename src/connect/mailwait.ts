@@ -15,6 +15,7 @@ import * as t from '../db/schema.ts'
 import { events, TRIES } from '../db/repo.ts'
 import { GMAIL, gapi, header } from './google.ts'
 import { accountsOf, ConnectorBroken, currentAccount } from './oauth.ts'
+import { hideBankCodes } from './codes.ts'
 
 export const MAIL_WAIT_EVERY_MS = 3600_000
 const DAY = 86400_000
@@ -102,8 +103,11 @@ const gone = (err: unknown) => /not connected|not one of their connected|connect
  * wait with something new, and ends a wait that has run out or whose account is gone, quietly. Returns how many
  * woke the agent.
  */
-export async function checkMailWaits(userId: string, now = new Date()): Promise<number> {
+export async function checkMailWaits(userId: string, now = new Date(), o: { pushed?: string } = {}): Promise<number> {
   const rows = await orm().select().from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'mail'), eq(t.schedules.active, true)))
+  // A push from Gmail says mail just came to this account: its waits are looked at now, whenever they last were.
+  const main = o.pushed !== undefined ? (await accountsOf(userId, 'google'))[0] : undefined
+  const pushedTo = (w: MailWait) => o.pushed !== undefined && (w.account ?? main) === o.pushed
   let woke = 0
   for (const r of rows) {
     const w = (r.payload as { mail?: MailWait } | null)?.mail
@@ -112,7 +116,8 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
       await end()
       continue
     }
-    if (now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) {
+    if (o.pushed !== undefined && !pushedTo(w)) continue
+    if (!pushedTo(w) && now.getTime() - w.checkedAt < MAIL_WAIT_EVERY_MS) {
       // Not yet: the pass comes back for it an hour after its last look.
       await orm().update(t.schedules).set({ nextCheckAt: new Date(w.checkedAt + MAIL_WAIT_EVERY_MS) }).where(eq(t.schedules.id, r.id))
       continue
@@ -139,7 +144,9 @@ export async function checkMailWaits(userId: string, now = new Date()): Promise<
     const mine = await orm().update(t.schedules).set({ lastRunAt: now, nextCheckAt: new Date(now.getTime() + MAIL_WAIT_EVERY_MS), payload: { instructions: w.about, mail: { ...w, seen, checkedAt: now.getTime() } } })
       .where(and(eq(t.schedules.id, r.id), sql`(${t.schedules.payload}->'mail'->>'checkedAt')::bigint = ${w.checkedAt}`)).returning({ id: t.schedules.id })
     if (!mine.length || !fresh.length) continue
-    await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail: fresh })
+    // What reaches the agent is mail: a bank's code in it is the person's to give, never read out (codes.ts).
+    const mail = fresh.map((f) => ({ ...f, subject: hideBankCodes(f.subject, f.snippet), snippet: hideBankCodes(f.snippet, f.subject) }))
+    await events.add(userId, 'mail_reply', { scheduleId: r.id, about: w.about, until: new Date(w.until).toISOString(), ...(w.account ? { account: w.account } : {}), mail })
     woke++
   }
   return woke
