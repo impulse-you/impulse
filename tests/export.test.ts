@@ -103,7 +103,7 @@ async function seed() {
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) VALUES (gen_random_uuid()::text, $1, 'github', 'samrao', '\\x00')`, [u.id])
   // indexed_at is set ahead of now for an account looked at daily: the export must not print it as a time it was read.
   const [conn] = await q<{ id: string }>(`INSERT INTO connectors (id, user_id, provider, account, indexed_at, scopes, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@gmail.com', now() + interval '20 hours', ARRAY['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly'], '\\x00') RETURNING id`, [u.id])
-  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"', 'Your order has shipped', '{INBOX,label-otter}'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma', NULL, '{}')`, [conn!.id, u.id])
+  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"', NULL, '{INBOX,label-otter}'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma', NULL, '{}')`, [conn!.id, u.id])
   await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, location, status, updated) VALUES ($1, $2, 'sam@gmail.com', 'e1', '2026-12-10T00:00:00Z', '2026-12-11T00:00:00Z', true, '+cmd|calc', NULL, 'confirmed', now()), ($1, $2, 'sam@gmail.com', 'e2', '2026-12-12T09:00:00Z', '2026-12-12T10:00:00Z', false, '@mention -minus', 'Cafe Mondegar, Mumbai', 'tentative', now())`, [conn!.id, u.id])
   // Values that must never leave the vault.
   await vault.add(u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit-secret-site.example'])
@@ -229,7 +229,7 @@ test('every kind of personal data Impulse keeps has its place, in plain words', 
     ['use each month', has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Times Impulse used your browser', Amount: '1', 'Counted in': 'Times', 'Days active': '1' }) && has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Time on calls', Amount: '180', 'Counted in': 'Seconds' }) && has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Messages on WhatsApp', Amount: '3', 'Days active': '2' })],
     ['pages and what was entered on them', has('lists/your-pages.csv', { Page: 'Goa trip. Three days in Goa. Made for Priya', 'Open it': 'files/your-pages/Goa trip/index.html', 'Who can open it': /^Only you, at http/, 'What people entered': 'files/your-pages/Goa trip/entered.json' }) && JSON.parse(x.text('files/your-pages/Goa trip/entered.json'))['e-1'].what === 'Boat'],
     ['connected accounts', has('lists/connected-accounts.csv', { 'Which account': 'GitHub, samrao', Working: 'Yes' }) && has('lists/connected-accounts.csv', { 'Which account': 'Google Workspace, sam@gmail.com', 'What Impulse may use': 'Gmail and Calendar' })],
-    ['the copies of mail: when, subject, sender, opening words, account', has('lists/mail-and-calendar-index.csv', { When: '2026-12-01 13:30', Until: '', What: '\'=HYPERLINK("http://evil"), "quoted"', 'From or at': 'shop@example.com', 'Opening words': 'Your order has shipped', Kind: 'An email', 'In your account': 'sam@gmail.com' })],
+    ['the copies of mail: when, subject, sender, account (no snippet: Impulse never writes one)', has('lists/mail-and-calendar-index.csv', { When: '2026-12-01 13:30', Until: '', What: '\'=HYPERLINK("http://evil"), "quoted"', 'From or at': 'shop@example.com', Kind: 'An email', 'In your account': 'sam@gmail.com' })],
     ['the copies of the calendar: start, end, title, place, state, account', has('lists/mail-and-calendar-index.csv', { When: '2026-12-10', Until: '2026-12-10', What: '\'+cmd|calc', Kind: 'An all-day event', 'In your account': 'sam@gmail.com' }) && has('lists/mail-and-calendar-index.csv', { When: '2026-12-12 14:30', Until: '2026-12-12 15:30', 'From or at': 'Cafe Mondegar, Mumbai', Kind: 'An event, not yet confirmed' })],
   ]
   assert.deepEqual(places.filter(([, ok]) => !ok).map(([what]) => what), [], 'every kind has its place')
@@ -247,11 +247,11 @@ test('what someone wrote cannot change the structure of a file, and CSV cells ne
   assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\*\n\n\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript · They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
   // text() reads UTF-8 as a decoder does, the byte order mark set aside (the first test checks the mark itself).
   assert.equal(x.text('lists/mail-and-calendar-index.csv'), [
-    'When,Until,What,From or at,Opening words,Kind,In your account',
-    '2026-12-01 13:30,,"\'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,Your order has shipped,An email,sam@gmail.com',
-    '2026-12-02 13:30,,"Plain, with a comma",a@example.com,,An email,sam@gmail.com',
-    "2026-12-10,2026-12-10,'+cmd|calc,,,An all-day event,sam@gmail.com",
-    "2026-12-12 14:30,2026-12-12 15:30,'@mention -minus,\"Cafe Mondegar, Mumbai\",,\"An event, not yet confirmed\",sam@gmail.com",
+    'When,Until,What,From or at,Kind,In your account',
+    '2026-12-01 13:30,,"\'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,An email,sam@gmail.com',
+    '2026-12-02 13:30,,"Plain, with a comma",a@example.com,An email,sam@gmail.com',
+    "2026-12-10,2026-12-10,'+cmd|calc,,An all-day event,sam@gmail.com",
+    "2026-12-12 14:30,2026-12-12 15:30,'@mention -minus,\"Cafe Mondegar, Mumbai\",\"An event, not yet confirmed\",sam@gmail.com",
     '',
   ].join('\r\n'))
   const { csvCell } = await import('../src/export/md.ts')
@@ -633,7 +633,6 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     Until: ['google_events.ends', 'google_events.all_day'],
     What: ['google_mail.subject', 'google_events.title'],
     'From or at': ['google_mail.sender', 'google_events.location'],
-    'Opening words': ['google_mail.snippet'],
     Kind: ['google_events.all_day', 'google_events.status'],
     'In your account': ['google_mail.account', 'google_events.account'],
   },

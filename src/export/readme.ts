@@ -26,7 +26,7 @@ const SECTIONS: Array<{ title: string; about: string; match: (p: string) => bool
   { title: 'Trusted people', about: 'The people whose Impulse yours is connected with, by name and number, what each side may share, and what the two wrote to each other for you.', match: (p) => p === 'lists/trusted-people.csv' || p === 'lists/messages-between-impulses.csv' },
   { title: 'Activity', about: 'Each time Impulse used your browser for a task, and how much you used Impulse each month.', match: (p) => p === 'lists/browser-use.csv' || p === 'lists/monthly-summary.csv' },
   { title: 'Your pages', about: 'Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and lists/your-pages.csv names them all.', match: (p) => p === 'lists/your-pages.csv' || p.startsWith('files/your-pages/'), list: 1, folder: 'files/your-pages/' },
-  { title: 'Connected accounts', about: 'The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email and the opening words Impulse keeps of it, and where each event is and whether it is confirmed.', match: (p) => p === 'lists/connected-accounts.csv' || p === 'lists/mail-and-calendar-index.csv' },
+  { title: 'Connected accounts', about: 'The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email, and where each event is and whether it is confirmed.', match: (p) => p === 'lists/connected-accounts.csv' || p === 'lists/mail-and-calendar-index.csv' },
 ]
 
 const link = (p: string) => `- [\`${p}\`](<${p.replace(/</g, '%3C').replace(/>/g, '%3E')}>)`
