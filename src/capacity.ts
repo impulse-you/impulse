@@ -64,6 +64,9 @@ export function thresholds() {
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
     /** Days the first-reads pass would take to bring every Google account up to the current version of each step. */
     readsDays: n('IMPULSE_ALERT_READS_DAYS', 7),
+    dayHours: n('IMPULSE_ALERT_DAY_HOURS', 6),
+    /** Hours the oldest model call sent through the Message Batches API has waited for its answer. */
+    batchHours: n('IMPULSE_ALERT_BATCH_HOURS', 24),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
@@ -212,6 +215,28 @@ export const gauges: Gauge[] = [
     async read() {
       const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM google_watches WHERE expires_at < now() + interval '12 hours'`)
       return { used: r!.n, limit: thresholds().watchesOverdue, unit: 'watches', raise: 'Look for [push] errors in the log: the renewal pass (google-watches) may be failing or paused. Accounts without a live watch are read the old way meanwhile.' }
+    },
+  },
+  {
+    // The nightly day pass (memory/day.ts): everyone whose 03:00 has come waits for it, a batch a minute. What alerts
+    // is how long it would take at that pace to reach everyone already due, since a day is kept for the morning.
+    name: 'Nightly day pass',
+    async read() {
+      const { daysBehind, dayBatch, DAY_PASS_MS } = await import('./memory/day.ts')
+      const behind = await daysBehind()
+      const perHour = dayBatch() * (3600_000 / DAY_PASS_MS)
+      return { used: Math.round((behind / perHour) * 10) / 10, limit: thresholds().dayHours, unit: 'hours to reach everyone due', raise: 'Raise IMPULSE_DAY_BATCH (people the day pass takes a minute), and look for day job errors in the log.', note: `${behind} person(s) due` }
+    },
+  },
+  {
+    // Model calls no one waits on go through the Message Batches API (agent/batch.ts): the API answers a batch
+    // within 24 hours, so a call open for longer means the pass is not running, cannot send, or keeps failing.
+    name: 'Model calls waiting for a batch',
+    over: true,
+    async read() {
+      const { openCalls } = await import('./agent/batch.ts')
+      const o = await openCalls()
+      return { used: Math.round((o.oldestMs / 3600_000) * 10) / 10, limit: thresholds().batchHours, unit: 'hours the oldest batched call has waited', raise: 'Look for [batch] and [pass] batch-calls errors in the log: the pass may not be running, a spending cap may be holding calls back, or the Batches API may be failing.', note: `${o.count} call(s) open` }
     },
   },
   {

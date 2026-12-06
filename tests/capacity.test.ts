@@ -137,7 +137,7 @@ test('the thresholds come from the environment, and anything unset or nonsense k
     process.env.IMPULSE_ALERT_TURN_P95_S = '45'
     process.env.IMPULSE_ALERT_MODEL_ERROR_PCT = 'lots'
     process.env.IMPULSE_ALERT_POOL_WAIT_S = '-3'
-    assert.deepEqual(thresholds(), { turnP95S: 45, modelErrorPct: 10, sendErrorPct: 10, webhookFailures: 5, poolWaitS: 10, readsDays: 7, dbMb: 10_240, tableMb: 2_048, watchesOverdue: 50 })
+    assert.deepEqual(thresholds(), { turnP95S: 45, modelErrorPct: 10, sendErrorPct: 10, webhookFailures: 5, poolWaitS: 10, readsDays: 7, dayHours: 6, batchHours: 24, dbMb: 10_240, tableMb: 2_048, watchesOverdue: 50 })
   } finally {
     for (const k of ['IMPULSE_ALERT_TURN_P95_S', 'IMPULSE_ALERT_MODEL_ERROR_PCT', 'IMPULSE_ALERT_POOL_WAIT_S']) {
       if (keep[k] === undefined) delete process.env[k]

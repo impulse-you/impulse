@@ -2,12 +2,12 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { progressOf } from './context.ts'
+import { INVITE_OFFERED, progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
 import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
-import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { basisOf, events, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
@@ -26,6 +26,7 @@ import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
+import { inventory } from '../memory/inventory.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 
 export interface TurnState {
@@ -357,15 +358,20 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'remember',
-      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save only what they said or what happened in this conversation, written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
+      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save what they said or what happened in this conversation, or what you concluded from it (basis inferred), written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
       input_schema: {
         type: 'object',
-        properties: { kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] }, subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' }, text: { type: 'string' } },
-        required: ['kind', 'text'],
+        properties: {
+          kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] },
+          subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' },
+          text: { type: 'string' },
+          basis: { type: 'string', enum: ['said', 'inferred'], description: 'said when they told you, inferred when you concluded it from what they said or did.' },
+        },
+        required: ['kind', 'text', 'basis'],
         additionalProperties: false,
       },
       async run(i) {
-        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject))
+        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject), i.basis === 'inferred' ? 'inferred' : 'said')
         if (!added) return `Already remembered (id ${id}).`
         // Memory stays useful when it stays small: past a point, tidy before adding more.
         const n = await memory.count(user.id, String(i.kind))
@@ -376,15 +382,21 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'update_memory',
-      description: 'Correct a memory (one correction sticks) or remove it (forget=true).',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Correct a memory (one correction sticks) or remove it (forget=true). basis said when they corrected or confirmed it themselves; leave it out to keep how it was known.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' }, basis: { type: 'string', enum: ['said', 'inferred'] } }, required: ['id'], additionalProperties: false },
       async run(i) {
         if (i.forget) return (await memory.forget(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
-        await memory.update(user.id, String(i.id), String(i.text ?? ''))
+        await memory.update(user.id, String(i.id), String(i.text ?? ''), basisOf(i.basis))
         return 'Done.'
       },
     },
     recallTool(user.id),
+    {
+      name: 'what_i_know',
+      description: 'Everything you hold about the person, in groups: what they told you, what came from each connected account (with counts), what you inferred or have not confirmed, what you do not hold, what trusted people\'s Impulses can get, and where they manage it. Call it whenever they ask what you know about them. full: true when they ask for every detail.',
+      input_schema: { type: 'object', properties: { full: { type: 'boolean' } }, additionalProperties: false },
+      run: (i) => inventory(user, { full: i.full === true }),
+    },
     // A yes in advance to buy something later, recorded the way a purchase's yes is (ahead.ts).
     aheadTool(user, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }),
     {
@@ -520,10 +532,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'get_invite_link',
-      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
+      description: 'The person\'s invite link, to share Impulse with friends. Whenever they ask for it, give it. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const inv = await inviteFor(user.id)
+        // Given once, it is never offered again unasked (agent/context.ts).
+        await events.note(user.id, INVITE_OFFERED, {})
         return `${inv.link} (it has no limit; ${inv.used} ${inv.used === 1 ? 'person has' : 'people have'} joined with it)`
       },
     },
