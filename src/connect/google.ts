@@ -107,7 +107,7 @@ export async function findDraft(userId: string, to: string, subject: string): Pr
 const GMAIL_PAGE = 500
 
 /** A message as a search returns it: its headers and Gmail's snippet (the start of its text), never its body. */
-export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string }
+export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string; labels: string[]; internalDate: string }
 
 /**
  * Up to `max` messages matching `query`, newest first, page after page: Gmail lists at most 500 a page, and the read
@@ -124,7 +124,7 @@ export async function searchMail(userId: string, query: string, max = 10, o: { h
   const wanted = ['From', 'Subject', 'Date', ...(o.headers ?? [])].map((h) => `metadataHeaders=${h}`).join('&')
   return inFlight(found.slice(0, max), max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
     const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&${wanted}`)
-    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '' }
+    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '', labels: ((full.labelIds ?? []) as unknown[]).map(String), internalDate: String(full.internalDate ?? '') }
   })
 }
 
