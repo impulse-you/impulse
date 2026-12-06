@@ -19,7 +19,7 @@ import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { isoDay, localDate, readTotal, usuals } from '../src/orders/ledger.ts'
 import { deleteAccount, deleteImportedData } from '../src/web/account.ts'
 import { cleanupDeleted } from '../src/web/cleanup.ts'
-import { exportFor } from '../src/web/yourdata.ts'
+import { exportOf } from './helpers/export.ts'
 import '../src/routes.ts'
 
 const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => existsSync(p))
@@ -254,15 +254,12 @@ test('the ledger is in their download, its mail rows go with imported data, and 
   const user = await person()
   await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: '2026-12-28' })
   await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, '2 × Cream wafers', 'QuickMart', '₹55', now(), 'task')`, [user.id])
-  const d = await exportFor(user)
-  assert.ok(d.summary.includes('2 orders and bookings Impulse knows of, from what it placed for you and your order emails.'))
-  assert.deepEqual(d.orders.map((o) => [o.item, o.size, o.seller, o.total, o.orderNumber, o.returnBy, o.status, o.from]), [
-    ['Running shoes', 'UK 9', 'Run Shop', '£89', 'RS-1', '2026-12-28', 'placed', 'your email'],
-    ['2 × Cream wafers', null, 'QuickMart', '₹55', null, null, 'placed', 'placed by Impulse'],
-  ])
+  const d = (await exportOf(user.id)).text('orders.md')
+  assert.match(d, /## 2 × Cream wafers\n\n\*Placed · ordered [^·]+ · from QuickMart · total ₹55 · placed by Impulse\*/)
+  assert.match(d, /## Running shoes \(UK 9\)\n\n\*Placed · ordered [^·]+ · from Run Shop · total £89 · order number RS-1 · from your email\*\n\n- Can be returned until 2026-12-28/)
+  assert.ok(d.indexOf('Cream wafers') < d.indexOf('Running shoes'), 'newest first')
   const none = await person('+12025550192')
-  assert.ok(!(await exportFor(none)).summary.some((l) => l.includes('orders')), 'no line when there are none')
-  assert.deepEqual((await exportFor(none)).orders, [])
+  assert.match((await exportOf(none.id)).text('orders.md'), /None yet\./)
 
   // "Delete imported data" takes what was read from mail, and keeps what Impulse placed.
   await deleteImportedData(user.id)

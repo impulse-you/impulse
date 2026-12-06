@@ -21,18 +21,19 @@ export const IMPULSE = 'impulse'
 /**
  * One change, as sent: `<what>|<scope>|<id>|<thread>`.
  *  - what: t (a thread changed), y (Impulse started or stopped working on a reply), r (read), l (the chats list
- *    changed), m (the person's groups changed), x (their session or account ended);
+ *    changed), m (the person's groups changed), x (their session or account ended), e (their data exports changed:
+ *    one became ready or failed, for the export page);
  *  - scope: u (one person, by id), g (an app group, by id: every member), s (one session, by its stored id);
  *  - thread: for one person, which of their chats ('' is their chat with Impulse).
  */
 export interface Change {
-  what: 't' | 'y' | 'r' | 'l' | 'm' | 'x'
+  what: 't' | 'y' | 'r' | 'l' | 'm' | 'x' | 'e'
   scope: 'u' | 'g' | 's'
   id: string
   thread?: string
 }
 
-const WHATS = new Set(['t', 'y', 'r', 'l', 'm', 'x'])
+const WHATS = new Set(['t', 'y', 'r', 'l', 'm', 'x', 'e'])
 const SCOPES = new Set(['u', 'g', 's'])
 
 export const encode = (c: Change) => `${c.what}|${c.scope}|${c.id}|${c.thread ?? ''}`
@@ -126,6 +127,8 @@ export const changed = {
   list: (userId: string) => tell({ what: 'l', scope: 'u', id: userId }),
   /** The person joined, started or left a group. */
   groups: (userId: string) => tell({ what: 'm', scope: 'u', id: userId }),
+  /** One of the person's data exports became ready or failed (export/build.ts). */
+  exports: (userId: string) => tell({ what: 'e', scope: 'u', id: userId }),
   /** A session was signed out (by its stored id), or an account deleted (by the person's id). */
   ended: (o: { session: string } | { userId: string }) => tell('session' in o ? { what: 'x', scope: 's', id: o.session } : { what: 'x', scope: 'u', id: o.userId }),
 }

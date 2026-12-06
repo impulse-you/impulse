@@ -32,7 +32,7 @@ import { SEEN_EVERY_MS } from '../gateway/adapters/app.ts'
 import type { User } from '../db/repo.ts'
 
 /** What a screen is told. */
-export type LiveEvent = { t: 'ready' } | { t: 'list' } | { t: 'thread' | 'typing' | 'read'; id: string }
+export type LiveEvent = { t: 'ready' } | { t: 'list' } | { t: 'exports' } | { t: 'thread' | 'typing' | 'read'; id: string }
 
 export const STREAM_PATH = '/api/chat/stream'
 
@@ -147,6 +147,7 @@ export function createHub(o: HubOptions = {}) {
     else if (c.what === 'y') toPerson(c.id, { t: 'typing', id: thread })
     else if (c.what === 'r') toPerson(c.id, { t: 'read', id: thread })
     else if (c.what === 'l') toPerson(c.id, { t: 'list' })
+    else if (c.what === 'e') toPerson(c.id, { t: 'exports' })
     else if (c.what === 'm') {
       const ids = await groupsOf(c.id).catch(() => undefined)
       const h = held.get(c.id)

@@ -15,7 +15,7 @@ import { dayBefore } from '../src/connect/birthdays.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { fireDue } from '../src/worker.ts'
 import { deleteImportedData } from '../src/web/account.ts'
-import { exportFor } from '../src/web/yourdata.ts'
+import { exportOf } from './helpers/export.ts'
 import { keepCase } from '../src/improve/cases.ts'
 
 const saved = { ...READ_STEPS }
@@ -403,8 +403,8 @@ test('Delete imported data removes everything the read wrote, the export lists i
     await drainReads(u.id)
     const kinds = new Set((await sourced(u.id)).map((n) => n.kind))
     assert.deepEqual([...kinds].sort(), ['fact', 'observation', 'person', 'preference', 'summary'])
-    const file = await exportFor((await users.byId(u.id))!)
-    assert.ok(file.memories.filter((n) => /Google account me@gmail\.com/.test(n.from)).length >= 8)
+    const memo = (await exportOf(u.id)).text('what-impulse-knows/memory.md')
+    assert.ok((memo.match(/read from your Google account me@gmail\.com/g) ?? []).length >= 8, 'the export names where each read note came from')
     assert.equal(await keepCase(u.id, { kind: 'correction', wrong: 'the assistant gave the wrong time for yoga', outcome: 'corrected' }), 'withheld')
     await deleteImportedData(u.id)
     assert.deepEqual(await sourced(u.id), [])

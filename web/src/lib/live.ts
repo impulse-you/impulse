@@ -10,7 +10,7 @@
 // person marked as looking at it, so a message there simply appears with no notification.
 import { useSyncExternalStore } from 'react'
 
-export type LiveEvent = { t: 'ready' } | { t: 'list' } | { t: 'thread' | 'typing' | 'read'; id: string }
+export type LiveEvent = { t: 'ready' } | { t: 'list' } | { t: 'exports' } | { t: 'thread' | 'typing' | 'read'; id: string }
 /**
  * off: nobody needs it, or the tab is hidden. connecting: opening (screens already have what they showed). up: it is
  * open. down: it failed several times in a row, and screens ask for news on their own, slowly.
