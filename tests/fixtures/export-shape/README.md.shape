@@ -2,21 +2,30 @@
 
 Prepared <long>. Every time in these files is in your own time zone, Asia/Kolkata. The lists write a time as the date and then the time on a 24-hour clock.
 
-The folder to-read holds what reads as text, and each file there opens in any text editor. The folder lists holds everything that comes as a list, and each list opens in Excel, Numbers, Google Sheets or any spreadsheet app. The folder files holds the photos, documents and voice notes from your conversation, and the pages Impulse made for you.
+The folder to-read holds what reads as text, and each file there opens in any text editor. The folder lists holds everything that comes as a list, and each list opens in Excel, Numbers, Google Sheets or any spreadsheet app. The folder files holds the photos, documents and voice notes from your conversation, the files Impulse saved for you, and the pages Impulse made for you.
 
 ## Your conversation
 
-Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them, and the messages you starred or removed from your chat. Then what you wrote in group chats and what Impulse said there.
+Every message between you and Impulse on every app, oldest first, each with the app it came in on or went out on, with your calls and what was said on them, and the messages you starred or removed from your chat. Then what you wrote in group chats and what Impulse said there, and what your Impulse and each trusted person’s Impulse wrote to each other.
 
 - [`to-read/conversation.md`](<to-read/conversation.md>)
 
 ## Files from your conversation
 
-The photos, documents and voice notes you sent or received, in a folder for each month, with the words of each voice note beside it.
+The photos, documents and voice notes you sent or received, and the files trusted people’s Impulses sent, in a folder for each month, with the words of each voice note beside it.
 
 - [`files/from-your-conversation/2026-11/image-<id>.jpg`](<files/from-your-conversation/2026-11/image-<id>.jpg>)
 - [`files/from-your-conversation/2026-12/audio-<id>.ogg`](<files/from-your-conversation/2026-12/audio-<id>.ogg>)
 - [`files/from-your-conversation/2026-12/audio-<id>.transcript.txt`](<files/from-your-conversation/2026-12/audio-<id>.transcript.txt>)
+- [`files/from-your-conversation/2026-12/menu.pdf`](<files/from-your-conversation/2026-12/menu.pdf>)
+
+## Files saved for you
+
+The pictures and files Impulse made for you, and the files it saved for you from your mail or from a trusted person, that were not sent in a message, in a folder for each month.
+
+- [`files/saved-for-you/<month>/<id>.png`](<files/saved-for-you/<month>/<id>.png>)
+- [`files/saved-for-you/<month>/boarding-pass.pdf`](<files/saved-for-you/<month>/boarding-pass.pdf>)
+- [`files/saved-for-you/<month>/invoice.pdf`](<files/saved-for-you/<month>/invoice.pdf>)
 
 ## About you
 
@@ -39,18 +48,15 @@ Every note Impulse keeps about you, the people in your life and how you like thi
 
 ## Your account
 
-Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.
+Your profile and settings, the ways you reach Impulse, your links, the items in your vault by name only and the accounts you connected, then every sign-in and every choice you made, about your data, your group chats and your chats in the app.
 
-- [`lists/invite-links.csv`](<lists/invite-links.csv>)
-- [`lists/privacy-choices.csv`](<lists/privacy-choices.csv>)
 - [`lists/sign-ins.csv`](<lists/sign-ins.csv>)
-- [`lists/vault.csv`](<lists/vault.csv>)
-- [`lists/ways-you-reach-impulse.csv`](<lists/ways-you-reach-impulse.csv>)
+- [`lists/your-choices.csv`](<lists/your-choices.csv>)
 - [`to-read/account.md`](<to-read/account.md>)
 
 ## What Impulse did for you, and your reminders
 
-Everything you asked Impulse to do, with how it went and how it ended, every reminder, routine and check-in, running or stopped, and every yes or no Impulse asked you for, with your answer.
+Everything you asked Impulse to do, with how it went and how it ended, every reminder, routine and check-in, running or stopped, and everything Impulse asked you, with your answer.
 
 - [`lists/reminders-and-routines.csv`](<lists/reminders-and-routines.csv>)
 - [`lists/things-impulse-did-for-you.csv`](<lists/things-impulse-did-for-you.csv>)
@@ -64,9 +70,8 @@ What Impulse placed for you, and what it read in your order emails.
 
 ## Trusted people
 
-The people whose Impulse yours is connected with, by name and number, what each side may share, and what the two wrote to each other for you.
+The people whose Impulse yours is connected with, by name and number, and the people you asked who have not joined yet, with what each side may share.
 
-- [`lists/messages-between-impulses.csv`](<lists/messages-between-impulses.csv>)
 - [`lists/trusted-people.csv`](<lists/trusted-people.csv>)
 
 ## Activity
@@ -78,21 +83,22 @@ Each time Impulse used your browser for a task, and how much you used Impulse ea
 
 ## Your pages
 
-Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and lists/your-pages.csv names them all.
+Every page Impulse made for you, in a folder named after its title with its pictures. Open index.html in a browser. What people entered on a page is beside it, and lists/your-pages.csv names them all.
 
 - [`lists/your-pages.csv`](<lists/your-pages.csv>)
-- and 2 more files in `files/your-pages/`
+- and 3 more files in `files/your-pages/`
 
-## Connected accounts
+## Your mail and calendar
 
-The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email, and where each event is and whether it is confirmed.
+An index of the copies of your mail and calendar Impulse keeps, with when each was, who sent each email and how Gmail marked it, and where each event is and whether it is confirmed. The emails Impulse was waiting for are in it too, with the few words it kept of each.
 
-- [`lists/connected-accounts.csv`](<lists/connected-accounts.csv>)
 - [`lists/mail-and-calendar-index.csv`](<lists/mail-and-calendar-index.csv>)
 
 ## Not included
 
-- What you saved in your vault, such as passwords and full card numbers. The vault list names the items you saved, by name only.
+- What is inside each item of your vault, such as passwords, full card numbers, usernames and the sites a login is for. Your account names each item you saved, and you can see what is in it in your vault.
+- Screenshots Impulse took while it worked on something for you and never sent you. The ones it sent you are in your conversation.
+- The notes Impulse keeps for each group chat, because they hold other members' details.
 - How Impulse organizes and indexes what it knows about you. What it knows is included as text and lists.
 - Other people's messages and contact details in group chats, beyond what you wrote.
 - Recordings of your calls. What was said on them is included.

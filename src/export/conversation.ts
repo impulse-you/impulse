@@ -18,6 +18,10 @@ import { extOf } from '../storage/keys.ts'
 import { hideBankCodes } from '../connect/codes.ts'
 import { block, fileLink, inline, type Clock } from './md.ts'
 
+/** A message with no words of its own, by what it was. */
+const KIND_WORDS: Record<string, string> = { image: 'A picture', video: 'A video', document: 'A document', file: 'A file', sticker: 'A sticker', contact_card: 'A contact card', email: 'An email', member_agent: 'A message from Impulse' }
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 export const CHANNEL_WORDS: Record<string, string> = {
   whatsapp: 'WhatsApp',
   imessage: 'iMessage',
@@ -28,12 +32,18 @@ export const CHANNEL_WORDS: Record<string, string> = {
   voice: 'Phone call',
 }
 
-/** A file to add: where it is stored, where it goes in the zip, and the transcript to put beside a voice note. */
+/**
+ * A file to add: where it is stored, where it goes in the zip, and the transcript to put beside a voice note. A file
+ * sent between two Impulses is sealed for the two of them (`sealed` names what it was sealed with), and its own
+ * name is inside it; a file saved from mail keeps its name beside it (`named`). Either is named once it is read.
+ */
 export interface Att {
   key: string
   path: string
   at: Date
   transcript?: string
+  sealed?: string
+  named?: boolean
 }
 
 /** What the person did on one channel: their last message, for account.md. */
@@ -60,6 +70,9 @@ function kindOf(mime: string) {
   return mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'file'
 }
 
+/** A stored name may hold an id (an image's, a page's): it becomes a short code of the key, as other files have. */
+export const shortIds = (name: string, key: string) => name.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, createHash('sha1').update(key).digest('hex').slice(0, 8))
+
 /** A placeholder for a file's line, replaced by fill() once the file is in (or not). */
 const hole = (i: number) => `\u0000${i}\u0000`
 
@@ -79,6 +92,8 @@ export class Conversation {
   readonly use = new Map<string, ChannelUse>()
   readonly monthly: Monthly = new Map()
   readonly callMinutes = new Map<string, number>()
+  /** Emails to their Impulse address whose whole text (up to 6,000 characters) is longer than the message kept. */
+  private emails = new Map<string, string>()
   /** What the person did to a message in the app: starred it, or removed it from their own view. */
   private marks = new Map<string, { starred: boolean; hidden: boolean }>()
   private readonly c: Clock
@@ -87,6 +102,29 @@ export class Conversation {
   constructor(u: User, c: Clock) {
     this.u = u
     this.c = c
+  }
+
+  /** A file of theirs no message carries (made or saved for them), added under files/saved-for-you/ by month. */
+  extra(key: string, at: Date, named = false): void {
+    if (this.byKey.has(key)) return
+    const name = shortIds(key.split('/').at(-1)!, key)
+    const i = this.atts.push({ key, path: `files/saved-for-you/${this.c.month(at)}/${name}`, at, named: named || !/\.[a-z0-9]{1,5}$/i.test(name) }) - 1
+    this.byKey.set(key, i)
+  }
+
+  /** Whether a stored file is already in the export, carried by a message. */
+  has(key: string): boolean {
+    return this.byKey.has(key)
+  }
+
+  /** A sealed file sent between two Impulses, named once it is opened. Its placeholder. */
+  private sealedFile(key: string, at: Date, aad: string): string {
+    let i = this.byKey.get(key)
+    if (i === undefined) {
+      i = this.atts.push({ key, path: `files/from-your-conversation/${this.c.month(at)}/file-${createHash('sha1').update(key).digest('hex').slice(0, 8)}`, at, sealed: aad }) - 1
+      this.byKey.set(key, i)
+    }
+    return hole(i)
   }
 
   /** The file a message carries, added to the list once however many messages carry it. Its placeholder. */
@@ -112,8 +150,13 @@ export class Conversation {
    */
   private message(m: Row, who: string): string {
     const meta = (m.meta ?? {}) as Record<string, unknown>
-    const text = hideBankCodes(m.body ?? '')
-    const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**`, '']
+    // An email to their Impulse address keeps more of its text with what woke Impulse than in the message itself.
+    const fuller = m.kind === 'email' && typeof meta.messageId === 'string' ? this.emails.get(meta.messageId) : undefined
+    // The message's own first line (who it is from and its subject, as kept), then the whole text.
+    const whole = fuller !== undefined ? `${(m.body ?? '').split('\n')[0]}\n${fuller}` : undefined
+    const text = hideBankCodes(whole ?? m.body ?? '')
+    const app = CHANNEL_WORDS[m.channel] ?? 'Another app'
+    const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}** · ${app}`, '']
     // What the person did to it, and whether it came forwarded: theirs to see, as the chat showed it.
     const mark = this.marks.get(m.id)
     const notes = [meta.forwarded ? 'Forwarded' : '', mark?.starred ? 'You starred this' : '', mark?.hidden ? 'You removed this from your chat' : ''].filter(Boolean)
@@ -127,7 +170,7 @@ export class Conversation {
       if (audio) lines.push(audio, ...(text ? [`  > Transcript · ${inline(text)}`] : []))
       else if (text) lines.push(`*Voice note* ${inline(text)}`)
     } else if (text) lines.push(block(text))
-    else if (m.kind !== 'text') lines.push(`*${inline(m.kind.replace(/_/g, ' '))}*`)
+    else if (m.kind !== 'text') lines.push(`*${KIND_WORDS[m.kind] ?? 'Something with no words'}*`)
     const files = (Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map((a) => (a && typeof a === 'object' ? this.file(a, m.createdAt) : undefined)) : []).filter((x): x is string => !!x)
     if (files.length) lines.push(...(lines.at(-1) === '' ? [] : ['']), ...files)
     lines.push('')
@@ -142,12 +185,16 @@ export class Conversation {
         return {}
       }
     })()
-    const who = k.direction === 'in' ? 'You called Impulse' : p.person ? 'Impulse called you' : `Impulse called ${inline(k.peer)} for you`
     const mins = k.endedAt ? Math.max(0, Math.round((k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)) : undefined
     // A call is an entry of the transcript like a message, from whoever rang: its line in italics, as Instinct
-    // writes what is not a message's own words, then why, then what was said as its transcript.
-    const how = k.medium === 'pstn' ? 'by phone' : `on ${CHANNEL_WORDS[k.medium] ?? inline(k.medium)}`
-    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
+    // writes what is not a message's own words, then why, then what was said as its transcript. A call that never
+    // connected says so, with whom.
+    const how = k.medium === 'pstn' ? 'by phone' : `on ${CHANNEL_WORDS[k.medium] ?? 'another app'}`
+    const peer = k.direction === 'in' ? `from ${inline(k.peer)}` : p.person ? `on ${inline(k.peer)}` : inline(k.peer)
+    const line = k.status === 'failed'
+      ? (k.direction === 'in' ? `You tried to call Impulse ${how} ${peer}, and the call did not connect.` : p.person ? `Impulse tried to call you ${how} ${peer}, and the call did not connect.` : `Impulse tried to call ${peer} for you ${how}, and the call did not connect.`)
+      : `${k.direction === 'in' ? `You called Impulse ${how} ${peer}` : p.person ? `Impulse called you ${how} ${peer}` : `Impulse called ${peer} for you ${how}`}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ', and it was still going when this export was made'}.`
+    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}** · ${CHANNEL_WORDS.voice}`, '', `*${line}*`]
     const why = p.purpose ?? p.reason
     if (why) lines.push('', block(hideBankCodes(why)))
     if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(k.summary))}`)
@@ -163,8 +210,13 @@ export class Conversation {
     for (const k of calls) {
       const month = this.c.month(k.startedAt)
       tally(this.monthly, month, 'calls', this.c.ymd(k.startedAt))
-      if (k.endedAt) this.callMinutes.set(month, (this.callMinutes.get(month) ?? 0) + Math.max(0, k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)
+      // Time on calls counts the calls that connected: one that never did took no one's time.
+      if (k.endedAt && k.status !== 'failed') this.callMinutes.set(month, (this.callMinutes.get(month) ?? 0) + Math.max(0, k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)
     }
+    // Only the emails whose whole text is longer than the message kept: the rest add nothing.
+    const longer = await orm().select({ id: sql<string>`${t.events.payload}->>'messageId'`, text: sql<string>`${t.events.payload}->>'text'` }).from(t.events)
+      .where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'email'), sql`length(${t.events.payload}->>'text') > 4000`))
+    this.emails = new Map(longer.filter((e) => e.id && e.text).map((e) => [e.id, e.text]))
     const marks = await orm().select({ id: t.messageState.messageId, starred: t.messageState.starredAt, hidden: t.messageState.hidden }).from(t.messageState)
       .where(and(eq(t.messageState.userId, u.id), or(isNotNull(t.messageState.starredAt), eq(t.messageState.hidden, true))))
     this.marks = new Map(marks.map((r) => [r.id, { starred: !!r.starred, hidden: r.hidden }]))
@@ -208,6 +260,23 @@ export class Conversation {
         await beat()
       }
       if (none) out.push('Nothing yet.', '')
+    }
+
+    // What their Impulse and each trusted person's Impulse wrote to each other, a section for each person, in the
+    // same form as a message. A file sent with one is in the export, opened for them.
+    const said = await orm().select().from(t.agentMessages).where(or(eq(t.agentMessages.fromUserId, u.id), eq(t.agentMessages.toUserId, u.id))).orderBy(asc(t.agentMessages.createdAt), asc(t.agentMessages.id))
+    const peers = [...new Set(said.map((m) => (m.fromUserId === u.id ? m.toUserId : m.fromUserId)))]
+    const found = peers.length ? await orm().select({ id: t.users.id, name: t.users.name, status: t.users.status }).from(t.users).where(inArray(t.users.id, peers)) : []
+    const names = new Map(found.map((r) => [r.id, r.status === 'deleted' ? 'a deleted account' : (r.name ?? 'someone without a name yet')]))
+    for (const id of peers) {
+      const name = names.get(id) ?? 'someone'
+      out.push(`## Between your Impulse and ${inline(name)}’s`, '')
+      for (const m of said.filter((m) => m.fromUserId === id || m.toUserId === id)) {
+        const mine = m.fromUserId === u.id
+        const lines = ['---', `**${this.c.stamp(m.createdAt)}** · **${mine ? 'Your Impulse' : `${inline(cap(name))}’s Impulse`}**`, '', block(hideBankCodes(m.body))]
+        if (m.fileKey) lines.push('', this.sealedFile(m.fileKey, m.createdAt, `share:${m.fromUserId}:${m.toUserId}`))
+        out.push(...lines, '')
+      }
     }
     return out.join('\n')
   }

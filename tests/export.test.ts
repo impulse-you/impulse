@@ -14,6 +14,7 @@ import { config } from '../src/config.ts'
 import { identities, memory, schedules, type User } from '../src/db/repo.ts'
 import { vault } from '../src/vault/vault.ts'
 import { putObject } from '../src/storage/r2.ts'
+import { seal } from '../src/vault/kms.ts'
 import { runHandler } from '../src/runnow.ts'
 import { decode } from '../src/db/changes.ts'
 import { readyText } from '../src/export/flow.ts'
@@ -54,7 +55,7 @@ async function stored(u: User, name: string, data: Uint8Array, mime: string) {
 async function seed() {
   const sam = await person({ name: 'Sam Rao', timeZone: 'Asia/Kolkata' })
   const u = sam.u
-  await q(`UPDATE users SET birth_date = '1990-04-14', gender = 'female', language = 'en', signup_place = 'Pune, Maharashtra, IN', training_opt_in = false, home_channel = 'whatsapp', app_installed_at = '2026-11-23T10:00:00Z' WHERE id = $1`, [u.id])
+  await q(`UPDATE users SET birth_date = '1990-04-14', language = 'en', signup_place = 'Pune, Maharashtra, IN', training_opt_in = false, home_channel = 'whatsapp', app_installed_at = '2026-11-23T10:00:00Z', app_seen_at = '2026-12-04T10:00:00Z', country = 'IN', gender = 'non_binary', proactive = '{"off":["follow_ups"]}' WHERE id = $1`, [u.id])
   await identities.upsert(u.id, 'whatsapp', u.phone)
   await said(u, 'Hi Impulse, book me a table', { at: '2026-11-20T10:00:00Z' })
   await said(u, 'Done, a table for two at 8.', { dir: 'out', at: '2026-11-20T10:01:00Z' })
@@ -69,7 +70,11 @@ async function seed() {
   await said(u, '482913 is your OTP for the payment of Rs 500 at a store. Do not share it.', { at: '2026-12-02T10:00:00Z' })
   // Their own words keep their own punctuation: the export rewrites nothing that was stored.
   await said(u, STORED_PUNCTUATION, { at: '2026-12-02T11:00:00Z' })
-  await q(`INSERT INTO calls (id, user_id, medium, direction, peer, purpose, status, summary, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'pstn', 'out', '+912222333444', $2, 'ended', 'They have a table at 8 for two.', '2026-11-20T10:00:30Z', '2026-11-20T10:03:30Z')`, [u.id, JSON.stringify({ purpose: 'Book a table for two' })])
+  await q(`INSERT INTO calls (id, user_id, medium, direction, peer, purpose, status, summary, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'pstn', 'out', '+912222333444', $2, 'ended', 'They have a table at 8 for two.', '2026-11-20T10:00:30Z', '2026-11-20T10:03:30Z'), (gen_random_uuid()::text, $1, 'pstn', 'out', '+912222555666', $3, 'failed', NULL, '2026-11-20T11:00:00Z', '2026-11-20T11:00:40Z')`, [u.id, JSON.stringify({ purpose: 'Book a table for two' }), JSON.stringify({ purpose: 'Ask about a cake' })])
+  // An email to their Impulse address: the message keeps 4,000 characters, what woke Impulse keeps more.
+  const letter = `${'Dear Sam, '.repeat(450)}END-OF-THE-LONG-LETTER`
+  await said(u, `From shop@example.com: Your receipt\n${letter.slice(0, 4000)}`, { kind: 'email', channel: 'email', at: '2026-11-24T10:00:00Z', meta: { messageId: '<receipt-1@example.com>', from: 'shop@example.com' } })
+  await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'email', $2, now())`, [u.id, JSON.stringify({ from: 'shop@example.com', subject: 'Your receipt', text: letter, messageId: '<receipt-1@example.com>', attachments: [] })])
   await memory.add(u.id, 'rule', 'Never book Ryanair')
   await memory.add(u.id, 'person', 'Allergic to peanuts', 'Priya (wife)', 'said')
   await memory.add(u.id, 'person', 'Works at Infosys and knows Rahul Mehta', 'priya', 'inferred')
@@ -85,6 +90,9 @@ async function seed() {
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'memory_forgotten', $2, now())`, [u.id, JSON.stringify({ kind: 'pattern', key: 'gym', text: 'Goes to the gym on Mondays' })])
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'consent', '{"setting":"trainingOptIn","value":false}', now())`, [u.id])
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'sign_in', $2, now())`, [u.id, JSON.stringify({ method: 'code', network: '203.0.113.9', agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)', country: 'IN', city: 'Pune' })])
+  // What Impulse waits on them for, outside a task, and how they keep their chat with Impulse in the app.
+  await q(`INSERT INTO open_loops (id, user_id, about, need, channel, opened_at, nudged_at) VALUES ('loop-1', $1, 'the wafers order', 'the delivery address', 'whatsapp', '2026-11-26T04:30:00Z', '2026-11-26T08:30:00Z')`, [u.id])
+  await q(`INSERT INTO chat_state (user_id, thread, pinned_at, muted) VALUES ($1, 'impulse', '2026-11-27T04:30:00Z', true)`, [u.id])
   await q(`INSERT INTO sessions (id, user_id, expires_at, method, network) VALUES ('sess-code-hash', $1, now() + interval '30 days', 'code', '203.0.113.9')`, [u.id])
   await q(`INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth) VALUES (gen_random_uuid()::text, $1, 'sess-code-hash', 'https://push.example/endpoint-otter', 'key-otter', 'auth-otter')`, [u.id])
   await q(`INSERT INTO questions (id, user_id, message_id, thread_key, text, kind, answer, answered_at, created_at) VALUES (gen_random_uuid()::text, $1, '', '', 'Pay ₹55 to QuickMart for masala wafers', 'purchase', true, '2026-11-25T10:05:00Z', '2026-11-25T10:00:00Z')`, [u.id])
@@ -93,17 +101,26 @@ async function seed() {
   await schedules.add({ userId: u.id, kind: 'cron', title: 'Market recap', cron: '15 19 * * 1-5', nextRunAt: new Date('2026-12-07T13:45:00Z'), instructions: 'Send a market recap' })
   const once = await schedules.add({ userId: u.id, kind: 'reminder', title: 'Call mum', cron: null, nextRunAt: new Date('2026-12-06T12:30:00Z'), instructions: 'Remind them to call mum' })
   await schedules.cancel(u.id, once)
+  await q(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES (gen_random_uuid()::text, $1, 'mail_reply', $2, '2026-12-03T04:30:00Z')`, [u.id, JSON.stringify({ scheduleId: 'sched-x', about: 'the refund from the bank', account: 'sam@gmail.com', mail: [{ id: 'r1', from: 'refunds@bank.example', subject: 'Your refund is on its way', snippet: 'We have sent the money back' }] })])
   await q(`INSERT INTO schedules (id, user_id, kind, title, payload) VALUES (gen_random_uuid()::text, $1, 'place', 'Home', $2), (gen_random_uuid()::text, $1, 'mail', 'The refund from the bank', $3)`, [u.id, JSON.stringify({ lat: 18.52, lon: 73.85, radius: 200, on: 'arrive', instructions: 'Remind me to water the plants' }), JSON.stringify({ instructions: 'The refund from the bank', mail: { about: 'the refund from the bank', from: 'refunds@bank.example', thread: 'thread-otter', seen: [], since: 0, checkedAt: 0, until: Date.parse('2026-12-20T06:30:00Z') } })])
-  await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key, made_for) VALUES ($2, $1, 'Goa trip', 'Three days in Goa', false, $3, 'Priya')`, [u.id, PAGE_ID, `pages/${PAGE_ID}.html`])
+  await q(`INSERT INTO pages (id, user_id, title, summary, is_public, r2_key, made_for, image_key) VALUES ($2, $1, 'Goa trip', 'Three days in Goa', false, $3, 'Priya', $4)`, [u.id, PAGE_ID, `pages/${PAGE_ID}.html`, `pages/${PAGE_ID}-made-ab12cd34.jpg`])
+  await putObject(`pages/${PAGE_ID}-made-ab12cd34.jpg`, PICTURE, 'image/jpeg')
+  // Files Impulse made or saved for them that no message carries.
+  await putObject(`files/${u.id}/task-sam/boarding-pass.pdf`, 'the boarding pass', 'application/pdf')
+  await putObject(`files/${u.id}/0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f`, 'the invoice', 'application/pdf', { name: 'invoice.pdf' })
+  await putObject(`images/${u.id}/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d.png`, 'a picture Impulse made', 'image/png')
+  await putObject(`shots/${u.id}/never-sent.png`, 'a screenshot while working', 'image/png')
   await putObject(`pages/${PAGE_ID}.html`, '<p class="lede">Three days in Goa.</p>', 'text/html')
   await q(`INSERT INTO page_data (page_id, data) VALUES ($1, '{"e-1": {"what": "Boat", "amount": 40}}')`, [PAGE_ID])
   await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, 'Masala wafers', 'QuickMart', '₹55', now(), 'task')`, [u.id])
   await q(`INSERT INTO invites (code, kind, owner_id, used) VALUES ('inv-sam', 'user', $1, 2)`, [u.id])
+  await q(`INSERT INTO connect_links (token, user_id) VALUES ('link-sam', $1), ('link-sam-old', $1)`, [u.id])
+  await q(`UPDATE connect_links SET revoked_at = now() WHERE token = 'link-sam-old'`)
   await q(`INSERT INTO browser_sessions (id, user_id, title, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'Order wafers', '2026-11-26T05:09:00Z', '2026-11-26T05:12:00Z')`, [u.id])
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) VALUES (gen_random_uuid()::text, $1, 'github', 'samrao', '\\x00')`, [u.id])
   // indexed_at is set ahead of now for an account looked at daily: the export must not print it as a time it was read.
   const [conn] = await q<{ id: string }>(`INSERT INTO connectors (id, user_id, provider, account, indexed_at, scopes, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@gmail.com', now() + interval '20 hours', ARRAY['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly'], '\\x00') RETURNING id`, [u.id])
-  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"', NULL, '{INBOX,label-otter}'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma', NULL, '{}')`, [conn!.id, u.id])
+  await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject, snippet, labels) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"', NULL, '{INBOX,STARRED,UNREAD,Label_otter}'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma', NULL, '{}')`, [conn!.id, u.id])
   await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, location, status, updated) VALUES ($1, $2, 'sam@gmail.com', 'e1', '2026-12-10T00:00:00Z', '2026-12-11T00:00:00Z', true, '+cmd|calc', NULL, 'confirmed', now()), ($1, $2, 'sam@gmail.com', 'e2', '2026-12-12T09:00:00Z', '2026-12-12T10:00:00Z', false, '@mention -minus', 'Cafe Mondegar, Mumbai', 'tentative', now())`, [conn!.id, u.id])
   // Values that must never leave the vault.
   await vault.add(u.id, 'login', 'Blinkit', { username: 'sam.private.login', password: 'hunter2-correct-horse', totp_secret: 'JBSWY3DPEHPK3PXP' }, ['blinkit-secret-site.example'])
@@ -118,8 +135,17 @@ async function seed() {
   await q(`INSERT INTO groups (id, channel, external_id, name) VALUES ('grp-1', 'whatsapp', 'g1', 'Goa gang')`)
   await q(`INSERT INTO group_members (group_id, external_id, user_id) VALUES ('grp-1', $1, $2), ('grp-1', $3, $4)`, [u.phone, u.id, kim.u.phone, kim.u.id])
   await q(`INSERT INTO messages (id, group_id, channel, direction, kind, body, meta, created_at) VALUES (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'sam-in-the-group', $1, '2026-12-03T10:00:00Z'), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'kim-in-the-group-giraffe', $2, '2026-12-03T10:01:00Z'), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'out', 'text', 'impulse-in-the-group', NULL, '2026-12-03T10:02:00Z')`, [JSON.stringify({ from: u.phone }), JSON.stringify({ from: kim.u.phone })])
+  await q(`UPDATE group_members SET trusted = true, joined_at = '2026-12-03T04:00:00Z' WHERE user_id = $1`, [u.id])
+  // A request to someone not on Impulse yet, and a file Kim's Impulse sent, sealed for the two of them.
+  await q(`INSERT INTO connections (id, from_user_id, to_user_id, to_phone, status, grant_text, created_at) VALUES (gen_random_uuid()::text, $1, NULL, '+447700900123', 'pending', 'Free or busy only', '2026-11-28T04:30:00Z')`, [u.id])
+  const sharedKey = `shared/${kim.u.id}/${u.id}/2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901`
+  await putObject(sharedKey, await seal({ data: Buffer.from('the menu').toString('base64'), type: 'application/pdf', name: 'menu.pdf' }, `share:${kim.u.id}:${u.id}`), 'application/octet-stream')
+  await q(`INSERT INTO agent_messages (id, from_user_id, to_user_id, body, file_key, created_at) VALUES (gen_random_uuid()::text, $1, $2, 'The menu (shared with Kim permission)', $3, '2026-12-04T04:30:00Z')`, [kim.u.id, u.id, sharedKey])
   return { sam, kim }
 }
+
+/** A page's picture, a few bytes standing in for a JPEG. */
+const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])
 
 /** The seed's page id, shaped as production's are (a UUID), so the hiding check sees what a real export holds. */
 const PAGE_ID = '3f2a9c1e-7b4d-4e8a-9c2f-5d6e7f8a9b0c'
@@ -127,15 +153,14 @@ const PAGE_ID = '3f2a9c1e-7b4d-4e8a-9c2f-5d6e7f8a9b0c'
 /** A message of the person's own with the punctuation Impulse never writes itself, kept exactly as they wrote it. */
 const STORED_PUNCTUATION = 'Note: bring the ID; thanks — Sam'
 /** Stored values in the seed that hold such punctuation (a user agent has a semicolon), masked before the check. */
-const STORED = [STORED_PUNCTUATION, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)']
+const STORED = [STORED_PUNCTUATION, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)', 'From shop@example.com: Your receipt']
 
 /** Every file of a seeded person's export: prose as text, every list a table, a page in its folder. */
 const LAYOUT = [
   'README.md', 'to-read/conversation.md', 'to-read/about-you.md', 'to-read/timeline/2026-11.md', 'to-read/timeline/2026-12.md', 'to-read/account.md',
-  'lists/what-impulse-remembers.csv', 'lists/things-impulse-did-for-you.csv', 'lists/reminders-and-routines.csv', 'lists/purchases-and-bookings.csv',
-  'lists/sign-ins.csv', 'lists/ways-you-reach-impulse.csv', 'lists/privacy-choices.csv', 'lists/invite-links.csv', 'lists/vault.csv',
-  'lists/trusted-people.csv', 'lists/messages-between-impulses.csv', 'lists/browser-use.csv', 'lists/monthly-summary.csv', 'lists/connected-accounts.csv',
-  'lists/your-pages.csv', 'lists/mail-and-calendar-index.csv', 'lists/your-decisions.csv', 'files/your-pages/Goa trip/index.html', 'files/your-pages/Goa trip/entered.json',
+  'lists/what-impulse-remembers.csv', 'lists/things-impulse-did-for-you.csv', 'lists/reminders-and-routines.csv', 'lists/your-decisions.csv', 'lists/purchases-and-bookings.csv',
+  'lists/sign-ins.csv', 'lists/your-choices.csv', 'lists/trusted-people.csv', 'lists/browser-use.csv', 'lists/monthly-summary.csv',
+  'lists/your-pages.csv', 'lists/mail-and-calendar-index.csv', 'files/your-pages/Goa trip/index.html', 'files/your-pages/Goa trip/entered.json', 'files/your-pages/Goa trip/picture-1.jpg',
 ]
 
 test('the zip opens in unzip and holds every file of the layout for a person with a little of everything', opts, async () => {
@@ -143,8 +168,10 @@ test('the zip opens in unzip and holds every file of the layout for a person wit
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT) assert.ok(x.files.has(f), `${f} is in it`)
   const atts = [...x.files.keys()].filter((k) => k.startsWith('files/from-your-conversation/')).sort()
-  assert.equal(atts.length, 3, `the picture, the voice note and its transcript: ${atts.join(', ')}`)
-  assert.deepEqual([...x.files.keys()].filter((k) => !LAYOUT.includes(k) && !atts.includes(k)), [], 'nothing else')
+  assert.equal(atts.length, 4, `the picture, the voice note, its transcript and the file from Kim: ${atts.join(', ')}`)
+  const saved = [...x.files.keys()].filter((k) => k.startsWith('files/saved-for-you/'))
+  assert.equal(saved.length, 3, `the boarding pass, the invoice and the picture: ${saved.join(', ')}`)
+  assert.deepEqual([...x.files.keys()].filter((k) => !LAYOUT.includes(k) && !atts.includes(k) && !saved.includes(k)), [], 'nothing else')
   assert.match(atts.join(' '), /files\/from-your-conversation\/2026-11\/image-[0-9a-f]{8}\.jpg/)
   const audio = atts.find((a) => a.endsWith('.ogg'))!
   assert.equal(x.text(audio.replace('.ogg', '.transcript.txt')), 'What can you do for me?\n')
@@ -174,16 +201,17 @@ test("nothing of another person's, no vault value and no bank code is anywhere i
   }
   // Kim's name and number are Sam's to see (a trusted person Sam gave Impulse), and what the two assistants wrote.
   // The number is there only: never beside what Kim wrote in the group.
-  assert.deepEqual(x.table('lists/trusted-people.csv').rows.map((r) => [r.Name, r['Their number'], r['Where things stand'], r['What your Impulse may share'], r['What theirs may share']]), [['Kim Lee', kim.u.phone, 'Connected', 'Free or busy only', 'Food preferences']])
+  assert.deepEqual(x.table('lists/trusted-people.csv').rows.filter((r) => r.Name === 'Kim Lee').map((r) => [r.Name, r['Their number'], r['Where things stand'], r['What your Impulse may share'], r['What theirs may share']]), [['Kim Lee', kim.u.phone, 'Connected', 'Free or busy only', 'Food preferences']])
   for (const [f] of x.files) if (f !== 'lists/trusted-people.csv' && !f.startsWith('files/from-')) assert.ok(!x.text(f).includes(kim.u.phone), `Kim's number is only in the trusted people list, not in ${f}`)
-  assert.deepEqual(x.table('lists/messages-between-impulses.csv').rows.map((r) => [r.Between, r.Message]), [['Kim Lee’s Impulse to yours', 'Hi, this is the Impulse for Kim.']])
   const history = x.text('to-read/conversation.md')
   const group = history.slice(history.indexOf('## Goa gang'))
   assert.ok(group.includes('sam-in-the-group') && group.includes('impulse-in-the-group'), 'their own words in the group, and Impulse\'s')
   // And Kim's export has nothing of Sam's.
   const theirs = await exportOf(kim.u.id)
   for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', 'Book a table', 'sam-in-the-group', 'refunds@bank.example', 'Cafe Mondegar']) assert.ok(!theirs.all.includes(mine), `Kim's export has no "${mine}"`)
-  assert.deepEqual(theirs.table('lists/trusted-people.csv').rows.map((r) => [r.Name, r['Their number']]), [['Sam Rao', sam.u.phone]], 'Sam is Kim\'s trusted person, by name and number')
+  assert.deepEqual(theirs.table('lists/trusted-people.csv').rows.map((r) => [r.Name, r['Their number']]), [['Sam Rao', sam.u.phone]], 'Sam is Kim\'s trusted person, by name and number, and nothing of Sam\'s request to someone else')
+  assert.ok(theirs.text('to-read/conversation.md').includes('The menu (shared with Kim permission)'), 'what Kim\'s Impulse sent is in Kim\'s export too')
+  assert.ok(!theirs.all.includes('+447700900123'), 'the number Sam asked to connect is Sam\'s')
 })
 
 /**
@@ -196,16 +224,30 @@ test('every kind of personal data Impulse keeps has its place, in plain words', 
   const rows = (f: string) => x.table(f).rows
   const has = (f: string, want: Record<string, string | RegExp>) => rows(f).some((r) => Object.entries(want).every(([k, v]) => (typeof v === 'string' ? r[k] === v : v.test(r[k] ?? ''))))
   const account = x.text('to-read/account.md')
+  const history = x.text('to-read/conversation.md')
+  const keys = [...x.files.keys()]
   const places: Array<[string, boolean]> = [
-    ['profile', ['- **Name** Sam Rao', `- **Phone number** ${sam.u.phone}`, `- **Email** ${sam.u.email}`, `- **Impulse email address** ${sam.u.agentEmail}`, '- **Time zone** Asia/Kolkata', '- **Language** en', '- **Birthday** 1990-04-14', '- **Gender** female', '- **Where you signed up** Pune, Maharashtra, IN', '- **Status** Active'].every((l) => account.includes(l))],
-    ['settings', ['- **Help improve Impulse** No', '- **Trusted people can reach your Impulse** Yes', '- **Spend without asking** Always asks first', '- **Age check** Birthday 1990-04-14, minimum age 18'].every((l) => account.includes(l))],
-    ['ways they reach Impulse', has('lists/ways-you-reach-impulse.csv', { Where: `Phone sign-in, ${sam.u.phone}` }) && has('lists/ways-you-reach-impulse.csv', { Where: `WhatsApp, ${sam.u.phone}`, 'Last message from you': '2026-12-02 16:30' })],
-    ['sign-ins', has('lists/sign-ins.csv', { 'What happened': 'Signed up', Place: 'Pune, Maharashtra, IN' }) && has('lists/sign-ins.csv', { 'What happened': 'Signed in with a phone code', 'Connected from': '203.0.113.9', Place: 'Pune, IN', Browser: /^Mozilla\/5\.0 \(iPhone/ }) && has('lists/sign-ins.csv', { 'What happened': 'Still signed in, with a phone code', 'Signed in until': /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })],
-    ['privacy choices, now and every change', has('lists/privacy-choices.csv', { When: 'Now', 'What you chose': 'Help improve Impulse is off' }) && has('lists/privacy-choices.csv', { 'What you chose': 'Turned off Help improve Impulse', When: /^\d{4}-/ })],
-    ['invite links', has('lists/invite-links.csv', { Link: /^Your own link, with no limit, at https?:\/\/\S+\/invite\/inv-sam$/, 'People who joined': '2' })],
-    ['vault, by name only', has('lists/vault.csv', { Item: 'Blinkit, a login' }) && has('lists/vault.csv', { Item: 'Travel card, a card' })],
-    ['messages, calls and groups', /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*You\*\*\n\nHi Impulse, book me a table/.test(x.text('to-read/conversation.md')) && /\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*/.test(x.text('to-read/conversation.md')) && x.text('to-read/conversation.md').includes('## Goa gang')],
-    ['files from the conversation', [...x.files.keys()].some((k) => /^files\/from-your-conversation\/2026-11\/image-[0-9a-f]{8}\.jpg$/.test(k))],
+    ['profile, with codes in words', ['- **Name** Sam Rao', `- **Phone number** ${sam.u.phone}`, `- **Email** ${sam.u.email}`, `- **Impulse email address** ${sam.u.agentEmail}`, '- **Time zone** Asia/Kolkata', '- **Country** India', '- **Language** English', '- **Birthday** 1990-04-14', '- **Gender** Non-binary', '- **Where you signed up** Pune, Maharashtra, India', '- **Status** Using Impulse'].every((l) => account.includes(l))],
+    ['settings', ['- **Help improve Impulse** No', '- **Trusted people can reach your Impulse** Yes', '- **Spend without asking** Always asks first', '- **Unasked messages turned off** follow-ups', '- **Age check** Birthday 1990-04-14, minimum age 18'].every((l) => account.includes(l))],
+    ['the app on their phone and its notifications', ['- **First app you chose to message Impulse on** WhatsApp', '- **First opened the Impulse app on a phone** ', '- **Last opened the Impulse app** Dec 4, 2026 at 3:30 PM', '- **Notifications from the Impulse app** On for 1 device'].every((l) => account.includes(l))],
+    ['ways they reach Impulse, as sentences', account.includes(`## Ways you reach Impulse\n\n- You sign in with your phone number ${sam.u.phone}, since `) && new RegExp(`- WhatsApp, as \\${sam.u.phone}, linked on [^.]+\\. Your last message there was on Dec 2, 2026 at 4:30 PM\\.`).test(account)],
+    ['invite links, as sentences', /## Your links\n\n- Your own invite link, with no limit, at https?:\/\/\S+\/invite\/inv-sam\. Made on [^.]+\. 2 people joined with it\./.test(account)],
+    ['their link for people to connect with them, the one that works', /- Your link for people to connect with you as trusted people, at https?:\/\/\S+\/(c|j)\/link-sam\. Made on /.test(account) && !account.includes('link-sam-old')],
+    ['vault, by name only, as sentences', account.includes('- Blinkit, a login, added on ') && account.includes('- Travel card, a card, added on ')],
+    ['connected accounts, permissions in words', /- GitHub, samrao, connected on [^.]+\. It works\./.test(account) && /- Google Workspace, sam@gmail\.com, connected on [^.]+\. Impulse may use Gmail and Calendar\. It allowed Impulse to read your mail, read your calendars\. It works\./.test(account)],
+    ['sign-ins', has('lists/sign-ins.csv', { 'What happened': 'Signed up', Place: 'Pune, Maharashtra, India' }) && has('lists/sign-ins.csv', { 'What happened': 'Signed in with a phone code', 'Connected from': '203.0.113.9', Place: 'Pune, India', Browser: /^Mozilla\/5\.0 \(iPhone/ }) && has('lists/sign-ins.csv', { 'What happened': 'Still signed in, with a phone code', 'Signed in until': /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })],
+    ['privacy choices, now and every change', has('lists/your-choices.csv', { When: 'Now', 'What you chose': 'Help improve Impulse is off' }) && has('lists/your-choices.csv', { 'What you chose': 'Turned off Help improve Impulse', When: /^\d{4}-/ })],
+    ['their choice for each group chat', has('lists/your-choices.csv', { When: '2026-12-03 09:30', 'What you chose': 'Joined Goa gang, and let it reach your Impulse' })],
+    ['how they keep each chat in the app', has('lists/your-choices.csv', { When: '2026-11-27 10:00', 'What you chose': 'Pinned your chat with Impulse in the app' }) && has('lists/your-choices.csv', { When: 'Now', 'What you chose': 'Your chat with Impulse is muted in the app' })],
+    ['each time they asked for their data', has('lists/your-choices.csv', { 'What you chose': /^Asked for a copy of your data, and it was being prepared$/ })],
+    ['messages, calls and groups, each with its app', /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*You\*\* · WhatsApp\n\nHi Impulse, book me a table/.test(history) && /\*\*Nov 21, 2026, 3:30 PM\*\* · \*\*You\*\* · iMessage\n/.test(history) && /\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*/.test(history) && history.includes('## Goa gang')],
+    ['a call that did not connect, and with whom', history.includes('*Impulse tried to call +912222555666 for you by phone, and the call did not connect.*')],
+    ['an email to their Impulse address in full', history.includes('END-OF-THE-LONG-LETTER') && /\*\*You\*\* · Email\n\nFrom shop@example\.com: Your receipt\nDear Sam/.test(history)],
+    ['stars and forwards on their messages', /\*\*You\*\* · WhatsApp\n\n\*Forwarded\*/.test(history) && /\*\*Impulse\*\* · WhatsApp\n\n\*You starred this\*\n\nDone, a table for two at 8\./.test(history) && /\*\*You\*\* · iMessage\n\n\*You removed this from your chat\*\n\n\\# Not a heading/.test(history)],
+    ['what the two Impulses wrote, a section for each person', history.includes('## Between your Impulse and Kim Lee’s\n\n---\n') && /---\n\*\*[^*]+\*\* · \*\*Kim Lee’s Impulse\*\*\n\nHi, this is the Impulse for Kim\./.test(history.slice(history.indexOf('## Between')))],
+    ['the file a trusted person’s Impulse sent, opened', /The menu \(shared with Kim permission\)\n\n- \[menu\.pdf\]\(<\.\.\/files\/from-your-conversation\/2026-12\/menu\.pdf>\)/.test(history) && x.text('files/from-your-conversation/2026-12/menu.pdf') === 'the menu'],
+    ['files from the conversation', keys.some((k) => /^files\/from-your-conversation\/2026-11\/image-[0-9a-f]{8}\.jpg$/.test(k))],
+    ['files Impulse made or saved for them, never sent', ['boarding-pass.pdf', 'invoice.pdf'].every((n) => keys.some((k) => new RegExp(`^files/saved-for-you/\\d{4}-\\d{2}/${n}$`).test(k))) && keys.some((k) => /^files\/saved-for-you\/\d{4}-\d{2}\/[0-9a-f]{8}\.png$/.test(k)) && x.text(keys.find((k) => k.endsWith('/invoice.pdf'))!) === 'the invoice'],
     ['the profile and what trusted people can ask for', /## Your life\n\nSam runs a bakery in Pune, in their words\.\n\n## What trusted people can ask for\n\n- Kim Lee · Free or busy only\n/.test(x.text('to-read/about-you.md'))],
     ['the timeline', /## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\./.test(x.text('to-read/timeline/2026-11.md'))],
     ['notes about people, with how they are known', has('lists/what-impulse-remembers.csv', { About: 'Priya (wife), a person in your life', 'What Impulse remembers': 'Allergic to peanuts', 'How Impulse knows it': 'You told Impulse' }) && has('lists/what-impulse-remembers.csv', { 'What Impulse remembers': 'Works at Infosys and knows Rahul Mehta', 'How Impulse knows it': 'Impulse inferred it' })],
@@ -216,26 +258,28 @@ test('every kind of personal data Impulse keeps has its place, in plain words', 
     ['what was noticed in mail and calendar', has('lists/what-impulse-remembers.csv', { About: 'Noticed in your mail or calendar', 'What Impulse remembers': 'Flight 6E 204 on 12 Dec', 'How Impulse knows it': 'Noticed in your Google account' })],
     ['habits they had Impulse forget', has('lists/what-impulse-remembers.csv', { About: 'A habit you asked Impulse to forget', 'What Impulse remembers': 'Goes to the gym on Mondays' })],
     ['goals and facts', has('lists/what-impulse-remembers.csv', { About: 'Projects, a goal of yours', 'What Impulse remembers': 'Renewing the home insurance and calling Rahul about it' }) && has('lists/what-impulse-remembers.csv', { About: 'Home, about you', 'What Impulse remembers': 'Lives in Pune' })],
-    ['what Impulse did for them', has('lists/things-impulse-did-for-you.csv', { 'Asked through': 'WhatsApp', 'What you asked for': 'Book a table. A table for two at 8', 'How it went': 'Called the restaurant\nYou added this. Make it 8.30', 'How it ended': 'Done. Booked for 8.30' })],
-    ['reminders and routines', has('lists/reminders-and-routines.csv', { Reminder: 'Market recap (routine)', 'What Impulse does': 'Send a market recap', 'When it goes off': 'Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM', 'Where it stands': /^Running, next on \d{4}-/, 'Times it went off': '0' }) && has('lists/reminders-and-routines.csv', { Reminder: 'Call mum (reminder)', 'Where it stands': 'Stopped' })],
-    ['a place reminder, with the place they gave', has('lists/reminders-and-routines.csv', { Reminder: /^Home \(/, 'What Impulse does': 'Remind me to water the plants', 'When it goes off': 'Each time you arrive at this place, within 200 metres of 18.52, 73.85', 'Where it stands': 'Running' })],
-    ['a wait for an email, with who it is from', has('lists/reminders-and-routines.csv', { Reminder: /^The refund from the bank \(/, 'When it goes off': 'While waiting for an email from refunds@bank.example, until 2026-12-20 12:00' })],
+    ['what Impulse did for them', has('lists/things-impulse-did-for-you.csv', { 'Asked through': 'WhatsApp', 'What you asked for': 'Book a table. A table for two at 8', 'How it went': 'Called the restaurant\nYou added this. Make it 8.30', 'How it ended': 'Finished. Booked for 8.30' })],
+    ['reminders and routines, the kind in words', has('lists/reminders-and-routines.csv', { Reminder: 'Market recap', 'Set up on': /^\d{4}-/, 'What Impulse does': 'Send a market recap', 'When it goes off': 'Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM', 'Where it stands': /^Running, next on \d{4}-/, 'Times it went off': '0' }) && has('lists/reminders-and-routines.csv', { Reminder: 'Call mum', 'When it goes off': /^Once, on \d{4}-/, 'Where it stands': 'Stopped' })],
+    ['a place reminder, with the place they gave', has('lists/reminders-and-routines.csv', { Reminder: 'Home', 'What Impulse does': 'Remind me to water the plants', 'When it goes off': 'Each time you arrive at this place, within 200 metres of 18.52, 73.85', 'Where it stands': 'Running' })],
+    ['a wait for an email, with who it is from', has('lists/reminders-and-routines.csv', { Reminder: 'The refund from the bank', 'When it goes off': 'While waiting for an email from refunds@bank.example, until 2026-12-20 12:00' })],
     ['every yes or no they were asked, and their answer', has('lists/your-decisions.csv', { 'Asked on': '2026-11-25 15:30', 'What Impulse asked you': 'Your yes to pay. Pay ₹55 to QuickMart for masala wafers', 'Your answer': 'Yes, on 2026-11-25 15:35' })],
-    ['stars and forwards on their messages', /\*\*You\*\*\n\n\*Forwarded\*/.test(x.text('to-read/conversation.md')) && /\*\*Impulse\*\*\n\n\*You starred this\*\n\nDone, a table for two at 8\./.test(x.text('to-read/conversation.md')) && /\*\*You\*\*\n\n\*You removed this from your chat\*\n\n\\# Not a heading/.test(x.text('to-read/conversation.md'))],
-    ['the app on their phone and its notifications', ['- **First app you chose to message Impulse on** WhatsApp', '- **First opened the Impulse app on a phone** ', '- **Notifications from the Impulse app** On for 1 device'].every((l) => account.includes(l))],
-    ['purchases and bookings', has('lists/purchases-and-bookings.csv', { What: 'Masala wafers', From: 'QuickMart', 'Price paid': '₹55', 'Where it stands': 'Placed', 'How Impulse knows it': 'Impulse placed it for you' })],
-    ['trusted people, by name and number, and what the Impulses wrote', has('lists/trusted-people.csv', { Name: 'Kim Lee', 'Their number': /^\+\d+$/ }) && has('lists/messages-between-impulses.csv', { Between: 'Kim Lee’s Impulse to yours' })],
+    ['what Impulse is waiting on them for', has('lists/your-decisions.csv', { 'Asked on': '2026-11-26 10:00', 'Where Impulse asked': 'WhatsApp', 'What Impulse asked you': 'Impulse needed the delivery address, for the wafers order.', 'Your answer': 'Still waiting for you. Impulse reminded you on 2026-11-26 14:00' })],
+    ['purchases and bookings', has('lists/purchases-and-bookings.csv', { What: 'Masala wafers', From: 'QuickMart', 'Price paid': '₹55', 'Where it stands': 'Ordered', 'How Impulse knows it': 'Impulse placed it for you' })],
+    ['trusted people, by name and number', has('lists/trusted-people.csv', { Name: 'Kim Lee', 'Their number': /^\+\d+$/, 'Where things stand': 'Connected' })],
+    ['a request to someone not on Impulse yet', has('lists/trusted-people.csv', { Name: 'Someone not on Impulse yet', 'Their number': '+447700900123', 'Where things stand': 'Asked to connect, and they have not joined yet', Since: '2026-11-28 10:00', 'What your Impulse may share': 'Free or busy only' })],
     ['browser use', has('lists/browser-use.csv', { When: '2026-11-26 10:39 to 2026-11-26 10:42', 'How long': '3 minutes', For: 'Order wafers' })],
     ['use each month', has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Times Impulse used your browser', Amount: '1', 'Counted in': 'Times', 'Days active': '1' }) && has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Time on calls', Amount: '180', 'Counted in': 'Seconds' }) && has('lists/monthly-summary.csv', { Month: '2026-11', What: 'Messages on WhatsApp', Amount: '3', 'Days active': '2' })],
     ['pages and what was entered on them', has('lists/your-pages.csv', { Page: 'Goa trip. Three days in Goa. Made for Priya', 'Open it': 'files/your-pages/Goa trip/index.html', 'Who can open it': /^Only you, at http/, 'What people entered': 'files/your-pages/Goa trip/entered.json' }) && JSON.parse(x.text('files/your-pages/Goa trip/entered.json'))['e-1'].what === 'Boat'],
-    ['connected accounts', has('lists/connected-accounts.csv', { 'Which account': 'GitHub, samrao', Working: 'Yes' }) && has('lists/connected-accounts.csv', { 'Which account': 'Google Workspace, sam@gmail.com', 'What Impulse may use': 'Gmail and Calendar' })],
-    ['the copies of mail: when, subject, sender, account (no snippet: Impulse never writes one)', has('lists/mail-and-calendar-index.csv', { When: '2026-12-01 13:30', Until: '', What: '\'=HYPERLINK("http://evil"), "quoted"', 'From or at': 'shop@example.com', Kind: 'An email', 'In your account': 'sam@gmail.com' })],
-    ['the copies of the calendar: start, end, title, place, state, account', has('lists/mail-and-calendar-index.csv', { When: '2026-12-10', Until: '2026-12-10', What: '\'+cmd|calc', Kind: 'An all-day event', 'In your account': 'sam@gmail.com' }) && has('lists/mail-and-calendar-index.csv', { When: '2026-12-12 14:30', Until: '2026-12-12 15:30', 'From or at': 'Cafe Mondegar, Mumbai', Kind: 'An event, not yet confirmed' })],
+    ['a page’s picture, in its folder', Buffer.from(x.files.get('files/your-pages/Goa trip/picture-1.jpg') ?? []).equals(Buffer.from(PICTURE)) && x.text('files/your-pages/Goa trip/index.html').includes('<img src="picture-1.jpg"') && !x.text('files/your-pages/Goa trip/index.html').includes('/m/')],
+    ['the copies of mail, with Gmail’s marks in words', has('lists/mail-and-calendar-index.csv', { When: '2026-12-01 13:30', Until: '', What: '\'=HYPERLINK("http://evil"), "quoted"', 'From or at': 'shop@example.com', 'What it is': 'An email, starred, not read yet', 'In your account': 'sam@gmail.com' })],
+    ['the copies of the calendar: start, end, title, place, state, account', has('lists/mail-and-calendar-index.csv', { When: '2026-12-10', Until: '2026-12-10', What: '\'+cmd|calc', 'What it is': 'An all-day event', 'In your account': 'sam@gmail.com' }) && has('lists/mail-and-calendar-index.csv', { When: '2026-12-12 14:30', Until: '2026-12-12 15:30', 'From or at': 'Cafe Mondegar, Mumbai', 'What it is': 'An event, not yet confirmed' })],
+    ['mail that arrived while Impulse waited for it', has('lists/mail-and-calendar-index.csv', { When: '2026-12-03 10:00', What: 'Your refund is on its way', 'From or at': 'refunds@bank.example', 'What it is': 'An email Impulse was waiting for, about the refund from the bank', 'Words Impulse kept': 'We have sent the money back', 'In your account': 'sam@gmail.com' })],
   ]
   assert.deepEqual(places.filter(([, ok]) => !ok).map(([what]) => what), [], 'every kind has its place')
   assert.ok(!x.text('lists/things-impulse-did-for-you.csv').includes('[paused'), "a task's own bookkeeping lines are left out")
   assert.ok(!x.text('lists/what-impulse-remembers.csv').includes('Sam runs a bakery'), 'the profile is about-you.md, not a note')
-  assert.ok(!/last read/i.test(x.text('lists/connected-accounts.csv')), 'no time it was last read: Impulse reads nothing of the past')
+  assert.ok(!/last read/i.test(account), 'no time it was last read: Impulse reads nothing of the past')
+  assert.ok(!keys.some((k) => k.includes('never-sent') || /screenshot/.test(k)), 'screenshots never sent are left out, as the README says')
 })
 
 test('what someone wrote cannot change the structure of a file, and CSV cells never run as formulas', opts, async () => {
@@ -244,14 +288,15 @@ test('what someone wrote cannot change the structure of a file, and CSV cells ne
   const history = x.text('to-read/conversation.md')
   assert.ok(history.includes('\\# Not a heading\n\\---\n\\<script\\>alert(1)\\</script\\>\n=SUM(A1)'), 'a heading, a rule and HTML are escaped')
   assert.ok(!/^# Not a heading/m.test(history) && !/^---\n<script>/m.test(history))
-  assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\*\n\n\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript · They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
+  assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\* · Phone call\n\n\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript · They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
   // text() reads UTF-8 as a decoder does, the byte order mark set aside (the first test checks the mark itself).
   assert.equal(x.text('lists/mail-and-calendar-index.csv'), [
-    'When,Until,What,From or at,Kind,In your account',
-    '2026-12-01 13:30,,"\'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,An email,sam@gmail.com',
-    '2026-12-02 13:30,,"Plain, with a comma",a@example.com,An email,sam@gmail.com',
-    "2026-12-10,2026-12-10,'+cmd|calc,,An all-day event,sam@gmail.com",
-    "2026-12-12 14:30,2026-12-12 15:30,'@mention -minus,\"Cafe Mondegar, Mumbai\",\"An event, not yet confirmed\",sam@gmail.com",
+    'When,Until,What,From or at,What it is,Words Impulse kept,In your account',
+    '2026-12-01 13:30,,"\'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,"An email, starred, not read yet",,sam@gmail.com',
+    '2026-12-02 13:30,,"Plain, with a comma",a@example.com,An email,,sam@gmail.com',
+    '2026-12-03 10:00,,Your refund is on its way,refunds@bank.example,"An email Impulse was waiting for, about the refund from the bank",We have sent the money back,sam@gmail.com',
+    "2026-12-10,2026-12-10,'+cmd|calc,,An all-day event,,sam@gmail.com",
+    "2026-12-12 14:30,2026-12-12 15:30,'@mention -minus,\"Cafe Mondegar, Mumbai\",\"An event, not yet confirmed\",,sam@gmail.com",
     '',
   ].join('\r\n'))
   const { csvCell } = await import('../src/export/md.ts')
@@ -473,7 +518,7 @@ test('every file keeps the format: headings, headers, labels and line patterns, 
   const mask = { [sam.u.phone]: '<phone>', [kim.u.phone]: '<their-phone>', [sam.u.email!]: '<email>', [sam.u.agentEmail!]: '<impulse-email>', ...Object.fromEntries(STORED.map((v) => [v, '<stored>'])) }
   assert.ok(x.text('to-read/conversation.md').includes(`\n${STORED_PUNCTUATION}\n`), 'their own words, as they wrote them')
   const texts = [...x.files.keys()].filter((k) => /\.(md|csv|txt|json)$/.test(k)).sort()
-  assert.deepEqual(texts.map((k) => shape(k)), [...LAYOUT.filter((f) => !f.endsWith('.html')), 'files/from-your-conversation/2026-12/audio-<id>.transcript.txt'].sort())
+  assert.deepEqual(texts.map((k) => shape(k)), [...LAYOUT.filter((f) => !/\.(html|jpg)$/.test(f)), 'files/from-your-conversation/2026-12/audio-<id>.transcript.txt'].sort())
   for (const k of texts) {
     const got = shape(x.text(k), mask)
     const file = dir + shape(k).replace(/[<>]/g, '_') + '.shape'
@@ -495,7 +540,7 @@ test('no line or header Impulse composes in the export has a colon before a spac
   const { readdir, readFile } = await import('node:fs/promises')
   const dir = new URL('./fixtures/export-shape/', import.meta.url).pathname
   const files = (await readdir(dir, { recursive: true })).filter((f) => f.endsWith('.shape') && !f.endsWith('entered.json.shape'))
-  assert.ok(files.length >= 20, `the shapes are there (${files.length})`)
+  assert.ok(files.length >= 18, `the shapes are there (${files.length})`)
   const bad: string[] = []
   for (const f of files) {
     for (const [i, line] of (await readFile(dir + f, 'utf8')).split(/\r?\n/).entries()) if (/: |;|—|–/.test(line)) bad.push(`${f}:${i + 1} ${line}`)
@@ -535,12 +580,13 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     'Asked on': ['tasks.created_at'],
     'Asked through': ['tasks.channel'],
     'What you asked for': ['tasks.title', 'tasks.instructions'],
-    'How it went': ['tasks.notes', 'tasks.waiting_for'],
+    'How it went': ['tasks.notes', 'tasks.waiting_for', 'tasks.nudged_at'],
     'How it ended': ['tasks.status', 'tasks.result'],
     'Last changed': ['tasks.updated_at'],
   },
   'lists/reminders-and-routines.csv': {
-    Reminder: ['schedules.title', 'schedules.kind'],
+    Reminder: ['schedules.title'],
+    'Set up on': ['schedules.created_at'],
     'What Impulse does': ['schedules.payload'],
     'When it goes off': ['schedules.cron', 'schedules.kind', 'schedules.next_run_at', 'schedules.payload'],
     'Where it stands': ['schedules.active', 'schedules.cron', 'schedules.last_run_at', 'schedules.next_run_at'],
@@ -548,16 +594,17 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     'Times it went off': ['events.payload'],
   },
   'lists/your-decisions.csv': {
-    'Asked on': ['questions.created_at'],
-    'What Impulse asked you': ['questions.kind', 'questions.text'],
-    'Your answer': ['questions.answer', 'questions.answered_at'],
+    'Asked on': ['questions.created_at', 'open_loops.opened_at'],
+    'Where Impulse asked': ['open_loops.channel'],
+    'What Impulse asked you': ['questions.kind', 'questions.text', 'open_loops.need', 'open_loops.about'],
+    'Your answer': ['questions.answer', 'questions.answered_at', 'open_loops.closed_at', 'open_loops.outcome', 'open_loops.nudged_at'],
   },
   'lists/purchases-and-bookings.csv': {
     'Ordered on': ['orders.ordered_at'],
     What: ['orders.item', 'orders.quantity', 'orders.variant'],
     From: ['orders.seller', 'orders.reference'],
     'Price paid': ['orders.total'],
-    'Where it stands': ['orders.status', 'orders.refund', 'orders.refund_by'],
+    'Where it stands': ['orders.status', 'orders.refund', 'orders.refund_by', 'orders.offered_at', 'orders.chased_at'],
     'Return or cancel by': ['orders.return_by', 'orders.cancel_by'],
     'How Impulse knows it': ['orders.source'],
   },
@@ -569,37 +616,18 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     Browser: ['sessions.agent', 'events.payload'],
     'Signed in until': ['sessions.expires_at'],
   },
-  'lists/ways-you-reach-impulse.csv': {
-    Where: ['identities.channel', 'identities.external_id', 'users.phone'],
-    'Linked on': ['identities.created_at', 'users.created_at'],
-    'Last message from you': ['messages.created_at'],
-  },
-  'lists/privacy-choices.csv': {
-    When: ['events.created_at'],
-    'What you chose': ['events.payload', 'users.training_opt_in', 'users.connections_on'],
-  },
-  'lists/invite-links.csv': {
-    'Made on': ['invites.created_at'],
-    Link: ['invites.kind', 'invites.capacity', 'invites.code'],
-    'People who joined': ['invites.used', 'invites.capacity'],
-  },
-  'lists/vault.csv': {
-    Item: ['vault_items.label', 'vault_items.section'],
-    'Added on': ['vault_items.created_at'],
+  'lists/your-choices.csv': {
+    When: ['events.created_at', 'group_members.joined_at', 'chat_state.pinned_at', 'exports.created_at'],
+    'What you chose': ['events.payload', 'users.training_opt_in', 'users.connections_on', 'groups.name', 'group_members.trusted', 'group_members.declined', 'chat_state.thread', 'chat_state.muted', 'chat_state.archived', 'chat_state.marked_unread', 'exports.status'],
   },
   'lists/trusted-people.csv': {
     Name: ['users.name'],
     'Their number': ['users.phone', 'connections.to_phone'],
-    'Where things stand': ['connections.status'],
+    'Where things stand': ['connections.status', 'connections.to_user_id'],
     Since: ['connections.created_at'],
     'Last message': ['agent_messages.created_at'],
     'What your Impulse may share': ['connections.grant_text'],
     'What theirs may share': ['connections.grant_text'],
-  },
-  'lists/messages-between-impulses.csv': {
-    When: ['agent_messages.created_at'],
-    Between: ['agent_messages.from_user_id', 'agent_messages.to_user_id', 'users.name'],
-    Message: ['agent_messages.body', 'agent_messages.file_key'],
   },
   'lists/browser-use.csv': {
     When: ['browser_sessions.started_at', 'browser_sessions.ended_at'],
@@ -613,13 +641,6 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     'Counted in': [],
     'Days active': ['messages.created_at', 'calls.started_at', 'tasks.created_at', 'events.created_at', 'browser_sessions.started_at', 'agent_messages.created_at'],
   },
-  'lists/connected-accounts.csv': {
-    'Which account': ['connectors.provider', 'connectors.account'],
-    'What Impulse may use': ['connectors.scopes'],
-    Working: ['connectors.broken_at'],
-    'Connected on': ['connectors.created_at'],
-    'Permissions Google granted': ['connectors.scopes'],
-  },
   'lists/your-pages.csv': {
     Page: ['pages.title', 'pages.summary', 'pages.kind', 'pages.made_for'],
     'Open it': ['pages.title'],
@@ -629,12 +650,13 @@ const SOURCES: Record<string, Record<string, string[]>> = {
     'What people entered': ['page_data.data', 'pages.title'],
   },
   'lists/mail-and-calendar-index.csv': {
-    When: ['google_mail.at', 'google_events.starts', 'google_events.all_day'],
+    When: ['google_mail.at', 'google_events.starts', 'google_events.all_day', 'events.created_at'],
     Until: ['google_events.ends', 'google_events.all_day'],
-    What: ['google_mail.subject', 'google_events.title'],
-    'From or at': ['google_mail.sender', 'google_events.location'],
-    Kind: ['google_events.all_day', 'google_events.status'],
-    'In your account': ['google_mail.account', 'google_events.account'],
+    What: ['google_mail.subject', 'google_events.title', 'events.payload'],
+    'From or at': ['google_mail.sender', 'google_events.location', 'events.payload'],
+    'What it is': ['google_mail.labels', 'google_events.all_day', 'google_events.status', 'events.payload'],
+    'Words Impulse kept': ['events.payload'],
+    'In your account': ['google_mail.account', 'google_events.account', 'events.payload'],
   },
 }
 
@@ -706,4 +728,42 @@ test('the export does not show or let one guess how Impulse stores things', opts
   assert.ok(x.text('lists/your-pages.csv').includes(`/${PAGE_ID}`), 'the page id is in its link')
   assert.ok(!UUID.test(x.all.replace(/https?:\/\/[^\s"'<>)]+/g, '')), 'no id anywhere in the text files either, outside a web address')
   assert.deepEqual(bad, [])
+})
+
+/**
+ * A fixed value is kept as a short code ("IN", "en", "non_binary", a schedule's kind, an order's state, a Google
+ * permission's address). Shown as kept, a code tells how Impulse stores things: every one is written in words.
+ */
+test('no stored code is written as it is kept, in any file', opts, async () => {
+  const { sam } = await seed()
+  await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source, status) VALUES (gen_random_uuid()::text, $1, 'Headphones', 'A shop', '₹900', now(), 'mail', 'refund_promised')`, [sam.u.id])
+  await q(`INSERT INTO tasks (id, user_id, title, status, waiting_for, nudged_at) VALUES ('task-wait', $1, 'Find a plumber', 'waiting_on_user', 'the address', '2026-11-29T10:00:00Z')`, [sam.u.id])
+  await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, status, updated) SELECT id, $1, 'sam@gmail.com', 'e3', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z', false, 'Dentist', 'cancelled', now() FROM connectors WHERE user_id = $1 AND provider = 'google'`, [sam.u.id])
+  const x = await exportOf(sam.u.id)
+  const bad: string[] = []
+  const texts = [...x.files.keys()].filter((k) => /\.(md|csv|txt)$/.test(k))
+  // A code with an underscore, a kind in brackets after a title, or a permission's address: never, anywhere.
+  for (const f of texts) {
+    const text = x.text(f)
+    for (const code of ['non_binary', 'follow_ups', 'waiting_on_user', 'refund_promised', 'let_go', 'Label_otter']) if (text.includes(code)) bad.push(`${f} holds "${code}"`)
+    if (/\((place|reminder|routine|watch|cron|mail|waiting for an email)\)/i.test(text)) bad.push(`${f} tags a title with its kind`)
+    if (/googleapis\.com\/auth|\bgmail\.readonly\b/.test(text)) bad.push(`${f} prints a permission's address`)
+  }
+  // No list cell and no account field is a stored code, in any case.
+  const codes = new Set(['in', 'en', 'active', 'placed', 'done', 'tentative', 'cancelled', 'confirmed', 'failed', 'pstn', 'starred', 'unread'])
+  const values = [
+    ...[...x.files.keys()].filter((k) => k.endsWith('.csv')).flatMap((f) => x.table(f).rows.flatMap((r) => Object.values(r).map((v) => [f, v] as const))),
+    ...[...x.text('to-read/account.md').matchAll(/^- \*\*[^*]+\*\* (.+)$/gm)].map((m) => ['to-read/account.md', m[1]!] as const),
+  ]
+  for (const [f, v] of values) {
+    if (codes.has(v.trim().toLowerCase())) bad.push(`${f} has the stored code "${v}"`)
+    if (/(^|, )[A-Z]{2}$/.test(v)) bad.push(`${f} ends a place with a country code: "${v}"`)
+  }
+  // A page opens whole from the zip: no picture at the app's signed address.
+  for (const f of [...x.files.keys()].filter((k) => k.endsWith('.html'))) if (x.text(f).includes('/m/')) bad.push(`${f} points at a signed address`)
+  assert.deepEqual(bad, [])
+  const rows = (f: string) => x.table(f).rows
+  assert.ok(rows('lists/purchases-and-bookings.csv').some((r) => r['Where it stands'] === 'A refund was promised'))
+  assert.ok(rows('lists/things-impulse-did-for-you.csv').some((r) => r['How it ended'] === 'Waiting for you.' && r['How it went'] === 'Waiting on you for the address\nImpulse reminded you about it on 2026-11-29 15:30'))
+  assert.ok(rows('lists/mail-and-calendar-index.csv').some((r) => r.What === 'Dentist' && r['What it is'] === 'An event, called off'))
 })

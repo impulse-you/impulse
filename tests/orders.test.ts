@@ -267,8 +267,8 @@ test('the ledger is in their download, its mail rows go with imported data, and 
   await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, '2 × Cream wafers', 'QuickMart', '₹55', now(), 'task')`, [user.id])
   const d = (await exportOf(user.id)).table('lists/purchases-and-bookings.csv').rows.map((r) => [r.What, r.From, r['Price paid'], r['Where it stands'], r['Return or cancel by'], r['How Impulse knows it']])
   assert.deepEqual(d, [
-    ['2 × Cream wafers', 'QuickMart', '₹55', 'Placed', '', 'Impulse placed it for you'],
-    ['Running shoes, UK 9', 'Run Shop, order RS-1', '£89', 'Placed, refund of £89', 'Return by 2026-12-28', 'Read in your order emails'],
+    ['2 × Cream wafers', 'QuickMart', '₹55', 'Ordered', '', 'Impulse placed it for you'],
+    ['Running shoes, UK 9', 'Run Shop, order RS-1', '£89', 'Ordered, refund of £89', 'Return by 2026-12-28', 'Read in your order emails'],
   ], 'newest first, one entry each')
   const none = await person('+12025550192')
   assert.deepEqual((await exportOf(none.id)).table('lists/purchases-and-bookings.csv').rows, [])

@@ -14,12 +14,13 @@ import { q } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import { memory, users } from '../db/repo.ts'
 import { exportKey } from '../storage/keys.ts'
-import { getObject, putStream } from '../storage/r2.ts'
+import { getObject, listObjects, putStream } from '../storage/r2.ts'
+import { unseal } from '../vault/kms.ts'
 import { exportsBuilt } from '../metrics.ts'
-import { ZipWriter } from './zip.ts'
+import { entryName, ZipWriter } from './zip.ts'
 import { clock } from './md.ts'
 import { accountFiles } from './account.ts'
-import { Conversation, fill, type FileFate } from './conversation.ts'
+import { Conversation, fill, shortIds, type Att, type FileFate } from './conversation.ts'
 import { aboutYouMd, timelineMd } from './knows.ts'
 import { activityFiles, connectionFiles, memoryCsv, ordersCsv, pageFiles, peopleFiles, taskFiles } from './tables.ts'
 import { readmeMd } from './readme.ts'
@@ -73,9 +74,9 @@ export async function buildExport(userId: string, exportId: string, now = new Da
     const c = clock(u.timeZone)
     const zip = await ZipWriter.open(path, o.caps)
     const files: string[] = []
-    const put = async (name: string, content: string) => {
+    const put = async (name: string, content: string | Uint8Array) => {
       const p = place(name)
-      await zip.add(p, content, { must: true, at: now })
+      await zip.add(p, content, { must: true, at: now, ...(typeof content === 'string' ? {} : { store: true }) })
       files.push(p)
     }
     let built: { size: number }
@@ -96,10 +97,18 @@ export async function buildExport(userId: string, exportId: string, now = new Da
       for (const f of await connectionFiles(u, c)) await put(f.path, f.content)
       await beat()
 
+      // Files of theirs that no message carries: what Impulse made for them (a picture, a file from a task) or saved
+      // for them (a file from their mail, one a trusted person sent). Screenshots taken while working are left out
+      // (the README says so): the ones sent to them are in the conversation already.
+      for (const prefix of ['files', 'images']) {
+        for (const o of await listObjects(`${prefix}/${u.id}/`)) conv.extra(o.key, o.at, prefix === 'files')
+      }
+
       // The files from the conversations, newest first, until the size limit. What is left over is left out,
       // and the conversation and the README say so. Room is kept for the conversation itself and the README.
       const keep = Buffer.byteLength(history) + conv.atts.length * 200 + (o.room ?? README_ROOM)
       const fate = new Map<number, FileFate>()
+      const names = new Map<string, Set<string>>()
       let full = false
       const order = conv.atts.map((a, i) => ({ a, i })).sort((x, y) => y.a.at.getTime() - x.a.at.getTime())
       for (const { a, i } of order) {
@@ -108,11 +117,19 @@ export async function buildExport(userId: string, exportId: string, now = new Da
           continue
         }
         const obj = await getObject(a.key).catch((err) => (console.warn('[export] file not read', a.key, String(err).slice(0, 160)), undefined))
-        if (!obj) {
+        const got = obj && (await opened(a, obj))
+        if (!got) {
           fate.set(i, 'gone')
           continue
         }
-        if (!(await zip.add(a.path, obj.data, { store: true, keep, at: a.at }))) {
+        // A file named only once it is read takes that name, made safe and unique in its folder.
+        if (got.name) {
+          const dir = a.path.slice(0, a.path.lastIndexOf('/'))
+          const taken = names.get(dir) ?? new Set<string>()
+          names.set(dir, taken)
+          a.path = `${dir}/${entryName(shortIds(got.name, a.key), taken)}`
+        }
+        if (!(await zip.add(a.path, got.data, { store: true, keep, at: a.at }))) {
           full = true
           fate.set(i, 'left')
           continue
@@ -150,6 +167,24 @@ export async function buildExport(userId: string, exportId: string, now = new Da
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+/**
+ * A file's contents as the person can open them, and its own name when the path did not have one: a file sent
+ * between two Impulses is opened from its seal (it holds its name), a file saved from mail carries its name beside
+ * it. A seal that does not open is a file no longer kept, never a failed export.
+ */
+async function opened(a: Att, obj: { data: Uint8Array; meta: Record<string, string> }): Promise<{ data: Uint8Array; name?: string } | undefined> {
+  if (a.sealed) {
+    try {
+      const f = await unseal<{ data: string; name?: string }>(obj.data, a.sealed)
+      return { data: new Uint8Array(Buffer.from(f.data, 'base64')), name: f.name || 'file' }
+    } catch (err) {
+      console.warn('[export] a shared file did not open', String(err).slice(0, 160))
+      return undefined
+    }
+  }
+  return { data: obj.data, ...(a.named ? { name: obj.meta.name || a.path.split('/').at(-1)! } : {}) }
 }
 
 /**
