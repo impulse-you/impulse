@@ -92,6 +92,8 @@ test('accounts not read for six hours are queued for a read, once each', opts, a
   await saveTokens(b.u.id, 'google', { access_token: 'b' }, 'b@gmail.com')
   await saveTokens(c.u.id, 'google', { access_token: 'c' }, 'c@gmail.com')
   await saveTokens(c.u.id, 'slack', { access_token: 's' })
+  // All three wrote today, so each is read every six hours (connect/observe.ts says who is read how often).
+  await q(`UPDATE users SET last_user_msg_at = now()`)
   await q(`UPDATE connectors SET indexed_at = now() - interval '7 hours' WHERE user_id = $1`, [a.u.id])
   await q(`UPDATE connectors SET indexed_at = now() - interval '1 hour' WHERE user_id = $1`, [b.u.id])
   assert.equal(await queueObservations(), 2, 'a (stale) and c (never read); b was read an hour ago; Slack is not read')

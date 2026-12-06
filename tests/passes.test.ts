@@ -361,6 +361,8 @@ test('observations: accounts due a read are taken in bounded batches, one job a 
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed, indexed_at)
     SELECT gen_random_uuid()::text, id, 'google', 'a@gmail.com', '\\x00', CASE WHEN n % 3 = 0 THEN now() - interval '1 hour' END FROM unnest($1::text[]) WITH ORDINALITY x(id, n)`, [ids])
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) SELECT gen_random_uuid()::text, id, 'google', 'b@work.com', '\\x00' FROM unnest($1::text[]) id`, [ids.slice(0, 500)])
+  // All of them wrote today, so each is read every six hours (connect/observe.ts says who is read how often).
+  await q(`UPDATE users SET last_user_msg_at = now()`)
   await analyse()
   let total = 0
   for (let pass = 0; pass < 10; pass++) {

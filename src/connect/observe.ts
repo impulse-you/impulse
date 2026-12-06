@@ -6,17 +6,17 @@
 // a connection the agent is told, so it can offer one useful thing (R7.7).
 import { jobsQueued } from '../db/wake.ts'
 import { localHour, MAIL_WORTH_RAISING } from '../agent/policy.ts'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
-import { BULK, events, memory, TRIES, users, type Job } from '../db/repo.ts'
+import { BULK, events, memory, reallyActive, reallyActiveSql, recentSql, TRIES, users, type Job } from '../db/repo.ts'
 import { orm, q } from '../db/pool.ts'
 import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { gapi, searchMail } from './google.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
 import { fromMail, ledgerFor, localDate, overdueRefunds, refundReason, SEEN_ASK, SEEN_SCHEMA, type Seen } from '../orders/ledger.ts'
-import { firstLook } from './read.ts'
+import { firstLook, resumeReads } from './read.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 
 const EVERY_MS = 6 * 3600_000
@@ -76,7 +76,8 @@ export async function observe(userId: string, provider: string, announce = false
   await memory.prune(userId, 'observation', 600)
   await fromMail(userId, out.orders ?? [])
   await raiseLateRefunds(user)
-  await orm().update(connectors).set({ indexedAt: new Date() }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
+  // Read as of now, keeping a place further ahead (a daily or dormant account's place in the pass, see below).
+  await orm().update(connectors).set({ indexedAt: sql`greatest(coalesce(${connectors.indexedAt}, '-infinity'::timestamp), ${new Date()}::timestamp)` }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
   if (announce) {
     await events.add(userId, 'connection', {
       provider,
@@ -109,40 +110,66 @@ export async function observeJob(job: Job) {
   // told can already say a couple of concrete things learned; the rest of the read is queued as its own job.
   const learned = announce && provider === 'google' ? await firstLook(job.userId, account ?? '') : []
   await observe(job.userId, provider, !!announce, account, learned)
+  // Someone really active again gets the reruns of the first read that were held back while they were not.
+  if (!announce && provider === 'google' && (await reallyActive(job.userId))) await resumeReads(job.userId)
 }
 
 /**
- * The observations pass. Each connected Google account is read every 6 hours: at a million accounts, about 46 a
- * second. The leader takes one batch of 5,000 every minute, 83 a second. The statement marks each account read as of now and queues one job for each person who has
- * none waiting (a person's job reads all their accounts), so two copies never take the same account and a pass
- * never reads them all. A read that fails is retried by its job; one that fails for good is read again 6 hours on.
+ * The observations pass. How often an account is read depends on its person (#304, 2C item 4): someone really
+ * active (db/repo.ts reallyActiveSql) every 6 hours, unless the account's Gmail is pushed to Impulse (connect/
+ * push.ts), when one safety read a day is enough; someone who wrote this month but is not really active once a day;
+ * anyone else not at all, until their next message puts them first in line again (users.touch). The daily reads are
+ * bulk work, which waits for the Google budget (connect/quota.ts).
+ *
+ * At a million accounts every 6 hours that is about 46 a second. The leader takes one batch of 5,000 every minute,
+ * 83 a second. One statement takes the accounts whose place in the index has come (connectors_google_read: never
+ * read first, then oldest), and moves each along by its person's interval in the same statement: the next pass
+ * after 6 hours, a day, or (for a dormant person, who is not read) a week. So nothing taken is left at the front
+ * of the index for the next pass to step over, and a pass that finds nothing due is one read of the index start.
+ * It queues one job for each person with an account to read and none waiting (a person's job reads all their
+ * accounts), so two copies never take the same account and a pass never reads them all. A read that fails is
+ * retried by its job; one that fails for good is read again at its next turn.
  */
 export const OBSERVE_PASS_MS = 60_000
 export const OBSERVE_BATCH = 5_000
+const DAY_MS = 24 * 3600_000
+const WEEK_MS = 7 * DAY_MS
 
 /** Takes up to `limit` accounts due a read and queues their jobs, in one statement. */
 async function claimObservations(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
-  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
-      UPDATE connectors c SET indexed_at = $1 WHERE c.id IN (
-        SELECT id FROM connectors WHERE provider = 'google' AND coalesce(indexed_at, '-infinity'::timestamp) < $1::timestamp - $3 * interval '1 millisecond'
-        ORDER BY coalesce(indexed_at, '-infinity'::timestamp) LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING c.user_id, c.broken_at),
+  const [r] = await q<{ taken: number; queued: number }>(`WITH due AS (
+      SELECT id FROM connectors WHERE provider = 'google' AND coalesce(indexed_at, '-infinity'::timestamp) < $1::timestamp - $3 * interval '1 millisecond'
+      ORDER BY coalesce(indexed_at, '-infinity'::timestamp) LIMIT $2 FOR UPDATE SKIP LOCKED),
+    -- How often each account is read: "often" (6 hours) for a really active person whose Gmail is not pushed,
+    -- "daily" for one whose Gmail is, and for anyone who wrote this month, "quiet" (never) for everyone else.
+    classed AS (SELECT c.id, CASE
+        WHEN ${reallyActiveSql('u', '$1')} AND NOT coalesce(w.expires_at > $1 AND w.cursor IS NOT NULL, false) THEN 'often'
+        WHEN ${recentSql('u', '$1')} THEN 'daily' ELSE 'quiet' END AS every
+      FROM due JOIN connectors c ON c.id = due.id JOIN users u ON u.id = c.user_id
+      LEFT JOIN google_watches w ON w.connector_id = c.id AND w.kind = 'gmail'),
+    -- Each account's place moves to when it is next due: a pass takes what is older than 6 hours, so a day's place is
+    -- 18 hours ahead and a week's 6 days and 18 hours ahead.
+    taken AS (UPDATE connectors c SET indexed_at = CASE k.every WHEN 'often' THEN $1::timestamp
+        WHEN 'daily' THEN $1::timestamp + ($6 - $3) * interval '1 millisecond' ELSE $1::timestamp + ($7 - $3) * interval '1 millisecond' END
+      FROM classed k WHERE c.id = k.id
+      RETURNING c.user_id, c.broken_at, k.every),
     -- A broken account is taken (so it moves along the index like any other) but reads nothing until reconnected.
-    who AS (SELECT DISTINCT user_id FROM taken t WHERE t.broken_at IS NULL AND NOT EXISTS (
-      SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'observe' AND j.done_at IS NULL AND j.attempts < $4)),
+    who AS (SELECT user_id, bool_or(every = 'often') AS often FROM taken t WHERE t.broken_at IS NULL AND t.every <> 'quiet' AND NOT EXISTS (
+      SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'observe' AND j.done_at IS NULL AND j.attempts < $4) GROUP BY user_id),
     -- Each job's id names the person and the six hours it is for. Two claims at once can take two accounts of the
     -- same person, and neither sees the other's job before it commits; with the same id the second waits for the
     -- first and adds nothing, so the person still has one job.
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
-      SELECT 'observe:' || user_id || ':' || floor(extract(epoch FROM $1::timestamp) * 1000 / $3)::bigint, 'observe', user_id, '{"provider":"google"}', $5 FROM who
+      SELECT 'observe:' || user_id || ':' || floor(extract(epoch FROM $1::timestamp) * 1000 / $3)::bigint, 'observe', user_id,
+        CASE WHEN often THEN '{"provider":"google"}' ELSE '{"provider":"google","bulk":true}' END::jsonb, $5 FROM who
       -- In the same order in every claim, so two that wait on each other's ids never wait in a circle.
       ORDER BY user_id ON CONFLICT (id) DO NOTHING RETURNING 1)
-    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES, BULK])
+    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES, BULK, DAY_MS, WEEK_MS])
   if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
 }
 
-/** Queues reads for the accounts not read in the last 6 hours. Returns how many accounts it took. */
+/** Queues reads for the accounts due one. Returns how many accounts it took. */
 export async function queueObservations(now = new Date(), batch = OBSERVE_BATCH) {
   // One batch a pass, not as many as its budget allows: these jobs are many and none of them has a moment to
   // keep, and queueing them all at once (every account is due the day this ships) would bury the ones that do.

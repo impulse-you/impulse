@@ -34,6 +34,30 @@ export const BULK = 2
 const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
 const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
+/**
+ * "Really active" (#304): the one rule for who gets Google push, the daily safety reads and version reruns of the first
+ * read, written once here for every pass to share. Someone is really active when they wrote to Impulse this week
+ * (`last_user_msg_at` within 7 days) and either wrote on at least ACTIVE_DAYS of the last 30 local days
+ * (`active_days`, kept by the nightly day job) or joined less than 30 days ago, so nobody's first weeks are slower
+ * than before. The message this week comes first, so a stale count never keeps a quiet person in. Until the nightly
+ * job has counted someone (`active_at` is null), their last message alone decides, so nobody who wrote this week
+ * loses their reads the day this ships.
+ */
+export const ACTIVE_DAYS = 8
+/** How recent a message keeps someone really active. */
+export const ACTIVE_WITHIN_DAYS = 7
+/** How recent a message keeps someone read at all (once a day when not really active). */
+export const RECENT_WITHIN_DAYS = 30
+/** The really-active rule as SQL, over the users row aliased `u`, as of `now` (a timestamp expression). */
+export const reallyActiveSql = (u: string, now: string) =>
+  `(${u}.last_user_msg_at > ${now}::timestamp - interval '${ACTIVE_WITHIN_DAYS} days' AND (${u}.active_at IS NULL OR ${u}.active_days >= ${ACTIVE_DAYS} OR ${u}.created_at > ${now}::timestamp - interval '30 days'))`
+/** Whether the person wrote within RECENT_WITHIN_DAYS, as SQL over the users row aliased `u`. */
+export const recentSql = (u: string, now: string) => `(${u}.last_user_msg_at > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days')`
+/** Whether this person is really active (see reallyActiveSql). One read by primary key. */
+export async function reallyActive(userId: string, now = new Date()): Promise<boolean> {
+  return !!(await one(`SELECT 1 FROM users u WHERE u.id = $1 AND ${reallyActiveSql('u', '$2')}`, [userId, now]))
+}
+
 /** Active people whose stored zone the database does not know: for them "daytime" would silently mean UTC. Should always be empty. */
 export async function unknownZones(): Promise<Array<{ id: string; timeZone: string }>> {
   return q<{ id: string; timeZone: string }>(`SELECT id, time_zone AS "timeZone" FROM users WHERE status = 'active' AND time_zone NOT IN (SELECT name FROM pg_timezone_names) LIMIT 50`)
@@ -87,8 +111,19 @@ export const users = {
     for (const k of Object.keys(patch).filter((k) => !(k in set))) kept = sql`(${kept} - ${k}::text)`
     await orm().update(t.users).set({ proactive: sql`nullif(${kept} || ${JSON.stringify(set)}::jsonb, '{}'::jsonb)` }).where(eq(t.users.id, id))
   },
-  touch: (id: string, who: 'user' | 'agent') =>
-    orm().update(t.users).set(who === 'user' ? { lastUserMsgAt: new Date() } : { lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)),
+  /**
+   * Notes when the person (or Impulse) last wrote. A person's message after a quiet week also puts their Google
+   * accounts first in line for the background read (connect/observe.ts), in the same statement: someone dormant is
+   * not read at all, and someone quiet for a week may have just become really active again. The check is on the
+   * value before this message, so for everyone who wrote this week it is a constant false and touches nothing more.
+   */
+  async touch(id: string, who: 'user' | 'agent') {
+    if (who === 'agent') return void (await orm().update(t.users).set({ lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)))
+    await q(`WITH was AS (SELECT last_user_msg_at AS at FROM users WHERE id = $1),
+        wrote AS (UPDATE users SET last_user_msg_at = $2 WHERE id = $1)
+      UPDATE connectors SET indexed_at = NULL WHERE user_id = $1 AND provider = 'google'
+        AND (SELECT coalesce(at, '-infinity'::timestamp) FROM was) < $2::timestamp - interval '${ACTIVE_WITHIN_DAYS} days'`, [id, new Date()])
+  },
   active: async () => (await orm().select().from(t.users).where(eq(t.users.status, 'active'))) as User[],
 }
 

@@ -13,7 +13,7 @@ import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { orm, q } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { BULK, jobs, memory, TRIES, users, type Job } from '../db/repo.ts'
+import { BULK, jobs, memory, reallyActiveSql, TRIES, users, type Job } from '../db/repo.ts'
 import { jobsQueued } from '../db/wake.ts'
 import { drain } from '../passes.ts'
 import { GoogleError, slowDown } from './google.ts'
@@ -135,7 +135,7 @@ export async function runStep(userId: string, account: string, step: ReadStep, o
 }
 
 /** Queues the account's read job, unless one is waiting already (other than `except`, the job queueing the next). */
-export async function queueRead(userId: string, account: string, payload: { ran?: boolean; skip?: ReadStep[] } = {}, except?: string) {
+export async function queueRead(userId: string, account: string, payload: { ran?: boolean; skip?: ReadStep[]; rerun?: boolean } = {}, except?: string) {
   const waiting = (await jobs.pending(userId, READ_JOB)).filter((j) => j.id !== except && j.attempts < TRIES && ((j.payload as { account?: string }).account ?? '') === account)
   if (waiting.length) return false
   await jobs.add(READ_JOB, userId, { account, ...payload }, undefined, BULK)
@@ -166,7 +166,9 @@ export async function firstLook(userId: string, account: string): Promise<string
  */
 export async function readJob(job: Job) {
   if (!job.userId) return
-  const p = (job.payload ?? {}) as { account?: string; ran?: boolean; skip?: ReadStep[] }
+  const p = (job.payload ?? {}) as { account?: string; ran?: boolean; skip?: ReadStep[]; rerun?: boolean }
+  // A version rerun is bulk work: each of its jobs carries the mark, so each waits its turn in the Google budget.
+  const rerun = p.rerun ? { rerun: true } : {}
   const account = String(p.account ?? '').toLowerCase()
   const skip = (p.skip ?? []).filter((s): s is ReadStep => s in READ_STEPS)
   const c = await accountOf(job.userId, account)
@@ -180,13 +182,13 @@ export async function readJob(job: Job) {
     } catch (e) {
       if (job.attempts >= TRIES) {
         await passOver(c.id, next)
-        await queueRead(job.userId, account, { ran: !!p.ran, skip: [...skip, next] }, job.id)
+        await queueRead(job.userId, account, { ran: !!p.ran, skip: [...skip, next], ...rerun }, job.id)
       }
       throw e
     }
     // A person deleted meanwhile has nothing more to read.
     if (out.status === 'gone') return
-    await queueRead(job.userId, account, { ran: !!p.ran || out.status === 'ran', skip }, job.id)
+    await queueRead(job.userId, account, { ran: !!p.ran || out.status === 'ran', skip, ...rerun }, job.id)
     return
   }
   if (p.ran) await learnFromRead(job.userId)
@@ -268,20 +270,50 @@ export async function readPersonNow(userId: string, steps: ReadStep[] = []): Pro
 export const READS_PASS_MS = 60_000
 export const readsBatch = () => Number(process.env.IMPULSE_READS_BATCH ?? 50)
 
+/**
+ * Accounts are scanned this many times the batch at once: those of people not really active are parked in the same
+ * statement and cost no read, so after a version rises the many of them leave the pass's way quickly.
+ */
+const SCAN_WIDTH = 20
+
+/**
+ * Takes a batch of accounts behind and queues their reads. A version rerun goes only to someone really active
+ * (db/repo.ts); a first read (an account with no step read yet) always goes. Anyone else is parked: marked current
+ * without a read, so the pass never steps over them again, while google_reads still says which steps are behind,
+ * and resumeReads sends them back once they are really active. At most `limit` reads are queued; really active
+ * accounts beyond that are left where they are, first in line for the next pass.
+ */
 async function claimReads(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
   // Served by connectors_google_first_read. Accounts waiting to retry a failed read are the only ones it steps over.
-  const [r] = await q<{ taken: number; queued: number }>(`WITH taken AS (
-      UPDATE connectors c SET read_gen = $1, read_retry_at = NULL WHERE c.id IN (
-        SELECT id FROM connectors WHERE provider = 'google' AND broken_at IS NULL AND read_gen < $1 AND coalesce(read_retry_at, '-infinity'::timestamp) <= $2
-        ORDER BY read_gen LIMIT $3 FOR UPDATE SKIP LOCKED)
-      RETURNING c.user_id, c.account),
-    fresh AS (SELECT t.user_id, t.account FROM taken t WHERE NOT EXISTS (
+  const [r] = await q<{ taken: number; queued: number }>(`WITH behind AS (
+      SELECT id FROM connectors WHERE provider = 'google' AND broken_at IS NULL AND read_gen < $1 AND coalesce(read_retry_at, '-infinity'::timestamp) <= $2
+      ORDER BY read_gen LIMIT $3 * ${SCAN_WIDTH} FOR UPDATE SKIP LOCKED),
+    classed AS (SELECT c.id, c.read_gen, EXISTS (SELECT 1 FROM google_reads g WHERE g.connector_id = c.id) AS rerun, ${reallyActiveSql('u', '$2')} AS active
+      FROM behind JOIN connectors c ON c.id = behind.id JOIN users u ON u.id = c.user_id),
+    ranked AS (SELECT id, rerun, NOT rerun OR active AS go, row_number() OVER (PARTITION BY NOT rerun OR active ORDER BY read_gen, id) AS n FROM classed),
+    taken AS (
+      UPDATE connectors c SET read_gen = $1, read_retry_at = NULL FROM ranked k WHERE c.id = k.id AND (NOT k.go OR k.n <= $3)
+      RETURNING c.user_id, c.account, k.go, k.rerun),
+    fresh AS (SELECT t.user_id, t.account, t.rerun FROM taken t WHERE t.go AND NOT EXISTS (
       SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = $4 AND j.done_at IS NULL AND j.attempts < $5 AND coalesce(j.payload->>'account', '') = t.account)),
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
-      SELECT gen_random_uuid()::text, $4, user_id, jsonb_build_object('account', account), $6 FROM fresh RETURNING 1)
-    SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [readGen(), now, limit, READ_JOB, TRIES, BULK])
+      SELECT gen_random_uuid()::text, $4, user_id, jsonb_build_object('account', account) || CASE WHEN rerun THEN '{"rerun":true}'::jsonb ELSE '{}'::jsonb END, $6 FROM fresh RETURNING 1)
+    SELECT (SELECT count(*) FROM taken WHERE go)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [readGen(), now, limit, READ_JOB, TRIES, BULK])
   if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
+}
+
+/**
+ * Sends back to the reads pass this person's accounts that were parked with steps behind (see claimReads), once
+ * they are really active. Returns how many. Served by connectors_user_provider_account_key and google_reads_pkey.
+ */
+export async function resumeReads(userId: string): Promise<number> {
+  const behind = Object.entries(READ_STEPS).map(([step, v]) => `(r.step = '${step}' AND r.version < ${v})`).join(' OR ')
+  return (await q(`UPDATE connectors c SET read_gen = 0 WHERE c.user_id = $1 AND c.provider = 'google' AND c.broken_at IS NULL AND c.read_gen >= $2
+      AND EXISTS (SELECT 1 FROM google_reads r WHERE r.connector_id = c.id)
+      AND (EXISTS (SELECT 1 FROM google_reads r WHERE r.connector_id = c.id AND (${behind}))
+        OR (SELECT count(*) FROM google_reads r WHERE r.connector_id = c.id) < $3)
+    RETURNING c.id`, [userId, readGen(), STEP_ORDER.length])).length
 }
 
 /** Queues read jobs for one batch of accounts behind. Returns how many accounts it took. */
@@ -289,8 +321,13 @@ export async function queueReads(now = new Date(), batch = readsBatch()) {
   return (await drain('first-reads', (limit) => claimReads(now, limit), batch, 0)).taken
 }
 
-/** Working Google accounts with a step still to read. Served by connectors_google_first_read. */
+/**
+ * Working Google accounts with a step still to read that the pass will read: first reads, and reruns of people
+ * really active. Served by connectors_google_first_read (parked accounts are no longer behind).
+ */
 export async function readsBehind(now = new Date()): Promise<number> {
-  const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM connectors WHERE provider = 'google' AND broken_at IS NULL AND read_gen < $1 AND coalesce(read_retry_at, '-infinity'::timestamp) <= $2`, [readGen(), now])
+  const [r] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM connectors c JOIN users u ON u.id = c.user_id
+    WHERE c.provider = 'google' AND c.broken_at IS NULL AND c.read_gen < $1 AND coalesce(c.read_retry_at, '-infinity'::timestamp) <= $2
+      AND (NOT EXISTS (SELECT 1 FROM google_reads g WHERE g.connector_id = c.id) OR ${reallyActiveSql('u', '$2')})`, [readGen(), now])
   return r?.n ?? 0
 }
