@@ -51,15 +51,26 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
       // Google said slow down: bulk work stands aside for a while on every copy (quota.ts), for this one account when
       // it is the person's own limit, for everyone when it is the project's. This request itself keeps trying
       // (patiently). Here rather than in patiently, which stays free of the database.
-      if (slowDown(r.status, message)) {
-        const own = personsOwnLimit(d)
-        const account = own ? (currentAccount.getStore() ?? (await accountsOf(userId, 'google'))[0] ?? '') : ''
-        await openPause(Date.now(), own ? { userId, account } : undefined).catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
-      }
+      if (slowDown(r.status, message)) await pauseAfterSlowDown(userId, d)
       throw new GoogleError(r.status, message)
     }
     return d
   })
+}
+
+/**
+ * Opens the pause a slow-down calls for (quota.ts): for this one account when Google says it is the person's own limit,
+ * for everyone otherwise. Never throws: a person's own request must not fail for Impulse's bookkeeping (a database
+ * that does not answer in time is logged, and the request gets Google's answer and its waits as before).
+ */
+export async function pauseAfterSlowDown(userId: string, body: unknown, mainAccount = async () => (await accountsOf(userId, 'google'))[0] ?? ''): Promise<void> {
+  try {
+    const own = personsOwnLimit(body)
+    const account = own ? (currentAccount.getStore() ?? (await mainAccount())) : ''
+    await openPause(Date.now(), own ? { userId, account } : undefined)
+  } catch (err) {
+    console.warn('[google] pause not opened', String(err).slice(0, 120))
+  }
 }
 
 export const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
