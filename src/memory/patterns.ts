@@ -7,6 +7,7 @@
 // 7:40 tomorrow; shall I book a cab for 4:55 like usual?". It asks in chat
 // by default, calls if it is time-critical and unanswered, and acts without
 // asking only where a house rule says so.
+import { forgottenSince } from './forgotten.ts'
 import { MAIL_WORTH_RAISING } from '../agent/policy.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 import { localDay, localHour } from '../agent/policy.ts'
@@ -102,8 +103,7 @@ export async function patternsWritten(job: Job) {
   const u = await users.byId(job.userId)
   if (!u || u.status === 'deleted') return
   const p = job.payload as { askedAt?: number; result?: { patterns?: Pattern[] } }
-  const forgot = await memory.lastForgotten(job.userId)
-  if (forgot && p.askedAt !== undefined && forgot.getTime() > p.askedAt) return
+  if (p.askedAt !== undefined && (await forgottenSince(job.userId, p.askedAt))) return
   await writePatterns(job.userId, p.result?.patterns ?? [])
 }
 
