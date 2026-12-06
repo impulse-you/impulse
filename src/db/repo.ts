@@ -370,7 +370,9 @@ export const messages = {
   },
   /** Whether anything was ever sent to the person on a channel. */
   async sentOn(userId: string, channel: string): Promise<boolean> {
-    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).limit(1))
+    // Ordered, though any one will do: without an order Postgres bets that a scan of every message finds one soon,
+    // and for someone never sent one on that app it read them all. Ordered, messages_user_channel_direction serves it.
+    return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.channel, channel), eq(t.messages.direction, 'out'))).orderBy(desc(t.messages.createdAt)).limit(1))
   },
   /** Whether the person wrote anything after a time. */
   async inboundAfter(userId: string, after: Date, kind?: string): Promise<boolean> {

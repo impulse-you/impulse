@@ -133,6 +133,17 @@ test('what expires goes a day after it expires: sign-ins, secure links, passkey 
   assert.ok(behind > 47 && behind < 49, `a counter whose window closed 3 days ago is two days past its one: ${behind}`)
 })
 
+test('a connect link made again leaves the old one revoked, and it goes a day later; the live one stays however old', opts, async () => {
+  const u = await someone()
+  for (const [token, made, revoked] of [['old-gone', ago(400), ago(2)], ['old-just', ago(30), ago(0.5)], ['live', ago(400), null]] as const) await q(`INSERT INTO connect_links (token, user_id, created_at, revoked_at) VALUES ($1, $2, $3, $4)`, [token, u.id, made, revoked])
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT token AS id FROM connect_links ORDER BY token`), ['live', 'old-just'], 'a revoked link answers as an unknown one (people.ts linkOwner), so nothing needs it')
+  assert.equal(r.connectLinks, 1)
+  await q(`INSERT INTO connect_links (token, user_id, revoked_at) VALUES ('late', $1, $2)`, [u.id, ago(3)])
+  const behind = await backlogHours()
+  assert.ok(behind > 47 && behind < 49, `a link revoked 3 days ago is two days past its one: ${behind}`)
+})
+
 test('limit windows are no longer swept in one unbounded statement: the hourly clean-up takes them in batches', async () => {
   // The worker called it every 6 hours; with it gone, nothing can (the typecheck holds the worker to that).
   assert.equal('sweepLimits' in (await import('../src/safety/limits.ts')), false)
