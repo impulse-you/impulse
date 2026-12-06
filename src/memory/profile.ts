@@ -61,16 +61,28 @@ export async function profileOf(userId: string): Promise<MemoryNote | undefined>
  */
 const theirs = (n: MemoryNote) => !n.source && !['observation', 'pattern', 'style'].includes(n.kind) && n.basis !== 'inferred' && n.basis !== 'unconfirmed'
 
-/** Lines of notes, each with how it is known, up to `room` characters. */
-function listed(notes: MemoryNote[], room: number): string {
-  const out: string[] = []
-  let used = 0
-  for (const n of notes) {
-    const line = `- ${n.subject && n.kind !== 'observation' ? `[${n.subject}] ` : ''}${n.text}${theirs(n) ? ' (they said)' : basisMark(n)}`
-    if (used + line.length + 1 > room) continue
-    used += line.length + 1
-    out.push(line)
-  }
+/** The longest a note is shown in the input: a long one is cut, never left out. */
+export const PROFILE_NOTE_CHARS = 240
+/**
+ * How many notes of each group the input holds, newest first (memory.ofKinds orders by when a note last changed).
+ * What the person said or set (their goals, preferences, people and house rules) is bounded by count, never by a
+ * small total of characters, so one is never dropped silently because others before it were long: once, 3,000
+ * characters of preferences left out the one that said not to raise property listings, and the profile raised them.
+ * Past a count, the input says how many older ones are not shown.
+ */
+export const PROFILE_LIMITS = { goal: 30, about: 80, person: 50, rule: 30, style: 12, pattern: 30, noticed: 20 }
+/**
+ * The most the input can be, in characters: every group full of notes at their longest (252 notes of about 300
+ * characters each with subject and mark, about 76,000), their last days (4,000 at most), the profile as it stands
+ * (1,500) and the fixed lines. About 22,000 tokens at the very worst; a typical person's is a few thousand.
+ */
+export const PROFILE_INPUT_MAX = 90_000
+
+/** Lines of notes, each with how it is known: at most `max`, each cut to PROFILE_NOTE_CHARS, and a count of the rest. */
+function listed(notes: MemoryNote[], max: number): string {
+  const cut = (x: string, n: number) => (x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x)
+  const out = notes.slice(0, max).map((n) => `- ${n.subject && n.kind !== 'observation' ? `[${cut(n.subject, 40)}] ` : ''}${cut(n.text, PROFILE_NOTE_CHARS)}${theirs(n) ? ' (they said)' : basisMark(n)}`)
+  if (notes.length > max) out.push(`(and ${notes.length - max} older ones not shown)`)
   return out.join('\n') || '(none)'
 }
 
@@ -84,7 +96,7 @@ export async function profileInput(userId: string): Promise<string | undefined> 
   if (!user || user.status === 'deleted') return undefined
   const notes = await memory.ofKinds(userId, ['goal', 'fact', 'preference', 'procedure', 'person', 'style', 'pattern', 'rule', PROFILE])
   // What the regular look at their mail and calendar noticed (connect/observe.ts), newest first.
-  const noticed = await memory.observations(userId, 20)
+  const noticed = await memory.observations(userId, PROFILE_LIMITS.noticed)
   const days = await q<{ day: string; text: string }>(`SELECT to_char(day, 'Dy DD Mon YYYY') AS day, text FROM days WHERE user_id = $1 ORDER BY days.day DESC LIMIT 7`, [userId])
   const of = (kinds: string[]) => notes.filter((n) => kinds.includes(n.kind))
   const about = of(['fact', 'preference', 'procedure'])
@@ -99,18 +111,18 @@ export async function profileInput(userId: string): Promise<string | undefined> 
     week += block
   }
   return [
-    `Name: ${user.name ?? 'not known'}. Country: ${user.country ?? 'not known'}. Time zone: ${user.timeZone}. Has used the assistant for ${since} day${since === 1 ? '' : 's'}.`,
-    `\nWhat they are trying to get done:\n${listed(of(['goal']), 1200)}`,
-    `\nAbout them, from what they said or what the assistant concluded:\n${listed(about, 3000)}`,
-    `\nThe people in their life:\n${listed(of(['person']), 2000)}`,
-    `\nHow they deal with the assistant, learned from what they did (inferred):\n${listed(of(['style']), 1500)}`,
-    `\nTheir habits, learned from what they did (inferred):\n${listed(of(['pattern']), 1200)}`,
-    `\nTheir house rules (standing instructions, always followed):\n${listed(of(['rule']), 1000)}`,
+    `Name: ${user.name?.slice(0, 100) ?? 'not known'}. Country: ${user.country ?? 'not known'}. Time zone: ${user.timeZone}. Has used the assistant for ${since} day${since === 1 ? '' : 's'}.`,
+    `\nWhat they are trying to get done:\n${listed(of(['goal']), PROFILE_LIMITS.goal)}`,
+    `\nAbout them, from what they said or what the assistant concluded:\n${listed(about, PROFILE_LIMITS.about)}`,
+    `\nThe people in their life:\n${listed(of(['person']), PROFILE_LIMITS.person)}`,
+    `\nHow they deal with the assistant, learned from what they did (inferred):\n${listed(of(['style']), PROFILE_LIMITS.style)}`,
+    `\nTheir habits, learned from what they did (inferred):\n${listed(of(['pattern']), PROFILE_LIMITS.pattern)}`,
+    `\nTheir house rules (standing instructions, always followed):\n${listed(of(['rule']), PROFILE_LIMITS.rule)}`,
     `\n${paceLine(prefsOf(user))}`,
     `\nPaying without asking: ${user.autopayLimit ? `allowed up to ${user.autopayLimit}${user.autopayCurrency ? ` ${user.autopayCurrency}` : ''} a purchase from a balance they top up (their own setting), and everything else needs their yes` : 'never. Every payment needs their yes'}.`,
-    `\nNoticed lately in their mail and calendar:\n${listed(noticed, 2000)}`,
+    `\nNoticed lately in their mail and calendar:\n${listed(noticed, PROFILE_LIMITS.noticed)}`,
     week ? `\nTheir last days with the assistant, newest first:\n${week.trim()}` : '',
-    before ? `\nThe profile as it stands (keep what still holds, change what the notes now say differently):\n${before.text}` : '',
+    before ? `\nThe profile as it stands (keep what still holds and change what the notes now say differently. Drop any sentence the notes now rule out, or that rests only on something noticed that they have turned down):\n${before.text}` : '',
   ].filter(Boolean).join('\n')
 }
 
