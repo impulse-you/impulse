@@ -16,6 +16,7 @@ import { q, closeDb } from '../src/db/pool.ts'
 import { users, identities } from '../src/db/repo.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { putObject } from '../src/storage/r2.ts'
+import { exportKey } from '../src/storage/keys.ts'
 
 const W = new URL('../web', import.meta.url).pathname
 const u = await users.create('+15555550100', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'sam.preview@mail.impulse.you' })
@@ -93,6 +94,14 @@ await msg({ ch: 'app', dir: 'in', body: 'Candolim one please!', meta: { from: u.
 // A reply quoting Impulse, and one still unread, so quotes, names and the unread count show.
 await msg({ ch: 'app', dir: 'in', body: 'Same here, Candolim works for me 🙌', meta: { from: friend.id }, at: ago(0, 3), group: gid, reply: 'g-options' })
 await msg({ ch: 'app', dir: 'in', body: 'Booked the cruise, see you at 5', meta: { from: friend.id }, at: ago(0, 1), group: gid })
+// A ready export, so Download my data shows its Download button and the accessibility check can open the code
+// popup behind it. One fixed id per person, so a second seeding updates it rather than adding another. The stored
+// file is an empty zip, so a download through the popup gets a real file.
+const exportId = `seed-${u.id}`
+const zip = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)])
+await putObject(exportKey(u.id, exportId), zip, 'application/zip')
+await q(`INSERT INTO exports (id, user_id, status, r2_key, size, created_at, ready_at, expires_at) VALUES ($1, $2, 'ready', $3, $4, now() - interval '20 minutes', now() - interval '10 minutes', now() - interval '10 minutes' + interval '7 days')
+  ON CONFLICT (id) DO UPDATE SET status = 'ready', r2_key = EXCLUDED.r2_key, size = EXCLUDED.size, created_at = EXCLUDED.created_at, ready_at = EXCLUDED.ready_at, expires_at = EXCLUDED.expires_at`, [exportId, u.id, exportKey(u.id, exportId), zip.length])
 console.log(token)
 console.log(gid)
 await closeDb()
