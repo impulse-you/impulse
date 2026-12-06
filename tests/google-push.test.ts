@@ -588,6 +588,34 @@ function gmMessage(id: string, snippet: string, subject: string) {
   return { id, threadId: 't9', labelIds: ['INBOX'], snippet, payload: { headers: [{ name: 'From', value: 'Bank <alerts@bank.example>' }, { name: 'Subject', value: subject }] } }
 }
 
+test('connecting Google reads nothing up front, tells the agent what the 7-day look found, and starts watches for someone really active', opts, async () => {
+  const { observeJob } = await import('../src/connect/observe.ts')
+  const p = await connected()
+  mail('m1', { subject: 'Your flight to Lisbon on Friday' })
+  calEvent({ id: 'e1', summary: 'Dentist', start: at(Date.now() + DAY), end: at(Date.now() + DAY + HOUR) })
+  const m = new ScriptedModel([], [{ observations: [{ text: 'Flight to Lisbon on Friday', about_them: true }], highlight: '', orders: [] }]).install()
+  await observeJob({ id: 'j', kind: 'observe', userId: p.userId, payload: { provider: 'google', announce: true, account: 'me@gmail.com' }, attempts: 1 } as never)
+  m.done()
+  assert.deepEqual(await q(`SELECT kind FROM jobs WHERE kind IN ('google_read', 'google_read_step', 'observe_backfill')`), [], 'no read queued')
+  assert.deepEqual(await q(`SELECT 1 FROM google_reads`), [], 'no step ran')
+  const told = (await events.pending(p.userId)).find((e) => e.kind === 'connection')
+  assert.match(String((told!.payload as { summary: string }).summary), /Flight to Lisbon on Friday/)
+  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM google_watches ORDER BY kind`)).map((r) => r.kind), ['calendar', 'gmail'])
+})
+
+test('jobs of the retired read left in the queue finish quietly and write nothing', opts, async () => {
+  const p = await connected()
+  const count = async () => (await q<{ n: number }>(`SELECT (SELECT count(*) FROM memory_notes) + (SELECT count(*) FROM jobs) + (SELECT count(*) FROM google_reads) + (SELECT count(*) FROM schedules) AS n`))[0]!.n
+  const before = await count()
+  for (const kind of ['google_read', 'google_read_step', 'observe_backfill']) {
+    const h = handlerOf(kind)
+    assert.ok(h, `${kind} still has a handler, so a leftover job never fails with "no handler"`)
+    await h!({ id: `left-${kind}`, kind, userId: p.userId, payload: { account: 'me@gmail.com', ran: true, step: 'mail' }, attempts: 1 } as never, async () => {})
+  }
+  assert.equal(await count(), before)
+  assert.deepEqual(stray, [], 'and asks no one')
+})
+
 test('the job kinds push adds each have a handler', opts, () => {
   for (const k of [SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH]) assert.ok(handlerOf(k), k)
 })

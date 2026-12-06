@@ -5,8 +5,7 @@ import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { memory, users, type AgentEvent } from '../src/db/repo.ts'
-import { buildContext } from '../src/agent/context.ts'
-import { SUMMARY_CHARS } from '../src/connect/read.ts'
+import { buildContext, SUMMARY_CHARS } from '../src/agent/context.ts'
 import { RECENT_DAYS_CHARS } from '../src/memory/day.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }

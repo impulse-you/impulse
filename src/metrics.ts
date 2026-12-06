@@ -241,8 +241,6 @@ export interface DbFigures {
   dbBytes: number
   /** The largest tables, indexes and all. */
   tables: Array<{ name: string; bytes: number }>
-  /** Working Google accounts with a step of their first read still behind its version (connect/read.ts). */
-  readsBehind: number
   /** Model calls through the Message Batches API not answered yet, and how long the oldest has waited (agent/batch.ts). */
   batchOpen: number
   batchOldestS: number
@@ -270,16 +268,14 @@ export function forgetDb() {
 async function readDb(): Promise<DbFigures> {
   const { jobs } = await import('./db/repo.ts')
   const { q } = await import('./db/pool.ts')
-  const { readsBehind } = await import('./connect/read.ts')
   const { openCalls } = await import('./agent/batch.ts')
-  const [g, [n], size, behind, batch] = await Promise.all([
+  const [g, [n], size, batch] = await Promise.all([
     jobs.gauges(),
     q<{ usage: number }>(`SELECT pg_notification_queue_usage() AS usage`),
     sizes(),
-    readsBehind(),
     openCalls(),
   ])
-  return { ...g, notifyUsage: Number(n!.usage), ...size, readsBehind: behind, batchOpen: batch.count, batchOldestS: batch.oldestMs / 1000 }
+  return { ...g, notifyUsage: Number(n!.usage), ...size, batchOpen: batch.count, batchOldestS: batch.oldestMs / 1000 }
 }
 
 /** The database's size and its five largest tables, from the catalog: no table is read. */
@@ -344,7 +340,6 @@ export async function render(now = Date.now()): Promise<string> {
       ...family('impulse_notify_queue_usage', 'How full the LISTEN/NOTIFY queue is, 0 to 1.', [[{}, d.notifyUsage]]),
       ...family('impulse_db_bytes', 'The size of the database.', [[{}, d.dbBytes]]),
       ...family('impulse_db_table_bytes', 'The largest tables, indexes included.', d.tables.map((t) => [{ table: t.name }, t.bytes])),
-      ...family('impulse_google_reads_behind', 'Working Google accounts with a step of their first read behind its version, waiting for the first-reads pass.', [[{}, d.readsBehind]]),
       ...family('impulse_batch_calls_open', 'Model calls through the Message Batches API not answered yet (waiting to be sent, or in a batch).', [[{}, d.batchOpen]]),
       ...family('impulse_batch_oldest_seconds', 'How long the oldest model call through the Message Batches API has waited for its answer.', [[{}, d.batchOldestS]]),
     )

@@ -294,13 +294,9 @@ export const connectors = pgTable("connectors", {
 	// person connects the account again. Nothing reads or waits on a broken account until then.
 	brokenAt: timestamp("broken_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	/**
-	 * The generation of the first read (connect/read.ts readGen, the sum of its steps' versions) last queued for
-	 * this account. The reads pass takes accounts below the current one, so raising a step's version reaches
-	 * everyone a batch at a time. google_reads says which steps really ran.
-	 */
+	/** Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this any more. It stays so copies on older code keep working through the deploy; a later cleanup drops it. */
 	readGen: integer("read_gen").default(0).notNull(),
-	/** A read that failed for good is taken again only after this, so a failing account is not read every minute. */
+	/** Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this any more. It stays so copies on older code keep working through the deploy; a later cleanup drops it. */
 	readRetryAt: timestamp("read_retry_at", { precision: 3, mode: 'date' }),
 }, (table) => [
 	// One row per account: a person may connect several Google accounts (personal and work). "" when the provider names none.
@@ -308,8 +304,8 @@ export const connectors = pgTable("connectors", {
 	// The observations pass takes Google accounts in the order they were last read, never-read first: one range
 	// of this index, so a pass that finds nothing due reads nothing.
 	index("connectors_google_read").on(sql`coalesce(${table.indexedAt}, '-infinity'::timestamp)`).where(sql`provider = 'google'`),
-	// The first-reads pass (connect/read.ts): working Google accounts below the current generation, lowest first.
-	// An account is marked current as it is taken, so once everyone is read the pass reads only the start of this.
+	// Retired (#304) with read_gen: nothing reads it any more. It stays so copies on older code keep working through
+	// the deploy; a later cleanup drops it.
 	index("connectors_google_first_read").on(table.readGen).where(sql`provider = 'google' AND broken_at IS NULL`).concurrently(),
 	// A Gmail push names only the mailbox's address: the accounts it is (more than one person may connect a mailbox).
 	index("connectors_google_account").on(table.account).where(sql`provider = 'google'`).concurrently(),
@@ -473,7 +469,7 @@ export const memoryNotes = pgTable("memory_notes", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull().$onUpdate(() => new Date()),
 	/**
-	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (connect/read.ts).
+	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (the read of a Google account's past year, retired in #304; older notes still carry it).
 	 * Null for what the person said or Impulse learned in chat. "Delete imported data" removes every note that has
 	 * one, the export names it, and a step's rerun replaces only its own.
 	 */
@@ -970,10 +966,9 @@ export const taskOutcomes = pgTable("task_outcomes", {
 ]);
 
 /**
- * Which version of each step of the first read of a Google account has run (connect/read.ts): one row per account
- * and step, so raising one step's version reruns only that step. Removed with the account (disconnecting it,
- * "Delete imported data", deleting the person), so connecting it again reads it afresh. Six rows per account at
- * most: it grows with accounts and needs no retention of its own.
+ * Retired (#304): the read of a Google account's past year is gone, and nothing reads or writes this table any more.
+ * It stays so copies on older code keep working through the deploy; a later cleanup drops it. It held which version
+ * of each step of that read had run, one row per account and step, and goes with the account.
  */
 export const googleReads = pgTable("google_reads", {
 	connectorId: text("connector_id").notNull(),

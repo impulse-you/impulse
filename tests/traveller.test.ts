@@ -1,17 +1,16 @@
 // A traveller's profile, as Instinct keeps one: seat, meal, airlines, where they like to stay and the numbers a
 // booking needs, filled from what the person says, from a year of their travel mail and from the Vault page, and
 // given to every booking. The numbers are typed into the page by the server and never reach the model.
-import { calls, hasDb, jsonResponse, on, opts as dbOpts, person, reset, stray, wipe } from './helpers/acct-standins.ts'
+import { hasDb, opts as dbOpts, person, reset, stray, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { closeDb } from '../src/db/pool.ts'
 import { memory, tasks } from '../src/db/repo.ts'
-import { saveTokens } from '../src/connect/oauth.ts'
 import { learnFrom } from '../src/memory/learn.ts'
 import { vault } from '../src/vault/vault.ts'
-import { travelTool, travellerFromMail } from '../src/vault/traveller.ts'
+import { travelTool } from '../src/vault/traveller.ts'
 import { taskInput, taskTools } from '../src/agent/task.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import { uninstall } from './helpers/model.ts'
@@ -69,31 +68,6 @@ test('the agent saves a preference it was told, for them or for someone they boo
   assert.ok(!('loyalty' in ((tool.input_schema as { properties: Record<string, unknown> }).properties)), 'no number can be given to it')
 })
 
-test('a year of travel mail fills the gaps in their profile, and what they typed themselves wins', dbOpts, async () => {
-  const { u } = await person()
-  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
-  on('https://gmail.googleapis.com/gmail/v1/users/me/messages?', (req) => {
-    assert.match(decodeURIComponent(new URL(req.url).searchParams.get('q') ?? ''), /newer_than:365d \("frequent flyer"/)
-    return jsonResponse({ messages: [{ id: 'm1' }, { id: 'm2' }] })
-  })
-  on('https://gmail.googleapis.com/gmail/v1/users/me/messages/', (req) => {
-    const id = new URL(req.url).pathname.split('/').pop()
-    return jsonResponse({ id, threadId: `t${id}`, snippet: id === 'm1' ? 'Boarding pass AF 1234 seat 14A Flying Blue 1234567' : 'Boarding pass KL 1001 seat 22F', payload: { headers: [{ name: 'Subject', value: 'Your boarding pass' }, { name: 'From', value: 'Air France <noreply@airfrance.fr>' }, { name: 'Date', value: 'Tue, 1 Dec 2026 10:00:00 +0000' }] } })
-  })
-  await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'aisle' })
-  const seen: string[] = []
-  const judge = (async (o: { input: string; system: string }) => (seen.push(o.input), { seat: 'window', meal: '', airlines: 'Air France, KLM', hotel_areas: '', loyalty: [{ programme: 'Flying Blue', number: '1234567' }, { programme: 'Bonvoy', number: 'member' }] })) as never
-  assert.equal(await travellerFromMail(u.id, judge), 3)
-  assert.match(seen[0]!, /Boarding pass AF 1234 seat 14A/)
-  const [me] = await vault.list(u.id)
-  assert.equal(me!.hint, 'Aisle seat · Flies Air France, KLM · Member of Flying Blue', 'the seat they chose stays; a word that is not a number is dropped')
-  // No travel mail: nothing is asked of the model.
-  reset()
-  on('https://gmail.googleapis.com/gmail/v1/users/me/messages?', () => jsonResponse({}))
-  assert.equal(await travellerFromMail(u.id, (async () => assert.fail('no model call')) as never), 0)
-  assert.ok(calls.length === 1)
-})
-
 test('a booking task reads their preferences and fills their numbers, which never reach the model', browserOpts, async () => {
   const { u } = await person()
   const me = await vault.add(u.id, 'travel', 'Me', { seat: 'window', meal: 'vegetarian', loyalty: 'Flying Blue 1234567', known_traveller_number: 'KTN98765', passport_number: 'Z1234567' })
@@ -121,27 +95,4 @@ test('a booking task reads their preferences and fills their numbers, which neve
   const all = shown.join('\n')
   for (const secret of ['1234567', 'KTN98765', 'Z1234567']) assert.ok(!all.includes(secret), `${secret} never reaches the model`)
   assert.match(all, /window/i, 'while the word "window" on the page is still read')
-})
-
-test('the read of the past year after connecting Google fills the profile too, and a failure there redoes nothing', dbOpts, async () => {
-  const { ScriptedModel } = await import('./helpers/model.ts')
-  const { READ_STEPS, runStep, versionsOf } = await import('../src/connect/read.ts')
-  const { q } = await import('../src/db/pool.ts')
-  const { u } = await person()
-  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
-  on('https://gmail.googleapis.com/gmail/v1/users/me/messages?', () => jsonResponse({ messages: [{ id: 'm1' }] }))
-  on('https://gmail.googleapis.com/gmail/v1/users/me/messages/', () => jsonResponse({ id: 'm1', threadId: 't1', snippet: 'Boarding pass KL 1001 seat 22F', payload: { headers: [{ name: 'Subject', value: 'Your boarding pass' }] } }))
-  // The year's facts, then the travel profile from the same mail.
-  let model = new ScriptedModel([], [{ observations: [{ text: 'Flew KL 1001 on 1 Dec' }], orders: [] }, { seat: 'window', meal: '', airlines: 'KLM', hotel_areas: '', loyalty: [] }]).install()
-  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
-  model.done()
-  assert.equal((await vault.list(u.id))[0]!.hint, 'Window seat · Flies KLM')
-  // When the profile cannot be read (the model is busy), the step still counts as read: the year is not read again.
-  await q(`DELETE FROM google_reads`)
-  model = new ScriptedModel([], [{ observations: [], orders: [] }]).install()
-  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
-  model.done()
-  const [c] = await q<{ id: string }>(`SELECT id FROM connectors WHERE user_id = $1`, [u.id])
-  assert.equal((await versionsOf(c!.id)).get('mail'), READ_STEPS.mail)
-  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'current')
 })

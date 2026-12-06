@@ -8,7 +8,6 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, memory, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { cleanProfile, PROFILE_CHARS, PROFILE_LEASE_MS, PROFILE_RULE, profileChanged, profileJob, profilesDue, queueProfileJobs, writeProfile } from '../src/memory/profile.ts'
-import { learnFromRead } from '../src/connect/read.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
 
@@ -69,28 +68,6 @@ test('a profile is kept within its length, cut at a sentence, and never holds a 
   const kept = cleanProfile(long)
   assert.ok(kept.length <= PROFILE_CHARS && kept.endsWith('.'))
   assert.equal(cleanProfile('Tom flies often. His passport number is K1234567. He takes insulin daily. He likes aisle seats.'), 'Tom flies often. He likes aisle seats.')
-})
-
-test('the first Google read writes the first profile at once; a later read marks it due', opts, async () => {
-  const u = await person()
-  await memory.replaceFrom(u, 'google:calendar:tom@gmail.com', [{ kind: 'pattern', subject: 'gym', text: 'Goes to the gym on Mondays' }])
-  const answer = (r: { system: unknown }) => {
-    const s = String(r.system)
-    if (/study what a person actually did/.test(s)) return { patterns: [] }
-    if (/planning helpful offers/.test(s)) return { offers: [] }
-    if (/what a personal assistant now knows/.test(s)) return { summary: 'Tom goes to the gym on Mondays.' }
-    if (s === PROFILE_RULE) return { profile: 'Tom goes to the gym on Mondays (from their calendar).' }
-    throw new Error(`unexpected ${s.slice(0, 60)}`)
-  }
-  const first = new ScriptedModel([], Array.from({ length: 4 }, () => answer)).install()
-  await learnFromRead(u)
-  assert.equal(first.decisions.filter((d) => d.system === PROFILE_RULE).length, 1)
-  assert.deepEqual(await profiles(u), [{ text: 'Tom goes to the gym on Mondays (from their calendar).' }])
-  assert.equal((await users.byId(u))!.profileDueAt, null)
-  const later = new ScriptedModel([], Array.from({ length: 4 }, () => answer)).install()
-  await learnFromRead(u)
-  assert.equal(later.decisions.filter((d) => d.system === PROFILE_RULE).length, 0, 'no rewrite now')
-  assert.ok((await users.byId(u))!.profileDueAt, 'it is due')
 })
 
 test('a first profile that cannot be written now is left due for the pass', opts, async () => {

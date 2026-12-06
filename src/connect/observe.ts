@@ -20,7 +20,6 @@ import { accountsOf, currentAccount } from './oauth.ts'
 import { bulkTurn } from './quota.ts'
 import { ensureWatches } from './push.ts'
 import { fromMail, ledgerFor, localDate, overdueRefunds, refundReason, SEEN_ASK, SEEN_SCHEMA, type Seen } from '../orders/ledger.ts'
-import { firstLook, resumeReads } from './read.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 
 const EVERY_MS = 6 * 3600_000
@@ -58,7 +57,7 @@ async function oneDigest(userId: string, account?: string): Promise<string> {
   ].join('\n')
 }
 
-export async function observe(userId: string, provider: string, announce = false, account?: string, learned: string[] = []): Promise<Distilled | undefined> {
+export async function observe(userId: string, provider: string, announce = false, account?: string): Promise<Distilled | undefined> {
   const user = await users.byId(userId)
   if (!user || provider !== 'google') return undefined
   // Just connected: that account. Otherwise every Google account they have connected.
@@ -71,7 +70,6 @@ export async function observe(userId: string, provider: string, announce = false
     await events.add(userId, 'connection', {
       provider,
       summary: [out.highlight && `Most useful now: ${out.highlight}`, out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''].filter(Boolean).join(' '),
-      ...(learned.length ? { learned: learned.slice(0, 4) } : {}),
     })
   }
   return out
@@ -136,15 +134,12 @@ export async function observeJob(job: Job) {
     await bulkTurn('gmail', READ_UNITS * n)
     await bulkTurn('calendar', n)
   }
-  // On a new Google connection the quick steps of its first read run first (connect/read.ts), so what the agent is
-  // told can already say a couple of concrete things learned; the rest of the read is queued as its own job.
-  const learned = announce && provider === 'google' ? await firstLook(job.userId, account ?? '') : []
-  await observe(job.userId, provider, !!announce, account, learned)
+  // On a new Google connection this look (a week of mail, the coming calendar) is all that is read up front, as
+  // Instinct does: the rest is looked up when needed and learned from what comes next.
+  await observe(job.userId, provider, !!announce, account)
   if (provider !== 'google' || !(await reallyActive(job.userId))) return
-  // Someone really active gets Google push for each account that has no watch yet (push.ts), each failing alone, and
-  // the reruns of the first read that were held back while they were not really active.
+  // Someone really active gets Google push for each account that has no watch yet (push.ts), each failing alone.
   await ensureWatches(job.userId)
-  if (!announce) await resumeReads(job.userId)
 }
 
 /**

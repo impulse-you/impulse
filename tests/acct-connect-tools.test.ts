@@ -58,12 +58,10 @@ test('right after connecting, the new account is read, new things are noted once
   const [told] = (await events.take(u.id)).filter((e) => e.kind === 'connection')
   assert.equal((told!.payload as { summary: string }).summary, 'Most useful now: Book a cab to the airport for the 12th Noticed: Flight to Goa on 12 Dec at 07:40 | netflix renews on the 3rd')
   assert.ok((await q<{ indexed_at: Date | null }>(`SELECT indexed_at FROM connectors WHERE user_id = $1`, [u.id]))[0]!.indexed_at, 'marked as read')
-  // The quick steps of the first read ran first (only the calendar is granted, and it held nothing to learn from);
-  // the rest is queued, once per account however often it is connected.
-  assert.deepEqual((await jobs.pending(u.id, 'google_read')).map((j) => j.payload), [{ account: 'me@gmail.com', ran: true }])
-  new ScriptedModel([], [{ observations: [], highlight: '' }]).install()
-  await observeJob(job(u.id, { provider: 'google', announce: true, account: 'me@gmail.com' }))
-  assert.equal((await jobs.pending(u.id, 'google_read')).length, 1)
+  // Nothing is read up front beyond this look (as Instinct): no read of the past year is queued, and no step ran.
+  assert.deepEqual(await jobs.pending(u.id, 'google_read'), [])
+  assert.deepEqual(await q(`SELECT 1 FROM google_reads`), [])
+  assert.equal((told!.payload as { learned?: unknown }).learned, undefined)
 })
 
 test('an observation the mail does not tie to the person is kept as unconfirmed', opts, async () => {
