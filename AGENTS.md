@@ -71,7 +71,7 @@ Impulse is built for millions of people. Every change holds these:
 - **State that must hold across copies lives in Postgres.** Memory is only a cache that may be lost.
 - **The app never polls for what can be pushed,** and a check that finds nothing new costs one indexed read.
   Google is read by push for people who are really active (`reallyActiveSql` in `src/db/repo.ts`), and Impulse's own
-  catching up on Google (reruns, daily and safety reads) asks the quota budget first and waits out a slow-down
+  catching up on Google (daily and safety reads) asks the quota budget first and waits out a slow-down
   (`src/connect/quota.ts`). A person's own work never waits for it.
 - **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
 
@@ -86,9 +86,11 @@ Impulse is built for millions of people. Every change holds these:
   owner's decision.
 - **Sensitive values never land in notes, summaries, copies or the export:** ID, card and account numbers, bank
   codes and health details go to the vault or nowhere.
-- **Google is read by push.** Work that nobody is waiting on (rereads at a new version, safety resyncs, backfills)
-  is for people who are really active, takes from the shared bulk budget, and pauses when Google says slow down.
-  What a person is waiting for is never paused.
+- **Nothing is read from a connected account ahead of need.** Connecting one reads the last week of mail and the
+  coming calendar, once. After that Impulse learns from what arrives (push, or the regular look) and looks the rest
+  up at the moment it is needed. Never add a read of an account's past, or a backfill of one.
+- **Google is read by push.** Work that nobody is waiting on (daily reads, safety resyncs) takes from the shared
+  bulk budget and pauses when Google says slow down. What a person is waiting for is never paused.
 - **A model call nobody is waiting on goes through `decideLater`,** at the batch price.
 - **A job kind added in a change is queued through `queueOrRun`** (`src/runnow.ts`), so a preview that shares the
   database never hands it to workers that do not know it yet.
