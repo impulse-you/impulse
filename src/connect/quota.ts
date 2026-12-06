@@ -28,7 +28,7 @@ export const googleLimits = () => ({
   gmailUnitsPerMinute: num('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE', 1_200_000),
   /** Calendar requests per minute for the project (Google's published default: 10,000). */
   calendarPerMinute: num('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE', 10_000),
-  /** Calendar requests per day for the project (not published by Google: 1,000,000 is the console's usual "Queries per day"). */
+  /** Calendar requests per day for the project (Google's page gives none: 1,000,000 is not checked, the console's "Queries per day" says). */
   calendarPerDay: num('IMPULSE_GOOGLE_CALENDAR_PER_DAY', 1_000_000),
   /** The share of each per-minute limit bulk work may use, together, across every copy. */
   bulkShare: Math.min(1, num('IMPULSE_GOOGLE_BULK_SHARE', 0.3)),
