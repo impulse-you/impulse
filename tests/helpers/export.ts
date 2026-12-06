@@ -45,6 +45,8 @@ export interface Unpacked {
   files: Map<string, Uint8Array>
   /** A file's text. Throws when it is not there. */
   text: (path: string) => string
+  /** A CSV file read back: its header, and each row as an object by header. Throws when it is not there. */
+  table: (path: string) => { header: string[]; rows: Array<Record<string, string>> }
   /** Every text entry joined (Markdown, CSV, HTML, JSON, transcripts), for searching for what must never be in it. */
   all: string
 }
@@ -63,7 +65,11 @@ export async function exportOf(userId: string, o: BuildOptions & { now?: Date; e
     return dec.decode(f)
   }
   const all = [...files].filter(([k]) => /\.(md|csv|html|json|txt)$/.test(k)).map(([k, v]) => `${k}\n${dec.decode(v)}`).join('\n')
-  return { built, exportId, zip: stored.data, files, text, all }
+  const table = (path: string) => {
+    const [header = [], ...rest] = parseCsv(text(path))
+    return { header, rows: rest.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? '']))) }
+  }
+  return { built, exportId, zip: stored.data, files, text, table, all }
 }
 
 /**
@@ -80,4 +86,32 @@ export function shape(text: string, mask: Record<string, string> = {}): string {
     .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4}/g, '<day>')
     .replace(/\b(image|audio|video|file)-[0-9a-f]{8}\b/g, '$1-<id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, '<utc>')
+    .replace(/\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b/g, '<time>')
+}
+
+/**
+ * A CSV file's rows, read as RFC 4180 has them (quoted cells may hold commas, quotes and line breaks), after the
+ * byte order mark. Written apart from the export's own writer, so a mistake in one is not hidden by the other.
+ */
+export function parseCsv(text: string): string[][] {
+  const s = text.replace(/^\ufeff/, '')
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!
+    if (quoted) {
+      if (ch === '"' && s[i + 1] === '"') (cell += '"'), i++
+      else if (ch === '"') quoted = false
+      else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ',') row.push(cell), (cell = '')
+    else if (ch === '\r' && s[i + 1] === '\n') {
+      row.push(cell), rows.push(row), (row = []), (cell = ''), i++
+    } else if (ch === '\n') throw new Error(`a bare line feed outside quotes at ${i}: lines end in CRLF`)
+    else cell += ch
+  }
+  if (cell || row.length) throw new Error('the last row does not end in CRLF')
+  return rows
 }

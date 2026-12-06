@@ -9,7 +9,7 @@
 // A file's line in the conversation is written once it is known whether the file went in: until then it is a
 // placeholder holding a NUL character, which Postgres never stores in text, so no message can forge one.
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import type { User } from '../db/repo.ts'
@@ -79,6 +79,8 @@ export class Conversation {
   readonly use = new Map<string, ChannelUse>()
   readonly monthly: Monthly = new Map()
   readonly callMinutes = new Map<string, number>()
+  /** What the person did to a message in the app: starred it, or removed it from their own view. */
+  private marks = new Map<string, { starred: boolean; hidden: boolean }>()
   private readonly c: Clock
   private readonly u: User
 
@@ -97,7 +99,7 @@ export class Conversation {
       const mime = String(f.mime ?? '')
       const ext = typeof f.name === 'string' ? extOf(f.name, MIME_EXT[mime] ?? 'bin') : (MIME_EXT[mime] ?? extOf(key))
       const name = `${kindOf(mime)}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}.${ext}`
-      i = this.atts.push({ key, path: `conversations/attachments/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
+      i = this.atts.push({ key, path: `files/from-your-conversation/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
       this.byKey.set(key, i)
     }
     return hole(i)
@@ -112,13 +114,17 @@ export class Conversation {
     const meta = (m.meta ?? {}) as Record<string, unknown>
     const text = hideBankCodes(m.body ?? '')
     const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**`, '']
+    // What the person did to it, and whether it came forwarded: theirs to see, as the chat showed it.
+    const mark = this.marks.get(m.id)
+    const notes = [meta.forwarded ? 'Forwarded' : '', mark?.starred ? 'You starred this' : '', mark?.hidden ? 'You removed this from your chat' : ''].filter(Boolean)
+    if (notes.length) lines.push(`*${notes.join(' · ')}*`, '')
     const audio = m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined) : undefined
-    if (m.kind === 'reaction') lines.push(`*Reacted: ${inline(text)}*`)
+    if (m.kind === 'reaction') lines.push(`*Reacted ${inline(text)}*`)
     else if (m.kind === 'location') {
       const place = [meta.label, meta.address].filter((x) => typeof x === 'string' && x).map(inline).join(', ')
-      lines.push(`*Shared a location: ${[place, typeof meta.lat === 'number' && typeof meta.lon === 'number' ? `${meta.lat}, ${meta.lon}` : ''].filter(Boolean).join(' · ')}*`)
+      lines.push(`*Shared a location · ${[place, typeof meta.lat === 'number' && typeof meta.lon === 'number' ? `${meta.lat}, ${meta.lon}` : ''].filter(Boolean).join(' · ')}*`)
     } else if (m.kind === 'voice_note') {
-      if (audio) lines.push(audio, ...(text ? [`  > Transcript: ${inline(text)}`] : []))
+      if (audio) lines.push(audio, ...(text ? [`  > Transcript · ${inline(text)}`] : []))
       else if (text) lines.push(`*Voice note* ${inline(text)}`)
     } else if (text) lines.push(block(text))
     else if (m.kind !== 'text') lines.push(`*${inline(m.kind.replace(/_/g, ' '))}*`)
@@ -141,10 +147,10 @@ export class Conversation {
     // A call is an entry of the transcript like a message, from whoever rang: its line in italics, as Instinct
     // writes what is not a message's own words, then why, then what was said as its transcript.
     const how = k.medium === 'pstn' ? 'by phone' : `on ${CHANNEL_WORDS[k.medium] ?? inline(k.medium)}`
-    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*Call: ${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
+    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
     const why = p.purpose ?? p.reason
     if (why) lines.push('', block(hideBankCodes(why)))
-    if (k.summary) lines.push('', `> Transcript: ${inline(hideBankCodes(k.summary))}`)
+    if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(k.summary))}`)
     lines.push('')
     return lines.join('\n')
   }
@@ -152,13 +158,16 @@ export class Conversation {
   /** The whole conversation, with placeholders for the files. */
   async history(beat: () => Promise<void>): Promise<string> {
     const u = this.u
-    const out: string[] = ['# Conversation History', '', `All times in ${this.c.zone}.`, '', '## Direct conversation', '']
+    const out: string[] = ['# Your conversation with Impulse', '', '## Direct conversation', '']
     const calls = await orm().select().from(t.calls).where(eq(t.calls.userId, u.id)).orderBy(asc(t.calls.startedAt))
     for (const k of calls) {
       const month = this.c.month(k.startedAt)
       tally(this.monthly, month, 'calls', this.c.ymd(k.startedAt))
       if (k.endedAt) this.callMinutes.set(month, (this.callMinutes.get(month) ?? 0) + Math.max(0, k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)
     }
+    const marks = await orm().select({ id: t.messageState.messageId, starred: t.messageState.starredAt, hidden: t.messageState.hidden }).from(t.messageState)
+      .where(and(eq(t.messageState.userId, u.id), or(isNotNull(t.messageState.starredAt), eq(t.messageState.hidden, true))))
+    this.marks = new Map(marks.map((r) => [r.id, { starred: !!r.starred, hidden: r.hidden }]))
     let ci = 0
     let any = false
     for await (const page of this.pages(and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!)) {
@@ -228,7 +237,8 @@ export function fill(text: string, atts: Att[], fate: (i: number) => FileFate): 
     const a = atts[i]!
     const name = a.path.split('/').at(-1)!
     const f = fate(i)
-    if (f === 'in') return `- ${fileLink(name, a.path)}`
+    // The conversation is in to-read/, so its links to the files go up a folder first.
+    if (f === 'in') return `- ${fileLink(name, `../${a.path}`)}`
     return `- ${inline(name)} *(${f === 'left' ? 'left out of this export for its size' : 'no longer kept'})*`
   })
 }

@@ -42,18 +42,21 @@ export function block(v: unknown): string {
 /** A link to a file in the export, by its path (folders and names are made safe by zip.ts entryName). */
 export const fileLink = (text: string, path: string) => `[${inline(text)}](<${path.replace(/</g, '%3C').replace(/>/g, '%3E')}>)`
 
-/** One CSV cell, escaped. A value starting with =, +, -, @ or a tab could run as a formula when opened. */
+/** One CSV cell, escaped (RFC 4180). A value starting with =, +, -, @ or a tab could run as a formula when opened. */
 export function csvCell(v: unknown): string {
-  // A time as Instinct's index writes it: UTC to the second ("2026-11-28T07:33:57Z").
-  let s = v instanceof Date ? v.toISOString().replace(/\.\d{3}Z$/, 'Z') : String(v ?? '')
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  let s = v === null || v === undefined ? '' : String(v)
+  // A phone number or a plain number ("+12025550100", "-5") is read as a number, never run: it keeps its sign.
+  if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d[\d ]*$/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export const csvRow = (cells: unknown[]) => cells.map(csvCell).join(',')
 
-/** A whole CSV file: a header and its rows, one a line (LF, as Instinct's index files are). */
-export const csv = (header: string[], rows: unknown[][]) => [csvRow(header), ...rows.map(csvRow)].join('\n') + '\n'
+/**
+ * A whole CSV file: a header row and its rows. UTF-8 with a byte order mark and CRLF line ends: Excel reads the
+ * text as UTF-8 only with the mark, and Numbers and Google Sheets open it either way.
+ */
+export const csv = (header: string[], rows: unknown[][]) => '\ufeff' + [csvRow(header), ...rows.map(csvRow)].join('\r\n') + '\r\n'
 
 /** Dates and times in one time zone, written as a person reads them ("Nov 22, 2026 at 2:46 PM"). */
 export function clock(timeZone: string) {
@@ -72,7 +75,10 @@ export function clock(timeZone: string) {
   const zoneF = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
   const partsF = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
   const ymd = (d: Date) => partsF.format(d)
+  const hmF = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   return {
+    /** "2026-12-07 14:30", a time in a table: one fixed form a spreadsheet reads, in the person's own zone. */
+    cell: (d: Date | null | undefined) => (d ? `${ymd(d)} ${hmF.format(d)}` : ''),
     zone,
     /** "Nov 22, 2026" */
     day: (d: Date) => dayF.format(d),

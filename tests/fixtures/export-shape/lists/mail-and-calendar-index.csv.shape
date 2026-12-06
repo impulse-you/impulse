@@ -1,0 +1,5 @@
+When,Until,What,From or at,Opening words,Kind,In your account
+<time>,,"'=HYPERLINK(""http://evil""), ""quoted""",shop@example.com,Your order has shipped,An email,sam@gmail.com
+<time>,,"Plain, with a comma",a@example.com,,An email,sam@gmail.com
+2026-12-10,2026-12-10,'+cmd|calc,,,An all-day event,sam@gmail.com
+<time>,<time>,'@mention -minus,"Cafe Mondegar, Mumbai",,"An event, not yet confirmed",sam@gmail.com
