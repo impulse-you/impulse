@@ -30,8 +30,11 @@ const LEFT_OUT = new Set(['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'SPAM', 'TRA
 const leftOut = (labels: string[] | undefined) => (labels ?? []).some((l) => LEFT_OUT.has(l))
 /** The most history pages one sync reads (500 records each); more than that is read as a fallback instead. */
 const PAGES = 10
-/** The most new messages one sync fetches and reads, the newest. */
-const MOST = 100
+/**
+ * The most new messages one sync fetches and reads, the oldest first. When more came, the cursor stops at the last
+ * one read and another sync is queued at once for the rest, so none is skipped.
+ */
+export const MOST = 100
 /** At most this many fetched at once (google.ts: Gmail refuses many at once). */
 const AT_ONCE = 5
 
@@ -57,8 +60,10 @@ export function copyOf(m: Json): Copy | undefined {
 }
 
 /** The inbox mail added since `cursor`, oldest first, and where Gmail's history now stands. Throws 404 as Google does. */
-async function sinceCursor(c: Conn, cursor: string): Promise<{ ids: string[]; latest: string } | 'too much'> {
-  const ids: string[] = []
+async function sinceCursor(c: Conn, cursor: string): Promise<{ ids: string[]; latest: string; more?: boolean } | 'too much'> {
+  // Each message with the history record that added it, so the cursor can stop after any one of them.
+  const added: Array<{ id: string; at: string }> = []
+  const seen = new Set<string>()
   let page: string | undefined
   let latest = cursor
   for (let n = 0; n < PAGES; n++) {
@@ -66,12 +71,23 @@ async function sinceCursor(c: Conn, cursor: string): Promise<{ ids: string[]; la
     for (const h of (d.history ?? []) as Json[]) {
       for (const a of (h.messagesAdded ?? []) as Json[]) {
         // Promotions and Social are left out here, by label, before a single message is fetched.
-        if (a.message?.id && !leftOut(a.message.labelIds)) ids.push(String(a.message.id))
+        const id = a.message?.id ? String(a.message.id) : ''
+        if (id && !leftOut(a.message.labelIds) && !seen.has(id)) {
+          seen.add(id)
+          added.push({ id, at: String(h.id) })
+        }
       }
     }
     if (d.historyId) latest = String(d.historyId)
     page = d.nextPageToken ? String(d.nextPageToken) : undefined
-    if (!page) return { ids: [...new Set(ids)], latest }
+    if (!page) {
+      if (added.length <= MOST) return { ids: added.map((x) => x.id), latest }
+      // Cut after a whole history record: the cursor names a record, and the next sync starts after it.
+      let n = MOST
+      while (n < added.length && added[n]!.at === added[MOST - 1]!.at) n++
+      if (n === added.length) return { ids: added.map((x) => x.id), latest }
+      return { ids: added.slice(0, n).map((x) => x.id), latest: added[n - 1]!.at, more: true }
+    }
   }
   return 'too much'
 }
@@ -84,7 +100,7 @@ async function lastWeek(c: Conn): Promise<{ ids: string[]; latest: string }> {
   return { ids: ((list.messages ?? []) as Json[]).map((m) => String(m.id)).reverse(), latest }
 }
 
-export interface MailSync { read: number; stored: number; distilled: boolean; fallback: boolean }
+export interface MailSync { read: number; stored: number; distilled: boolean; fallback: boolean; more?: boolean }
 
 /**
  * Syncs one pushed mailbox from its cursor (see the top of this file). Returns what it did, or undefined when the
@@ -97,7 +113,7 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
   if (!w?.cursor) return undefined
   const cursor = w.cursor
   return currentAccount.run(c.account || undefined, async () => {
-    let found: { ids: string[]; latest: string }
+    let found: { ids: string[]; latest: string; more?: boolean }
     let fallback = false
     try {
       const r = await sinceCursor(c, cursor)
@@ -109,7 +125,8 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
       fallback = true
       found = await lastWeek(c)
     }
-    const ids = found.ids.slice(-MOST)
+    // The fallback reads at most 60, the newest; a sync since the cursor at most MOST, the oldest (sinceCursor).
+    const ids = found.more ? found.ids : found.ids.slice(-MOST)
     // A message stored by a sync that failed later is not fetched again, but is read again with the rest.
     const have = new Map((await q<Copy & { messageId: string }>(`SELECT message_id AS "messageId", thread_id AS "threadId", at, sender, subject, snippet, labels FROM google_mail WHERE connector_id = $1 AND message_id = ANY($2::text[])`, [c.id, ids])).map((r) => [r.messageId, r]))
     const fetched = await inFlight(ids.filter((id) => !have.has(id)), AT_ONCE, async (id) => {
@@ -147,7 +164,9 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
     if (found.latest) {
       await q(`UPDATE google_watches SET cursor = $2 WHERE connector_id = $1 AND kind = 'gmail' AND (cursor IS NULL OR $2::numeric > cursor::numeric OR $3)`, [c.id, found.latest, fallback])
     }
-    return { read: ids.length, stored: fresh.length, distilled, fallback }
+    // More came than one sync reads: the rest straight after, from where this one stopped.
+    if (found.more) await queueOrRun(SYNC_MAIL, c.userId, { connectorId: c.id }, { id: `gmail:${c.id}:after:${found.latest}` })
+    return { read: ids.length, stored: fresh.length, distilled, fallback, ...(found.more ? { more: true } : {}) }
   })
 }
 

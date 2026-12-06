@@ -305,6 +305,40 @@ test('disconnecting Google stops its watches', opts, async () => {
   assert.equal(gm.stops, 1)
 })
 
+test('deleting imported data or the account stops its watches at Google first, and a Google that hangs never holds it up', opts, async () => {
+  const { deleteImportedData, eraseAccount } = await import('../src/web/account.ts')
+  const a = await connected()
+  await ensureWatches(a.userId)
+  await deleteImportedData(a.userId)
+  assert.deepEqual([cal.stopped.length, gm.stops], [1, 1])
+  assert.equal((await q(`SELECT 1 FROM connectors WHERE user_id = $1`, [a.userId])).length, 0)
+  const b = await connected('b@gmail.com')
+  await ensureWatches(b.userId)
+  await eraseAccount(b.userId)
+  assert.deepEqual([cal.stopped.length, gm.stops], [2, 2])
+  // Google not answering: the stop is given up on after its few seconds, and the erase goes on.
+  const c = await connected('c@gmail.com')
+  await ensureWatches(c.userId)
+  const { stopWatchesFirst } = await import('../src/connect/push.ts')
+  // Both stops answer late; the test waits for them so nothing runs on into the next test.
+  let answered = 0
+  let bothAnswered!: () => void
+  const late = new Promise<void>((r) => (bothAnswered = r))
+  const slow = () => new Promise<Response>((r) => setTimeout(() => {
+    r(new Response(null, { status: 204 }))
+    if (++answered === 2) bothAnswered()
+  }, 300))
+  on(`${CAL}/channels/stop`, slow)
+  on(`${GMAIL}/stop`, slow)
+  const t0 = Date.now()
+  await stopWatchesFirst(c.userId, undefined, 50)
+  assert.ok(Date.now() - t0 < 250, 'not held up by Google')
+  await late
+  // The row goes once the stop is done.
+  for (let i = 0; i < 50 && (await q(`SELECT 1 FROM google_watches`)).length; i++) await new Promise((r) => setTimeout(r, 20))
+  assert.equal((await q(`SELECT 1 FROM google_watches`)).length, 0)
+})
+
 test('nothing is watched while push is off, and an account without a watch is read the old way', opts, async () => {
   Object.assign(config.google.push, { calendar: false, topic: undefined, audience: undefined, serviceAccount: undefined })
   const p = await connected()
@@ -472,6 +506,25 @@ test('the cursor does not move when the sync fails midway, and the retry reads t
   assert.equal(gm.fetched.length, fetched, 'what was kept is not fetched again')
   assert.match(JSON.stringify(m.decisions[0]), /Parcel arriving today[\s\S]*|Parcel delivered/)
   assert.equal((await q(`SELECT 1 FROM google_mail`)).length, 2)
+  m.done()
+})
+
+test('more new mail than one sync reads is never skipped: the cursor stops after the last read, and the rest follow at once', opts, async () => {
+  const { MOST } = await import('../src/connect/mailsync.ts')
+  const p = await connected()
+  await ensureWatches(p.userId)
+  const start = gm.hid
+  for (let i = 0; i < MOST + 5; i++) mail(`m${i}`, { subject: `Order ${i} shipped` })
+  const m = new ScriptedModel([], [DISTILLED, DISTILLED]).install()
+  const first = await syncMail(p.connector)
+  assert.deepEqual([first!.read, first!.more], [MOST, true])
+  assert.equal((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE kind = 'gmail'`))[0]!.cursor, String(start + MOST), 'stopped after the last one read')
+  const next = await jobsOf(SYNC_MAIL)
+  assert.equal(next.length, 1, 'the rest queued at once')
+  assert.ok(next[0]!.run_at.getTime() <= Date.now())
+  const second = await syncMail(p.connector)
+  assert.deepEqual([second!.read, second!.more], [5, undefined])
+  assert.equal((await q(`SELECT 1 FROM google_mail`)).length, MOST + 5, 'every one kept')
   m.done()
 })
 

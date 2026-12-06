@@ -209,6 +209,18 @@ export async function unwatchPerson(userId: string, account?: string): Promise<n
 }
 
 /**
+ * Stops a person's watches (or one account's) before their accounts are removed: disconnecting, deleting imported
+ * data, erasing the account. At most `ms`, and never failing: Google ends a watch it is not told about within 7 days,
+ * and what it sends meanwhile is acknowledged and dropped. Nothing is asked of Google when the person has no watch.
+ */
+export async function stopWatchesFirst(userId: string, account?: string, ms = 5_000): Promise<void> {
+  const stop = unwatchPerson(userId, account).catch((e) => console.warn('[push] watches not stopped first', String(e).slice(0, 160)))
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([stop, new Promise<void>((r) => (timer = setTimeout(r, ms)))])
+  clearTimeout(timer)
+}
+
+/**
  * Starts both watches for one person now, pointing at `baseUrl` (a preview's public address, say), whether or not
  * they are really active. For trying push end to end; the watches pass tends them from then on like any other.
  */

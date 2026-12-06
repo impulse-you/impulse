@@ -33,6 +33,8 @@ export async function deleteImportedData(userId: string) {
   await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
+  // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
+  await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
 }
 
@@ -134,6 +136,7 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.pages).where(eq(t.pages.userId, userId))
   await db.delete(t.memoryNotes).where(eq(t.memoryNotes.userId, userId))
   await db.delete(t.orders).where(eq(t.orders.userId, userId))
+  await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await db.delete(t.connectors).where(eq(t.connectors.userId, userId))
   // Ways in that would still answer for the tombstone: passkeys, a connect link, an invite link.
   await db.delete(t.passkeys).where(eq(t.passkeys.userId, userId))
