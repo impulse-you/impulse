@@ -24,10 +24,12 @@ route('DELETE', '/api/schedules/:id', async (_req, res, ctx) => {
 
 /**
  * Notes Impulse keeps for itself are not listed: what it noticed in connected accounts (observations, cleared
- * with "Delete imported data") and how to get around a website (howto). Every other kind is, including any kind
- * added later, so nothing it remembers about them is hidden by being new.
+ * with "Delete imported data") and how to get around a website (howto). Nor is the summary an old read of a
+ * Google account wrote: nothing writes one now, the cleanup deletes those left, and until then it is not shown as
+ * something Impulse knows. Every other kind is, including any kind added later, so nothing it remembers about
+ * them is hidden by being new.
  */
-export const UNLISTED_NOTES = new Set(['observation', 'howto'])
+export const UNLISTED_NOTES = new Set(['observation', 'howto', 'summary'])
 
 export async function listNotes(userId: string) {
   const all = await memory.all(userId)
@@ -44,8 +46,16 @@ route('DELETE', '/api/memories/:id', async (_req, res, ctx) => {
   json(res, 200, { ok: true })
 })
 
-/** Where a note came from, in words: "you or Impulse in chat", or the connected account it was read from. */
-export function fromWords(source: string | null): string {
+/**
+ * Where a note came from, in words: "you or Impulse in chat", the connected account it was read from, or for an
+ * observation, the account it was noticed in. An observation keeps its account's provider as its subject
+ * ("google"; "history" for the oldest, which came from Google too) and no source.
+ */
+export function fromWords(source: string | null, note: { kind?: string; subject?: string | null } = {}): string {
+  if (!source && note.kind === 'observation') {
+    const p = note.subject === 'history' || !note.subject ? 'google' : note.subject
+    return `noticed in your ${p === 'google' ? 'Google' : p.charAt(0).toUpperCase() + p.slice(1)} account`
+  }
   if (!source) return 'you or Impulse in chat'
   const [service, , ...account] = source.split(':')
   return `read from your ${service === 'google' ? 'Google' : service} account${account.length ? ` ${account.join(':')}` : ''}`

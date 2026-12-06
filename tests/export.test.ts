@@ -91,7 +91,8 @@ async function seed() {
   await q(`INSERT INTO invites (code, kind, owner_id, used) VALUES ('inv-sam', 'user', $1, 2)`, [u.id])
   await q(`INSERT INTO browser_sessions (id, user_id, title, started_at, ended_at) VALUES (gen_random_uuid()::text, $1, 'Order wafers', '2026-11-26T05:09:00Z', '2026-11-26T05:12:00Z')`, [u.id])
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) VALUES (gen_random_uuid()::text, $1, 'github', 'samrao', '\\x00')`, [u.id])
-  const [conn] = await q<{ id: string }>(`INSERT INTO connectors (id, user_id, provider, account, scopes, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@gmail.com', ARRAY['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly'], '\\x00') RETURNING id`, [u.id])
+  // indexed_at is set ahead of now for an account looked at daily: the export must not print it as a time it was read.
+  const [conn] = await q<{ id: string }>(`INSERT INTO connectors (id, user_id, provider, account, indexed_at, scopes, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@gmail.com', now() + interval '20 hours', ARRAY['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly'], '\\x00') RETURNING id`, [u.id])
   await q(`INSERT INTO google_mail (connector_id, user_id, account, message_id, thread_id, at, sender, subject) VALUES ($1, $2, 'sam@gmail.com', 'm1', 't1', '2026-12-01T08:00:00Z', 'shop@example.com', '=HYPERLINK("http://evil"), "quoted"'), ($1, $2, 'sam@gmail.com', 'm2', 't2', '2026-12-02T08:00:00Z', 'a@example.com', 'Plain, with a comma')`, [conn!.id, u.id])
   await q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, status, updated) VALUES ($1, $2, 'sam@gmail.com', 'e1', '2026-12-10T00:00:00Z', '2026-12-11T00:00:00Z', true, '+cmd|calc', 'confirmed', now()), ($1, $2, 'sam@gmail.com', 'e2', '2026-12-12T09:00:00Z', '2026-12-12T10:00:00Z', false, '@mention -minus', 'tentative', now())`, [conn!.id, u.id])
   // Values that must never leave the vault.
@@ -161,7 +162,7 @@ test('everything the old download held is in it, in words: account, rules, notes
   assert.ok(!/Invites left/.test(account), 'no count of invites left: an invite link has no limit')
   const memo = x.text('what-impulse-knows/memory.md')
   assert.match(memo, /## Priya \(wife\)\n\n\*Person\* · \[\[priya-wife\]\]\n\n- Allergic to peanuts \*\(you said so · you or Impulse in chat\)\*\n- Works at Infosys and knows Rahul Mehta \*\(inferred · you or Impulse in chat\)\*\n\nMentions \[\[rahul-mehta\]\]\n\nLast updated /, 'one entry for Priya, whatever case or "(wife)" a note used, with its basis and a link')
-  for (const part of ['# House rules', '- Never book Ryanair', '# Preferences', '**Flights** · Prefers aisle seats', '# How Impulse gets around websites', 'Log in with the OTP', '# Habits you asked Impulse to forget', 'Goes to the gym on Mondays', '# Observations', 'Flight 6E 204 on 12 Dec', '# How you deal with Impulse', '**Payments** · Checks the total before any payment *(inferred']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
+  for (const part of ['# House rules', '- Never book Ryanair', '# Preferences', '**Flights** · Prefers aisle seats', '# How Impulse gets around websites', 'Log in with the OTP', '# Habits you asked Impulse to forget', 'Goes to the gym on Mondays', '# Observations', 'Flight 6E 204 on 12 Dec *(noticed in your Google account', 'Dated things Impulse noticed in the mail and calendar of your connected accounts.', '# How you deal with Impulse', '**Payments** · Checks the total before any payment *(inferred']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
   assert.ok(memo.indexOf('# Observations') > memo.indexOf('# Habits you asked'), 'observations last')
   const projects = memo.slice(memo.indexOf('## Projects'), memo.indexOf('---', memo.indexOf('## Projects')))
   assert.ok(projects.includes('Renewing the home insurance'), projects)
@@ -180,6 +181,8 @@ test('everything the old download held is in it, in words: account, rules, notes
   assert.match(x.text('files/Goa trip/index.html'), /Three days in Goa\./)
   assert.deepEqual(JSON.parse(x.text('files/Goa trip/entered.json')), { 'e-1': { what: 'Boat', amount: 40 } })
   assert.match(x.text('connections/accounts.md'), /\*\*GitHub\*\* · samrao · working/, 'each connector by the name Settings gives it')
+  assert.doesNotMatch(x.text('connections/accounts.md'), /last read/, 'no time it was last read: Impulse reads nothing of the past')
+  assert.doesNotMatch(x.text('README.md'), /read in your connected accounts/)
   assert.match(x.text('connections/accounts.md'), /\*\*Google Workspace\*\* · sam@gmail\.com · working · connected [^\n]+\n {2}- Impulse may use Gmail and Calendar\./)
   assert.match(x.text('orders.md'), /## Masala wafers\n\n\*Placed · ordered [^·]+· from QuickMart · total ₹55 · placed by Impulse\*/)
   const activity = x.text('activity.md')
@@ -228,7 +231,7 @@ test('a person with nothing yet gets every file, each saying so, and a README th
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT.filter((f) => !f.includes('timeline') && !f.includes('Goa'))) assert.ok(x.files.has(f), f)
   assert.match(x.text('README.md'), /Your timeline starts once Impulse has written a summary of a day with you\./)
-  assert.match(x.text('what-impulse-knows/about-you.md'), /has not written a profile of you yet/)
+  assert.equal(x.text('what-impulse-knows/about-you.md'), '# What Impulse knows about you\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n')
   assert.match(x.text('conversation-history.md'), /No messages yet\./)
 })
 

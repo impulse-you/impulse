@@ -404,3 +404,11 @@ test('the profile and the notes on how they deal with Impulse are listed, and a 
   const kept = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kept.map((k) => k.payload.kind), ['style'], 'forgotten through the same path, which keeps no words')
 })
+
+test('an old summary of a Google read is not shown in What Impulse knows, and the profile still is', opts, async () => {
+  const sam = await person()
+  await memory.add(sam.u.id, 'summary', 'Works in finance and travels to Mumbai often')
+  await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
+  const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
+  assert.deepEqual(r.notes.map((n) => n.kind), ['profile'])
+})

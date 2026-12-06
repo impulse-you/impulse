@@ -15,11 +15,11 @@ import { block, inline, slug, type Clock } from './md.ts'
 
 type Note = Awaited<ReturnType<typeof memory.all>>[number]
 
-/** The profile, or the short summary of a Google read until a profile exists. */
+/** The profile Impulse writes of the person (memory/profile.ts), first after their first day or so of use. */
 export function aboutYouMd(notes: Note[], c: Clock): string {
-  const profile = notes.find((n) => n.kind === 'profile') ?? notes.find((n) => n.kind === 'summary')
+  const profile = notes.find((n) => n.kind === 'profile')
   const out = ['# What Impulse knows about you', '']
-  if (!profile) out.push('Impulse has not written a profile of you yet. It writes one once it has read a connected account or come to know you over a few days.')
+  if (!profile) out.push('Impulse has not written a profile of you yet. It writes one after you have used it for a day or so.')
   else out.push(block(profile.text), '', `Last updated ${c.day(profile.updatedAt)}`)
   return out.join('\n') + '\n'
 }
@@ -31,7 +31,7 @@ const BASIS_WORDS: Record<string, string> = { said: 'you said so', inferred: 'in
  * note's subject in front, for the parts where notes are not grouped by subject.
  */
 function fact(n: Note, o: { after?: string; title?: boolean } = {}): string {
-  const how = [n.basis ? BASIS_WORDS[n.basis] : undefined, fromWords(n.source), o.after].filter(Boolean).join(' · ')
+  const how = [n.basis ? BASIS_WORDS[n.basis] : undefined, fromWords(n.source, n), o.after].filter(Boolean).join(' · ')
   const subject = n.subject?.trim() ?? ''
   const head = o.title && subject ? `**${inline(subject.charAt(0).toUpperCase() + subject.slice(1))}** · ` : ''
   return `- ${head}${block(n.text).replace(/\n/g, '\n  ')} *(${how})*`
@@ -109,7 +109,7 @@ export async function memoryMd(userId: string, notes: Note[], c: Clock): Promise
 
   const seen = notes.filter((n) => n.kind === 'observation')
   if (seen.length) {
-    out.push('# Observations', '', 'Dated things Impulse read in your connected accounts. "Delete imported data" in Settings removes them.', '')
+    out.push('# Observations', '', 'Dated things Impulse noticed in the mail and calendar of your connected accounts. "Delete imported data" in Settings removes them.', '')
     // An observation's subject says which read found it ("google", "history"), nothing a person needs.
     for (const n of seen) out.push(fact(n, { after: c.day(n.updatedAt) }))
     out.push('')
