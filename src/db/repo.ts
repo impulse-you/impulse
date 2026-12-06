@@ -971,17 +971,17 @@ export const memory = {
    * punctuation are set aside. The one already kept is freshened instead. What `remember` and learning from a
    * message both use, so a thing said twice, or saved by both, is one note.
    *
-   * The note kept takes `basis` when the person said it (what they said wins over any inference) or when it had
-   * none; otherwise it keeps its own, so being inferred again never lowers what they said.
+   * The note kept becomes "said" when the person said it again (what they said wins over any inference), and
+   * otherwise keeps its own basis. A note with none is from before bases were kept, and most of those are what the
+   * person said, so being inferred again never marks one as inferred.
    */
   async keep(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<{ id: string; added: boolean }> {
     const same = sameWords
     const given = basisOf(basis)
-    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text, basis: t.memoryNotes.basis }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
+    const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
     const old = kept.find((m) => same(m.text) === same(text))
     if (old) {
-      const raise = given && (given === 'said' || !old.basis) ? { basis: given } : {}
-      await orm().update(t.memoryNotes).set({ updatedAt: new Date(), ...raise }).where(mine(userId, old.id))
+      await orm().update(t.memoryNotes).set({ updatedAt: new Date(), ...(given === 'said' ? { basis: given } : {}) }).where(mine(userId, old.id))
       return { id: old.id, added: false }
     }
     return { id: await memory.add(userId, kind, text, subject, given), added: true }

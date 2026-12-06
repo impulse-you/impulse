@@ -29,7 +29,7 @@ test('a note is added with its basis, and notes added without one have none, as 
   assert.deepEqual([await basisOfNote(u, said), await basisOfNote(u, plain), await basisOfNote(u, odd)], ['said', null, null])
 })
 
-test('keeping a note said again raises it to said; a weaker basis never lowers one, and fills one that had none', opts, async () => {
+test('keeping a note said again raises it to said; otherwise a note keeps its own basis', opts, async () => {
   const u = await person()
   const { id } = await memory.keep(u, 'fact', 'Works at a bakery', undefined, 'inferred')
   assert.equal(await basisOfNote(u, id), 'inferred')
@@ -44,7 +44,9 @@ test('keeping a note said again raises it to said; a weaker basis never lowers o
   const { id: bare } = await memory.keep(u, 'fact', 'Has a dog')
   assert.equal(await basisOfNote(u, bare), null)
   await memory.keep(u, 'fact', 'Has a dog', undefined, 'inferred')
-  assert.equal(await basisOfNote(u, bare), 'inferred', 'a note with none takes the one given')
+  assert.equal(await basisOfNote(u, bare), null, 'a note from before bases were kept, most likely said, is never marked inferred')
+  await memory.keep(u, 'fact', 'Has a dog', undefined, 'said')
+  assert.equal(await basisOfNote(u, bare), 'said')
 })
 
 test('rewriting a note keeps its basis unless a new one is given', opts, async () => {
