@@ -7,9 +7,12 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, jobs, memory, users, type Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
-import { CUT_OFF, REFUSE, ScriptedModel, uninstall, type Request } from './helpers/model.ts'
+import { CUT_OFF, REFUSE, ScriptedModel, uninstall, type BatchRequest, type Request } from './helpers/model.ts'
+import { batchPass } from '../src/agent/batch.ts'
+import { runQueued } from './helpers/jobs.ts'
+import '../src/connect/wire.ts'
 import { observeJob } from '../src/connect/observe.ts'
-import { firstLook, granted, learnFromRead, queueReads, READ_JOB, READ_STEPS, readJob, readsBehind, readGen, runStep, sourceOf, SUMMARY_CHARS, versionsOf } from '../src/connect/read.ts'
+import { firstLook, granted, learnFromRead, queueReads, READ_JOB, READ_STEP_JOB, READ_STEPS, readJob, readsBehind, readGen, runStep, sourceOf, SUMMARY_CHARS, versionsOf } from '../src/connect/read.ts'
 import { MAIL_CAP, MAIL_LINES } from '../src/connect/readsteps.ts'
 import { dayBefore } from '../src/connect/birthdays.ts'
 import { buildContext } from '../src/agent/context.ts'
@@ -81,7 +84,17 @@ function model(over: Record<string, unknown> = {}) {
     if (/the profile a personal assistant keeps/.test(system)) return pick('profile', { profile: 'Close to Anjali (from their sent mail).' })
     throw new Error(`no answer for ${system.slice(0, 80)}`)
   }
-  return new ScriptedModel([], Array.from({ length: 400 }, () => answer)).install()
+  const m = new ScriptedModel([], Array.from({ length: 400 }, () => answer)).install()
+  // A rerun's calls go through the Message Batches API (read.ts runStep with later): answered the same way.
+  m.batches.answers.push(...Array.from({ length: 400 }, () => (r: BatchRequest) => answer(r.params)))
+  return m
+}
+/** Answers every batch made so far, as the API would, and runs what the answers start, as the workers would. */
+async function answerBatches(m: ScriptedModel) {
+  await batchPass()
+  for (const b of m.batches.made) if (!m.batches.gone.has(b.id)) m.batches.end(b.id)
+  await batchPass()
+  await runQueued(READ_STEP_JOB)
 }
 const asked = (m: ScriptedModel, re: RegExp) => m.decisions.filter((d) => re.test(String(d.system)))
 const job = (userId: string, payload: Record<string, unknown>, attempts = 1): Job => ({ id: `j-${Math.random()}`, kind: READ_JOB, userId, payload, attempts }) as Job
@@ -186,7 +199,11 @@ test('each step runs once per version; raising one version reruns only that step
   assert.equal(await readsBehind(), 1)
   assert.equal(await queueReads(), 1)
   await drainReads(u.id)
-  assert.equal(asked(m, /how a person writes email/).length, 2, 'sent is read again')
+  // A rerun's model call goes through a batch, at half price: answered, it finishes the step and the read goes on.
+  assert.equal(asked(m, /how a person writes email/).length, 1, 'not asked at once')
+  await answerBatches(m)
+  await drainReads(u.id)
+  assert.equal(m.batches.made.flatMap((b) => b.requests).filter((r) => /how a person writes email/.test(String(r.params.system))).length, 1, 'sent is read again, in a batch')
   assert.equal(asked(m, /past mail \(sender/).length, 1, 'mail is not')
   assert.deepEqual(await sourced(u.id), before, 'the same notes, each once')
   assert.equal((await versionsOf((await connector(u.id)).id)).get('sent'), 2)
