@@ -12,17 +12,17 @@ export interface Note {
 /** The kinds the agent saves, in the order a person looks for them. */
 export const NOTE_GROUPS: Array<{ kind: string; title: string }> = [
   // The one note Impulse writes as a whole about them (memory/profile.ts), first, as the export's about-you.md is.
-  { kind: 'profile', title: 'Your profile' },
+  { kind: 'profile', title: 'About you' },
   { kind: 'rule', title: 'House rules' },
   { kind: 'preference', title: 'Preferences' },
   { kind: 'person', title: 'People' },
   { kind: 'pattern', title: 'Habits' },
   { kind: 'goal', title: 'Goals' },
   { kind: 'procedure', title: 'How you like things done' },
-  { kind: 'fact', title: 'About you' },
+  { kind: 'fact', title: 'Facts about you' },
   { kind: 'timeline', title: 'Dates' },
   // What the nightly day job noticed about how they deal with Impulse (memory/day.ts). The export names it the same.
-  { kind: 'style', title: 'How you work with Impulse' },
+  { kind: 'style', title: 'How you deal with Impulse' },
 ]
 
 /**
@@ -45,7 +45,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
  */
 export function noteView(n: Note): { title: string; detail?: string } {
   // The profile is one long note with no subject: a heading of its own, and the text under it.
-  if (n.kind === 'profile') return { title: 'What Impulse knows about you, in short', detail: n.text }
+  if (n.kind === 'profile') return { title: 'Your profile', detail: n.text }
   if (n.kind === 'pattern') {
     const m = n.text.match(/^([\s\S]*?)\s*\(evidence: ([\s\S]*); confidence \w+\)$/)
     return m ? { title: m[1]!, detail: `Based on ${m[2]}` } : { title: n.text }
