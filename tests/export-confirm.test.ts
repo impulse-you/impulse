@@ -69,6 +69,23 @@ test('an expired code is refused, and so is the sixth try at one code even when 
   await assert.rejects(verifyConfirm(kim.u, 'export', good), refused(400, /expired/))
 })
 
+test('guesses at a confirm code sent all at once are each counted: five are tried, never more', opts, async () => {
+  const sam = await indian()
+  await sendConfirm(sam.u, 'export')
+  const good = codesSent.at(-1)!.code
+  const guesses = Array.from({ length: 40 }, (_, i) => String((Number(good) + 1 + i) % 1_000_000).padStart(6, '0'))
+  const said = await Promise.all(guesses.map((g) => verifyConfirm(sam.u, 'export', g).then(() => 'confirmed', (e: Error) => e.message)))
+  assert.equal(said.filter((m) => m === "That code isn't right.").length, 5, 'five were compared')
+  assert.equal(said.filter((m) => m === 'Too many tries. Ask for a new code.').length, 35)
+  await assert.rejects(verifyConfirm(sam.u, 'export', good), refused(429, /Too many tries/), 'the right code no longer works')
+  // And the same right code sent twice at once confirms once.
+  await later(sam.u.id)
+  await sendConfirm(sam.u, 'export')
+  const next = codesSent.at(-1)!.code
+  const twice = await Promise.all([0, 1].map(() => verifyConfirm(sam.u, 'export', next).then(() => 'confirmed', (e: Error) => e.message)))
+  assert.deepEqual(twice.sort(), ['That code has expired. Ask for a new one.', 'confirmed'])
+})
+
 test('sign-in codes and confirm codes cannot stand in for each other', opts, async () => {
   const sam = await indian()
   const device = `imp_d=${newDevice(Date.now() - 60_000)!}`

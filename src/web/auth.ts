@@ -170,22 +170,27 @@ export async function sendConfirm(user: User, purpose: ConfirmPurpose, send: Sen
 }
 
 /**
- * Checks a confirm code and uses it up: true once, for the right code while it is good. Taking it is one
- * statement, so the same right code sent twice at once is taken once. A wrong one counts a try; after five the
- * code is spent.
+ * Checks a confirm code and uses it up: true once, for the right code while it is good. A try is counted before
+ * its code is compared, in one statement, so guesses sent all at once are each counted and the sixth is never
+ * compared (counting after comparing let every guess of a burst through). Taking the right one is one statement
+ * too, so the same right code sent twice at once is taken once.
  */
 export async function verifyConfirm(user: User, purpose: ConfirmPurpose, code: string): Promise<true> {
   living(user)
   const mine = and(eq(confirmCodes.userId, user.id), eq(confirmCodes.purpose, purpose))
-  const [taken] = await orm().delete(confirmCodes)
-    .where(and(mine, eq(confirmCodes.codeHash, confirmHash(user.id, purpose, code.trim())), gt(confirmCodes.expiresAt, new Date()), lt(confirmCodes.attempts, MAX_ATTEMPTS)))
-    .returning({ purpose: confirmCodes.purpose })
-  if (taken) return true
-  const [row] = await orm().select({ attempts: confirmCodes.attempts, expiresAt: confirmCodes.expiresAt }).from(confirmCodes).where(mine)
-  if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
-  if (row.attempts >= MAX_ATTEMPTS) throw new AuthError('Too many tries. Ask for a new code.', 429)
-  await orm().update(confirmCodes).set({ attempts: sql`${confirmCodes.attempts} + 1` }).where(mine)
-  throw new AuthError("That code isn't right.")
+  const [tried] = await orm().update(confirmCodes).set({ attempts: sql`${confirmCodes.attempts} + 1` })
+    .where(and(mine, gt(confirmCodes.expiresAt, new Date()), lt(confirmCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ codeHash: confirmCodes.codeHash })
+  if (!tried) {
+    const [row] = await orm().select({ expiresAt: confirmCodes.expiresAt }).from(confirmCodes).where(mine)
+    if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
+    throw new AuthError('Too many tries. Ask for a new code.', 429)
+  }
+  const hash = confirmHash(user.id, purpose, code.trim())
+  if (tried.codeHash !== hash) throw new AuthError("That code isn't right.")
+  const [taken] = await orm().delete(confirmCodes).where(and(mine, eq(confirmCodes.codeHash, hash))).returning({ purpose: confirmCodes.purpose })
+  if (!taken) throw new AuthError('That code has expired. Ask for a new one.')
+  return true
 }
 
 async function uniqueMailbox(): Promise<string> {
@@ -242,14 +247,22 @@ export async function startSession(user: User, method: 'code' | 'passkey', from:
 
 /** Checks the code; signs in (creating the account on first sign-in). */
 export async function verifyCode(phone: string, code: string, o: { country?: string; timeZone?: string; invite?: string; from?: SignInFrom } = {}): Promise<{ token: string; user: User; isNew: boolean }> {
-  const [row] = await orm().select().from(signInCodes).where(eq(signInCodes.phone, phone))
-  if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
-  if (row.attempts >= MAX_ATTEMPTS) throw new AuthError('Too many tries. Ask for a new code.', 429)
-  if (row.codeHash !== hashToken(`${phone}:${code.trim()}`)) {
-    await orm().update(signInCodes).set({ attempts: sql`${signInCodes.attempts} + 1` }).where(eq(signInCodes.phone, phone))
-    throw new AuthError("That code isn't right.")
+  // A try is counted before its code is compared, in one statement: guesses sent all at once are each counted,
+  // and the sixth is never compared. Read first and counted after, every guess of a burst saw no tries yet, and
+  // a six-digit code could be guessed by sending enough of them together.
+  const [tried] = await orm().update(signInCodes).set({ attempts: sql`${signInCodes.attempts} + 1` })
+    .where(and(eq(signInCodes.phone, phone), gt(signInCodes.expiresAt, new Date()), lt(signInCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ codeHash: signInCodes.codeHash })
+  if (!tried) {
+    const [row] = await orm().select({ expiresAt: signInCodes.expiresAt }).from(signInCodes).where(eq(signInCodes.phone, phone))
+    if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
+    throw new AuthError('Too many tries. Ask for a new code.', 429)
   }
-  await orm().delete(signInCodes).where(eq(signInCodes.phone, phone))
+  const hash = hashToken(`${phone}:${code.trim()}`)
+  if (tried.codeHash !== hash) throw new AuthError("That code isn't right.")
+  // Taking it is one statement too: the same right code sent twice at once signs in once.
+  const [taken] = await orm().delete(signInCodes).where(and(eq(signInCodes.phone, phone), eq(signInCodes.codeHash, hash))).returning({ phone: signInCodes.phone })
+  if (!taken) throw new AuthError('That code has expired. Ask for a new one.')
   let user = await users.byPhone(phone)
   let isNew = false
   if (!user) {
