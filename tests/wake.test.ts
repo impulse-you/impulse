@@ -40,18 +40,30 @@ test('a wake ends a sleep at once, and a sleep with no wake runs its length', as
   w.stop()
 })
 
-test('a job heard due later wakes the workers when it comes due, soonest first, each once', async () => {
+test('a job heard due later wakes the workers when it comes due, soonest first, each once', (t) => {
+  // On a clock of the test's own: with real timers, a machine under load fired the first timer after the second
+  // moment had passed too (the two then rightly make one wake), or woke twice between two looks of a polling wait.
+  // Neither is wrong of the waker, so the test moves time itself and looks at each moment exactly.
+  const start = 1_000_000
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: start })
   const w = createWaker()
   const g0 = w.generation()
-  const t = Date.now()
-  w.heard(String(t + 600))
-  w.heard(String(t + 300))
-  w.heard(String(t + 300)) // the same moment again
-  assert.equal(w.pending().length, 2)
-  assert.equal(w.generation(), g0, 'not yet')
-  await until(() => w.generation() === g0 + 1, 'the first moment')
-  await until(() => w.generation() === g0 + 2, 'the second')
+  w.heard(String(start + 600))
+  w.heard(String(start + 300))
+  w.heard(String(start + 300)) // the same moment again
+  assert.deepEqual(w.pending(), [start + 300, start + 600])
+  t.mock.timers.tick(299)
+  assert.equal(w.generation(), g0, 'not before the first moment')
+  t.mock.timers.tick(1)
+  assert.equal(w.generation(), g0 + 1, 'the first moment, once')
+  assert.deepEqual(w.pending(), [start + 600])
+  t.mock.timers.tick(299)
+  assert.equal(w.generation(), g0 + 1, 'not before the second')
+  t.mock.timers.tick(1)
+  assert.equal(w.generation(), g0 + 2, 'the second, once')
   assert.deepEqual(w.pending(), [])
+  t.mock.timers.tick(3600_000)
+  assert.equal(w.generation(), g0 + 2, 'nothing more')
   w.heard('') // due now
   assert.equal(w.generation(), g0 + 3)
   w.heard('not a time')
