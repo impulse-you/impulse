@@ -318,6 +318,8 @@ test('habits: 5,000 people due are taken in bounded batches and queued, each onc
   const { queueHabits } = await import('../src/db/repo.ts')
   await people(5000)
   await q(`UPDATE users SET status = 'waitlist' WHERE phone = '+1' || (3000000000 + ${made})`)
+  // Everyone wrote this week: someone dormant is moved on with no job (tests/dormant.test.ts).
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '1 day'`)
   // One statement takes no more than its batch.
   assert.deepEqual(await queueHabits(new Date(), 1000, 6 * 3600_000), { taken: 1000, queued: 1000 })
   // A pass takes one batch (these jobs have no moment to keep, and must not bury those that do). Two copies
