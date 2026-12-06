@@ -1033,14 +1033,15 @@ export const memory = {
    * note's words are not kept, except for a habit: the daily pass reads the same history every day and would
    * write it back, so its key and its one sentence are kept, never the evidence, and the export lists them.
    */
-  async forget(userId: string, id: string): Promise<MemoryNote | undefined> {
-    const [gone] = await orm().delete(t.memoryNotes).where(mine(userId, id)).returning(NOTE)
+  async forget(userId: string, id: string, c: Querier = db()): Promise<MemoryNote | undefined> {
+    // In the caller's transaction when given one (memory/forget.ts), so the note and what was made from it go together.
+    const { rows: [gone] } = await c.query<MemoryNote>(`DELETE FROM memory_notes WHERE id = $1 AND user_id = $2 RETURNING id, kind, subject, text, updated_at AS "updatedAt", source, basis`, [id, userId])
     if (!gone) return undefined
     // A note on how they deal with Impulse is written by the nightly day job (memory/day.ts) by its subject: the
     // subject alone is kept, so that job never writes it again.
     const habit = gone.kind === 'pattern' ? { key: gone.subject, text: gone.text.replace(/\s*\(evidence: [\s\S]*\)$/, '') } : gone.kind === 'style' ? { key: gone.subject } : {}
     // Stamped by the database's clock, like the messages it is compared with.
-    await orm().insert(t.events).values({ userId, kind: FORGOTTEN, payload: { kind: gone.kind, ...habit }, consumedAt: sql`now()` })
+    await c.query(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid()::text, $1, $2, $3, now(), now())`, [userId, FORGOTTEN, JSON.stringify({ kind: gone.kind, ...habit })])
     return gone
   },
   /** When the person last had a note forgotten: words from before then are not learned from again. */
