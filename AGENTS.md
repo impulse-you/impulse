@@ -72,6 +72,24 @@ Impulse is built for millions of people. Every change holds these:
 - **The app never polls for what can be pushed,** and a check that finds nothing new costs one indexed read.
 - **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
 
+## People's data
+
+- **Every new kind of personal data ships whole, in the same change:** its place in the export (`src/export/`), its
+  delete in the account erase, a retention rule, and "Delete imported data" when it came from a connected account.
+- **A fact carries how it is known.** A note's `basis` says whether the person said it, Impulse inferred it, or it
+  is unconfirmed, and its `source` says which account it was read from. Never state an inference as a fact.
+- **What came from Google stays that person's.** It is used for their own Impulse, their export and their deletion,
+  and never reaches "Help improve Impulse" (Google's Limited Use rule). No new permissions are asked without the
+  owner's decision.
+- **Sensitive values never land in notes, summaries, copies or the export:** ID, card and account numbers, bank
+  codes and health details go to the vault or nowhere.
+- **Google is read by push.** Work that nobody is waiting on (rereads at a new version, safety resyncs, backfills)
+  is for people who are really active, takes from the shared bulk budget, and pauses when Google says slow down.
+  What a person is waiting for is never paused.
+- **A model call nobody is waiting on goes through `decideLater`,** at the batch price.
+- **A job kind added in a change is queued through `queueOrRun`** (`src/runnow.ts`), so a preview that shares the
+  database never hands it to workers that do not know it yet.
+
 ## Interface
 
 - **Keep Impulse's own look:** warm paper, ink, serif headings, white cards with a hairline ring, pill controls.
