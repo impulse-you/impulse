@@ -144,6 +144,20 @@ test('a connect link made again leaves the old one revoked, and it goes a day la
   assert.ok(behind > 47 && behind < 49, `a link revoked 3 days ago is two days past its one: ${behind}`)
 })
 
+test('a closed loop goes a year after it closed; one still open is never removed, however old', opts, async () => {
+  const u = await someone()
+  const loop = (id: string, opened: Date, closed: Date | null) => q(`INSERT INTO open_loops (id, user_id, about, need, opened_at, closed_at, outcome) VALUES ($1, $2, 'the order', 'the address', $3, $4, $5)`, [id, u.id, opened, closed, closed ? 'answered' : null])
+  await loop('closed-366d', ago(400), ago(366))
+  await loop('closed-364d', ago(400), ago(364))
+  await loop('open-old', ago(800), null)
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT id FROM open_loops ORDER BY id`), ['closed-364d', 'open-old'], 'only the export reads a closed loop (your-decisions.csv), as the person’s history')
+  assert.equal(r.closedLoops, 1)
+  await loop('closed-368d', ago(400), ago(368))
+  const behind = await backlogHours()
+  assert.ok(behind > 71 && behind < 73, `a loop closed 368 days ago is three days past its year: ${behind}`)
+})
+
 test('limit windows are no longer swept in one unbounded statement: the hourly clean-up takes them in batches', async () => {
   // The worker called it every 6 hours; with it gone, nothing can (the typecheck holds the worker to that).
   assert.equal('sweepLimits' in (await import('../src/safety/limits.ts')), false)

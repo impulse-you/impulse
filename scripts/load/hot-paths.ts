@@ -223,6 +223,14 @@ if (arg('explain')) {
     await repo.messages.lastInboundAt(heavy, 'imessage') // messages_user_channel_direction
     await repo.messages.lastInboundProviderId(heavy, 'whatsapp') // messages_user_channel_direction
     await repo.messages.sentOn(heavy, 'imessage') // messages_user_channel_direction
+    // A person's loops, closed ones included: the export's decisions (export/tables.ts), and the erase's delete,
+    // here as the select of the same rows (explain runs what it is given).
+    const { orm } = await import('../../src/db/pool.ts')
+    const t = await import('../../src/db/schema.ts')
+    const { eq } = await import('drizzle-orm')
+    await orm().select().from(t.openLoops).where(eq(t.openLoops.userId, heavy)) // open_loops_user_id
+    await q(`SELECT id FROM open_loops WHERE user_id = $1`, [heavy]) // open_loops_user_id (the erase)
+    await q(`SELECT id FROM open_loops WHERE closed_at < now() - interval '365 days' LIMIT 5000`) // open_loops_closed (retention)
   })
   await closeDb()
   process.exit(0)
