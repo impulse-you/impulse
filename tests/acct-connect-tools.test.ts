@@ -66,6 +66,20 @@ test('right after connecting, the new account is read, new things are noted once
   assert.equal((await jobs.pending(u.id, 'google_read')).length, 1)
 })
 
+test('an observation the mail does not tie to the person is kept as unconfirmed', opts, async () => {
+  const { u } = await person()
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  googleApi({ tok: [{ id: 'm1', subject: 'Your app Acme passed review', from: 'App Review <review@store.example>' }, { id: 'm2', subject: 'Your table for two is booked' }] })
+  const model = new ScriptedModel([], [{ observations: [{ text: 'A mail said the Acme app passed review on 2 Dec', about_them: false }, { text: 'Table for two booked for Friday 20:00', about_them: true }], highlight: '' }]).install()
+  await observe(u.id, 'google')
+  model.done()
+  // The same rule the past-mail read used, now asked of every look at new mail.
+  assert.match(String(model.decisions[0]!.system), /about_them is false when the mail does not clearly concern this person themselves/)
+  assert.match(String(model.decisions[0]!.system), /A mail said the Acme app passed review/)
+  const notes = await q<{ text: string; basis: string | null }>(`SELECT text, basis FROM memory_notes WHERE user_id = $1 AND kind = 'observation' ORDER BY text`, [u.id])
+  assert.deepEqual(notes.map((n) => [n.text, n.basis]), [['A mail said the Acme app passed review on 2 Dec', 'unconfirmed'], ['Table for two booked for Friday 20:00', null]])
+})
+
 test('a regular read covers every Google account under its own address; other providers and missing people are skipped', opts, async () => {
   const { u } = await person()
   await saveTokens(u.id, 'google', { access_token: 'tok-home' }, 'me@gmail.com')
