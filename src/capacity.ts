@@ -63,6 +63,7 @@ export function thresholds() {
     /** Seconds queries waited for a database connection without a break. */
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
     dayHours: n('IMPULSE_ALERT_DAY_HOURS', 6),
+    profileHours: n('IMPULSE_ALERT_PROFILE_HOURS', 6),
     /** Hours the oldest model call sent through the Message Batches API has waited for its answer. */
     batchHours: n('IMPULSE_ALERT_BATCH_HOURS', 24),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
@@ -204,6 +205,17 @@ export const gauges: Gauge[] = [
       const behind = await daysBehind()
       const perHour = dayBatch() * (3600_000 / DAY_PASS_MS)
       return { used: Math.round((behind / perHour) * 10) / 10, limit: thresholds().dayHours, unit: 'hours to reach everyone due', raise: 'Raise IMPULSE_DAY_BATCH (people the day pass takes a minute), and look for day job errors in the log.', note: `${behind} person(s) due` }
+    },
+  },
+  {
+    // The profile pass (memory/profile.ts): people whose profile is due wait for it, a batch a pass. What alerts is how
+    // long it would take at that pace to take everyone already due.
+    name: 'Profile rewrites',
+    async read() {
+      const { profilesDue, profileBatch, PROFILE_PASS_MS } = await import('./memory/profile.ts')
+      const due = await profilesDue()
+      const perHour = profileBatch() * (3600_000 / PROFILE_PASS_MS)
+      return { used: Math.round((due / perHour) * 10) / 10, limit: thresholds().profileHours, unit: 'hours to rewrite every profile due', raise: 'Raise IMPULSE_PROFILE_BATCH (people the profile pass takes a pass), and look for profile job errors in the log.', note: `${due} person(s) due` }
     },
   },
   {
