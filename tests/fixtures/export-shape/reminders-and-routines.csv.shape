@@ -1,0 +1,3 @@
+Reminder,What Impulse does,When it goes off,Where it stands,Last went off,Times it went off
+Call mum (reminder),Remind them to call mum,"Once, on <time>",Stopped,,0
+Market recap (routine),Send a market recap,"Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM","Running, next on <time>",,0

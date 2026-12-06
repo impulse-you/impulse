@@ -1,0 +1,3 @@
+Which account,What Impulse may use,Working,Connected on,Permissions Google granted
+"GitHub, samrao",,Yes,<time>,
+"Google Workspace, sam@gmail.com",Gmail and Calendar,Yes,<time>,https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly

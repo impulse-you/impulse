@@ -1,5 +1,5 @@
-// The person's account: account.md for its single facts (who they are to Impulse and how it is set up), and a table
-// for each list (channels.csv, sign-ins.csv, consents.csv, invites.csv, vault.csv).
+// The person's account: account.md for its single facts (who they are to Impulse and how it is set up), and a list
+// for each thing they have many of (ways they reach Impulse, sign-ins, privacy choices, invite links, vault items).
 //
 // What is never written: a session's id or token (a sign-in that still works), a vault item's contents or even its
 // hint (a username, the last four digits of a card), and anything of the people who joined by their link beyond how
@@ -19,7 +19,8 @@ const field = (label: string, value: unknown): string[] => (value === null || va
 /** Channels by the names people know them by: iMessage and SMS are one line of texts. */
 export const LINKED_WORDS: Record<string, string> = { imessage: 'iMessage and text messages', sms: 'iMessage and text messages', whatsapp: 'WhatsApp', telegram: 'Telegram', email: 'Email', app: 'Impulse app' }
 const METHOD_WORDS: Record<string, string> = { code: 'Signed in with a phone code', passkey: 'Signed in with a passkey' }
-const VAULT_WORDS: Record<string, string> = { login: 'Login', card: 'Card', personal: 'Personal details', travel: 'Travel document', insurance: 'Insurance' }
+/** What a vault item is, after its name ("Blinkit, a login"). */
+const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', travel: 'a travel document', insurance: 'insurance details' }
 const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse' }
 
 export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUse>, now: Date): Promise<Array<{ path: string; content: string }>> {
@@ -64,14 +65,14 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     ...early.flatMap((f) => field(`Early access to ${f.feature}`, f.status === 'enabled' ? 'On' : 'Waiting')),
   ]
 
-  // One row per way they reach Impulse. The app's own chat is known by the account's id, which says nothing to a person.
-  const channels = csv(['Channel', 'Address', 'Linked', 'Last message from you'], [
-    ['Phone sign-in', u.phone, c.cell(u.createdAt), ''],
-    ...ids.map((i) => [LINKED_WORDS[i.channel] ?? i.channel, i.channel === 'app' ? 'This account' : i.externalId, c.cell(i.createdAt), c.cell(use.get(i.channel)?.lastIn)]),
+  // Each way they reach Impulse: the channel and its address together, as a person names one.
+  const channels = csv(['Where', 'Linked on', 'Last message from you'], [
+    [`Phone sign-in, ${u.phone}`, c.cell(u.createdAt), ''],
+    ...ids.map((i) => [`${LINKED_WORDS[i.channel] ?? i.channel}${i.channel === 'app' ? '' : `, ${i.externalId}`}`, c.cell(i.createdAt), c.cell(use.get(i.channel)?.lastIn)]),
   ])
   // Sign-up, every sign-in kept (the latest 500, oldest first), and the sign-ins still active with when they end.
   const where = (o: { city?: string | null; country?: string | null }) => [o.city, o.country].filter(Boolean).join(', ')
-  const signins = csv(['When', 'What happened', 'Network', 'Place', 'Browser', 'Signed in until'], [
+  const signins = csv(['When', 'What happened', 'Connected from', 'Place', 'Browser', 'Signed in until'], [
     [c.cell(u.createdAt), 'Signed up', '', u.signupPlace ?? '', '', ''],
     ...[...signIns].reverse().map((e) => {
       const p = e.payload as { method?: string; network?: string; agent?: string; country?: string; city?: string }
@@ -79,18 +80,23 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     }),
     ...live.map((s) => [c.cell(s.createdAt), `Still signed in${s.method ? `, ${s.method === 'passkey' ? 'with a passkey' : 'with a phone code'}` : ''}`, s.network ?? '', where(s), s.agent ?? '', c.cell(s.expiresAt)]),
   ])
-  const consentRows = csv(['When', 'Setting', 'Choice'], consents.map((e) => {
-    const p = e.payload as { setting?: string; value?: boolean }
-    return [c.cell(e.createdAt), SETTING_WORDS[p.setting ?? ''] ?? p.setting ?? '', p.value ? 'Turned on' : 'Turned off']
-  }))
-  const inviteRows = csv(['Created', 'Link', 'People who joined', 'Places'], invites.map((i) => [c.cell(i.createdAt), i.kind === 'user' ? 'Your own link' : 'A shared link', i.used, i.kind === 'user' ? '' : i.capacity]))
-  const vault = csv(['Name', 'Kind', 'Added'], vaulted.map((v) => [v.label, VAULT_WORDS[v.section] ?? v.section, c.cell(v.createdAt)]))
+  // Where each privacy choice stands now, then every change they made to one, oldest first.
+  const choices = csv(['When', 'What you chose'], [
+    ['Now', `${SETTING_WORDS.trainingOptIn} is ${u.trainingOptIn ? 'on' : 'off'}`],
+    ['Now', `${SETTING_WORDS.connectionsOn} is ${u.connectionsOn ? 'on' : 'off'}`],
+    ...consents.map((e) => {
+      const p = e.payload as { setting?: string; value?: boolean }
+      return [c.cell(e.createdAt), `${p.value ? 'Turned on' : 'Turned off'} ${SETTING_WORDS[p.setting ?? ''] ?? 'a privacy setting'}`]
+    }),
+  ])
+  const inviteRows = csv(['Made on', 'Link', 'People who joined'], invites.map((i) => [c.cell(i.createdAt), i.kind === 'user' ? 'Your own link, with no limit' : `A shared link for ${count(i.capacity, 'person', 'people')}`, i.kind === 'user' ? String(i.used) : `${i.used} of ${i.capacity}`]))
+  const vault = csv(['Item', 'Added on'], vaulted.map((v) => [`${v.label}, ${VAULT_ITEM[v.section] ?? v.section.replace(/_/g, ' ')}`, c.cell(v.createdAt)]))
   return [
     { path: 'account.md', content: md.join('\n') + '\n' },
-    { path: 'channels.csv', content: channels },
+    { path: 'ways-you-reach-impulse.csv', content: channels },
     { path: 'sign-ins.csv', content: signins },
-    { path: 'consents.csv', content: consentRows },
-    { path: 'invites.csv', content: inviteRows },
+    { path: 'privacy-choices.csv', content: choices },
+    { path: 'invite-links.csv', content: inviteRows },
     { path: 'vault.csv', content: vault },
   ]
 }

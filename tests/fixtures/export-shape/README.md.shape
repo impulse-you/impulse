@@ -1,8 +1,8 @@
 # Your Impulse data
 
-Prepared <long>. Every time in these files is in your own time zone, Asia/Kolkata. The tables write a time as the date and then the time on a 24-hour clock.
+Prepared <long>. Every time in these files is in your own time zone, Asia/Kolkata. The lists write a time as the date and then the time on a 24-hour clock.
 
-The files ending in .md are text and open in any text editor. The files ending in .csv are tables and open in Excel, Numbers, Google Sheets or any spreadsheet app.
+The files ending in .md are text and open in any text editor. The files ending in .csv are lists and open in Excel, Numbers, Google Sheets or any spreadsheet app.
 
 ## Your conversation
 
@@ -35,66 +35,65 @@ What Impulse wrote down about each day you used it, one file for each month.
 
 Every note Impulse keeps about you, the people in your life and how you like things done, newest first. Each says how Impulse knows it and when it last changed.
 
-- [`memory.csv`](<memory.csv>)
+- [`what-impulse-remembers.csv`](<what-impulse-remembers.csv>)
 
 ## Your account
 
 Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.
 
 - [`account.md`](<account.md>)
-- [`channels.csv`](<channels.csv>)
-- [`consents.csv`](<consents.csv>)
-- [`invites.csv`](<invites.csv>)
+- [`invite-links.csv`](<invite-links.csv>)
+- [`privacy-choices.csv`](<privacy-choices.csv>)
 - [`sign-ins.csv`](<sign-ins.csv>)
 - [`vault.csv`](<vault.csv>)
+- [`ways-you-reach-impulse.csv`](<ways-you-reach-impulse.csv>)
 
-## Tasks and reminders
+## What Impulse did for you, and your reminders
 
-Your tasks with what was asked, how they went and how they ended, and every reminder and check-in, running or stopped.
+Everything you asked Impulse to do, with how it went and how it ended, and every reminder, routine and check-in, running or stopped.
 
-- [`reminders.csv`](<reminders.csv>)
-- [`tasks.csv`](<tasks.csv>)
+- [`reminders-and-routines.csv`](<reminders-and-routines.csv>)
+- [`things-impulse-did-for-you.csv`](<things-impulse-did-for-you.csv>)
 
 ## Orders and bookings
 
 What Impulse placed for you, and what it read in your order emails.
 
-- [`orders.csv`](<orders.csv>)
+- [`purchases-and-bookings.csv`](<purchases-and-bookings.csv>)
 
 ## Trusted people
 
 The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.
 
-- [`trusted-people-messages.csv`](<trusted-people-messages.csv>)
+- [`messages-between-impulses.csv`](<messages-between-impulses.csv>)
 - [`trusted-people.csv`](<trusted-people.csv>)
 
 ## Activity
 
 Each time Impulse used your browser for a task, and how much you used Impulse each month.
 
-- [`browser-sessions.csv`](<browser-sessions.csv>)
-- [`usage.csv`](<usage.csv>)
+- [`browser-use.csv`](<browser-use.csv>)
+- [`monthly-summary.csv`](<monthly-summary.csv>)
 
 ## Your pages
 
-Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and pages.csv lists them all.
+Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and your-pages.csv lists them all.
 
-- [`pages.csv`](<pages.csv>)
-- and 2 more files in `pages/`
+- [`your-pages.csv`](<your-pages.csv>)
+- and 2 more files in `your-pages/`
 
 ## Connected accounts
 
 The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.
 
-- [`accounts.csv`](<accounts.csv>)
-- [`calendar-index.csv`](<calendar-index.csv>)
-- [`mail-index.csv`](<mail-index.csv>)
+- [`connected-accounts.csv`](<connected-accounts.csv>)
+- [`mail-and-calendar-index.csv`](<mail-and-calendar-index.csv>)
 
 ## Not included
 
-- What you saved in your vault, such as passwords and full card numbers. The vault table lists the items you saved, by name only.
-- How Impulse organizes and indexes what it knows about you. What it knows is included as text and tables.
+- What you saved in your vault, such as passwords and full card numbers. The vault list names the items you saved, by name only.
+- How Impulse organizes and indexes what it knows about you. What it knows is included as text and lists.
 - Other people's messages and contact details in group chats, beyond what you wrote.
 - Recordings of your calls. What was said on them is included.
-- Impulse's internal records of how it ran, such as model calls and system logs.
+- Impulse's own logs of how it ran, such as its calls to AI models and its system logs.
 - Codes a bank sent you to approve a payment. Where one was in a message, it is hidden.

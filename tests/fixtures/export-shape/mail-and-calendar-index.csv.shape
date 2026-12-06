@@ -1,0 +1,5 @@
+When,What,Where
+<time>,"'=HYPERLINK(""http://evil""), ""quoted""",An email in sam@gmail.com
+<time>,"Plain, with a comma",An email in sam@gmail.com
+2026-12-10,'+cmd|calc,An all-day event in the calendar of sam@gmail.com
+<time> to <time>,'@mention -minus,"An event in the calendar of sam@gmail.com, not yet confirmed"

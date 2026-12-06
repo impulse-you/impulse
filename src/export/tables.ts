@@ -1,6 +1,9 @@
-// The export's tables: every list Impulse keeps about the person, one CSV each, one row per thing a person would
-// count as one (a task is one row, its progress notes in one cell). Headers and fixed cells are plain words, never
-// the names of tables or columns, and no internal id is written: kinds, states and sources are said in words.
+// The export's lists: everything Impulse keeps about the person that comes as a list, one CSV each, organised by
+// what a person thinks of, not by how Impulse stores it. Where several stored things are one thing to a person they
+// are one list (sign-ins, reminders of every kind, what Impulse remembers, the index of mail and calendar), and
+// each entry is one line, with its parts gathered as a person would say them ("Blinkit, a login"). Headers and
+// fixed words are plain English. Nothing only the system needs is written: no ids, keys, codes, hashes, tokens,
+// flags or bookkeeping times. tests/export.test.ts holds this.
 import { and, asc, desc, eq, inArray, or } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -13,7 +16,7 @@ import { pageLink } from '../web/hosts.ts'
 import { servicesOf, type Service } from '../connect/oauth.ts'
 import { catalog } from '../connect/catalog.ts'
 import { hideBankCodes } from '../connect/codes.ts'
-import { csv, type Clock } from './md.ts'
+import { count, csv, type Clock } from './md.ts'
 import { CHANNEL_WORDS, tally, type Monthly } from './conversation.ts'
 import { entryName } from './zip.ts'
 
@@ -21,13 +24,20 @@ type File = { path: string; content: string }
 type Note = Awaited<ReturnType<typeof memory.all>>[number]
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '')
+/** A span of time as a person says it: "3 minutes", "1 hour and 5 minutes". */
+const howLong = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60_000))
+  return m < 60 ? count(m, 'minute') : `${count(Math.floor(m / 60), 'hour')}${m % 60 ? ` and ${count(m % 60, 'minute')}` : ''}`
+}
 
-// ---- memory.csv ------------------------------------------------------------------------------------------------
+// ---- what-impulse-remembers.csv --------------------------------------------------------------------------------
 
+/** What a note is about, by its kind, as a person would say it after the subject. */
 const KIND_WORDS: Record<string, string> = {
-  person: 'Person', fact: 'About you', goal: 'Goal', timeline: 'Date', said_once: 'Said once', rule: 'House rule',
-  preference: 'Preference', pattern: 'Habit', procedure: 'How you like things done', style: 'How you deal with Impulse',
-  howto: 'How Impulse uses a website', observation: 'Noticed in your mail or calendar',
+  person: 'a person in your life', fact: 'about you', goal: 'a goal of yours', timeline: 'a date', said_once: 'something you said once', rule: 'a house rule',
+  preference: 'a preference', pattern: 'a habit', procedure: 'how you like it done', style: 'how you deal with Impulse',
+  howto: 'how Impulse uses a website', observation: 'noticed in your mail or calendar',
 }
 
 /**
@@ -48,23 +58,27 @@ export function knownBy(n: { kind: string; basis: string | null; source: string 
   return basis ?? (from ? cap(from) : 'From your chats with Impulse')
 }
 
+/** What a note is about: its subject, then what kind of thing it is ("Priya (wife), a person in your life"). */
+function about(n: Note): string {
+  const kind = KIND_WORDS[n.kind] ?? n.kind.replace(/_/g, ' ')
+  // A habit's subject is a key for the code, and an observation's names the account: neither is a word for them.
+  const subject = n.kind === 'pattern' || n.kind === 'observation' ? '' : (n.subject?.trim() ?? '')
+  return subject ? `${cap(subject)}, ${kind}` : cap(kind)
+}
+
 /** Every note Impulse remembers, newest first. The profile is about-you.md, and an old read's summary is never shown. */
 export async function memoryCsv(userId: string, notes: Note[], c: Clock): Promise<string> {
   const rows = notes
     .filter((n) => n.kind !== 'profile' && n.kind !== 'summary')
-    .map((n) => ({
-      at: n.updatedAt,
-      // A habit's subject is a key for the code, and an observation's names the account: neither is a word for them.
-      cells: [KIND_WORDS[n.kind] ?? cap(n.kind.replace(/_/g, ' ')), n.kind === 'pattern' || n.kind === 'observation' ? '' : cap(n.subject?.trim() ?? ''), n.text, knownBy(n), c.cell(n.updatedAt)],
-    }))
-  for (const f of await memory.forgottenHabits(userId)) rows.push({ at: f.at, cells: ['Habit you asked Impulse to forget', '', f.text, 'Kept only so Impulse does not learn it again', c.cell(f.at)] })
-  rows.sort((a, b) => b.at.getTime() - a.at.getTime() || String(a.cells[0]).localeCompare(String(b.cells[0])) || String(a.cells[1]).localeCompare(String(b.cells[1])) || String(a.cells[2]).localeCompare(String(b.cells[2])))
-  return csv(['Kind', 'About', 'Note', 'How Impulse knows it', 'Last updated'], rows.map((r) => r.cells))
+    .map((n) => ({ at: n.updatedAt, cells: [about(n), n.text, knownBy(n), c.cell(n.updatedAt)] }))
+  for (const f of await memory.forgottenHabits(userId)) rows.push({ at: f.at, cells: ['A habit you asked Impulse to forget', f.text, 'Kept only so Impulse does not learn it again', c.cell(f.at)] })
+  rows.sort((a, b) => b.at.getTime() - a.at.getTime() || String(a.cells[0]).localeCompare(String(b.cells[0])) || String(a.cells[1]).localeCompare(String(b.cells[1])))
+  return csv(['About', 'What Impulse remembers', 'How Impulse knows it', 'Last changed'], rows.map((r) => r.cells))
 }
 
-// ---- tasks.csv and reminders.csv ------------------------------------------------------------------------------
+// ---- things-impulse-did-for-you.csv and reminders-and-routines.csv ---------------------------------------------
 
-const TASK_STATUS: Record<string, string> = { running: 'Under way', waiting_on_user: 'Waiting for you', done: 'Done', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Interrupted' }
+const TASK_ENDED: Record<string, string> = { running: 'Still under way', waiting_on_user: 'Waiting for you', done: 'Done', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Interrupted' }
 
 /** A schedule in words with 12-hour times and its days spelled out ("Every weekday at 19:15" reads "Every Monday, …, Friday at 7:15 PM"). */
 export function twelveHour(words: string): string {
@@ -78,40 +92,58 @@ export function twelveHour(words: string): string {
 
 export async function taskFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
-  const [todo, scheds] = await Promise.all([
+  const [todo, scheds, fired] = await Promise.all([
     db.select().from(t.tasks).where(eq(t.tasks.userId, u.id)).orderBy(desc(t.tasks.createdAt), asc(t.tasks.title)),
     db.select().from(t.schedules).where(eq(t.schedules.userId, u.id)).orderBy(desc(t.schedules.createdAt), asc(t.schedules.title)),
+    db.select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'timer'))),
   ])
   const clean = (s: string | null | undefined) => (s ? hideBankCodes(s) : '')
-  const tasks = csv(['Task', 'What was asked', 'Progress', 'Result', 'Status', 'Waiting for', 'Started', 'Last changed'], todo.map((k) => {
+  const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
+  const tasks = csv(['Asked on', 'What you asked for', 'How it went', 'How it ended', 'Last changed'], todo.map((k) => {
     // Lines a task wrote for itself ("[paused at …]") are the app's own bookkeeping. What the person added is kept.
-    const progress = (k.notes ?? '').split('\n').filter((l) => l.trim() && (!l.startsWith('[') || l.startsWith(ADDED)))
+    const went = (k.notes ?? '').split('\n').filter((l) => l.trim() && (!l.startsWith('[') || l.startsWith(ADDED)))
       .map((l) => (l.startsWith(ADDED) ? `You added this. ${cap(l.slice(ADDED.length).trim())}` : l))
-    return [k.title, clean(k.instructions), clean(progress.join('\n')), clean(k.result), TASK_STATUS[k.status] ?? cap(k.status.replace(/_/g, ' ')), k.status === 'waiting_on_user' ? clean(k.waitingFor) : '', c.cell(k.createdAt), c.cell(k.updatedAt)]
+    if (k.status === 'waiting_on_user' && k.waitingFor) went.push(`Waiting on you for ${k.waitingFor}`)
+    const ended = TASK_ENDED[k.status] ?? cap(k.status.replace(/_/g, ' '))
+    return [c.cell(k.createdAt), clean([sentence(k.title), k.instructions ?? ''].filter(Boolean).join(' ')), clean(went.join('\n')), clean(k.result ? `${ended}. ${k.result}` : `${ended}.`), c.cell(k.updatedAt)]
   }))
-  const reminders = csv(['Reminder', 'Kind', 'What it does', 'Goes off', 'Next', 'Last went off', 'Status', 'Made'], scheds.map((s) => {
+  // How many times each went off, from what was kept of it going off (a reminder's moment is kept, not its count).
+  const times = new Map<string, number>()
+  for (const e of fired) {
+    const id = (e.payload as { scheduleId?: unknown }).scheduleId
+    if (typeof id === 'string') times.set(id, (times.get(id) ?? 0) + 1)
+  }
+  const reminders = csv(['Reminder', 'What Impulse does', 'When it goes off', 'Where it stands', 'Last went off', 'Times it went off'], scheds.map((s) => {
     const p = (s.payload ?? {}) as { instructions?: unknown; on?: string }
+    const kind = (SCHEDULE_KINDS[s.kind] ?? 'Scheduled').toLowerCase()
     const when = s.kind === 'place' ? `Each time you ${p.on === 'leave' ? 'leave' : 'arrive at'} this place`
       : s.kind === 'mail' ? 'While waiting for an email'
       : s.cron ? twelveHour(describeCron(s.cron) ?? 'Repeats on a set schedule')
-      : 'Once'
-    const status = s.active ? 'Running' : !s.cron && s.lastRunAt ? 'Finished' : 'Stopped'
-    return [s.title, SCHEDULE_KINDS[s.kind] ?? 'Scheduled', typeof p.instructions === 'string' ? clean(p.instructions) : '', when, s.active ? c.cell(s.nextRunAt) : '', c.cell(s.lastRunAt), status, c.cell(s.createdAt)]
+      : s.nextRunAt ?? s.lastRunAt ? `Once, on ${c.cell(s.nextRunAt ?? s.lastRunAt)}` : 'Once'
+    const stands = s.active ? (s.cron || s.kind === 'place' || s.kind === 'mail' ? 'Running' : 'Waiting to go off') : !s.cron && s.lastRunAt ? 'Finished' : 'Stopped'
+    return [`${s.title} (${kind})`, typeof p.instructions === 'string' ? clean(p.instructions) : '', when, s.active && s.cron && s.nextRunAt ? `${stands}, next on ${c.cell(s.nextRunAt)}` : stands, c.cell(s.lastRunAt), times.get(s.id) ?? 0]
   }))
-  return [{ path: 'tasks.csv', content: tasks }, { path: 'reminders.csv', content: reminders }]
+  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }]
 }
 
-// ---- orders.csv ------------------------------------------------------------------------------------------------
+// ---- purchases-and-bookings.csv --------------------------------------------------------------------------------
 
 const ORDER_STATUS: Record<string, string> = { placed: 'Placed', delivered: 'Delivered', cancelled: 'Cancelled', returned: 'Returned', refund_promised: 'Refund promised', refunded: 'Refunded' }
 
 export async function ordersCsv(u: User, c: Clock): Promise<string> {
   const bought = await orm().select().from(t.orders).where(eq(t.orders.userId, u.id)).orderBy(desc(t.orders.orderedAt))
-  return csv(['Ordered', 'Item', 'Size or kind', 'Quantity', 'Seller', 'Total', 'Order number', 'Status', 'Return by', 'Cancel by', 'Refund', 'Refund by', 'How Impulse knows it'],
-    bought.map((o) => [c.cell(o.orderedAt), o.item, o.variant, o.quantity, o.seller, o.total, o.reference, ORDER_STATUS[o.status] ?? cap(o.status.replace(/_/g, ' ')), o.returnBy, o.cancelBy, o.refund, o.refundBy, o.source === 'task' ? 'Impulse placed it for you' : 'Read in your order emails']))
+  return csv(['Ordered on', 'What', 'From', 'Price paid', 'Where it stands', 'Return or cancel by', 'How Impulse knows it'], bought.map((o) => [
+    c.cell(o.orderedAt),
+    [o.quantity && o.quantity > 1 ? `${o.quantity} × ${o.item}` : o.item, o.variant].filter(Boolean).join(', '),
+    [o.seller, o.reference ? `order ${o.reference}` : ''].filter(Boolean).join(', '),
+    o.total,
+    [ORDER_STATUS[o.status] ?? cap(o.status.replace(/_/g, ' ')), o.refund ? `refund of ${o.refund}${o.refundBy ? ` promised by ${o.refundBy}` : ''}` : ''].filter(Boolean).join(', '),
+    [o.returnBy ? `Return by ${o.returnBy}` : '', o.cancelBy ? `cancel by ${o.cancelBy}` : ''].filter(Boolean).join(', '),
+    o.source === 'task' ? 'Impulse placed it for you' : 'Read in your order emails',
+  ]))
 }
 
-// ---- trusted-people.csv and trusted-people-messages.csv --------------------------------------------------------
+// ---- trusted-people.csv and messages-between-impulses.csv ------------------------------------------------------
 
 export async function peopleFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
@@ -121,22 +153,23 @@ export async function peopleFiles(u: User, c: Clock): Promise<File[]> {
   // Only their name: their number and the rest of their account are theirs.
   const names = new Map((others.length ? await db.select({ id: t.users.id, name: t.users.name, status: t.users.status }).from(t.users).where(inArray(t.users.id, others)) : []).map((r) => [r.id, r.status === 'deleted' ? 'Deleted account' : (r.name ?? 'Someone without a name yet')]))
   const people = [...new Set(links.map((l) => (l.fromUserId === u.id ? l.toUserId : l.fromUserId)).filter((x): x is string => !!x))]
-  const trusted = csv(['Name', 'Status', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], people.map((id) => {
+  const trusted = csv(['Name', 'Where things stand', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], people.map((id) => {
     const mine = links.filter((l) => l.fromUserId === u.id && l.toUserId === id).at(-1)
     const theirs = links.filter((l) => l.fromUserId === id && l.toUserId === u.id).at(-1)
     const first = [mine, theirs].filter(Boolean).map((l) => l!.createdAt).sort((a, b) => a.getTime() - b.getTime())[0]!
-    const state = mine?.status === 'blocked' ? 'Blocked' : mine?.status === 'active' && theirs?.status === 'active' ? 'Connected' : 'Asked to connect'
+    const state = mine?.status === 'blocked' ? 'You blocked them' : mine?.status === 'active' && theirs?.status === 'active' ? 'Connected' : 'Asked to connect'
     const last = said.filter((m) => m.fromUserId === id || m.toUserId === id).at(-1)
     return [names.get(id) ?? 'Someone', state, c.cell(first), c.cell(last?.createdAt), mine?.grantText ?? '', theirs?.grantText ?? '']
   }))
-  const messages = csv(['When', 'With', 'From', 'Message', 'File sent with it'], said.map((m) => {
+  const messages = csv(['When', 'Between', 'Message'], said.map((m) => {
     const other = names.get(m.fromUserId === u.id ? m.toUserId : m.fromUserId) ?? 'Someone'
-    return [c.cell(m.createdAt), other, m.fromUserId === u.id ? 'Your Impulse' : `${other}’s Impulse`, hideBankCodes(m.body), m.fileKey ? 'Yes' : '']
+    const between = m.fromUserId === u.id ? `Your Impulse to ${other}’s` : `${other}’s Impulse to yours`
+    return [c.cell(m.createdAt), between, `${hideBankCodes(m.body)}${m.fileKey ? '\n(A file was sent with it.)' : ''}`]
   }))
-  return [{ path: 'trusted-people.csv', content: trusted }, { path: 'trusted-people-messages.csv', content: messages }]
+  return [{ path: 'trusted-people.csv', content: trusted }, { path: 'messages-between-impulses.csv', content: messages }]
 }
 
-// ---- browser-sessions.csv and usage.csv -----------------------------------------------------------------------
+// ---- browser-use.csv and monthly-summary.csv -------------------------------------------------------------------
 
 /** Each count of the monthly summary: its words and unit, in the order they are listed. */
 const USAGE: Array<{ key: (k: string) => boolean; label: (k: string) => string; unit: string }> = [
@@ -144,10 +177,10 @@ const USAGE: Array<{ key: (k: string) => boolean; label: (k: string) => string; 
   { key: (k) => k.startsWith('group:'), label: (k) => `Messages in group chats on ${CHANNEL_WORDS[k.slice(6)] ?? cap(k.slice(6))}`, unit: 'Messages' },
   { key: (k) => k === 'calls', label: () => 'Calls', unit: 'Calls' },
   { key: (k) => k === 'call-time', label: () => 'Time on calls', unit: 'Seconds' },
-  { key: (k) => k === 'tasks', label: () => 'Tasks started', unit: 'Tasks' },
+  { key: (k) => k === 'tasks', label: () => 'Things you asked Impulse to do', unit: 'Tasks' },
   { key: (k) => k === 'reminders', label: () => 'Reminders and check-ins that went off', unit: 'Times' },
-  { key: (k) => k === 'browser', label: () => 'Browser sessions', unit: 'Sessions' },
-  { key: (k) => k === 'browser-time', label: () => 'Time in the browser', unit: 'Seconds' },
+  { key: (k) => k === 'browser', label: () => 'Times Impulse used your browser', unit: 'Times' },
+  { key: (k) => k === 'browser-time', label: () => 'Time in your browser', unit: 'Seconds' },
   { key: (k) => k === 'peers', label: () => "Messages to other people's Impulse", unit: 'Messages' },
 ]
 
@@ -172,7 +205,11 @@ export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMin
     const calls = monthly.get(month)?.get('calls')
     if (calls) monthly.get(month)!.set('call-time', { n: Math.round(mins * 60), days: calls.days })
   }
-  const sessions = csv(['Started', 'Ended', 'For the task'], browsing.map((s) => [c.cell(s.startedAt), c.cell(s.endedAt), s.title ?? '']))
+  const sessions = csv(['When', 'How long', 'For'], browsing.map((s) => [
+    s.endedAt ? `${c.cell(s.startedAt)} to ${c.cell(s.endedAt)}` : `From ${c.cell(s.startedAt)}, with no end kept`,
+    s.endedAt ? howLong(s.endedAt.getTime() - s.startedAt.getTime()) : '',
+    s.title ?? 'A task',
+  ]))
   const rows: unknown[][] = []
   for (const month of [...monthly.keys()].sort()) {
     const byWhat = monthly.get(month)!
@@ -181,13 +218,12 @@ export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMin
       rows.push([month, use.label(what), e.n, use.unit, e.days.size])
     }
   }
-  const usage = csv(['Month', 'What', 'Amount', 'Counted in', 'Days active'], rows)
-  return [{ path: 'browser-sessions.csv', content: sessions }, { path: 'usage.csv', content: usage }]
+  return [{ path: 'browser-use.csv', content: sessions }, { path: 'monthly-summary.csv', content: csv(['Month', 'What', 'Amount', 'Counted in', 'Days active'], rows) }]
 }
 
-// ---- pages/ and pages.csv --------------------------------------------------------------------------------------
+// ---- your-pages/ and your-pages.csv ----------------------------------------------------------------------------
 
-/** Each page as pages/<title>/index.html (and what people entered on it beside it), and pages.csv listing them. */
+/** Each page as your-pages/<title>/index.html (and what people entered on it beside it), and your-pages.csv. */
 export async function pageFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
   const made = await db.select().from(t.pages).where(eq(t.pages.userId, u.id)).orderBy(asc(t.pages.createdAt))
@@ -196,13 +232,20 @@ export async function pageFiles(u: User, c: Clock): Promise<File[]> {
   const files: File[] = []
   const rows: unknown[][] = []
   for (const p of made) {
-    const folder = entryName(p.title, taken)
+    const folder = `your-pages/${entryName(p.title, taken)}`
     const html = await pageHtml(p, u.timeZone)
-    if (html) files.push({ path: `pages/${folder}/index.html`, content: html })
-    if (entered.has(p.id)) files.push({ path: `pages/${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })
-    rows.push([p.title, p.summary ?? '', html ? `pages/${folder}/index.html` : '', p.isPublic ? 'Anyone with the link' : 'Only you', pageLink(p), c.cell(p.createdAt), c.cell(p.updatedAt), entered.has(p.id) ? `pages/${folder}/entered.json` : ''])
+    if (html) files.push({ path: `${folder}/index.html`, content: html })
+    if (entered.has(p.id)) files.push({ path: `${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })
+    rows.push([
+      p.summary ? `${p.title}. ${p.summary}` : p.title,
+      html ? `${folder}/index.html` : 'No longer kept',
+      `${p.isPublic ? 'Anyone with the link' : 'Only you'}, at ${pageLink(p)}`,
+      c.cell(p.createdAt),
+      c.cell(p.updatedAt),
+      entered.has(p.id) ? `${folder}/entered.json` : '',
+    ])
   }
-  files.push({ path: 'pages.csv', content: csv(['Title', 'About', 'File', 'Who can open it', 'Link', 'Created', 'Updated', 'What people entered'], rows) })
+  files.push({ path: 'your-pages.csv', content: csv(['Page', 'Open it', 'Who can open it', 'Made on', 'Last changed', 'What people entered'], rows) })
   return files
 }
 
@@ -216,29 +259,35 @@ async function pageHtml(p: PageRow, timeZone: string): Promise<string | undefine
   }
 }
 
-// ---- accounts.csv, mail-index.csv and calendar-index.csv -------------------------------------------------------
+// ---- connected-accounts.csv and mail-and-calendar-index.csv ----------------------------------------------------
 
 const SERVICE_WORDS: Record<Service, string> = { mail: 'Gmail', calendar: 'Calendar', tasks: 'Tasks', drive: 'Drive', docs: 'Docs', sheets: 'Sheets', slides: 'Slides', contacts: 'Contacts' }
 /** Each connector by the name Settings gives it (connect/catalog.ts), so "github" reads "GitHub". */
 const providerName = (id: string) => catalog().find((p) => p.id === id)?.name ?? cap(id)
-const and_ = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '')
 
 export async function connectionFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
   const [accounts, mail, events] = await Promise.all([
     db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
-    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)).orderBy(asc(t.googleMail.at)),
-    db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, status: t.googleEvents.status }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)).orderBy(asc(t.googleEvents.starts)),
+    db.select({ at: t.googleMail.at, subject: t.googleMail.subject, account: t.googleMail.account }).from(t.googleMail).where(eq(t.googleMail.userId, u.id)),
+    db.select({ starts: t.googleEvents.starts, ends: t.googleEvents.ends, allDay: t.googleEvents.allDay, title: t.googleEvents.title, status: t.googleEvents.status, account: t.googleEvents.account }).from(t.googleEvents).where(eq(t.googleEvents.userId, u.id)),
   ])
-  const accountRows = csv(['Service', 'Account', 'What Impulse may use', 'Working', 'Connected', 'Permissions Google granted'], accounts.map((a) => [
-    providerName(a.provider), a.account, and_(servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s])),
+  const accountRows = csv(['Which account', 'What Impulse may use', 'Working', 'Connected on', 'Permissions Google granted'], accounts.map((a) => [
+    [providerName(a.provider), a.account].filter(Boolean).join(', '), andList(servicesOf(a.provider, a.scopes ?? []).map((s) => SERVICE_WORDS[s])),
     a.brokenAt ? `No, it stopped working on ${c.cell(a.brokenAt)} and needs connecting again` : 'Yes', c.cell(a.createdAt), (a.scopes ?? []).join(' '),
   ]))
-  // An all-day event keeps its dates as midnight UTC, so it is written as days, not times.
+  // The copies of mail and calendar as one index, by date: what they are is in the words, not in two lists. An
+  // all-day event keeps its dates as midnight UTC, so it is written as days.
   const day = (d: Date) => d.toISOString().slice(0, 10)
+  const index = [
+    ...mail.map((m) => ({ at: m.at, cells: [c.cell(m.at), m.subject, `An email in ${m.account}`] })),
+    ...events.map((e) => ({
+      at: e.starts,
+      cells: [e.allDay ? (day(e.ends) > day(new Date(e.starts.getTime() + 86400_000)) ? `${day(e.starts)} to ${day(new Date(e.ends.getTime() - 86400_000))}` : day(e.starts)) : `${c.cell(e.starts)} to ${c.cell(e.ends)}`, e.title, `${e.allDay ? 'An all-day event' : 'An event'} in the calendar of ${e.account}${e.status === 'tentative' ? ', not yet confirmed' : ''}`],
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime())
   return [
-    { path: 'accounts.csv', content: accountRows },
-    { path: 'mail-index.csv', content: csv(['Date', 'Subject', 'Account'], mail.map((m) => [c.cell(m.at), m.subject, m.account])) },
-    { path: 'calendar-index.csv', content: csv(['Starts', 'Ends', 'All day', 'Title', 'Status'], events.map((e) => [e.allDay ? day(e.starts) : c.cell(e.starts), e.allDay ? day(e.ends) : c.cell(e.ends), e.allDay ? 'Yes' : 'No', e.title, cap(e.status)])) },
+    { path: 'connected-accounts.csv', content: accountRows },
+    { path: 'mail-and-calendar-index.csv', content: csv(['When', 'What', 'Where'], index.map((r) => r.cells)) },
   ]
 }

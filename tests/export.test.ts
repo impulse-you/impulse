@@ -123,9 +123,10 @@ const STORED = [STORED_PUNCTUATION, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 lik
 /** Every file of a seeded person's export: prose as text, every list a table, a page in its folder. */
 const LAYOUT = [
   'README.md', 'conversation.md', 'about-you.md', 'timeline/2026-11.md', 'timeline/2026-12.md', 'account.md',
-  'memory.csv', 'tasks.csv', 'reminders.csv', 'orders.csv', 'sign-ins.csv', 'channels.csv', 'consents.csv', 'invites.csv', 'vault.csv',
-  'trusted-people.csv', 'trusted-people-messages.csv', 'browser-sessions.csv', 'usage.csv', 'accounts.csv', 'pages.csv',
-  'mail-index.csv', 'calendar-index.csv', 'pages/Goa trip/index.html', 'pages/Goa trip/entered.json',
+  'what-impulse-remembers.csv', 'things-impulse-did-for-you.csv', 'reminders-and-routines.csv', 'purchases-and-bookings.csv',
+  'sign-ins.csv', 'ways-you-reach-impulse.csv', 'privacy-choices.csv', 'invite-links.csv', 'vault.csv',
+  'trusted-people.csv', 'messages-between-impulses.csv', 'browser-use.csv', 'monthly-summary.csv', 'connected-accounts.csv',
+  'your-pages.csv', 'mail-and-calendar-index.csv', 'your-pages/Goa trip/index.html', 'your-pages/Goa trip/entered.json',
 ]
 
 test('the zip opens in unzip and holds every file of the layout for a person with a little of everything', opts, async () => {
@@ -163,8 +164,8 @@ test("nothing of another person's, no vault value and no bank code is anywhere i
     assert.ok(!x.all.includes(secret), `the export never holds "${secret}"`)
   }
   // Kim's name is Sam's to see (a trusted person), and what the two assistants wrote; Kim's number is not.
-  assert.deepEqual(x.table('trusted-people.csv').rows.map((r) => [r.Name, r.Status, r['What your Impulse may share'], r['What theirs may share']]), [['Kim Lee', 'Connected', 'Free or busy only', 'Food preferences']])
-  assert.deepEqual(x.table('trusted-people-messages.csv').rows.map((r) => [r.With, r.From, r.Message]), [['Kim Lee', 'Kim Lee’s Impulse', 'Hi, this is the Impulse for Kim.']])
+  assert.deepEqual(x.table('trusted-people.csv').rows.map((r) => [r.Name, r['Where things stand'], r['What your Impulse may share'], r['What theirs may share']]), [['Kim Lee', 'Connected', 'Free or busy only', 'Food preferences']])
+  assert.deepEqual(x.table('messages-between-impulses.csv').rows.map((r) => [r.Between, r.Message]), [['Kim Lee’s Impulse to yours', 'Hi, this is the Impulse for Kim.']])
   const history = x.text('conversation.md')
   const group = history.slice(history.indexOf('## Goa gang'))
   assert.ok(group.includes('sam-in-the-group') && group.includes('impulse-in-the-group'), 'their own words in the group, and Impulse\'s')
@@ -186,40 +187,38 @@ test('every kind of personal data Impulse keeps has its place, in plain words', 
   const places: Array<[string, boolean]> = [
     ['profile', ['- **Name** Sam Rao', `- **Phone number** ${sam.u.phone}`, `- **Email** ${sam.u.email}`, `- **Impulse email address** ${sam.u.agentEmail}`, '- **Time zone** Asia/Kolkata', '- **Language** en', '- **Birthday** 1990-04-14', '- **Gender** female', '- **Where you signed up** Pune, Maharashtra, IN', '- **Status** Active'].every((l) => account.includes(l))],
     ['settings', ['- **Help improve Impulse** No', '- **Trusted people can reach your Impulse** Yes', '- **Spend without asking** Always asks first', '- **Age check** Birthday 1990-04-14, minimum age 18'].every((l) => account.includes(l))],
-    ['channels', has('channels.csv', { Channel: 'Phone sign-in', Address: sam.u.phone }) && has('channels.csv', { Channel: 'WhatsApp', 'Last message from you': '2026-12-02 16:30' })],
-    ['sign-ins', has('sign-ins.csv', { 'What happened': 'Signed up', Place: 'Pune, Maharashtra, IN' }) && has('sign-ins.csv', { 'What happened': 'Signed in with a phone code', Network: '203.0.113.9', Place: 'Pune, IN', Browser: /^Mozilla\/5\.0 \(iPhone/ }) && has('sign-ins.csv', { 'What happened': 'Still signed in, with a phone code', 'Signed in until': /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })],
-    ['consents', has('consents.csv', { Setting: 'Help improve Impulse', Choice: 'Turned off' })],
-    ['invites', has('invites.csv', { Link: 'Your own link', 'People who joined': '2' })],
-    ['vault, by name only', has('vault.csv', { Name: 'Blinkit', Kind: 'Login' }) && has('vault.csv', { Name: 'Travel card', Kind: 'Card' })],
+    ['ways they reach Impulse', has('ways-you-reach-impulse.csv', { Where: `Phone sign-in, ${sam.u.phone}` }) && has('ways-you-reach-impulse.csv', { Where: `WhatsApp, ${sam.u.phone}`, 'Last message from you': '2026-12-02 16:30' })],
+    ['sign-ins', has('sign-ins.csv', { 'What happened': 'Signed up', Place: 'Pune, Maharashtra, IN' }) && has('sign-ins.csv', { 'What happened': 'Signed in with a phone code', 'Connected from': '203.0.113.9', Place: 'Pune, IN', Browser: /^Mozilla\/5\.0 \(iPhone/ }) && has('sign-ins.csv', { 'What happened': 'Still signed in, with a phone code', 'Signed in until': /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })],
+    ['privacy choices, now and every change', has('privacy-choices.csv', { When: 'Now', 'What you chose': 'Help improve Impulse is off' }) && has('privacy-choices.csv', { 'What you chose': 'Turned off Help improve Impulse', When: /^\d{4}-/ })],
+    ['invite links', has('invite-links.csv', { Link: 'Your own link, with no limit', 'People who joined': '2' })],
+    ['vault, by name only', has('vault.csv', { Item: 'Blinkit, a login' }) && has('vault.csv', { Item: 'Travel card, a card' })],
     ['messages, calls and groups', /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*You\*\*\n\nHi Impulse, book me a table/.test(x.text('conversation.md')) && /\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*/.test(x.text('conversation.md')) && x.text('conversation.md').includes('## Goa gang')],
     ['files from the conversation', [...x.files.keys()].some((k) => /^attachments\/2026-11\/image-[0-9a-f]{8}\.jpg$/.test(k))],
     ['the profile and what trusted people can ask for', /## Your life\n\nSam runs a bakery in Pune, in their words\.\n\n## What trusted people can ask for\n\n- Kim Lee · Free or busy only\n/.test(x.text('about-you.md'))],
     ['the timeline', /## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\./.test(x.text('timeline/2026-11.md'))],
-    ['notes about people, with how they are known', has('memory.csv', { Kind: 'Person', About: 'Priya (wife)', Note: 'Allergic to peanuts', 'How Impulse knows it': 'You told Impulse' }) && has('memory.csv', { Kind: 'Person', Note: 'Works at Infosys and knows Rahul Mehta', 'How Impulse knows it': 'Impulse inferred it' })],
-    ['house rules', has('memory.csv', { Kind: 'House rule', Note: 'Never book Ryanair', 'How Impulse knows it': 'From your chats with Impulse' })],
-    ['preferences', has('memory.csv', { Kind: 'Preference', About: 'Flights', Note: 'Prefers aisle seats' })],
-    ['how they deal with Impulse', has('memory.csv', { Kind: 'How you deal with Impulse', About: 'Payments', 'How Impulse knows it': 'Impulse inferred it' })],
-    ['how Impulse uses a website', has('memory.csv', { Kind: 'How Impulse uses a website', About: 'Swiggy.com', Note: 'Log in with the OTP' })],
-    ['what was noticed in mail and calendar', has('memory.csv', { Kind: 'Noticed in your mail or calendar', About: '', Note: 'Flight 6E 204 on 12 Dec', 'How Impulse knows it': 'Noticed in your Google account' })],
-    ['habits they had Impulse forget', has('memory.csv', { Kind: 'Habit you asked Impulse to forget', Note: 'Goes to the gym on Mondays' })],
-    ['goals and facts', has('memory.csv', { Kind: 'Goal', About: 'Projects' }) && has('memory.csv', { Kind: 'About you', About: 'Home', Note: 'Lives in Pune' })],
-    ['tasks', has('tasks.csv', { Task: 'Book a table', 'What was asked': 'A table for two at 8', Progress: 'Called the restaurant\nYou added this. Make it 8.30', Result: 'Booked for 8.30', Status: 'Done' })],
-    ['reminders and routines', has('reminders.csv', { Reminder: 'Market recap', Kind: 'Routine', 'What it does': 'Send a market recap', 'Goes off': 'Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM', Status: 'Running' }) && has('reminders.csv', { Reminder: 'Call mum', Kind: 'Reminder', Status: 'Stopped' })],
-    ['orders', has('orders.csv', { Item: 'Masala wafers', Seller: 'QuickMart', Total: '₹55', Status: 'Placed', 'How Impulse knows it': 'Impulse placed it for you' })],
-    ['trusted people and their messages', has('trusted-people.csv', { Name: 'Kim Lee' }) && has('trusted-people-messages.csv', { With: 'Kim Lee' })],
-    ['browser sessions', has('browser-sessions.csv', { Started: '2026-11-26 10:39', Ended: '2026-11-26 10:42', 'For the task': 'Order wafers' })],
-    ['usage each month', has('usage.csv', { Month: '2026-11', What: 'Browser sessions', Amount: '1', 'Counted in': 'Sessions', 'Days active': '1' }) && has('usage.csv', { Month: '2026-11', What: 'Time on calls', Amount: '180', 'Counted in': 'Seconds' }) && has('usage.csv', { Month: '2026-11', What: 'Messages on WhatsApp', Amount: '3', 'Days active': '2' })],
-    ['pages and what was entered on them', has('pages.csv', { Title: 'Goa trip', About: 'Three days in Goa', File: 'pages/Goa trip/index.html', 'Who can open it': 'Only you', 'What people entered': 'pages/Goa trip/entered.json' }) && JSON.parse(x.text('pages/Goa trip/entered.json'))['e-1'].what === 'Boat'],
-    ['connected accounts', has('accounts.csv', { Service: 'GitHub', Account: 'samrao', Working: 'Yes' }) && has('accounts.csv', { Service: 'Google Workspace', Account: 'sam@gmail.com', 'What Impulse may use': 'Gmail and Calendar' })],
-    ['the mail index', has('mail-index.csv', { Date: '2026-12-01 13:30', Account: 'sam@gmail.com' })],
-    ['the calendar index', has('calendar-index.csv', { Starts: '2026-12-10', Ends: '2026-12-11', 'All day': 'Yes', Status: 'Confirmed' }) && has('calendar-index.csv', { Starts: '2026-12-12 14:30', 'All day': 'No', Status: 'Tentative' })],
+    ['notes about people, with how they are known', has('what-impulse-remembers.csv', { About: 'Priya (wife), a person in your life', 'What Impulse remembers': 'Allergic to peanuts', 'How Impulse knows it': 'You told Impulse' }) && has('what-impulse-remembers.csv', { 'What Impulse remembers': 'Works at Infosys and knows Rahul Mehta', 'How Impulse knows it': 'Impulse inferred it' })],
+    ['house rules', has('what-impulse-remembers.csv', { About: 'A house rule', 'What Impulse remembers': 'Never book Ryanair', 'How Impulse knows it': 'From your chats with Impulse' })],
+    ['preferences', has('what-impulse-remembers.csv', { About: 'Flights, a preference', 'What Impulse remembers': 'Prefers aisle seats' })],
+    ['how they deal with Impulse', has('what-impulse-remembers.csv', { About: 'Payments, how you deal with Impulse', 'How Impulse knows it': 'Impulse inferred it' })],
+    ['how Impulse uses a website', has('what-impulse-remembers.csv', { About: 'Swiggy.com, how Impulse uses a website', 'What Impulse remembers': 'Log in with the OTP' })],
+    ['what was noticed in mail and calendar', has('what-impulse-remembers.csv', { About: 'Noticed in your mail or calendar', 'What Impulse remembers': 'Flight 6E 204 on 12 Dec', 'How Impulse knows it': 'Noticed in your Google account' })],
+    ['habits they had Impulse forget', has('what-impulse-remembers.csv', { About: 'A habit you asked Impulse to forget', 'What Impulse remembers': 'Goes to the gym on Mondays' })],
+    ['goals and facts', has('what-impulse-remembers.csv', { About: 'Projects, a goal of yours', 'What Impulse remembers': 'Renewing the home insurance and calling Rahul about it' }) && has('what-impulse-remembers.csv', { About: 'Home, about you', 'What Impulse remembers': 'Lives in Pune' })],
+    ['what Impulse did for them', has('things-impulse-did-for-you.csv', { 'What you asked for': 'Book a table. A table for two at 8', 'How it went': 'Called the restaurant\nYou added this. Make it 8.30', 'How it ended': 'Done. Booked for 8.30' })],
+    ['reminders and routines', has('reminders-and-routines.csv', { Reminder: 'Market recap (routine)', 'What Impulse does': 'Send a market recap', 'When it goes off': 'Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM', 'Where it stands': /^Running, next on \d{4}-/, 'Times it went off': '0' }) && has('reminders-and-routines.csv', { Reminder: 'Call mum (reminder)', 'Where it stands': 'Stopped' })],
+    ['purchases and bookings', has('purchases-and-bookings.csv', { What: 'Masala wafers', From: 'QuickMart', 'Price paid': '₹55', 'Where it stands': 'Placed', 'How Impulse knows it': 'Impulse placed it for you' })],
+    ['trusted people and what the Impulses wrote', has('trusted-people.csv', { Name: 'Kim Lee' }) && has('messages-between-impulses.csv', { Between: 'Kim Lee’s Impulse to yours' })],
+    ['browser use', has('browser-use.csv', { When: '2026-11-26 10:39 to 2026-11-26 10:42', 'How long': '3 minutes', For: 'Order wafers' })],
+    ['use each month', has('monthly-summary.csv', { Month: '2026-11', What: 'Times Impulse used your browser', Amount: '1', 'Counted in': 'Times', 'Days active': '1' }) && has('monthly-summary.csv', { Month: '2026-11', What: 'Time on calls', Amount: '180', 'Counted in': 'Seconds' }) && has('monthly-summary.csv', { Month: '2026-11', What: 'Messages on WhatsApp', Amount: '3', 'Days active': '2' })],
+    ['pages and what was entered on them', has('your-pages.csv', { Page: 'Goa trip. Three days in Goa', 'Open it': 'your-pages/Goa trip/index.html', 'Who can open it': /^Only you, at http/, 'What people entered': 'your-pages/Goa trip/entered.json' }) && JSON.parse(x.text('your-pages/Goa trip/entered.json'))['e-1'].what === 'Boat'],
+    ['connected accounts', has('connected-accounts.csv', { 'Which account': 'GitHub, samrao', Working: 'Yes' }) && has('connected-accounts.csv', { 'Which account': 'Google Workspace, sam@gmail.com', 'What Impulse may use': 'Gmail and Calendar' })],
+    ['the copies of mail', has('mail-and-calendar-index.csv', { When: '2026-12-01 13:30', Where: 'An email in sam@gmail.com' })],
+    ['the copies of the calendar', has('mail-and-calendar-index.csv', { When: '2026-12-10', Where: 'An all-day event in the calendar of sam@gmail.com' }) && has('mail-and-calendar-index.csv', { When: '2026-12-12 14:30 to 2026-12-12 15:30', Where: 'An event in the calendar of sam@gmail.com, not yet confirmed' })],
   ]
   assert.deepEqual(places.filter(([, ok]) => !ok).map(([what]) => what), [], 'every kind has its place')
-  assert.ok(!x.text('tasks.csv').includes('[paused'), "a task's own bookkeeping lines are left out")
-  assert.ok(!x.all.includes('Sam runs a bakery') || !x.text('memory.csv').includes('Sam runs a bakery'), 'the profile is about-you.md, not a note')
-  const projects = rows('memory.csv').find((r) => r.About === 'Projects')!
-  assert.equal(projects.Note, 'Renewing the home insurance and calling Rahul about it')
-  assert.ok(!/last read/i.test(x.text('accounts.csv')), 'no time it was last read: Impulse reads nothing of the past')
+  assert.ok(!x.text('things-impulse-did-for-you.csv').includes('[paused'), "a task's own bookkeeping lines are left out")
+  assert.ok(!x.text('what-impulse-remembers.csv').includes('Sam runs a bakery'), 'the profile is about-you.md, not a note')
+  assert.ok(!/last read/i.test(x.text('connected-accounts.csv')), 'no time it was last read: Impulse reads nothing of the past')
 })
 
 test('what someone wrote cannot change the structure of a file, and CSV cells never run as formulas', opts, async () => {
@@ -230,8 +229,14 @@ test('what someone wrote cannot change the structure of a file, and CSV cells ne
   assert.ok(!/^# Not a heading/m.test(history) && !/^---\n<script>/m.test(history))
   assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\*\n\n\*Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript · They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
   // text() reads UTF-8 as a decoder does, the byte order mark set aside (the first test checks the mark itself).
-  assert.equal(x.text('mail-index.csv'), 'Date,Subject,Account\r\n2026-12-01 13:30,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\r\n2026-12-02 13:30,"Plain, with a comma",sam@gmail.com\r\n')
-  assert.equal(x.text('calendar-index.csv'), "Starts,Ends,All day,Title,Status\r\n2026-12-10,2026-12-11,Yes,'+cmd|calc,Confirmed\r\n2026-12-12 14:30,2026-12-12 15:30,No,'@mention -minus,Tentative\r\n")
+  assert.equal(x.text('mail-and-calendar-index.csv'), [
+    'When,What,Where',
+    '2026-12-01 13:30,"\'=HYPERLINK(""http://evil""), ""quoted""",An email in sam@gmail.com',
+    '2026-12-02 13:30,"Plain, with a comma",An email in sam@gmail.com',
+    "2026-12-10,'+cmd|calc,An all-day event in the calendar of sam@gmail.com",
+    "2026-12-12 14:30 to 2026-12-12 15:30,'@mention -minus,\"An event in the calendar of sam@gmail.com, not yet confirmed\"",
+    '',
+  ].join('\r\n'))
   const { csvCell } = await import('../src/export/md.ts')
   assert.deepEqual(['-1+2', '@x', '\tx', 'ok', 'a\nb', null, undefined, '+12025550100', '-5', '+1 202 555', '+1)x'].map(csvCell), ["'-1+2", "'@x", "'\tx", 'ok', '"a\nb"', '', '', '+12025550100', '-5', '+1 202 555', "'+1)x"])
 })
@@ -263,8 +268,8 @@ test('a person with nothing yet gets every file, each table with its header, and
   const sam = await person()
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT.filter((f) => !f.includes('timeline') && !f.includes('Goa'))) assert.ok(x.files.has(f), f)
-  for (const f of LAYOUT.filter((f) => f.endsWith('.csv'))) assert.ok(x.table(f).header.length >= 3, `${f} has its header even when empty`)
-  assert.deepEqual(x.table('memory.csv').rows, [])
+  for (const f of LAYOUT.filter((f) => f.endsWith('.csv'))) assert.ok(x.table(f).header.length >= 2, `${f} has its header even when empty`)
+  assert.deepEqual(x.table('what-impulse-remembers.csv').rows, [])
   assert.match(x.text('README.md'), /Your timeline starts once Impulse has written down a day with you\./)
   assert.equal(x.text('about-you.md'), '# What Impulse knows about you\n\n## Your life\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n\n## What trusted people can ask for\n\nNo trusted people are connected yet.\n')
   assert.match(x.text('conversation.md'), /No messages yet\./)
@@ -473,7 +478,7 @@ test('no line or header Impulse composes in the export has a colon before a spac
   const { readdir, readFile } = await import('node:fs/promises')
   const dir = new URL('./fixtures/export-shape/', import.meta.url).pathname
   const files = (await readdir(dir, { recursive: true })).filter((f) => f.endsWith('.shape') && !f.endsWith('entered.json.shape'))
-  assert.ok(files.length >= 24, `the shapes are there (${files.length})`)
+  assert.ok(files.length >= 20, `the shapes are there (${files.length})`)
   const bad: string[] = []
   for (const f of files) {
     for (const [i, line] of (await readFile(dir + f, 'utf8')).split(/\r?\n/).entries()) if (/: |;|—|–/.test(line)) bad.push(`${f}:${i + 1} ${line}`)
@@ -481,34 +486,192 @@ test('no line or header Impulse composes in the export has a colon before a spac
   assert.deepEqual(bad, [])
 })
 
+// ---- Nothing in the export shows how Impulse stores things -----------------------------------------------------
+
+/** Every table of src/db/schema.ts with its columns as stored ("user_id"), read from the file itself. */
+async function schemaTables(): Promise<Map<string, Set<string>>> {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../src/db/schema.ts', import.meta.url), 'utf8')
+  const out = new Map<string, Set<string>>()
+  const snake = (s: string) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
+  for (const m of src.matchAll(/pgTable\("([^"]+)",\s*\{([\s\S]*?)\n\}/g)) {
+    const cols = new Set<string>()
+    for (const c of m[2]!.matchAll(/^\s+(\w+):\s*\w+\(\s*(?:"([^"]+)")?/gm)) cols.add(c[2] ?? snake(c[1]!))
+    out.set(m[1]!, cols)
+  }
+  return out
+}
+
 /**
- * The export gives no hint of how Impulse stores things: no file name or table header is a table's or a column's
- * name (from src/db/schema.ts), none has an underscore or a word run together in camelCase, and no cell holds an
- * internal id.
+ * Where each column of each list is drawn from, as stored ("table.column"). It is what the hiding checks below are
+ * measured against, and it must name every header the export writes (a new column without its sources fails).
+ * A computed column (a count, a fixed word) has none.
  */
-test('no file name, header or cell shows the database: no column names, no underscores, no ids', opts, async () => {
+const SOURCES: Record<string, Record<string, string[]>> = {
+  'what-impulse-remembers.csv': {
+    About: ['memory_notes.kind', 'memory_notes.subject'],
+    'What Impulse remembers': ['memory_notes.text', 'events.payload'],
+    'How Impulse knows it': ['memory_notes.basis', 'memory_notes.source', 'memory_notes.kind'],
+    'Last changed': ['memory_notes.updated_at', 'events.created_at'],
+  },
+  'things-impulse-did-for-you.csv': {
+    'Asked on': ['tasks.created_at'],
+    'What you asked for': ['tasks.title', 'tasks.instructions'],
+    'How it went': ['tasks.notes', 'tasks.waiting_for'],
+    'How it ended': ['tasks.status', 'tasks.result'],
+    'Last changed': ['tasks.updated_at'],
+  },
+  'reminders-and-routines.csv': {
+    Reminder: ['schedules.title', 'schedules.kind'],
+    'What Impulse does': ['schedules.payload'],
+    'When it goes off': ['schedules.cron', 'schedules.kind', 'schedules.next_run_at', 'schedules.payload'],
+    'Where it stands': ['schedules.active', 'schedules.cron', 'schedules.last_run_at', 'schedules.next_run_at'],
+    'Last went off': ['schedules.last_run_at'],
+    'Times it went off': ['events.payload'],
+  },
+  'purchases-and-bookings.csv': {
+    'Ordered on': ['orders.ordered_at'],
+    What: ['orders.item', 'orders.quantity', 'orders.variant'],
+    From: ['orders.seller', 'orders.reference'],
+    'Price paid': ['orders.total'],
+    'Where it stands': ['orders.status', 'orders.refund', 'orders.refund_by'],
+    'Return or cancel by': ['orders.return_by', 'orders.cancel_by'],
+    'How Impulse knows it': ['orders.source'],
+  },
+  'sign-ins.csv': {
+    When: ['sessions.created_at', 'events.created_at', 'users.created_at'],
+    'What happened': ['events.payload', 'sessions.method'],
+    'Connected from': ['sessions.network', 'events.payload'],
+    Place: ['sessions.city', 'sessions.country', 'events.payload', 'users.signup_place'],
+    Browser: ['sessions.agent', 'events.payload'],
+    'Signed in until': ['sessions.expires_at'],
+  },
+  'ways-you-reach-impulse.csv': {
+    Where: ['identities.channel', 'identities.external_id', 'users.phone'],
+    'Linked on': ['identities.created_at', 'users.created_at'],
+    'Last message from you': ['messages.created_at'],
+  },
+  'privacy-choices.csv': {
+    When: ['events.created_at'],
+    'What you chose': ['events.payload', 'users.training_opt_in', 'users.connections_on'],
+  },
+  'invite-links.csv': {
+    'Made on': ['invites.created_at'],
+    Link: ['invites.kind', 'invites.capacity'],
+    'People who joined': ['invites.used', 'invites.capacity'],
+  },
+  'vault.csv': {
+    Item: ['vault_items.label', 'vault_items.section'],
+    'Added on': ['vault_items.created_at'],
+  },
+  'trusted-people.csv': {
+    Name: ['users.name'],
+    'Where things stand': ['connections.status'],
+    Since: ['connections.created_at'],
+    'Last message': ['agent_messages.created_at'],
+    'What your Impulse may share': ['connections.grant_text'],
+    'What theirs may share': ['connections.grant_text'],
+  },
+  'messages-between-impulses.csv': {
+    When: ['agent_messages.created_at'],
+    Between: ['agent_messages.from_user_id', 'agent_messages.to_user_id', 'users.name'],
+    Message: ['agent_messages.body', 'agent_messages.file_key'],
+  },
+  'browser-use.csv': {
+    When: ['browser_sessions.started_at', 'browser_sessions.ended_at'],
+    'How long': ['browser_sessions.started_at', 'browser_sessions.ended_at'],
+    For: ['browser_sessions.title'],
+  },
+  'monthly-summary.csv': {
+    Month: ['messages.created_at', 'calls.started_at', 'tasks.created_at', 'events.created_at', 'browser_sessions.started_at', 'agent_messages.created_at'],
+    What: ['messages.channel', 'messages.group_id'],
+    Amount: ['messages.id', 'calls.ended_at', 'tasks.id', 'events.id', 'browser_sessions.ended_at', 'agent_messages.id'],
+    'Counted in': [],
+    'Days active': ['messages.created_at', 'calls.started_at', 'tasks.created_at', 'events.created_at', 'browser_sessions.started_at', 'agent_messages.created_at'],
+  },
+  'connected-accounts.csv': {
+    'Which account': ['connectors.provider', 'connectors.account'],
+    'What Impulse may use': ['connectors.scopes'],
+    Working: ['connectors.broken_at'],
+    'Connected on': ['connectors.created_at'],
+    'Permissions Google granted': ['connectors.scopes'],
+  },
+  'your-pages.csv': {
+    Page: ['pages.title', 'pages.summary'],
+    'Open it': ['pages.title'],
+    'Who can open it': ['pages.is_public', 'pages.id', 'pages.title'],
+    'Made on': ['pages.created_at'],
+    'Last changed': ['pages.updated_at'],
+    'What people entered': ['page_data.data', 'pages.title'],
+  },
+  'mail-and-calendar-index.csv': {
+    When: ['google_mail.at', 'google_events.starts', 'google_events.ends', 'google_events.all_day'],
+    What: ['google_mail.subject', 'google_events.title'],
+    Where: ['google_mail.account', 'google_events.account', 'google_events.all_day', 'google_events.status'],
+  },
+}
+
+/**
+ * Everyday words a header may share with a stored column, each because no plainer word exists:
+ * - "name": a trusted person's name is called their name by everyone; "Person" or "Who" would read worse.
+ */
+const EVERYDAY = new Set(['name'])
+
+/** Words that speak of storage, never used to a person: they get "files", "lists" and "entries" instead. */
+const STORAGE_WORDS = /\b(tables?|rows?|records?|fields?|columns?|database|schema)\b/i
+
+/**
+ * The owner's rule for the export: it must not reveal how Impulse stores things, and the structure should be hard
+ * to guess from it. Files are what a person thinks of, columns are what they would ask about, nothing system-only
+ * is written, and no stored code shows.
+ */
+test('the export does not show or let one guess how Impulse stores things', opts, async () => {
   const { sam } = await seed()
   const x = await exportOf(sam.u.id)
-  const { readFile } = await import('node:fs/promises')
-  const schema = await readFile(new URL('../src/db/schema.ts', import.meta.url), 'utf8')
-  // Every name the schema gives a table or column, as stored ("user_id") and as the code knows it ("userId").
-  const names = new Set([...schema.matchAll(/(?:pgTable|text|integer|smallint|bigint|boolean|timestamp|jsonb|date|doublePrecision|bytea|varchar)\(\s*"([^"]+)"/g), ...schema.matchAll(/^\s+(\w+):\s*(?:text|integer|smallint|bigint|boolean|timestamp|jsonb|date|doublePrecision|bytea|varchar)\(/gm)].map((m) => m[1]!))
-  assert.ok(names.has('user_id') && names.has('createdAt') && names.has('code_hash'), 'the schema was read')
+  const tables = await schemaTables()
+  assert.ok(tables.get('memory_notes')?.has('user_id') && tables.get('users')?.has('training_opt_in') && tables.size > 40, 'the schema was read')
+  const lists = [...x.files.keys()].filter((k) => k.endsWith('.csv')).sort()
+  assert.deepEqual(lists, Object.keys(SOURCES).sort(), 'every list has its sources named')
   const bad: string[] = []
-  // A header is checked against every name. A file name against the names a person would never use (with an
-  // underscore or run together): the owner chose plain words such as tasks.csv and orders.csv, which a table shares.
-  const plain = (what: string, s: string, all = true) => {
-    if (s.includes('_') || /[a-z][A-Z]/.test(s) || (all ? names.has(s) : names.has(s) && /_|[a-z][A-Z]/.test(s))) bad.push(`${what} ${JSON.stringify(s)}`)
-  }
-  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  // (a) No file or folder is named after a table, singular or plural, dashes and underscores alike.
+  const tableNames = new Set([...tables.keys()].flatMap((n) => [n, n.replace(/s$/, ''), `${n}s`]))
   for (const path of x.files.keys()) {
-    // Names chosen by the person (a page's title) are theirs: only the names Impulse gives are checked.
-    for (const part of path.split('/').filter((p) => p !== 'Goa trip')) plain('file', part.replace(/\.[a-z]+$/, ''), false)
-    if (!path.endsWith('.csv')) continue
-    const t = x.table(path)
-    for (const h of t.header) plain(`${path} header`, h)
-    for (const r of t.rows) for (const [h, v] of Object.entries(r)) if (uuid.test(v)) bad.push(`${path} ${h} holds an id`)
+    for (const part of path.split('/').filter((p) => p !== 'Goa trip')) {
+      const n = part.replace(/\.[a-z]+$/, '').toLowerCase().replace(/-/g, '_')
+      if (tableNames.has(n) || tableNames.has(n.replace(/s$/, ''))) bad.push(`(a) ${path} is named like a table`)
+    }
   }
-  assert.ok(!uuid.test(x.all), 'no id anywhere in the text files either')
+  for (const f of lists) {
+    const { header } = x.table(f)
+    assert.deepEqual(header, Object.keys(SOURCES[f]!), `${f}: its sources name every header, in order`)
+    const from = new Set(Object.values(SOURCES[f]!).flat().map((s) => s.split('.')[0]!))
+    for (const h of header) {
+      // (b) A header is not a column of the tables its list is drawn from (an everyday word excepted).
+      const key = h.toLowerCase().replace(/ /g, '_')
+      if (!EVERYDAY.has(key) && [...from].some((tbl) => tables.get(tbl)?.has(key))) bad.push(`(b) ${f} header "${h}" is a column name`)
+      // (e) and no header speaks of storage.
+      if (STORAGE_WORDS.test(h)) bad.push(`(e) ${f} header "${h}" speaks of storage`)
+    }
+    // (c) No more than half of a list's headers come one to one from the columns of a single table.
+    for (const tbl of from) {
+      const used = Object.values(SOURCES[f]!).flat()
+      const oneToOne = header.filter((h) => {
+        const src = SOURCES[f]![h]!
+        return src.length === 1 && src[0]!.startsWith(`${tbl}.`) && used.filter((s) => s === src[0]).length === 1
+      })
+      if (oneToOne.length * 2 > header.length) bad.push(`(c) ${f} has ${oneToOne.length} of ${header.length} headers one to one from ${tbl}`)
+    }
+    // (d) No cell is an id, a code (snake_case or camelCase) or a key such as "google:mail:".
+    for (const r of x.table(f).rows) {
+      for (const [h, v] of Object.entries(r)) {
+        if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(v)) bad.push(`(d) ${f} ${h} holds an id`)
+        if (/^[a-z]+(?:_[a-z0-9]+)+$/.test(v) || /^[a-z]+[A-Z][A-Za-z0-9]*$/.test(v)) bad.push(`(d) ${f} ${h} holds a code "${v}"`)
+        if (/\b[a-z]+:[a-z]+:/.test(v)) bad.push(`(d) ${f} ${h} holds a key "${v}"`)
+      }
+    }
+  }
+  // (e) The README speaks of files, lists and entries, never of storage.
+  if (STORAGE_WORDS.test(x.text('README.md'))) bad.push(`(e) the README speaks of storage: ${x.text('README.md').match(STORAGE_WORDS)![0]}`)
+  assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(x.all), 'no id anywhere in the text files either')
   assert.deepEqual(bad, [])
 })

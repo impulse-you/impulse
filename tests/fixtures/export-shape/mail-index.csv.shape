@@ -1,3 +1,0 @@
-Date,Subject,Account
-<time>,"'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com
-<time>,"Plain, with a comma",sam@gmail.com

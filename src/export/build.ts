@@ -73,13 +73,13 @@ export async function buildExport(userId: string, exportId: string, now = new Da
       const conv = new Conversation(u, c)
       const history = await conv.history(beat)
       const notes = await memory.all(u.id)
-      // Prose as text, every list as a table (tables.ts), each file named in plain words.
+      // Prose as text, every list as a CSV (tables.ts), each file named for what a person thinks of.
       await put('about-you.md', await aboutYouMd(u.id, notes))
       for (const [month, text] of await timelineMd(u.id, c)) await put(`timeline/${month}.md`, text)
       for (const f of await accountFiles(u, c, conv.use, now)) await put(f.path, f.content)
-      await put('memory.csv', await memoryCsv(u.id, notes, c))
+      await put('what-impulse-remembers.csv', await memoryCsv(u.id, notes, c))
       for (const f of await taskFiles(u, c)) await put(f.path, f.content)
-      await put('orders.csv', await ordersCsv(u, c))
+      await put('purchases-and-bookings.csv', await ordersCsv(u, c))
       for (const f of await peopleFiles(u, c)) await put(f.path, f.content)
       for (const f of await activityFiles(u, c, conv.monthly, conv.callMinutes)) await put(f.path, f.content)
       for (const f of await pageFiles(u, c)) await put(f.path, f.content)

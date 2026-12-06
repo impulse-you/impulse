@@ -265,13 +265,13 @@ test('the ledger is in their download, its mail rows go with imported data, and 
   const user = await person()
   await bought(user.id, 'Running shoes', { variant: 'UK 9', seller: 'Run Shop', total: '£89', ago: 5, reference: 'RS-1', returnBy: '2026-12-28' })
   await q(`INSERT INTO orders (id, user_id, item, seller, total, ordered_at, source) VALUES (gen_random_uuid()::text, $1, '2 × Cream wafers', 'QuickMart', '₹55', now(), 'task')`, [user.id])
-  const d = (await exportOf(user.id)).table('orders.csv').rows.map((r) => [r.Item, r['Size or kind'], r.Seller, r.Total, r['Order number'], r.Status, r['Return by'], r['How Impulse knows it']])
+  const d = (await exportOf(user.id)).table('purchases-and-bookings.csv').rows.map((r) => [r.What, r.From, r['Price paid'], r['Where it stands'], r['Return or cancel by'], r['How Impulse knows it']])
   assert.deepEqual(d, [
-    ['2 × Cream wafers', '', 'QuickMart', '₹55', '', 'Placed', '', 'Impulse placed it for you'],
-    ['Running shoes', 'UK 9', 'Run Shop', '£89', 'RS-1', 'Placed', '2026-12-28', 'Read in your order emails'],
-  ], 'newest first, one row each')
+    ['2 × Cream wafers', 'QuickMart', '₹55', 'Placed', '', 'Impulse placed it for you'],
+    ['Running shoes, UK 9', 'Run Shop, order RS-1', '£89', 'Placed, refund of £89', 'Return by 2026-12-28', 'Read in your order emails'],
+  ], 'newest first, one entry each')
   const none = await person('+12025550192')
-  assert.deepEqual((await exportOf(none.id)).table('orders.csv').rows, [])
+  assert.deepEqual((await exportOf(none.id)).table('purchases-and-bookings.csv').rows, [])
 
   // "Delete imported data" takes what was read from mail, and keeps what Impulse placed.
   await deleteImportedData(user.id)
