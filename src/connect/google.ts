@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { putObject } from '../storage/r2.ts'
 import { fetchWith } from '../http.ts'
 import { aboutPayment, codeIn, hideBankCodes } from './codes.ts'
-import { countCall, openPause, slowDown } from './quota.ts'
+import { countCall, openPause, personsOwnLimit, slowDown } from './quota.ts'
 
 type Json = Record<string, any>
 
@@ -48,9 +48,14 @@ export async function gapi(userId: string, url: string, init: RequestInit & { js
     const d = text ? (JSON.parse(text) as Json) : {}
     if (!r.ok) {
       const message = String(d.error?.message ?? text.slice(0, 200))
-      // Google said slow down: bulk work stands aside for a while on every copy (quota.ts), and this request itself
-      // keeps trying (patiently). Here rather than in patiently, which stays free of the database.
-      if (slowDown(r.status, message)) await openPause().catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
+      // Google said slow down: bulk work stands aside for a while on every copy (quota.ts), for this one account when
+      // it is the person's own limit, for everyone when it is the project's. This request itself keeps trying
+      // (patiently). Here rather than in patiently, which stays free of the database.
+      if (slowDown(r.status, message)) {
+        const own = personsOwnLimit(d)
+        const account = own ? (currentAccount.getStore() ?? (await accountsOf(userId, 'google'))[0] ?? '') : ''
+        await openPause(Date.now(), own ? { userId, account } : undefined).catch((err) => console.warn('[google] pause not opened', String(err).slice(0, 120)))
+      }
       throw new GoogleError(r.status, message)
     }
     return d

@@ -344,6 +344,13 @@
       "when": 1796552445527,
       "tag": "0048_export_reads_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796595043915,
+      "tag": "0049_audit_indexes",
+      "breakpoints": true
     }
   ]
 }

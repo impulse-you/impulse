@@ -59,6 +59,7 @@ export async function leftBehind(): Promise<LeftBehind> {
 export async function cleanupDeleted(apply: boolean): Promise<{ found: LeftBehind; left?: LeftBehind }> {
   const found = await leftBehind()
   if (!apply) return { found }
-  for (const id of await deletedIds()) await eraseAccount(id)
+  // One whose stored files cannot be cleared now is left for the next run; the rest are still erased.
+  for (const id of await deletedIds()) await eraseAccount(id).catch((err) => console.error('[cleanup] an account is not fully erased:', err instanceof Error ? err.message : 'unknown'))
   return { found, left: await leftBehind() }
 }

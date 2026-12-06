@@ -1,13 +1,21 @@
 // Applies the versioned migrations in drizzle/ (npm run db:migrate).
 // With --baseline, records the first migration as already applied without
 // running it: for a database created before the move from Prisma.
-import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import pg from 'pg'
-import { closeDb, q } from '../src/db/pool.ts'
-import { databaseUrls } from '../src/config.ts'
-import { MIGRATE_LOCK } from '../src/db/locks.ts'
-import { applyMigrations } from '../src/db/migrations.ts'
+//
+// IMPULSE_SKIP_MIGRATE=1 does nothing: for a preview that must not touch the live database's schema at all (one
+// whose branch adds no migration, or one started only to look). Checked before anything is loaded or connected.
+// A preview that does migrate may only add (db/migrations.ts NOT_ADDITIVE). docs/setup.md has the rules.
+if (process.env.IMPULSE_SKIP_MIGRATE === '1') {
+  console.log('migrations skipped: IMPULSE_SKIP_MIGRATE=1')
+  process.exit(0)
+}
+const { readFileSync } = await import('node:fs')
+const { createHash } = await import('node:crypto')
+const { default: pg } = await import('pg')
+const { closeDb, q } = await import('../src/db/pool.ts')
+const { databaseUrls } = await import('../src/config.ts')
+const { MIGRATE_LOCK } = await import('../src/db/locks.ts')
+const { applyMigrations } = await import('../src/db/migrations.ts')
 
 const folder = new URL('../drizzle', import.meta.url).pathname
 if (process.argv.includes('--baseline')) {

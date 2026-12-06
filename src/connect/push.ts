@@ -11,7 +11,7 @@
 // - Watches start from the observations job of someone really active (observe.ts), and from watchPerson.
 //
 // The rows are google_watches: one per account and kind, removed with the account.
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { config } from '../config.ts'
 import { one, q } from '../db/pool.ts'
@@ -177,7 +177,7 @@ export async function tendWatch(connectorId: string, kind: Kind, o: { daily?: bo
     return 'stopped'
   }
   const now = (o.now ?? new Date()).getTime()
-  if (o.daily) await bulkTurn(kind === 'gmail' ? 'gmail' : 'calendar', kind === 'gmail' ? 110 : 3)
+  if (o.daily) await bulkTurn(kind === 'gmail' ? 'gmail' : 'calendar', kind === 'gmail' ? 110 : 3, [{ userId: c.userId, account: c.account }])
   const w = await one<{ expiresAt: Date | null; channelId: string | null; cursor: string | null }>(`SELECT expires_at AS "expiresAt", channel_id AS "channelId", cursor FROM google_watches WHERE connector_id = $1 AND kind = $2`, [c.id, kind])
   let renewed = false
   if (kind === 'calendar') {
@@ -282,6 +282,18 @@ export async function queueWatchWork(now = new Date(), batch = WATCHES_BATCH): P
 
 // ---- The Calendar webhook -------------------------------------------------------------------------------------
 
+/**
+ * Each account's stretches start at a moment of its own, fixed by its id, so the same account always lands on the
+ * same moment and many accounts never come due together (every pushed mailbox due on the hour and the half hour,
+ * each sync waiting on a model, would hold up the queue in one wave). `n` names the stretch `now` falls in, and `end`
+ * is when it ends: a job queued under `n` to run at `end` covers every push in it.
+ */
+export function bucketFor(id: string, now: number, ms: number): { n: number; end: Date } {
+  const phase = createHash('sha256').update(id).digest().readUInt32BE(0) % ms
+  const n = Math.floor((now - phase) / ms)
+  return { n, end: new Date((n + 1) * ms + phase) }
+}
+
 /** Notifications within this long of each other are one sync, run when the stretch ends. */
 export const CALENDAR_BUCKET_MS = 30_000
 
@@ -311,8 +323,8 @@ export async function calendarHook(req: IncomingMessage, res: ServerResponse, no
   }
   if (!w.token || !sameSecret(w.token, token)) return refuse(req, res)
   if (header(req, 'x-goog-resource-state') === 'sync') return json(res, 200, { ok: true })
-  const bucket = Math.floor(now / CALENDAR_BUCKET_MS)
-  await queueOrRun(SYNC_CALENDAR, w.userId, { connectorId: w.connectorId }, { id: `gcal:${w.connectorId}:${bucket}`, runAt: new Date((bucket + 1) * CALENDAR_BUCKET_MS) })
+  const b = bucketFor(w.connectorId, now, CALENDAR_BUCKET_MS)
+  await queueOrRun(SYNC_CALENDAR, w.userId, { connectorId: w.connectorId }, { id: `gcal:${w.connectorId}:${b.n}`, runAt: b.end, priority: BULK })
   json(res, 200, { ok: true })
 }
 

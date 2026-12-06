@@ -214,7 +214,7 @@ test('an address the app does not have is answered as not found; a missing file 
 
 test('on a shared Messages line, a person is told that number only once a text of theirs has arrived on it', opts, async () => {
   const { numbersFor } = await import('../src/gateway/numbers.ts')
-  const { messages } = await import('../src/db/repo.ts')
+  const { identities, messages } = await import('../src/db/repo.ts')
   const all = { whatsapp: '+15551560517', imessage: '+12052611117', call: '+16592157624' }
   delete process.env.LINQ_SHARED_LINE
   assert.deepEqual(numbersFor(all, false), all, 'a line of Impulse\'s own is shown to everyone')
@@ -229,10 +229,26 @@ test('on a shared Messages line, a person is told that number only once a text o
     try {
       const { u, cookie } = await person()
       const mine = async () => (await (await fetch(base + '/api/me', { headers: { cookie } })).json() as { numbers: Record<string, string> }).numbers
-      assert.equal((await mine()).imessage, undefined)
-      assert.equal((await mine()).whatsapp, all.whatsapp)
-      await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'Hello', meta: {}, taskId: null })
-      assert.equal((await mine()).imessage, all.imessage)
+      // Their messages are read only once they have an iMessage identity, made as their first text arrives: every
+      // page they open asks, and for someone who never texted it used to walk their whole history.
+      const realLast = messages.lastInboundAt
+      let asked = 0
+      messages.lastInboundAt = async (...a) => (asked++, realLast.apply(messages, a))
+      try {
+        assert.equal((await mine()).imessage, undefined)
+        assert.equal((await mine()).whatsapp, all.whatsapp)
+        assert.equal(asked, 0, 'no iMessage identity: their messages are not read')
+        // As inbound.ts records a first text: the identity, then the message.
+        await identities.upsert(u.id, 'imessage', u.phone, { agentAddr: 'chat_1' })
+        await messages.add({ userId: u.id, groupId: null, channel: 'imessage', direction: 'in', providerId: 'im-1', replyTo: null, kind: 'text', body: 'Hello', meta: {}, taskId: null })
+        assert.equal((await mine()).imessage, all.imessage)
+        assert.equal(asked, 1)
+        delete process.env.LINQ_SHARED_LINE
+        assert.equal((await mine()).imessage, all.imessage)
+        assert.equal(asked, 1, 'on a line of Impulse\'s own everyone is told the number, and nothing is read')
+      } finally {
+        messages.lastInboundAt = realLast
+      }
     } finally {
       Object.assign(providers, real)
       forgetNumbers()

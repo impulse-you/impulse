@@ -14,7 +14,7 @@ import { deleteObject } from '../storage/r2.ts'
 /** Days each kind of row is kept. */
 export const RETENTION = {
   jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90,
-  browserSessions: 365, exportRows: 365, confirmCodes: 1, googleMail: 90, googleEventsPast: 14, batchCallsDone: 7,
+  browserSessions: 365, exportRows: 365, confirmCodes: 1, expired: 1, googleMail: 90, googleEventsPast: 14, batchCallsDone: 7,
 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
@@ -67,6 +67,17 @@ const RULES = {
   googleEvents: `DELETE FROM google_events WHERE (connector_id, event_id) IN (SELECT connector_id, event_id FROM google_events WHERE ends < now() - interval '${RETENTION.googleEventsPast} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by batch_calls_done. A call not done is never removed, however old: its result is still owed.
   batchCalls: `DELETE FROM batch_calls WHERE id IN (SELECT id FROM batch_calls WHERE done_at < now() - interval '${RETENTION.batchCallsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // What expires is removed a day after it does; nothing reads it after that. Served by sessions_expires_at. A
+  // lapsed sign-in's record for the export is the sign_in event (web/auth.ts), which stays; its notifications
+  // (push_subscriptions) go with it, by their foreign key.
+  sessions: `DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by secure_links_expires_at. An expired link answers as a missing one does (server.ts /api/links).
+  secureLinks: `DELETE FROM secure_links WHERE id IN (SELECT id FROM secure_links WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by passkey_challenges_expires_at. Each new challenge also clears those long past (web/passkeys.ts); this
+  // takes the rest when none is made.
+  passkeyChallenges: `DELETE FROM passkey_challenges WHERE key IN (SELECT key FROM passkey_challenges WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by limits_reset_at. A counter whose window has closed counts again from nothing, so its row is not needed.
+  limits: `DELETE FROM limits WHERE key IN (SELECT key FROM limits WHERE reset_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
 } as const
 
 export type PassResult = Record<keyof typeof RULES | 'exportFiles', number>
@@ -99,6 +110,7 @@ export async function retentionPass(o: { batch?: number; maxBatches?: number; re
   const out: PassResult = {
     jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
     browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0,
+    sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0,
   }
   // Export files first, so a row whose file has just gone is not left for a pass a year away.
   for (let i = 0; i < maxBatches; i++) {
@@ -138,7 +150,11 @@ export async function backlogHours(): Promise<number> {
         (SELECT extract(epoch FROM now() - interval '${RETENTION.confirmCodes} days' - min(sent_at)) FROM confirm_codes),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.googleMail} days' - min(at)) FROM google_mail),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.googleEventsPast} days' - min(ends)) FROM google_events),
-        (SELECT extract(epoch FROM now() - interval '${RETENTION.batchCallsDone} days' - min(done_at)) FROM batch_calls)
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.batchCallsDone} days' - min(done_at)) FROM batch_calls),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM sessions),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM secure_links),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM passkey_challenges),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(reset_at)) FROM limits)
       ) / 3600 AS h`)
     return Math.max(0, Number(rows[0]?.h ?? 0))
   } finally {
@@ -150,7 +166,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons, ${r.browserSessions} browser sessions, ${r.exportFiles} export files, ${r.exportRows} export rows, ${r.confirmCodes} confirm codes, ${r.googleMail} mail copies, ${r.googleEvents} past calendar events, ${r.batchCalls} batched calls; rolled up ${r.spendRolledUp} model calls`)
+    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons, ${r.browserSessions} browser sessions, ${r.exportFiles} export files, ${r.exportRows} export rows, ${r.confirmCodes} confirm codes, ${r.googleMail} mail copies, ${r.googleEvents} past calendar events, ${r.batchCalls} batched calls, ${r.sessions} lapsed sign-ins, ${r.secureLinks} secure links, ${r.passkeyChallenges} passkey challenges, ${r.limits} limit windows; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

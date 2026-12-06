@@ -13,7 +13,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { config } from '../config.ts'
 import { one, q } from '../db/pool.ts'
-import { users } from '../db/repo.ts'
+import { BULK, users } from '../db/repo.ts'
 import { queueOrRun } from '../runnow.ts'
 import { googlePushDropped } from '../metrics.ts'
 import { json, refuse } from '../server.ts'
@@ -22,7 +22,7 @@ import { gapi, GMAIL, GoogleError, header, inFlight } from './google.ts'
 import { currentAccount } from './oauth.ts'
 import { distil } from './observe.ts'
 import { verifyPushToken, KeysUnavailable } from './pubsub.ts'
-import { connectorById, MAIL_WAITS_NOW, SYNC_MAIL, type Conn } from './push.ts'
+import { bucketFor, connectorById, MAIL_WAITS_NOW, SYNC_MAIL, type Conn } from './push.ts'
 
 type Json = Record<string, any>
 
@@ -193,7 +193,7 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
       await q(`UPDATE google_watches SET cursor = $2 WHERE connector_id = $1 AND kind = 'gmail' AND (cursor IS NULL OR $2::numeric > cursor::numeric OR $3)`, [c.id, found.latest, fallback])
     }
     // More came than one sync reads: the rest straight after, from where this one stopped.
-    if (found.more) await queueOrRun(SYNC_MAIL, c.userId, { connectorId: c.id }, { id: `gmail:${c.id}:after:${found.latest}` })
+    if (found.more) await queueOrRun(SYNC_MAIL, c.userId, { connectorId: c.id }, { id: `gmail:${c.id}:after:${found.latest}`, priority: BULK })
     return { read: ids.length, stored: fresh.length, distilled, fallback, ...(found.more ? { more: true } : {}) }
   })
 }
@@ -249,11 +249,14 @@ export async function gmailHook(req: IncomingMessage, res: ServerResponse, raw: 
     FROM connectors c JOIN google_watches w ON w.connector_id = c.id AND w.kind = 'gmail' AND w.cursor IS NOT NULL
     WHERE c.provider = 'google' AND c.account = $1 AND c.broken_at IS NULL`, [push.email])
   if (!watched.length) googlePushDropped.inc({ kind: 'gmail', why: 'unknown mailbox' })
-  const bucket = Math.floor(now / MAIL_BUCKET_MS)
   const soon = Math.floor(now / WAITS_BUCKET_MS)
   for (const c of watched) {
-    // Every push in this half hour is covered by this one job, which runs once the half hour has ended.
-    await queueOrRun(SYNC_MAIL, c.userId, { connectorId: c.id }, { id: `gmail:${c.id}:${bucket}`, runAt: new Date((bucket + 1) * MAIL_BUCKET_MS) })
+    // Every push in this account's half hour is covered by this one job, which runs once the half hour has ended, at
+    // bulk priority: a person waiting on a reply is never queued behind a sync. The half hours of each account start
+    // at a moment of their own (bucketFor), so the syncs of many accounts are spread over the half hour.
+    const b = bucketFor(c.id, now, MAIL_BUCKET_MS)
+    await queueOrRun(SYNC_MAIL, c.userId, { connectorId: c.id }, { id: `gmail:${c.id}:${b.n}`, runAt: b.end, priority: BULK })
+    // Mail someone is waiting for is looked for at once, as a reply would be.
     if (c.waiting) await queueOrRun(MAIL_WAITS_NOW, c.userId, { connectorId: c.id }, { id: `gwait:${c.id}:${soon}`, runAt: new Date((soon + 1) * WAITS_BUCKET_MS) })
   }
   json(res, 200, { ok: true })
