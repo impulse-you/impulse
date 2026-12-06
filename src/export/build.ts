@@ -75,7 +75,7 @@ export async function buildExport(userId: string, exportId: string, now = new Da
       const history = await conv.history(beat)
       const notes = await memory.all(u.id)
       await put('account.md', await accountMd(u, c, conv.use, now))
-      await put('what-impulse-knows/about-you.md', aboutYouMd(notes, c))
+      await put('what-impulse-knows/about-you.md', await aboutYouMd(u.id, notes))
       await put('what-impulse-knows/memory.md', await memoryMd(u.id, notes, c))
       for (const [month, text] of await timelineMd(u.id, c)) await put(`what-impulse-knows/timeline/${month}.md`, text)
       await put('tasks.md', await tasksMd(u, c))

@@ -11,15 +11,14 @@ import type { User } from '../db/repo.ts'
 import { prefsOf } from '../agent/pace.ts'
 import { limitCurrency } from '../money.ts'
 import { count, inline, type Clock } from './md.ts'
-import { CHANNEL_WORDS, type ChannelUse } from './conversation.ts'
+import type { ChannelUse } from './conversation.ts'
 
 const yes = (b: boolean) => (b ? 'Yes' : 'No')
-const field = (label: string, value: unknown) => `- **${label}** · ${inline(value) || 'Not given'}`
+/** "- **Label:** value", as Instinct writes a field; nothing for a field with no value. */
+const field = (label: string, value: unknown): string[] => (value === null || value === undefined || value === '' ? [] : [`- **${label}:** ${inline(value)}`])
+/** Channels by Instinct's names for them: iMessage and SMS are one line of texts. */
+const LINKED_WORDS: Record<string, string> = { imessage: 'iMessage and text messages', sms: 'iMessage and text messages', whatsapp: 'WhatsApp', telegram: 'Telegram', email: 'Email', app: 'Impulse app' }
 
-const SETTING_WORDS: Record<string, { title: string; on: string; off: string }> = {
-  trainingOptIn: { title: 'Help improve Impulse', on: 'turned on', off: 'turned off' },
-  connectionsOn: { title: 'Trusted people can reach your Impulse', on: 'turned on', off: 'turned off' },
-}
 
 const METHOD_WORDS: Record<string, string> = { code: 'Phone code', passkey: 'Passkey' }
 
@@ -38,82 +37,74 @@ export async function accountMd(u: User, c: Clock, use: Map<string, ChannelUse>,
     db.select({ feature: t.featureAccess.feature, status: t.featureAccess.status }).from(t.featureAccess).where(eq(t.featureAccess.userId, u.id)),
   ])
   const invitedBy = u.invitedBy ? (await db.select({ name: t.users.name }).from(t.users).where(inArray(t.users.id, [u.invitedBy])))[0]?.name : undefined
+  // Laid out as Instinct's account.md: its sections and fields in its order, "- **Label:** value", and
+  // "**Name** — value · …" for a list. What Impulse keeps beyond Instinct's fields follows Instinct's own.
   const out: string[] = ['# Your account', '', '## Profile', '']
   out.push(
-    field('Name', u.name),
-    field('Phone number', u.phone),
-    field('Email', u.email),
-    field('Impulse email address', u.agentEmail),
-    field('Time zone', u.timeZone),
-    field('Country', u.country),
-    field('Language', u.language),
-    field('Birthday', u.birthDate),
-    field('Gender', u.gender),
-    field('Joined', c.at(u.createdAt)),
-    field('Status', u.status === 'waitlist' ? 'On the waitlist' : 'Active'),
+    ...field('Name', u.name),
+    ...field('Phone numbers', u.phone),
+    ...field('Timezone', u.timeZone),
+    ...field('Country', u.country),
+    ...field('Birthday', u.birthDate),
+    ...field('Gender', u.gender),
+    ...field('Email', u.email),
+    ...field('Impulse email address', u.agentEmail),
+    ...field('Language', u.language),
+    ...field('Joined', c.at(u.createdAt)),
+    ...field('Status', u.status === 'waitlist' ? 'On the waitlist' : 'Active'),
+    ...field('Invited by', invitedBy),
   )
-  if (invitedBy) out.push(field('Invited by', invitedBy))
 
   const pace = prefsOf(u)
   const cur = u.autopayLimit ? limitCurrency(u) : undefined
   out.push('', '## Settings', '',
-    field('Help improve Impulse', yes(u.trainingOptIn)),
-    field('Trusted people can reach your Impulse', yes(u.connectionsOn)),
-    field('Spend without asking', u.autopayLimit ? `Up to ${u.autopayLimit} ${cur ?? ''} per purchase`.trim() : 'Always asks first'),
-    field('Messages it sends you unasked', { more: 'More often', less: 'Less often', urgent: 'Only what is urgent', normal: 'As usual' }[pace.pace ?? 'normal']),
+    ...field('Opted out of training data', yes(!u.trainingOptIn)),
+    ...field('Impulse-to-Impulse messaging', yes(u.connectionsOn)),
+    ...field('Passkey required to sign in', 'No'),
+    ...field('Passkeys', passkeys.length ? `${count(passkeys.length, 'passkey')}, the first added ${c.at(passkeys[0]!.createdAt)}` : 'None'),
+    ...field('Spend without asking', u.autopayLimit ? `Up to ${u.autopayLimit} ${cur ?? ''} per purchase`.trim() : 'Always asks first'),
+    ...field('Messages it sends you unasked', { more: 'More often', less: 'Less often', urgent: 'Only what is urgent', normal: 'As usual' }[pace.pace ?? 'normal']),
+    ...field('Unasked messages turned off', pace.off?.length ? pace.off.join(', ') : undefined),
+    ...field('Always message you on', u.channelChoice ? (LINKED_WORDS[u.channelChoice] ?? u.channelChoice) : 'The app you use most'),
   )
-  if (pace.off?.length) out.push(field('Unasked messages turned off', pace.off.join(', ')))
-  out.push(
-    field('Always message you on', u.channelChoice ? (CHANNEL_WORDS[u.channelChoice] ?? u.channelChoice) : 'The app you use most'),
-    field('Passkeys', passkeys.length ? `${count(passkeys.length, 'passkey')}, the first added ${c.at(passkeys[0]!.createdAt)}` : 'None'),
-  )
-  for (const f of early) out.push(field(`Early access to ${f.feature}`, f.status === 'enabled' ? 'On' : 'Waiting'))
+  for (const f of early) out.push(...field(`Early access to ${f.feature}`, f.status === 'enabled' ? 'On' : 'Waiting'))
 
   out.push('', '## Linked channels', '')
-  out.push(`- **Phone sign-in** · ${inline(u.phone)} · linked ${c.at(u.createdAt)}`)
+  out.push(`- **Phone sign-in** — ${inline(u.phone)} · linked ${c.at(u.createdAt)}`)
   for (const i of ids) {
     const last = use.get(i.channel)?.lastIn
     // The app's own chat is known by the account's id, which says nothing to a person.
-    const who = i.channel === 'app' ? 'Impulse app' : inline(i.externalId)
-    out.push(`- **${inline(CHANNEL_WORDS[i.channel] ?? i.channel)}** · ${who} · linked ${c.at(i.createdAt)}${last ? ` · last message ${c.at(last)}` : ''}`)
+    const who = i.channel === 'app' ? 'this account' : inline(i.externalId)
+    out.push(`- **${inline(LINKED_WORDS[i.channel] ?? i.channel)}** — ${who} · linked ${c.at(i.createdAt)}${last ? ` · last message ${c.at(last)}` : ''}`)
   }
 
   out.push('', '## Sign-ins and devices', '', '### Active sessions', '')
   if (!live.length) out.push('No sign-in is active.')
-  for (const s of live) {
-    const where = [s.city, s.country].filter(Boolean).map(inline).join(', ')
-    const how = METHOD_WORDS[s.method ?? '']
-    // A sign-in from before the way was kept: said in plain sentences, with its dates.
-    if (!how) out.push(`- Signed in ${c.at(s.createdAt)}. How was not recorded then. Expires ${c.at(s.expiresAt)}.`)
-    else out.push(`- ${how} · signed in ${c.at(s.createdAt)} · expires ${c.at(s.expiresAt)}${where ? ` · ${where}` : ''}${s.agent ? ` · ${inline(s.agent)}` : ''}`)
-  }
+  for (const s of live) out.push(`- ${METHOD_WORDS[s.method ?? ''] ?? 'Sign-in from before the way was recorded'} — signed in ${c.at(s.createdAt)} · expires ${c.at(s.expiresAt)}`)
   out.push('', '### Network activity', '')
-  out.push(`- Signed up · ${u.signupPlace ? inline(u.signupPlace) : 'place not known'} · ${c.at(u.createdAt)}`)
-  for (const e of signIns) {
+  out.push(`- Signed up — ${u.signupPlace ? inline(u.signupPlace) : 'place not recorded'}`)
+  for (const e of [...signIns].reverse()) {
     const p = e.payload as { method?: string; network?: string; agent?: string; country?: string; city?: string }
     const where = [p.city, p.country].filter(Boolean).map(inline).join(', ')
-    out.push(`- ${METHOD_WORDS[p.method ?? ''] ?? 'Signed in'} · ${c.at(e.createdAt)}${p.network ? ` · network ${inline(p.network)}` : ''}${where ? ` · ${where}` : ''}${p.agent ? ` · ${inline(p.agent)}` : ''}`)
+    out.push(`- ${p.method === 'passkey' ? 'Signed in with a passkey' : 'Signed in with a phone code'} — ${c.at(e.createdAt)}${p.network ? ` · IP ${inline(p.network)}` : ''}${where ? ` · ${where}` : ''}${p.agent ? ` · ${inline(p.agent)}` : ''}`)
   }
-  if (signIns.length === 500) out.push('- The 500 latest sign-ins are listed.')
 
   out.push('', '## Consents', '')
-  for (const [setting, words] of Object.entries(SETTING_WORDS)) {
-    const now = setting === 'trainingOptIn' ? u.trainingOptIn : u.connectionsOn
-    out.push(`- **${words.title}** · ${yes(now)}`)
-    for (const e of consents) {
-      const p = e.payload as { setting?: string; value?: boolean }
-      if (p.setting === setting) out.push(`  - ${c.at(e.createdAt)} · ${p.value ? words.on : words.off}`)
-    }
-  }
-  out.push(`- **Age check** · ${u.birthDate ? `birthday ${inline(u.birthDate)}, minimum age 18` : 'not given yet'}`)
+  const history = (setting: string, words: { on: string; off: string }) => consents
+    .filter((e) => (e.payload as { setting?: string }).setting === setting)
+    .map((e) => `  - ${c.at(e.createdAt)}: ${(e.payload as { value?: boolean }).value ? words.on : words.off}`)
+  out.push(`- **Training data opt-out:** ${yes(!u.trainingOptIn)}`, ...history('trainingOptIn', { on: 'opted in', off: 'opted out' }))
+  out.push(`- **Age check:** ${u.birthDate ? `birthday ${inline(u.birthDate)} (minimum age 18)` : 'not done yet'}`)
+  out.push(`- **Impulse-to-Impulse messaging opt-out:** ${yes(!u.connectionsOn)}`, ...history('connectionsOn', { on: 'opted in', off: 'opted out' }))
 
   out.push('', '## Invites', '', '### Invite links', '')
-  if (!invites.length) out.push('You have no invite links yet.')
-  for (const i of invites) out.push(`- ${i.kind === 'user' ? 'Your own link' : 'A shared link'} · ${count(i.used, 'person', 'people')} joined${i.kind === 'user' ? '' : ` of ${i.capacity}`} · created ${c.at(i.createdAt)}`)
+  if (!invites.length) out.push('No invite links yet.')
+  for (const i of invites) out.push(`- active · ${i.used} joined${i.kind === 'user' ? '' : ` of ${i.capacity}`} · created ${c.at(i.createdAt)}`)
 
+  // Impulse's addition, after Instinct's sections: the vault by item name only.
   out.push('', '## Vault', '', 'The items you saved, by name only. What is in them stays encrypted and is never put in this export.', '')
   if (!vaulted.length) out.push('Your vault is empty.')
-  for (const v of vaulted) out.push(`- **${inline(v.label)}** · ${VAULT_WORDS[v.section] ?? inline(v.section)} · added ${c.at(v.createdAt)}`)
+  for (const v of vaulted) out.push(`- **${inline(v.label)}** — ${VAULT_WORDS[v.section] ?? inline(v.section)} · added ${c.at(v.createdAt)}`)
   return out.join('\n') + '\n'
 }
 

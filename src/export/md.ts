@@ -12,7 +12,10 @@
 export function inline(v: unknown): string {
   return String(v ?? '')
     .replace(/[\r\n]+/g, ' ')
-    .replace(/[\\`*_[\]<>|#~]/g, '\\$&')
+    .replace(/[\\`*[\]<>|#~]/g, '\\$&')
+    // An underscore inside a word ("18_7" in a user agent) is plain text in Markdown; one at a word's edge could
+    // start emphasis, so only that one is escaped.
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_')
     .trim()
 }
 
@@ -41,15 +44,16 @@ export const fileLink = (text: string, path: string) => `[${inline(text)}](<${pa
 
 /** One CSV cell, escaped. A value starting with =, +, -, @ or a tab could run as a formula when opened. */
 export function csvCell(v: unknown): string {
-  let s = v instanceof Date ? v.toISOString() : String(v ?? '')
+  // A time as Instinct's index writes it: UTC to the second ("2026-11-28T07:33:57Z").
+  let s = v instanceof Date ? v.toISOString().replace(/\.\d{3}Z$/, 'Z') : String(v ?? '')
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export const csvRow = (cells: unknown[]) => cells.map(csvCell).join(',')
 
-/** A whole CSV file: a header and its rows, with CRLF line ends as RFC 4180 has them. */
-export const csv = (header: string[], rows: unknown[][]) => [csvRow(header), ...rows.map(csvRow)].join('\r\n') + '\r\n'
+/** A whole CSV file: a header and its rows, one a line (LF, as Instinct's index files are). */
+export const csv = (header: string[], rows: unknown[][]) => [csvRow(header), ...rows.map(csvRow)].join('\n') + '\n'
 
 /** Dates and times in one time zone, written as a person reads them ("Nov 22, 2026 at 2:46 PM"). */
 export function clock(timeZone: string) {
@@ -64,6 +68,8 @@ export function clock(timeZone: string) {
   const dayF = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', year: 'numeric' })
   const timeF = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' })
   const longF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
+  const fullDayF = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', day: 'numeric', year: 'numeric' })
+  const zoneF = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
   const partsF = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
   const ymd = (d: Date) => partsF.format(d)
   return {
@@ -80,6 +86,8 @@ export function clock(timeZone: string) {
     ymd,
     /** "2026-11", the local month. */
     month: (d: Date) => ymd(d).slice(0, 7),
+    /** "December 6, 2026 at 1:22 PM IST", with the zone's short name, as the README's first line. */
+    long: (d: Date) => `${fullDayF.format(d)} at ${timeF.format(d)} ${zoneF.formatToParts(d).find((p) => p.type === 'timeZoneName')?.value ?? zone}`,
     /** "Monday, Nov 30, 2026", for a day already in local terms ("2026-11-30"). */
     longDay: (day: string) => longF.format(new Date(`${day}T12:00:00Z`)),
   }

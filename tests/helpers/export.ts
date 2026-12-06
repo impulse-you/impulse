@@ -65,3 +65,19 @@ export async function exportOf(userId: string, o: BuildOptions & { now?: Date; e
   const all = [...files].filter(([k]) => /\.(md|csv|html|json|txt)$/.test(k)).map(([k, v]) => `${k}\n${dec.decode(v)}`).join('\n')
   return { built, exportId, zip: stored.data, files, text, all }
 }
+
+/**
+ * A file's shape: its text with what changes from run to run masked (times and days, a file's short id, the seeded
+ * person's number and addresses), so a golden copy can hold every heading, label, separator and line pattern.
+ */
+export function shape(text: string, mask: Record<string, string> = {}): string {
+  let s = text
+  for (const [value, name] of Object.entries(mask)) s = s.split(value).join(name)
+  return s
+    .replace(/[A-Z][a-z]+ \d{1,2}, \d{4} at \d{1,2}:\d{2} [AP]M [A-Z]+(?:[+-]\d{1,2}(?::\d{2})?)?/g, '<long>')
+    .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4} at \d{1,2}(?::\d{2})? [AP]M/g, '<at>')
+    .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M/g, '<stamp>')
+    .replace(/[A-Z][a-z]{2} \d{1,2}, \d{4}/g, '<day>')
+    .replace(/\b(image|audio|video|file)-[0-9a-f]{8}\b/g, '$1-<id>')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, '<utc>')
+}

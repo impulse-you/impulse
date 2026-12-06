@@ -1,0 +1,3 @@
+date,subject,account
+<utc>,"'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com
+<utc>,"Plain, with a comma",sam@gmail.com
