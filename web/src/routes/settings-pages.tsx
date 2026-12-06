@@ -20,7 +20,7 @@ import { useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { habits } from '@/lib/habits'
 import { NotificationsRow, notificationsOffered } from '@/components/chat/push-card'
-import { Knows, Reminders } from '@/components/your-data'
+import { DeleteImportedRow, Reminders } from '@/components/your-data'
 import { DataExport } from '@/components/data-export'
 import { usageNote } from '@/lib/your-data'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
@@ -124,19 +124,10 @@ export function RemindersPage() {
   )
 }
 
-/** What Impulse knows: its notes about them and the rules it follows, and what it imported. */
-export function MemoryPage() {
-  return (
-    <SettingsPage title="What Impulse knows" description="What Impulse remembers about you and the rules it follows. Delete anything you'd like Impulse to forget.">
-      <Knows />
-    </SettingsPage>
-  )
-}
-
 /**
  * General: the small settings, each a few words and a control, together on one page rather than a row each on
  * Settings. Whether Impulse may pay without asking, how the app looks, its notifications, and today's usage. Not
- * "Preferences", which is a group of notes in What Impulse knows.
+ * "Preferences": what Impulse remembers of how they like things is asked for in chat, not set here.
  */
 export function GeneralPage() {
   const me = useMe()
@@ -215,7 +206,10 @@ export function GeneralPage() {
   )
 }
 
-/** Data and privacy: all of it in one file, whether what went wrong helps improve Impulse, and Google's deletion. */
+/**
+ * Data and privacy: all of it in one file, deleting what came from connected accounts, whether what went wrong helps
+ * improve Impulse, and Google's deletion.
+ */
 export function PrivacyPage() {
   const me = useMe()
   const change = useChange()
@@ -224,6 +218,7 @@ export function PrivacyPage() {
     <SettingsPage title="Data and privacy">
       <Card className="divide-y divide-line/70">
         <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" detail="A zip of everything Impulse keeps for you" />
+        <DeleteImportedRow />
         <Row title="Help improve Impulse" detail="Impulse learns from tasks that went wrong to get better for everyone. Names, numbers and anything personal are removed first, and what is kept is deleted after 90 days. Turning this off applies from now on.">
           <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
         </Row>

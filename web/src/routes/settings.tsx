@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, Brain, Calendar, CalendarClock, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, Calendar, CalendarClock, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog, Zap } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, LinkRow, Row, Section, Tag } from '@/components/ui/card'
@@ -35,7 +35,7 @@ function Address({ value }: { value: string }) {
   return parts ? <>{parts[0]}<wbr />{parts[1]}</> : <>{value}</>
 }
 
-export { AccountManagementPage, ExportPage, GeneralPage, MemoryPage, PrivacyPage, RemindersPage } from './settings-pages'
+export { AccountManagementPage, ExportPage, GeneralPage, PrivacyPage, RemindersPage } from './settings-pages'
 
 interface Connector {
   id: string
@@ -172,7 +172,6 @@ export function Settings() {
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Connector[] }>('/connectors') })
   // What the rows below say about the pages they open. The server sends all of it with the page (src/web/boot.ts).
   const scheduled = useQuery({ queryKey: ['schedules'], queryFn: () => api<{ schedules: unknown[] }>('/schedules') })
-  const known = useQuery({ queryKey: ['memories'], queryFn: () => api<{ notes: unknown[]; observed: number }>('/memories') })
   const { choice } = useTheme()
   const [disconnecting, setDisconnecting] = useState<Connector>()
   // Back from connecting an account with an error: one plain line says what happened. It is read once and the
@@ -334,7 +333,6 @@ export function Settings() {
       <nav aria-label="More settings" className="space-y-4">
         <Card className="divide-y divide-line/70">
           <LinkRow to="/settings/reminders" {...opens} icon={<CalendarClock />} title="Reminders and routines" detail={scheduled.data ? (scheduled.data.schedules.length ? count(scheduled.data.schedules.length, 'thing scheduled', 'things scheduled') : 'Nothing scheduled yet') : undefined} />
-          <LinkRow to="/settings/memory" {...opens} icon={<Brain />} title="What Impulse knows" detail={known.data ? (known.data.notes.length ? count(known.data.notes.length, 'thing remembered', 'things remembered') : 'Nothing remembered yet') : undefined} />
           <LinkRow to="/settings/general" {...opens} icon={<SlidersHorizontal />} title="General" detail={user.autopayLimit && user.currency ? `Pays up to ${shownMoney(user.autopayLimit, user.currency)} without asking` : `Asks before paying, ${choice} theme`} />
         </Card>
         <Card className="divide-y divide-line/70">
