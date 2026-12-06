@@ -25,7 +25,9 @@
 // - confirm_codes: one per person and purpose, removed when used or a day after it was sent.
 // - google_mail: removed 90 days after the mail's date. google_events: removed once ended more than 14 days ago.
 //   Both go with their account's connector (disconnecting it, "Delete imported data", erasing the account).
-// - google_watches: at most two per connected account, removed with it. Needs no retention of its own.
+// - google_watches: at most two per connected account, removed with it. Needs no retention of its own. Its daily_at
+//   and renew_tried_at are the passes' own markers (connect/push.ts).
+// - users.last_used_at: when the person last used Impulse in any way, one value per person, erased with them.
 // - batch_calls: removed 7 days after they are done.
 // - sessions, secure_links and passkey_challenges: removed a day after they expire. A lapsed sign-in's record for
 //   the export is its sign_in event, which stays; its notifications (push_subscriptions) go with it.
@@ -238,6 +240,8 @@ export const users = pgTable("users", {
 	/** When the Chat screen last asked for news (it does every few seconds while it is on screen); null once it was put away. Seen in the last 10 s means a message can simply appear there, with no notification. */
 	appSeenAt: timestamp("app_seen_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
+	/** When the person last used Impulse in any way (a message, a call, a group message). Null until they do. */
+	lastUsedAt: timestamp("last_used_at", { precision: 3, mode: 'date' }),
 	lastAgentMsgAt: timestamp("last_agent_msg_at", { precision: 3, mode: 'date' }),
 	/** When it was last considered whether to message them unprompted (the check-in loop takes the longest-waiting first). */
 	initiativeAt: timestamp("initiative_at", { precision: 3, mode: 'date' }),
@@ -1218,8 +1222,12 @@ export const googleWatches = pgTable("google_watches", {
 	cursor: text(),
 	/** When Google ends the watch unless it is renewed. Null when none is live. */
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }),
-	/** When the account was last read in full as a safety resync. */
+	/** When the account was last read in full and the read succeeded. Only a successful full sync writes it. */
 	checkedAt: timestamp("checked_at", { precision: 3, mode: 'date' }),
+	/** When the daily pass last took this watch for its daily turn: the pass's own marker, apart from checked_at. */
+	dailyAt: timestamp("daily_at", { precision: 3, mode: 'date' }),
+	/** When the renewal pass last took this watch: a renewal not done is tried again an hour later, not every minute. */
+	renewTriedAt: timestamp("renew_tried_at", { precision: 3, mode: 'date' }),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.connectorId, table.kind], name: "google_watches_pkey" }),
@@ -1227,8 +1235,11 @@ export const googleWatches = pgTable("google_watches", {
 	uniqueIndex("google_watches_channel").on(table.channelId),
 	// The renewal pass: watches that end soonest.
 	index("google_watches_expires").on(table.expiresAt),
-	// The daily safety resync: accounts read in full longest ago (never first).
+	// What the daily pass claimed by before it had daily_at. Copies on older code still claim by it during the deploy;
+	// a later cleanup can drop it.
 	index("google_watches_checked").on(sql`coalesce(${table.checkedAt}, '-infinity'::timestamp)`),
+	// The daily pass: watches whose daily turn came longest ago (never first).
+	index("google_watches_daily").on(sql`coalesce(${table.dailyAt}, '-infinity'::timestamp)`),
 	foreignKey({
 			columns: [table.connectorId],
 			foreignColumns: [connectors.id],
