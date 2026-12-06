@@ -22,19 +22,24 @@ export const slowDown = (status: number, message: string) => status === 429 || (
 
 /**
  * Whether a slow-down is one person's own limit rather than the project's, from Google's error body. Gmail's and
- * Calendar's error pages (read 2026-12-07): `userRateLimitExceeded` is "the per-user limit"; a 429 "Too many concurrent
- * requests for user" and "User-rate limit exceeded (Mail sending)" are the person's own too, with no reason given;
- * newer answers may name the limit in an ErrorInfo's metadata ("...PerUser..."). `rateLimitExceeded` (which Calendar
- * says may be per calendar or per user), `quotaExceeded`, `dailyLimitExceeded` and a 429 that names no user are taken
- * as the project's: when the answer cannot tell, pausing everyone's catching up is the cautious reading.
+ * Calendar's error pages (read 2026-12-07):
+ * - `userRateLimitExceeded` is "the per-user limit".
+ * - Gmail's per-user 429s ("Too many concurrent requests for user", "User-rate limit exceeded", "Quota exceeded for
+ *   quota metric 'Queries' and limit 'Queries per minute per user'") carry reason `rateLimitExceeded`, the same reason
+ *   a project's limit gives, so the reason alone cannot tell: a limit named per user, in an ErrorInfo's metadata or in
+ *   the message, is checked first and decides.
+ * - Calendar's `quotaExceeded` "Calendar usage limits exceeded" guards Google against one user's abuse, its page says:
+ *   the person's own.
+ * - Anything else (`rateLimitExceeded`, `quotaExceeded`, `dailyLimitExceeded` naming no user, a 429 that says nothing)
+ *   is taken as the project's: when the answer cannot tell, pausing everyone's catching up is the cautious reading.
  */
 export function personsOwnLimit(body: unknown): boolean {
   const e = (body as { error?: { message?: unknown; errors?: Array<{ reason?: unknown; message?: unknown }>; details?: Array<{ metadata?: Record<string, unknown> }> } } | undefined)?.error
   if (!e) return false
   if ((e.errors ?? []).some((x) => x.reason === 'userRateLimitExceeded')) return true
-  if ((e.errors ?? []).some((x) => x.reason === 'rateLimitExceeded' || x.reason === 'quotaExceeded' || x.reason === 'dailyLimitExceeded')) return false
   if ((e.details ?? []).some((d) => Object.values(d.metadata ?? {}).some((v) => /per ?user/i.test(String(v))))) return true
-  return /for user\b|user-rate limit|user rate limit/i.test(String(e.message ?? ''))
+  const words = [e.message, ...(e.errors ?? []).map((x) => x.message)].map((m) => String(m ?? '')).join(' ')
+  return /for user\b|per user\b|user-rate limit|user rate limit|calendar usage limits exceeded/i.test(words)
 }
 
 const num = (name: string, fallback: number) => {

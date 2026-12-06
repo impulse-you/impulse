@@ -84,7 +84,14 @@ export async function handleGroupEvent(e: Inbound) {
     // Files and voice notes put in an app group are kept with the message, so the chat can show them.
     const extra = e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : e.kind === 'voice_note' ? { audio: e.audio } : e.kind === 'location' ? { lat: e.lat, lon: e.lon, ...(e.label ? { label: e.label } : {}), ...(e.address ? { address: e.address } : {}) } : e.kind === 'reaction' ? { target: e.target } : {}
     // Kept once: a second try of the job that brought it (its copy stopped part way) finds it kept already.
-    if (!(await messages.inGroup(g!.id, e.id))) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
+    // Writing in a group is using Impulse, as a message to it is (db/repo.ts users.touch): someone who only uses it
+    // with their family is not dormant. Once for each message, by the member it resolves to.
+    const fresh = !(await messages.inGroup(g!.id, e.id))
+    if (fresh && e.from) {
+      const member = await memberUser(e.from, e.channel)
+      if (member) await users.touch(member.id, 'user')
+    }
+    if (fresh) await messages.put({ groupId: g!.id, channel: e.channel, direction: 'in', providerId: e.id, kind: e.kind, body, meta: { from: e.from, ...extra, ...(e.forwarded ? { forwarded: true } : {}) }, replyTo: e.kind === 'text' || e.kind === 'voice_note' ? (e.replyTo ?? null) : null })
   }
   if (isNew) await orm().update(t.groups).set({ notes: '(new group: introduce yourself briefly, name the chat for its purpose once it is clear)' }).where(eq(t.groups.id, g!.id))
   // Woken once for each event, however many times its job runs: the claim is a row only the first run makes.

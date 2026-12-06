@@ -381,7 +381,7 @@ export const messages = {
 // ---- Jobs ------------------------------------------------------------------
 
 /** `holder` is the claim that holds the job (see jobs.claim); a job's completion counts only from its holder. */
-export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string }
+export type Job = { id: string; kind: string; userId: string | null; payload: Record<string, unknown>; attempts: number; holder?: string; /** Set by a claim: BULK and above is Impulse's own catching up. */ priority?: number }
 const JOB = { id: t.jobs.id, kind: t.jobs.kind, userId: t.jobs.userId, payload: t.jobs.payload, attempts: t.jobs.attempts }
 const STALE = sql`now() - interval '2 minutes'`
 /** How many tries a job has (a task has one: see jobs.claim). */
@@ -466,10 +466,12 @@ export const THREAD_LOCK = `SELECT pg_advisory_xact_lock(${THREAD_LOCKS}, hashte
 const CLAIM = `WITH free AS MATERIALIZED (
          SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
          WHERE j.locked_at IS NULL AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+           AND ($6::int IS NULL OR $6 > 0 OR j.priority < ${BULK})
          ORDER BY j.priority, j.run_at LIMIT $5 FOR UPDATE SKIP LOCKED),
        stale AS MATERIALIZED (
          SELECT j.id, j.kind, j.user_id, j.priority, j.run_at FROM jobs j
          WHERE ${STALE_HOLD} AND ${RULES} AND ($3::int > 0 OR j.kind <> 'task_run') AND ($4::text IS NULL OR (j.user_id = $4 AND j.kind = 'inbound'))
+           AND ($6::int IS NULL OR $6 > 0 OR j.priority < ${BULK})
          LIMIT $5 FOR UPDATE SKIP LOCKED),
        cand AS (SELECT * FROM free UNION ALL SELECT * FROM stale),
        one AS (
@@ -477,8 +479,9 @@ const CLAIM = `WITH free AS MATERIALIZED (
          WHERE c.kind NOT IN ('agent_turn', 'task_run') OR c.user_id IS NULL OR c.theirs = 1),
        pick AS MATERIALIZED (
          SELECT id, kind, user_id, $1 || '/' || gen_random_uuid() AS holder FROM (
-           SELECT o.*, row_number() OVER (PARTITION BY o.kind = 'task_run' ORDER BY o.priority, o.run_at) AS nth FROM one o) x
-         WHERE x.kind <> 'task_run' OR x.nth <= $3
+           SELECT o.*, row_number() OVER (PARTITION BY o.kind = 'task_run' ORDER BY o.priority, o.run_at) AS nth,
+             row_number() OVER (PARTITION BY o.priority >= ${BULK} ORDER BY o.priority, o.run_at) AS nb FROM one o) x
+         WHERE (x.kind <> 'task_run' OR x.nth <= $3) AND (x.priority < ${BULK} OR $6::int IS NULL OR x.nb <= $6)
          ORDER BY x.priority, x.run_at LIMIT $5),
        turns AS (
          INSERT INTO running_turns (user_id, job_id, holder, heartbeat_at)
@@ -488,7 +491,7 @@ const CLAIM = `WITH free AS MATERIALIZED (
          RETURNING job_id)
        UPDATE jobs SET locked_at = now(), heartbeat_at = now(), locked_by = p.holder, attempts = jobs.attempts + 1
        FROM pick p WHERE jobs.id = p.id AND (p.kind <> 'agent_turn' OR p.user_id IS NULL OR p.id IN (SELECT job_id FROM turns))
-       RETURNING jobs.id, jobs.kind, jobs.user_id AS "userId", jobs.payload, jobs.attempts, jobs.locked_by AS holder`
+       RETURNING jobs.id, jobs.kind, jobs.user_id AS "userId", jobs.payload, jobs.attempts, jobs.locked_by AS holder, jobs.priority`
 
 /**
  * Lets the person's next reply go when one ends (`ended`: the SQL of the jobs it ended, with their id and the holder
@@ -533,13 +536,14 @@ export const jobs = {
   },
   /**
    * Claims up to `n` due jobs in one round trip, for a copy with that many workers free: at most `tasks` of them
-   * tasks, and at most one reply and one task per person (CLAIM).
+   * tasks, at most `bulk` of them bulk work (priority BULK; no limit when not given), and at most one reply and one
+   * task per person (CLAIM).
    */
-  async claimMany(worker: string, n: number, o: { tasksAtOnce?: number; tasks?: number; thread?: string } = {}, c?: Querier): Promise<Job[]> {
+  async claimMany(worker: string, n: number, o: { tasksAtOnce?: number; tasks?: number; thread?: string; bulk?: number } = {}, c?: Querier): Promise<Job[]> {
     // Each claim has its own holder, not only its copy's name: one copy runs many jobs, and may itself be the one
     // that takes over a job its own stalled worker lost.
     const tasksAtOnce = o.tasksAtOnce ?? Number(process.env.IMPULSE_TASKS_AT_ONCE ?? 2)
-    return (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, Math.max(0, o.tasks ?? n), o.thread ?? null, Math.max(1, n)])).rows
+    return (await (c ?? db()).query<Job>(CLAIM, [worker, tasksAtOnce, Math.max(0, o.tasks ?? n), o.thread ?? null, Math.max(1, n), o.bulk === undefined ? null : Math.max(0, o.bulk)])).rows
   },
   /**
    * Claims the next inbound message of one chat, if one waits its turn: run as soon as the one before it ends. Under

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import type { Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
-import { gapi, GoogleError, pacing, patiently } from '../src/connect/google.ts'
+import { gapi, GoogleError, pacing, patiently, pauseAfterSlowDown } from '../src/connect/google.ts'
 import { BulkWait, bulkTurn, personsOwnLimit, callsIn, flushCalls, gmailUnits, openPause, PAUSE_KEY, pausedUntil } from '../src/connect/quota.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { busyFor } from '../src/worker.ts'
@@ -135,9 +135,17 @@ test("Google's answer says whose limit it is: a person's own, or the project's (
   assert.equal(personsOwnLimit(body(429, 'Too many concurrent requests for user.')), true)
   assert.equal(personsOwnLimit(body(429, 'User-rate limit exceeded (Mail sending)')), true)
   assert.equal(personsOwnLimit(body(429, 'Quota exceeded', undefined, { details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED', metadata: { quota_limit: 'QueriesPerMinutePerUser' } }] })), true)
+  // Gmail's per-user 429s carry reason rateLimitExceeded too: the per-user signal decides, whatever the reason.
+  assert.equal(personsOwnLimit(body(429, 'Too many concurrent requests for user.', 'rateLimitExceeded')), true)
+  assert.equal(personsOwnLimit(body(429, 'User-rate limit exceeded.  Retry after 2026-12-07T10:00:00.000Z', 'rateLimitExceeded')), true)
+  assert.equal(personsOwnLimit(body(429, "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user' of service 'gmail.googleapis.com'", 'rateLimitExceeded')), true)
+  assert.equal(personsOwnLimit(body(429, 'Quota exceeded', 'rateLimitExceeded', { details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED', metadata: { quota_limit: 'QueriesPerMinutePerUser', quota_metric: 'gmail.googleapis.com/default' } }] })), true)
+  // Calendar's usage limits are the person's own (they guard against one user's abuse, its error page says).
+  assert.equal(personsOwnLimit(body(403, 'Calendar usage limits exceeded.', 'quotaExceeded')), true)
   // The project's, or not said: treated as the project's, the cautious reading.
   assert.equal(personsOwnLimit(body(403, 'Rate Limit Exceeded', 'rateLimitExceeded')), false)
-  assert.equal(personsOwnLimit(body(403, 'Calendar usage limits exceeded.', 'quotaExceeded')), false)
+  assert.equal(personsOwnLimit(body(403, 'Quota exceeded for quota metric \'Queries\' and limit \'Queries per minute\' of service \'gmail.googleapis.com\'', 'quotaExceeded')), false)
+  assert.equal(personsOwnLimit(body(403, 'Daily Limit Exceeded', 'dailyLimitExceeded')), false)
   assert.equal(personsOwnLimit(body(429, 'Too many requests')), false)
   assert.equal(personsOwnLimit({}), false)
 })
@@ -159,6 +167,14 @@ test("one person's own limit pauses bulk work for that account only; everyone el
   assert.equal((await gapi(id, `${GMAIL}/messages/m1?format=metadata`)).id, 'm1')
   // A daily read of that person waits; one of someone else does not ask about them.
   await assert.rejects(observeJob({ id: 'o', kind: 'observe', userId: id, payload: { provider: 'google', bulk: true }, attempts: 1 } as Job), BulkWait)
+})
+
+test("the bookkeeping of a pause never fails the person's own request", opts, async () => {
+  // The account a pause is for is looked up in the database; that failing (a pool timeout) is logged, never thrown.
+  const failing = async (): Promise<string> => { throw new Error('timeout exceeded when trying to connect') }
+  const own = { error: { message: 'User Rate Limit Exceeded', errors: [{ reason: 'userRateLimitExceeded' }] } }
+  await pauseAfterSlowDown('someone', own, failing)
+  await pauseAfterSlowDown('someone', { error: { message: 'Rate Limit Exceeded' } }, failing)
 })
 
 test('only an answer from Google opens the pause: patiently itself never touches the database', opts, async () => {

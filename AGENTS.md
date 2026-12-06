@@ -87,8 +87,10 @@ Impulse is built for millions of people. Every change holds these:
 - **What came from Google stays that person's.** It is used for their own Impulse, their export and their deletion,
   and never reaches "Help improve Impulse" (Google's Limited Use rule). No new permissions are asked without the
   owner's decision.
-- **Sensitive values never land in notes, summaries, copies or the export:** ID, card and account numbers, bank
-  codes and health details go to the vault or nowhere.
+- **Sensitive values never land in notes, summaries, copies or the export.** ID, card and account numbers, codes
+  and passwords go to the vault or nowhere, on every path. Health details are never kept from what Impulse notices
+  in a connected account, and are kept only when the person tells Impulse themselves (an allergy, a diet).
+  `src/memory/sensitive.ts` is the check in code, and every path that stores text a model wrote goes through it.
 - **Nothing is read from a connected account ahead of need.** Connecting one reads the last week of mail and the
   coming calendar, once. After that Impulse learns from what arrives (push, or the regular look) and looks the rest
   up at the moment it is needed. Never add a read of an account's past, or a backfill of one.
