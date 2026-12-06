@@ -70,6 +70,9 @@ Impulse is built for millions of people. Every change holds these:
 - **No hot rows.** Nothing updates one shared row per message, turn or model call. Totals are cached or rolled up.
 - **State that must hold across copies lives in Postgres.** Memory is only a cache that may be lost.
 - **The app never polls for what can be pushed,** and a check that finds nothing new costs one indexed read.
+  Google is read by push for people who are really active (`reallyActiveSql` in `src/db/repo.ts`), and Impulse's own
+  catching up on Google (reruns, daily and safety reads) asks the quota budget first and waits out a slow-down
+  (`src/connect/quota.ts`). A person's own work never waits for it.
 - **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
 
 ## Interface

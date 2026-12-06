@@ -60,7 +60,7 @@ test('without the permission it stops, and the gcloud commands do the same', asy
   const c = gcloudCommands(S)
   assert.equal(c[0], 'gcloud pubsub topics create gmail --project=impulse-test')
   assert.equal(c[1], `gcloud pubsub topics add-iam-policy-binding gmail --project=impulse-test --member=${GMAIL_PUBLISHER} --role=roles/pubsub.publisher`)
-  assert.match(c[2]!, /^gcloud pubsub subscriptions create gmail-push --project=impulse-test --topic=gmail --ack-deadline=30 --push-endpoint=https:\/\/app\.example\/api\/webhooks\/google\/gmail --push-auth-service-account=push@impulse-test\.iam\.gserviceaccount\.com --push-auth-token-audience=https:\/\/app\.example\/api\/webhooks\/google\/gmail$/)
+  assert.match(c[2]!, /^gcloud pubsub subscriptions create gmail-push --project=impulse-test --topic=gmail --ack-deadline=60 --push-endpoint=https:\/\/app\.example\/api\/webhooks\/google\/gmail --push-auth-service-account=push@impulse-test\.iam\.gserviceaccount\.com --push-auth-token-audience=https:\/\/app\.example\/api\/webhooks\/google\/gmail$/)
 })
 
 test('the settings come from the environment, and the script says which are missing', () => {

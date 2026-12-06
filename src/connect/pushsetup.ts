@@ -39,7 +39,7 @@ export function plan(s: PushSetup): Step[] {
   return [
     { what: 'Create the topic', method: 'PUT', url: `${PUBSUB}/${s.topic}`, body: {} },
     { what: `Let Gmail publish to it (${PUBLISHER_ROLE} for ${GMAIL_PUBLISHER})`, method: 'POST', url: `${PUBSUB}/${s.topic}:setIamPolicy` },
-    { what: 'Create the push subscription', method: 'PUT', url: `${PUBSUB}/${sub}`, body: { topic: s.topic, pushConfig, ackDeadlineSeconds: 30 } },
+    { what: 'Create the push subscription', method: 'PUT', url: `${PUBSUB}/${sub}`, body: { topic: s.topic, pushConfig, ackDeadlineSeconds: 60 } },
     { what: 'Bring its push settings up to date', method: 'POST', url: `${PUBSUB}/${sub}:modifyPushConfig`, body: { pushConfig } },
   ]
 }
@@ -51,7 +51,7 @@ export function gcloudCommands(s: PushSetup): string[] {
   return [
     `gcloud pubsub topics create ${topic} --project=${project}`,
     `gcloud pubsub topics add-iam-policy-binding ${topic} --project=${project} --member=${GMAIL_PUBLISHER} --role=${PUBLISHER_ROLE}`,
-    `gcloud pubsub subscriptions create ${sub} --project=${project} --topic=${topic} --ack-deadline=30 --push-endpoint=${s.publicUrl.replace(/\/$/, '')}${GMAIL_HOOK} --push-auth-service-account=${s.serviceAccount} --push-auth-token-audience=${s.audience}`,
+    `gcloud pubsub subscriptions create ${sub} --project=${project} --topic=${topic} --ack-deadline=60 --push-endpoint=${s.publicUrl.replace(/\/$/, '')}${GMAIL_HOOK} --push-auth-service-account=${s.serviceAccount} --push-auth-token-audience=${s.audience}`,
   ]
 }
 
