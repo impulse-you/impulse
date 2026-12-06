@@ -130,8 +130,12 @@ async function claimObservations(now: Date, limit: number): Promise<{ taken: num
     -- A broken account is taken (so it moves along the index like any other) but reads nothing until reconnected.
     who AS (SELECT DISTINCT user_id FROM taken t WHERE t.broken_at IS NULL AND NOT EXISTS (
       SELECT 1 FROM jobs j WHERE j.user_id = t.user_id AND j.kind = 'observe' AND j.done_at IS NULL AND j.attempts < $4)),
+    -- Each job's id names the person and the six hours it is for. Two claims at once can take two accounts of the
+    -- same person, and neither sees the other's job before it commits; with the same id the second waits for the
+    -- first and adds nothing, so the person still has one job.
     queued AS (INSERT INTO jobs (id, kind, user_id, payload, priority)
-      SELECT gen_random_uuid()::text, 'observe', user_id, '{"provider":"google"}', $5 FROM who RETURNING 1)
+      SELECT 'observe:' || user_id || ':' || floor(extract(epoch FROM $1::timestamp) * 1000 / $3)::bigint, 'observe', user_id, '{"provider":"google"}', $5 FROM who
+      ON CONFLICT (id) DO NOTHING RETURNING 1)
     SELECT (SELECT count(*) FROM taken)::int AS taken, (SELECT count(*) FROM queued)::int AS queued`, [now, limit, EVERY_MS, TRIES, BULK])
   if (r?.queued) jobsQueued()
   return r ?? { taken: 0, queued: 0 }
