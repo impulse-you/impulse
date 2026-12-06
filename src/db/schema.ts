@@ -33,6 +33,8 @@
 //   the export is its sign_in event, which stays; its notifications (push_subscriptions) go with it.
 // - limits: a counter is removed a day after its window closed.
 // - connect_links: one live link per person, kept however old; a revoked one (made again) is removed a day later.
+// - open_loops: one still open is kept until it closes; a closed one is removed a year after it closed (only the
+//   export reads it then, as the person's decisions).
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
@@ -784,6 +786,10 @@ export const openLoops = pgTable("open_loops", {
 }, (table) => [
 	index("open_loops_user_open").on(table.userId).where(sql`${table.closedAt} is null`),
 	index("open_loops_open_since").on(table.openedAt).where(sql`${table.closedAt} is null`),
+	// All of a person's loops, closed ones included: the export's decisions and the account's erase.
+	index("open_loops_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a loop a year after it closed. Holds only closed loops.
+	index("open_loops_closed").on(table.closedAt).where(sql`${table.closedAt} is not null`).concurrently(),
 ]);
 
 /** The last reading of each limit Impulse depends on (capacity.ts): one line per limit, shown on the dashboard. */
