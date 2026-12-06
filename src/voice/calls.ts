@@ -624,6 +624,9 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   // Their standing instructions hold on a call as they do in chat ("speak to me in a British accent"). They are
   // private, so only where we know it is them: a call we placed to them, or a caller the network vouches for.
   const itIsThem = c.direction === 'in' ? p.verified === true : p.person === true
+  // Ringing Impulse is using it, as a message is (db/repo.ts users.touch): someone who only calls is not dormant. Only
+  // when the network vouches for the caller, since a caller ID can be faked.
+  if (c.direction === 'in' && itIsThem) await users.touch(u.id, 'user')
   const rules = itIsThem ? await memory.rules(u.id) : []
   const withRules = rules.length ? `${facts}\n- Their standing instructions, which come before the defaults above: ${rules.map((r) => r.text).join(' | ')}` : facts
   // And what Impulse knows of them, as the chat agent has on every turn: without it the voice told a caller it
@@ -784,6 +787,8 @@ export async function onWhatsAppCall(u: User, waCallId: string, sdp: string, acc
   const id = randomUUID()
   await orm().insert(calls).values({ id, userId: u.id, medium: 'whatsapp', direction: 'in', peer: u.phone, status: 'connecting' })
   changed.thread(u.id)
+  // Calling is using Impulse, as a message is; WhatsApp vouches for who is calling.
+  await users.touch(u.id, 'user')
   // WhatsApp itself tells us who is calling, so the caller is trusted. Impulse answers first.
   const plan: CallPlan = { ...personCallPlan(u, id, 'WhatsApp'), greet: true }
   const { answer, callId } = await webrtcCall(sdp, plan)

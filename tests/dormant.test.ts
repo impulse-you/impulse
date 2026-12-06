@@ -105,3 +105,25 @@ test('a check-in the send would hold back (two unanswered already) wakes nobody 
   assert.equal(await considerInitiative(id, T, check), true)
   assert.equal(asked, 1)
 })
+
+test('ringing Impulse from a number the network vouches for, or writing in a group, counts as using it', opts, async () => {
+  const { ringing, claimCall } = await import('../src/voice/calls.ts')
+  const { handleGroupEvent } = await import('../src/groups/groups.ts')
+  const wrote = async (id: string) => (await users.byId(id))!.lastUserMsgAt
+  const caller = await person(40)
+  await queueHabits(T, 10, 6 * 3600_000)
+  const user = (await users.byId(caller))!
+  await claimCall(await ringing(user, user.phone, true))
+  assert.ok((await wrote(caller))!.getTime() > Date.now() - 60_000, 'a verified caller is touched')
+  assert.ok((await row(caller)).next_habits_at.getTime() <= Date.now(), 'and is back in the passes at once')
+  // A caller the network could not vouch for may not be them: nothing changes.
+  const unsure = await person(40)
+  const before = await wrote(unsure)
+  const u2 = (await users.byId(unsure))!
+  await claimCall(await ringing(u2, u2.phone, false))
+  assert.equal((await wrote(unsure))?.getTime(), before?.getTime())
+  // A message in an app group from someone with an account.
+  const member = await person(40)
+  await handleGroupEvent({ id: 'g-msg-1', channel: 'app', groupId: 'fam-1', from: member, threadId: 'fam-1', kind: 'text', text: 'Who is cooking tonight?', at: new Date() } as never)
+  assert.ok((await wrote(member))!.getTime() > Date.now() - 60_000, 'a group message counts')
+})
