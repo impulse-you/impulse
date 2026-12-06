@@ -349,6 +349,28 @@ test('close people are those they write to or meet, or marked close themselves; 
   assert.deepEqual(close, ['Anjali Rao', 'Ravi Shah'])
 })
 
+test("the person's own contact card is not someone close, and a contact is close only by a whole-name match", opts, async () => {
+  const { u } = await person({ name: 'Vivek Patel' })
+  await saveTokens(u.id, 'google', { access_token: 'tok', scope: 'https://www.googleapis.com/auth/contacts.readonly' }, 'me@gmail.com')
+  // The sent step noted "Patel Vivek" (one of their own addresses, unconfirmed) and Asha Iyer.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source, basis) VALUES
+    ('n1', $1, 'person', 'Patel Vivek', 'Writes to Patel Vivek at a former employer', 'google:sent:me@gmail.com', 'unconfirmed'),
+    ('n2', $1, 'person', 'Asha Iyer', 'Writes to Asha Iyer most weeks', 'google:sent:me@gmail.com', NULL)`, [u.id])
+  google({ contacts: [
+    // Their own card, under their name with the words the other way round, and one under another name with their address.
+    { resourceName: 'people/me1', names: [{ displayName: 'Patel Vivek' }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] },
+    { resourceName: 'people/me2', names: [{ displayName: 'Work Me' }], emailAddresses: [{ value: 'ME@gmail.com' }], memberships: [{ contactGroupMembership: { contactGroupResourceName: 'contactGroups/starred' } }] },
+    // "Vivek" appears inside a note's text, but no one called just "Vivek" was written to or met.
+    { resourceName: 'people/c1', names: [{ displayName: 'Vivek' }] },
+    { resourceName: 'people/c2', names: [{ displayName: 'asha iyer' }] },
+    { resourceName: 'people/c3', names: [{ displayName: 'Asha' }] },
+  ] })
+  model()
+  await runStep(u.id, 'me@gmail.com', 'contacts')
+  const close = (await q<{ subject: string }>(`SELECT subject FROM memory_notes WHERE user_id = $1 AND source = 'google:contacts:me@gmail.com' ORDER BY subject`, [u.id])).map((n) => n.subject)
+  assert.deepEqual(close, ['asha iyer'], 'a whole-name match, without case; not their own cards, and not a name inside another note')
+})
+
 test('an expired token is not taken as a refusal, and a chunk of mail the model cannot answer is left out, not the year', opts, async () => {
   const { u } = await person()
   await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
@@ -407,14 +429,14 @@ test('a birthday is planned once a year, the day before, asks first and sends no
   google({ contacts: [anjali, { resourceName: 'people/c9', names: [{ displayName: 'A Plumber' }] }] })
   model()
   await runStep(u.id, 'me@gmail.com', 'contacts')
-  READ_STEPS.contacts = 2
+  READ_STEPS.contacts = saved.contacts + 1
   await runStep(u.id, 'me@gmail.com', 'contacts')
   const plans = await q<{ id: string; kind: string; title: string; cron: string; next_run_at: Date; payload: Json }>(`SELECT id, kind, title, cron, next_run_at, payload FROM schedules WHERE user_id = $1 ORDER BY title`, [u.id])
   assert.deepEqual(plans.map((p) => [p.kind, p.title, p.cron]), [['birthday', "Anjali Rao's anniversary is tomorrow", '0 10 1 11 *'], ['birthday', "Anjali Rao's birthday is tomorrow", '0 10 13 3 *']], 'one each, however often it is read')
   assert.match(plans[1]!.payload.instructions, /Ask them in one short message whether they would like to send Anjali Rao wishes.*Send nothing to anyone and arrange nothing unless they say yes/)
   // Stopped by them: never planned again.
   await q(`UPDATE schedules SET active = false WHERE id = $1`, [plans[0]!.id])
-  READ_STEPS.contacts = 3
+  READ_STEPS.contacts = saved.contacts + 2
   await runStep(u.id, 'me@gmail.com', 'contacts')
   assert.deepEqual((await q<{ active: boolean }>(`SELECT active FROM schedules WHERE user_id = $1 ORDER BY title`, [u.id])).map((s) => s.active), [false, true])
   // When it goes off, the agent is woken with the question, as Impulse's own plan: nothing is sent by the schedule.
@@ -430,7 +452,7 @@ test('a birthday is planned once a year, the day before, asks first and sends no
   // Gone from their contacts: the reminder goes too.
   reset()
   google({ contacts: [] })
-  READ_STEPS.contacts = 4
+  READ_STEPS.contacts = saved.contacts + 3
   await runStep(u.id, 'me@gmail.com', 'contacts')
   assert.deepEqual((await q<{ active: boolean }>(`SELECT active FROM schedules WHERE user_id = $1`, [u.id])).map((s) => s.active), [false])
 })

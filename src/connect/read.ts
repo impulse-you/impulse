@@ -31,7 +31,7 @@ import { askNow, calendarStep, contactsStep, driveStep, keepOrders, mailStep, se
  */
 // mail 2: a fact from mail that does not clearly concern them (a newsletter, a notice about someone else's app) is
 // marked unconfirmed, so every account's year of mail is read again.
-export const READ_STEPS: Record<'contacts' | 'calendar' | 'tasks' | 'drive' | 'sent' | 'mail', number> = { calendar: 1, tasks: 1, drive: 1, sent: 2, contacts: 2, mail: 2 }
+export const READ_STEPS: Record<'contacts' | 'calendar' | 'tasks' | 'drive' | 'sent' | 'mail', number> = { calendar: 1, tasks: 1, drive: 1, sent: 2, contacts: 3, mail: 2 }
 export type ReadStep = keyof typeof READ_STEPS
 export const STEP_ORDER = Object.keys(READ_STEPS) as ReadStep[]
 /** The generation an account is read up to: it rises whenever any step's version does. */

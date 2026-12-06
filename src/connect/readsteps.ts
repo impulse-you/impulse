@@ -361,14 +361,22 @@ export async function readContacts(r: Reader): Promise<Found> {
   const contacts: Json[] = []
   let page: string | undefined
   do {
-    const d = await gapi(r.userId, `${PEOPLE}/people/me/connections?personFields=names,birthdays,events,relations,memberships&pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
+    const d = await gapi(r.userId, `${PEOPLE}/people/me/connections?personFields=names,emailAddresses,birthdays,events,relations,memberships&pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
     contacts.push(...((d.connections ?? []) as Json[]))
     page = d.nextPageToken
   } while (page && contacts.length < CONTACTS_CAP)
   const dated = (list: Json[] | undefined, type?: string) => (list ?? []).map((b) => b.date as Json | undefined).find((d, i) => d?.month && d?.day && (!type || String(list![i]?.type ?? '').toLowerCase() === type))
-  const known = (await orm().select({ text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, r.userId), eq(t.memoryNotes.kind, 'person'), inArray(t.memoryNotes.source, [`google:sent:${r.account}`, `google:calendar:${r.account}`])))).map((n) => n.text.toLowerCase())
-  const talkedTo = (name: string) => name.length > 2 && known.some((k) => k.includes(name.toLowerCase()))
-  const people = contacts.slice(0, CONTACTS_CAP).map((c) => {
+  // The people the sent and calendar steps found, by the names they are noted under. A contact is someone they write
+  // to or meet only when its whole name is one of these: "Vivek" is not "Patel Vivek", whose note mentions it.
+  const known = (await orm().select({ subject: t.memoryNotes.subject }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, r.userId), eq(t.memoryNotes.kind, 'person'), inArray(t.memoryNotes.source, [`google:sent:${r.account}`, `google:calendar:${r.account}`])))).map((n) => n.subject ?? '').filter(Boolean)
+  const talkedTo = (name: string) => known.some((k) => sameName(name, k))
+  // The person's own card is them, not someone close to them: under their own name, or with one of their addresses.
+  const [me] = await orm().select({ name: t.users.name }).from(t.users).where(eq(t.users.id, r.userId))
+  const sendAs = ((await gapi(r.userId, `${GMAIL}/settings/sendAs`).catch(() => ({ sendAs: [] }))).sendAs ?? []) as Json[]
+  const own = await ownAddresses(r.userId, sendAs)
+  own.add(r.account.toLowerCase())
+  const isMe = (c: Json, name: string) => sameName(name, me?.name) || ((c.emailAddresses ?? []) as Json[]).some((e) => own.has(String(e.value ?? '').trim().toLowerCase()))
+  const people = contacts.slice(0, CONTACTS_CAP).filter((c) => !isMe(c, String(c.names?.[0]?.displayName ?? '').trim())).map((c) => {
     const name = String(c.names?.[0]?.displayName ?? '').trim()
     const inGroups = ((c.memberships ?? []) as Json[]).map((m) => close.get(String(m.contactGroupMembership?.contactGroupResourceName ?? ''))).filter((g): g is string => !!g)
     const birthday = dated(c.birthdays)
