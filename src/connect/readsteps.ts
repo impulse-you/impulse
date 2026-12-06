@@ -150,11 +150,37 @@ export async function keepOrders(userId: string, orders: Seen[]) {
 
 // ---- sent: who they write to, how they sign off, their tone ---------------------------------------------------
 
-const ADDRESS = /(?:"?([^"<>,;]*?)"?\s*)?<?([\w.+'-]+@[\w-]+(?:\.[\w-]+)+)>?/g
+// A name with its address in angle brackets, or a bare address. The name is only ever what comes before "<": with the
+// two read as one optional pattern, a bare "anjali.rao@x" was read as the name "a" and the address "njali.rao@x".
+const ADDRESS = /"?([^"<>,;]*?)"?\s*<([\w.+'-]+@[\w-]+(?:\.[\w-]+)+)>|([\w.+'-]+@[\w-]+(?:\.[\w-]+)+)/g
 
 /** Each address in a To or Cc header, with the name it was given. */
 export function addressesIn(header: string): Array<{ name: string; email: string }> {
-  return [...header.matchAll(ADDRESS)].map((m) => ({ name: (m[1] ?? '').trim(), email: m[2]!.toLowerCase() }))
+  return [...header.matchAll(ADDRESS)].map((m) => ({ name: (m[1] ?? '').trim(), email: (m[2] ?? m[3])!.toLowerCase() }))
+}
+
+/**
+ * The name a person is noted under: the name their mail gives them when it is a real one, else the readable part of
+ * their address before the @ ("anjali.rao" is "Anjali Rao"), else none. A name of one letter is never one: "v" or
+ * "p" says nothing about who someone is, and is often the person's own short address.
+ */
+export function personName(name: string, email: string): string | undefined {
+  const real = name.trim().replace(/^["']|["']$/g, '')
+  if (real.replace(/[^\p{L}]/gu, '').length >= 2 && !real.includes('@')) return real
+  const local = email.split('@')[0] ?? ''
+  const words = local.replace(/\d+/g, ' ').split(/[._+\-\s]+/).filter((w) => /\p{L}/u.test(w))
+  const readable = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').trim()
+  return readable.replace(/[^\p{L}]/gu, '').length >= 2 ? readable : undefined
+}
+
+/**
+ * Every address that is the person's own: each account they connected, their Impulse address, and the addresses
+ * their Gmail sends as. Mail to one of these is mail to themselves, never to someone else.
+ */
+async function ownAddresses(userId: string, sendAs: Json[]): Promise<Set<string>> {
+  const [u] = await orm().select({ agentEmail: t.users.agentEmail }).from(t.users).where(eq(t.users.id, userId))
+  const accounts = await orm().select({ account: t.connectors.account }).from(t.connectors).where(eq(t.connectors.userId, userId))
+  return new Set([...accounts.map((a) => a.account), u?.agentEmail ?? '', ...sendAs.map((s) => String(s.sendAsEmail ?? ''))].map((a) => a.trim().toLowerCase()).filter(Boolean))
 }
 
 /** An HTML signature as plain text. */
@@ -168,7 +194,8 @@ export const sentStep: StepReader = {
     const out = needed<SentAnswer>(answers[0])
     return {
       notes: [
-        ...out.people.slice(0, 12).filter((p) => p.name.trim()).map((p) => note('person', p.name, p.text)),
+        // Never one of a letter (personName), whatever the model wrote.
+        ...out.people.slice(0, 12).filter((p) => p.name.replace(/[^\p{L}]/gu, '').length >= 2 && !p.name.includes('@')).map((p) => note('person', p.name, p.text)),
         ...(out.sign_off.trim() ? [note('preference', 'email sign-off', `Signs off emails as "${out.sign_off.trim()}"`)] : []),
         ...(out.tone.trim() ? [note('preference', 'email tone', out.tone)] : []),
       ],
@@ -182,11 +209,15 @@ export const readSent = (r: Reader) => readNow(sentStep, r)
 async function gatherSent(r: Reader): Promise<{ found: Found } | { asks: Ask[] }> {
   const sent = await searchMail(r.userId, 'in:sent newer_than:365d', SENT_CAP, { headers: ['To', 'Cc'] })
   if (!sent.length) return { found: { notes: [] } }
-  const me = r.account.toLowerCase()
+  // The signature Gmail adds, if they set one, and the addresses it sends as (read with gmail.settings.basic).
+  // Never the body of a mail.
+  const sendAs = ((await gapi(r.userId, `${GMAIL}/settings/sendAs`).catch(() => ({ sendAs: [] }))).sendAs ?? []) as Json[]
+  const own = await ownAddresses(r.userId, sendAs)
+  own.add(r.account.toLowerCase())
   const counts = new Map<string, { name: string; email: string; n: number; subjects: string[] }>()
   for (const m of sent) {
     for (const a of addressesIn(`${m.to}, ${m.cc}`)) {
-      if (a.email === me || /no-?reply|notifications?@/i.test(a.email)) continue
+      if (own.has(a.email) || /no-?reply|notifications?@/i.test(a.email)) continue
       const c = counts.get(a.email) ?? { name: a.name, email: a.email, n: 0, subjects: [] }
       c.n++
       if (!c.name && a.name) c.name = a.name
@@ -194,17 +225,17 @@ async function gatherSent(r: Reader): Promise<{ found: Found } | { asks: Ask[] }
       counts.set(a.email, c)
     }
   }
-  const top = [...counts.values()].filter((c) => c.n >= 3).sort((a, b) => b.n - a.n).slice(0, 12)
-  // The signature Gmail adds, if they set one (read with gmail.settings.basic). Never the body of a mail.
-  const sendAs = (await gapi(r.userId, `${GMAIL}/settings/sendAs`).catch(() => ({ sendAs: [] }))).sendAs as Json[] | undefined
-  const signature = plain(String((sendAs ?? []).find((s) => s.isDefault || s.isPrimary)?.signature ?? '')).slice(0, 300)
+  // Each named as personName says; someone with no name to give is left out.
+  const top = [...counts.values()].filter((c) => c.n >= 3).map((c) => ({ ...c, name: personName(c.name, c.email) })).filter((c): c is typeof c & { name: string } => !!c.name)
+    .sort((a, b) => b.n - a.n).slice(0, 12)
+  const signature = plain(String(sendAs.find((s) => s.isDefault || s.isPrimary)?.signature ?? '')).slice(0, 300)
   return { asks: [{
     purpose: 'read_sent',
     model: config.models.fast,
-    system: `You learn how a person writes email and who they write to, from their sent mail's recipients (counted for you) and the start of their latest emails, for their personal assistant to draft in their voice. people: for each person they write to most, one short fact on who they seem to be to them and how often they write ("Writes to Anjali Rao most weeks, a colleague at their firm"), using the name as written, or the address's name part. Leave out shops and services. sign_off: how they close an email when the emails show it ("Cheers, V"), else "". tone: one short sentence on how they write (length, warmth, formality), else "". learned: at most two short, concrete things worth telling them they were learned, in plain words. ${DATA_RULES}`,
+    system: `You learn how a person writes email and who they write to, from their sent mail's recipients (counted for you) and the start of their latest emails, for their personal assistant to draft in their voice. people: for each person they write to most, one short fact on who they seem to be to them and how often they write ("Writes to Anjali Rao most weeks, a colleague at their firm"), with name exactly as the list gives it. The list never holds the person themselves (their own addresses are left out), so never describe anyone as their own or a test address, and never give a name of one letter. Leave out shops and services. sign_off: how they close an email when the emails show it ("Cheers, V"), else "". tone: one short sentence on how they write (length, warmth, formality), else "". learned: at most two short, concrete things worth telling them they were learned, in plain words. ${DATA_RULES}`,
     input: [
       'Who they write to most (emails this year | sample subjects):',
-      ...top.map((c) => `- ${c.name || c.email.split('@')[0]} <${c.email.split('@')[1]}> | ${c.n} | ${c.subjects.join('; ')}`),
+      ...top.map((c) => `- ${c.name} <${c.email.split('@')[1]}> | ${c.n} | ${c.subjects.join('; ')}`),
       signature ? `\nTheir Gmail signature:\n${signature}` : '',
       '\nThe start of their latest emails:',
       ...sent.slice(0, 40).map((m) => `- ${m.subject} | ${m.snippet}`),

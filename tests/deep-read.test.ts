@@ -13,7 +13,7 @@ import { runQueued } from './helpers/jobs.ts'
 import '../src/connect/wire.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { firstLook, granted, learnFromRead, queueReads, READ_JOB, READ_STEP_JOB, READ_STEPS, readJob, readsBehind, readGen, runStep, sourceOf, SUMMARY_CHARS, versionsOf } from '../src/connect/read.ts'
-import { MAIL_CAP, MAIL_LINES } from '../src/connect/readsteps.ts'
+import { addressesIn, MAIL_CAP, MAIL_LINES, personName } from '../src/connect/readsteps.ts'
 import { dayBefore } from '../src/connect/birthdays.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { fireDue } from '../src/worker.ts'
@@ -195,7 +195,7 @@ test('each step runs once per version; raising one version reruns only that step
   await readJob(job(u.id, { account: 'me@gmail.com' }))
   assert.equal(asked(m, /how a person writes email/).length, 1)
   // A better sent step.
-  READ_STEPS.sent = 2
+  READ_STEPS.sent = saved.sent + 1
   assert.equal(await readsBehind(), 1)
   assert.equal(await queueReads(), 1)
   await drainReads(u.id)
@@ -206,8 +206,34 @@ test('each step runs once per version; raising one version reruns only that step
   assert.equal(m.batches.made.flatMap((b) => b.requests).filter((r) => /how a person writes email/.test(String(r.params.system))).length, 1, 'sent is read again, in a batch')
   assert.equal(asked(m, /past mail \(sender/).length, 1, 'mail is not')
   assert.deepEqual(await sourced(u.id), before, 'the same notes, each once')
-  assert.equal((await versionsOf((await connector(u.id)).id)).get('sent'), 2)
+  assert.equal((await versionsOf((await connector(u.id)).id)).get('sent'), saved.sent + 1)
   assert.equal(await readsBehind(), 0)
+})
+
+test('sent mail never makes the person themselves, or a one-letter name, into someone they write to', opts, async () => {
+  assert.equal(personName('Priya Shah', 'ps@x.example'), 'Priya Shah', 'the name their mail gives them')
+  assert.equal(personName('', 'anjali.rao@studio.example'), 'Anjali Rao', 'else the readable part of the address')
+  assert.equal(personName('', 'v@x.example'), undefined, 'never one letter')
+  assert.equal(personName('P', 'p7@x.example'), undefined)
+  assert.equal(personName('', 'jo_smith99@x.example'), 'Jo Smith')
+  assert.deepEqual(addressesIn('anjali.rao@studio.example, "Priya Shah" <ps@x.example>, Jo <jo@y.example>'), [{ name: '', email: 'anjali.rao@studio.example' }, { name: 'Priya Shah', email: 'ps@x.example' }, { name: 'Jo', email: 'jo@y.example' }], 'a bare address is read whole')
+  const { u } = await person()
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  await saveTokens(u.id, 'google', { access_token: 'tok2' }, 'me@work.example')
+  const three = (to: string) => [1, 2, 3].map((i) => ({ to, subject: `Note ${i} to ${to.replace(/[<>"]/g, '')}` }))
+  google({ sent: [...three('v@alias.example'), ...three(u.agentEmail!), ...three('me@work.example'), ...three('p@client.example'), ...three('anjali.rao@studio.example'), ...three('"Priya Shah" <ps@x.example>')] })
+  // Their Gmail also sends as an alias.
+  on('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', () => jsonResponse({ sendAs: [{ sendAsEmail: 'me@gmail.com', isPrimary: true }, { sendAsEmail: 'v@alias.example' }] }))
+  // The model still names a one-letter person and its own address: neither is kept.
+  const m = model({ sent: { people: [{ name: 'Anjali Rao', text: 'Writes to Anjali Rao most weeks' }, { name: 'v', text: 'Writes to v, likely a test or self address' }, { name: 'Priya Shah', text: 'Writes to Priya Shah about work' }], sign_off: '', tone: '', learned: [] } })
+  assert.equal((await runStep(u.id, 'me@gmail.com', 'sent')).status, 'ran')
+  const input = String(asked(m, /how a person writes email/)[0]!.messages[0]!.content)
+  assert.match(input, /- Anjali Rao <studio\.example> \| 3/)
+  assert.match(input, /- Priya Shah <x\.example> \| 3/)
+  assert.doesNotMatch(input, /alias\.example>|mail\.impulse\.you>|work\.example>|client\.example>/, 'none of their own addresses, and no one with no name to give')
+  assert.match(String(asked(m, /how a person writes email/)[0]!.system), /never give a name of one letter/)
+  const people = (await q<{ subject: string }>(`SELECT subject FROM memory_notes WHERE user_id = $1 AND kind = 'person' ORDER BY subject`, [u.id])).map((n) => n.subject)
+  assert.deepEqual(people, ['Anjali Rao', 'Priya Shah'])
 })
 
 test('the pass takes a bounded batch of working accounts and passes over broken ones', opts, async () => {
