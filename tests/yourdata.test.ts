@@ -392,3 +392,15 @@ test('forgotten in chat or in Settings, the same way: the agent is told not to s
   const kinds = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kinds.map((k) => k.payload), [{ kind: 'person' }], 'only that a note was forgotten, never its words')
 })
+
+test('the profile and the notes on how they work with Impulse are listed, and a style note is forgotten like any other', opts, async () => {
+  const sam = await person()
+  await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
+  const style = await memory.add(sam.u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
+  const r = (await call('GET', '/api/memories', sam.cookie)).data as { notes: Note[] }
+  assert.deepEqual(groupNotes(r.notes).map((g) => g.title), ['Your profile', 'How you work with Impulse'])
+  assert.equal((await call('DELETE', `/api/memories/${style}`, sam.cookie)).status, 200)
+  assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.kind), ['profile'])
+  const kept = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
+  assert.deepEqual(kept.map((k) => k.payload.kind), ['style'], 'forgotten through the same path, which keeps no words')
+})
