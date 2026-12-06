@@ -29,6 +29,7 @@ import { recallTool } from '../memory/recall.ts'
 import { identifying } from '../memory/sensitive.ts'
 import { inventory } from '../memory/inventory.ts'
 import { markProfileDue } from '../memory/profile.ts'
+import { afterForget } from '../memory/forget.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 
 export interface TurnState {
@@ -404,7 +405,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Correct a memory (one correction sticks) or remove it (forget=true). basis said when they corrected or confirmed it themselves; leave it out to keep how it was known.',
       input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' }, basis: { type: 'string', enum: ['said', 'inferred'] } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        if (i.forget) return (await memory.forget(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
+        if (i.forget) {
+          if (!(await memory.forget(user.id, String(i.id)))) return `No note ${i.id}: recall finds the one you mean.`
+          // Nothing made from it may go on saying it: the profile, and rewrites still out (memory/forget.ts).
+          await afterForget(user.id)
+          return 'Done.'
+        }
         const refused = notKept(String(i.text ?? ''))
         if (refused) return refused
         await memory.update(user.id, String(i.id), String(i.text ?? ''), basisOf(i.basis))
