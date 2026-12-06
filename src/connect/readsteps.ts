@@ -186,7 +186,20 @@ async function ownAddresses(userId: string, sendAs: Json[]): Promise<Set<string>
 /** An HTML signature as plain text. */
 const plain = (html: string) => html.replace(/<br\s*\/?>|<\/(?:div|p)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{2,}/g, '\n').trim()
 
-type SentAnswer = { people: Array<{ name: string; text: string }>; sign_off: string; tone: string; learned: string[] }
+type SentAnswer = { people: Array<{ name: string; text: string; own?: 'no' | 'yes' | 'unsure' }>; sign_off: string; tone: string; learned: string[] }
+
+/**
+ * Whether a correspondent's name is the person's own: the same name without regard to case, and, for a name of two
+ * or more words, in any order ("Patel Vivek" is "Vivek Patel"). Such an address is one of their own others, not a
+ * contact. Someone who only shares a first name is not this.
+ */
+export function sameName(theirs: string, own: string | null | undefined): boolean {
+  const words = (n: string) => n.toLowerCase().normalize('NFKC').split(/[\s.,'"_-]+/).filter(Boolean)
+  const a = words(theirs)
+  const b = words(own ?? '')
+  if (!a.length || !b.length || a.length !== b.length) return false
+  return b.length === 1 ? a[0] === b[0] : [...a].sort().join(' ') === [...b].sort().join(' ')
+}
 
 export const sentStep: StepReader = {
   gather: gatherSent,
@@ -194,8 +207,10 @@ export const sentStep: StepReader = {
     const out = needed<SentAnswer>(answers[0])
     return {
       notes: [
-        // Never one of a letter (personName), whatever the model wrote.
-        ...out.people.slice(0, 12).filter((p) => p.name.replace(/[^\p{L}]/gu, '').length >= 2 && !p.name.includes('@')).map((p) => note('person', p.name, p.text)),
+        // Never one of a letter (personName), whatever the model wrote, nor one the model takes for the person's own
+        // other address; one it is unsure of is kept as unconfirmed.
+        ...out.people.slice(0, 12).filter((p) => p.name.replace(/[^\p{L}]/gu, '').length >= 2 && !p.name.includes('@') && p.own !== 'yes')
+          .map((p) => note('person', p.name, p.text, p.own === 'unsure' ? 'unconfirmed' : undefined)),
         ...(out.sign_off.trim() ? [note('preference', 'email sign-off', `Signs off emails as "${out.sign_off.trim()}"`)] : []),
         ...(out.tone.trim() ? [note('preference', 'email tone', out.tone)] : []),
       ],
@@ -226,14 +241,18 @@ async function gatherSent(r: Reader): Promise<{ found: Found } | { asks: Ask[] }
     }
   }
   // Each named as personName says; someone with no name to give is left out.
-  const top = [...counts.values()].filter((c) => c.n >= 3).map((c) => ({ ...c, name: personName(c.name, c.email) })).filter((c): c is typeof c & { name: string } => !!c.name)
+  // Each named as personName says; someone with no name to give is left out, and so is anyone under the person's own
+  // name: one of their own other addresses (an old employer's, say), which no address check can know.
+  const [me] = await orm().select({ name: t.users.name }).from(t.users).where(eq(t.users.id, r.userId))
+  const top = [...counts.values()].filter((c) => c.n >= 3).map((c) => ({ ...c, name: personName(c.name, c.email) })).filter((c): c is typeof c & { name: string } => !!c.name && !sameName(c.name, me?.name))
     .sort((a, b) => b.n - a.n).slice(0, 12)
   const signature = plain(String(sendAs.find((s) => s.isDefault || s.isPrimary)?.signature ?? '')).slice(0, 300)
   return { asks: [{
     purpose: 'read_sent',
     model: config.models.fast,
-    system: `You learn how a person writes email and who they write to, from their sent mail's recipients (counted for you) and the start of their latest emails, for their personal assistant to draft in their voice. people: for each person they write to most, one short fact on who they seem to be to them and how often they write ("Writes to Anjali Rao most weeks, a colleague at their firm"), with name exactly as the list gives it. The list never holds the person themselves (their own addresses are left out), so never describe anyone as their own or a test address, and never give a name of one letter. Leave out shops and services. sign_off: how they close an email when the emails show it ("Cheers, V"), else "". tone: one short sentence on how they write (length, warmth, formality), else "". learned: at most two short, concrete things worth telling them they were learned, in plain words. ${DATA_RULES}`,
+    system: `You learn how a person writes email and who they write to, from their sent mail's recipients (counted for you) and the start of their latest emails, for their personal assistant to draft in their voice. people: for each person they write to most, one short fact on who they seem to be to them and how often they write ("Writes to Anjali Rao most weeks, a colleague at their firm"), with name exactly as the list gives it, and never a name of one letter. own: "yes" when it looks like one of the person's own other addresses rather than someone else (the same name as theirs, mail sent to test something, mail forwarded to themselves), "unsure" when it might be, else "no". Leave out shops and services. sign_off: how they close an email when the emails show it ("Cheers, V"), else "". tone: one short sentence on how they write (length, warmth, formality), else "". learned: at most two short, concrete things worth telling them they were learned, in plain words. ${DATA_RULES}`,
     input: [
+      `Their own name: ${me?.name?.trim() || '(not known)'}`,
       'Who they write to most (emails this year | sample subjects):',
       ...top.map((c) => `- ${c.name} <${c.email.split('@')[1]}> | ${c.n} | ${c.subjects.join('; ')}`),
       signature ? `\nTheir Gmail signature:\n${signature}` : '',
@@ -243,7 +262,7 @@ async function gatherSent(r: Reader): Promise<{ found: Found } | { asks: Ask[] }
     schema: {
       type: 'object',
       properties: {
-        people: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'], additionalProperties: false } },
+        people: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' }, own: { type: 'string', enum: ['no', 'yes', 'unsure'] } }, required: ['name', 'text', 'own'], additionalProperties: false } },
         sign_off: { type: 'string' }, tone: { type: 'string' },
         learned: { type: 'array', items: { type: 'string' } },
       },

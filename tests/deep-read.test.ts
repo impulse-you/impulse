@@ -13,7 +13,7 @@ import { runQueued } from './helpers/jobs.ts'
 import '../src/connect/wire.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { firstLook, granted, learnFromRead, queueReads, READ_JOB, READ_STEP_JOB, READ_STEPS, readJob, readsBehind, readGen, runStep, sourceOf, SUMMARY_CHARS, versionsOf } from '../src/connect/read.ts'
-import { addressesIn, MAIL_CAP, MAIL_LINES, personName } from '../src/connect/readsteps.ts'
+import { addressesIn, MAIL_CAP, MAIL_LINES, personName, sameName } from '../src/connect/readsteps.ts'
 import { dayBefore } from '../src/connect/birthdays.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { fireDue } from '../src/worker.ts'
@@ -231,9 +231,35 @@ test('sent mail never makes the person themselves, or a one-letter name, into so
   assert.match(input, /- Anjali Rao <studio\.example> \| 3/)
   assert.match(input, /- Priya Shah <x\.example> \| 3/)
   assert.doesNotMatch(input, /alias\.example>|mail\.impulse\.you>|work\.example>|client\.example>/, 'none of their own addresses, and no one with no name to give')
-  assert.match(String(asked(m, /how a person writes email/)[0]!.system), /never give a name of one letter/)
+  assert.match(String(asked(m, /how a person writes email/)[0]!.system), /never a name of one letter/)
   const people = (await q<{ subject: string }>(`SELECT subject FROM memory_notes WHERE user_id = $1 AND kind = 'person' ORDER BY subject`, [u.id])).map((n) => n.subject)
   assert.deepEqual(people, ['Anjali Rao', 'Priya Shah'])
+})
+
+test("a correspondent under the person's own name, or one the model takes for theirs, is not someone they write to", opts, async () => {
+  assert.equal(sameName('Patel Vivek', 'Vivek Patel'), true, 'their name with the words in another order')
+  assert.equal(sameName('vivek', 'Vivek'), true)
+  assert.equal(sameName('Vivek Shah', 'Vivek Patel'), false, 'only a first name in common')
+  assert.equal(sameName('Vivek', 'Vivek Patel'), false)
+  assert.equal(sameName('Anjali Rao', null), false)
+  const { u } = await person({ name: 'Vivek Patel' })
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  const three = (to: string) => [1, 2, 3].map((i) => ({ to, subject: `Note ${i}` }))
+  google({ sent: [...three('"Patel Vivek" <vivek@oldjob.example>'), ...three('vivek.patel@another.example'), ...three('"Vivek Shah" <vshah@studio.example>'), ...three('"Test Box" <tb@x.example>'), ...three('"Sam Lee" <sam@y.example>')] })
+  const m = model({ sent: { people: [
+    { name: 'Vivek Shah', text: 'Writes to Vivek Shah about the studio', own: 'no' },
+    { name: 'Test Box', text: 'Mail sent to test a form', own: 'yes' },
+    { name: 'Sam Lee', text: 'Writes to Sam Lee now and then', own: 'unsure' },
+  ], sign_off: '', tone: '', learned: [] } })
+  await runStep(u.id, 'me@gmail.com', 'sent')
+  const d = asked(m, /how a person writes email/)[0]!
+  const input = String(d.messages[0]!.content)
+  assert.match(input, /Their own name: Vivek Patel/)
+  assert.doesNotMatch(input, /oldjob\.example|another\.example/, 'their own name, in either order, is their own address')
+  assert.match(input, /- Vivek Shah <studio\.example>/, 'someone who shares a first name is kept')
+  assert.match(String(d.system), /own: "yes" when it looks like one of the person's own other addresses/)
+  const people = await q<{ subject: string; basis: string | null }>(`SELECT subject, basis FROM memory_notes WHERE user_id = $1 AND kind = 'person' ORDER BY subject`, [u.id])
+  assert.deepEqual(people.map((p) => [p.subject, p.basis]), [['Sam Lee', 'unconfirmed'], ['Vivek Shah', null]], 'the flagged one dropped, the unsure one unconfirmed')
 })
 
 test('the pass takes a bounded batch of working accounts and passes over broken ones', opts, async () => {
