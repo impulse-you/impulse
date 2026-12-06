@@ -96,11 +96,28 @@ export async function findDraft(userId: string, to: string, subject: string): Pr
   return undefined
 }
 
-export async function searchMail(userId: string, query: string, max = 10) {
-  const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${max}`)
-  return inFlight((list.messages ?? []) as Json[], max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
-    const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
-    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: full.snippet as string }
+/** Gmail lists at most this many messages a page. */
+const GMAIL_PAGE = 500
+
+/** A message as a search returns it: its headers and Gmail's snippet (the start of its text), never its body. */
+export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string }
+
+/**
+ * Up to `max` messages matching `query`, newest first, page after page: Gmail lists at most 500 a page, and the read
+ * of a year of mail wants more. Only headers and snippets are fetched. `headers` adds To and Cc for reading sent mail.
+ */
+export async function searchMail(userId: string, query: string, max = 10, o: { headers?: Array<'To' | 'Cc'> } = {}): Promise<MailHead[]> {
+  const found: Json[] = []
+  let page: string | undefined
+  do {
+    const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(GMAIL_PAGE, max - found.length)}${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
+    found.push(...((list.messages ?? []) as Json[]))
+    page = list.nextPageToken ? String(list.nextPageToken) : undefined
+  } while (page && found.length < max)
+  const wanted = ['From', 'Subject', 'Date', ...(o.headers ?? [])].map((h) => `metadataHeaders=${h}`).join('&')
+  return inFlight(found.slice(0, max), max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
+    const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&${wanted}`)
+    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '' }
   })
 }
 

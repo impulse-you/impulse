@@ -22,7 +22,7 @@ beforeEach(async () => {
 after(async () => {
   if (hasDb) await closeDb()
 })
-const person = async () => (await users.create(`+9198000071${String(++n).padStart(2, '0')}`, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active' }))
+const person = async () => (await users.create(`+9198000071${String(++n).padStart(2, '0')}`, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `notes${n}@mail.impulse.you` }))
 const notes = (userId: string) => q<{ id: string; kind: string; subject: string | null; text: string; source: string | null; updated_at: Date }>(`SELECT id, kind, subject, text, source, updated_at FROM memory_notes WHERE user_id = $1 ORDER BY kind, text`, [userId])
 const SENT = 'google:sent:me@gmail.com'
 
