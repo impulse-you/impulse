@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { orm } from '../../db/pool.ts'
 import { users } from '../../db/schema.ts'
 import { getObject } from '../../storage/r2.ts'
+import { linkable } from '../../storage/keys.ts'
 import { CAPABILITIES, type Channel, type Outbound } from '../types.ts'
 
 /**
@@ -149,6 +150,8 @@ export class AppChannel implements Channel {
   /** A file the person put in the chat: it is already in our storage, under their own folder. */
   async media(ref: string): Promise<{ data: Uint8Array; mime: string }> {
     const key = ref.replace(/^r2:/, '')
+    // Never a saved browser or an export, whatever a stored message names (storage/keys.ts).
+    if (!linkable(key)) throw new Error('file not found')
     const o = await getObject(key)
     if (!o) throw new Error('file not found')
     return { data: o.data, mime: o.contentType }

@@ -15,6 +15,7 @@ import { eventItem, intake, nextInChat } from '../gateway/intake.ts'
 import type { Attachment, Inbound } from '../gateway/types.ts'
 import { mediaUrl, verifyMedia } from '../storage/media.ts'
 import { putStream } from '../storage/r2.ts'
+import { linkable } from '../storage/keys.ts'
 import { isAdmin } from '../admins.ts'
 import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
 import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
@@ -96,20 +97,24 @@ type CallRow = Pick<typeof t.calls.$inferSelect, 'id' | 'medium' | 'direction' |
 /** A tiny blurred preview kept with a picture: a JPEG of about a kilobyte, as a data address. */
 const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{20,2800}$/
 
+/** A signed link for a key kept on a stored message, or none for a key that is never linked (storage/keys.ts). */
+const signed = (key: string): string | undefined => (linkable(key) ? mediaUrl(key) : undefined)
+
 /** A stored file as a link the page can load: our own storage is signed; a link we sent is kept; anything else (a provider's id) cannot be shown. */
 export function fileLink(a: { url?: unknown; mime?: unknown; name?: unknown }): ChatFile | undefined {
   const url = typeof a.url === 'string' ? a.url : ''
   const mime = typeof a.mime === 'string' ? a.mime : 'application/octet-stream'
   const name = typeof a.name === 'string' ? a.name : undefined
   const size = typeof (a as { size?: unknown }).size === 'number' ? (a as { size: number }).size : undefined
-  const link = url.startsWith('r2:') ? mediaUrl(url.slice(3)) : /^https:\/\//.test(url) ? url : undefined
+  const link = url.startsWith('r2:') ? signed(url.slice(3)) : /^https:\/\//.test(url) ? url : undefined
   const x = a as { w?: unknown; h?: unknown; thumb?: unknown }
   const shape = typeof x.w === 'number' && typeof x.h === 'number' && x.w > 0 && x.h > 0 ? { w: x.w, h: x.h } : {}
   const thumb = typeof x.thumb === 'string' && THUMB.test(x.thumb) ? { thumb: x.thumb } : {}
   const doc = (a as { doc?: unknown }).doc === true ? { doc: true } : {}
   const seconds = typeof (a as { seconds?: unknown }).seconds === 'number' ? { seconds: (a as { seconds: number }).seconds } : {}
   const p = (a as { poster?: unknown }).poster
-  const poster = typeof p === 'string' && p.startsWith('r2:') ? { poster: mediaUrl(p.slice(3)) } : {}
+  const posterLink = typeof p === 'string' && p.startsWith('r2:') ? signed(p.slice(3)) : undefined
+  const poster = posterLink ? { poster: posterLink } : {}
   return link ? { url: link, mime, ...(name ? { name } : {}), ...(size ? { size } : {}), ...shape, ...thumb, ...doc, ...seconds, ...poster } : undefined
 }
 
@@ -156,9 +161,9 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
 function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
   const url = String(p.url ?? ''), title = String(p.title ?? '')
   if (!url || !title) return null
-  const image = typeof p.image === 'string' ? (p.image.startsWith('r2:') ? mediaUrl(p.image.slice(3)) : p.image) : undefined
+  const image = typeof p.image === 'string' ? (p.image.startsWith('r2:') ? signed(p.image.slice(3)) : p.image) : undefined
   // Only an icon in our storage is shown: a reader's phone never asks the linked site for anything.
-  const icon = typeof p.icon === 'string' && p.icon.startsWith('r2:') ? mediaUrl(p.icon.slice(3)) : undefined
+  const icon = typeof p.icon === 'string' && p.icon.startsWith('r2:') ? signed(p.icon.slice(3)) : undefined
   return { url, title, site: String(p.site ?? ''), ...(image ? { image } : {}), ...(icon ? { icon } : {}), ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}) }
 }
 
@@ -727,7 +732,7 @@ export function carried(a: Record<string, unknown>): Attachment | undefined {
       return undefined
     }
   })()
-  if (!key) return undefined
+  if (!key || !linkable(key)) return undefined
   const { url: _u, ...rest } = a
   return { ...rest, url: `r2:${key}`, mime: typeof a.mime === 'string' ? a.mime : 'application/octet-stream' } as Attachment
 }

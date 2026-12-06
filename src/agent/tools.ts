@@ -245,7 +245,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           const named = await fileName(user.id, id)
           files.push({ url: mediaUrl(key), mime: o.contentType || 'application/octet-stream', ...(named.name ? named : o.meta?.name ? { name: o.meta.name } : {}) })
         }
-        if (str(i.url)) files.push({ url: str(i.url)!, mime: /\.pdf($|\?)/i.test(str(i.url)!) ? 'application/pdf' : 'image/png' })
+        // Only a web address. This value is stored on the message as it is, and a stored "r2:" address is later
+        // signed for whoever reads the chat, with none of the checks above: a storage key given here read any file
+        // whose key could be named.
+        const url = str(i.url)
+        if (url && !/^https:\/\//i.test(url)) throw new Error('url must be a public https address. For a stored file, give its id in file_ids.')
+        if (url) files.push({ url, mime: /\.pdf($|\?)/i.test(url) ? 'application/pdf' : 'image/png' })
         if (!files.length) throw new Error('Give file_ids, screenshot_id or url.')
         const sent: string[] = []
         for (const [n, f] of files.entries()) {

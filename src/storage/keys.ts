@@ -30,6 +30,18 @@ export function ownKey(userId: string, key: string): boolean {
   return !!userId && safeKey(key) && OWN_PREFIXES.some((p) => key.startsWith(`${p}/${userId}/`))
 }
 
+/**
+ * Folders whose files are never handed out by a link, served by one, or carried from one message to another: a
+ * saved browser holds every site the person is signed in to, and an export holds everything Impulse keeps about
+ * them. Both leave storage only through their own paths (the cloud browser, the export's code check).
+ */
+const NEVER_LINKED = ['profiles', EXPORTS_FOLDER]
+
+/** Whether a key may be signed as a link, served by one, or carried into a message. */
+export function linkable(key: string): boolean {
+  return safeKey(key) && !NEVER_LINKED.includes(key.split('/')[0]!)
+}
+
 /** A file's extension for its stored name: one to five letters or digits, else `fallback`. */
 export function extOf(name: string | undefined, fallback = 'bin'): string {
   return name?.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase() ?? fallback
