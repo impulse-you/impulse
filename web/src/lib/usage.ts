@@ -1,5 +1,5 @@
-// What today's usage means, in words Settings shows. A plain function, so a test can check the words without a
-// browser.
+// What today's usage means, in words Settings' General page shows. A plain function, so a test can check the words
+// without a browser.
 
 /**
  * What happens once today's allowance is used up, said as it is: Impulse slows down, it does not pause. Each

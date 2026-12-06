@@ -73,9 +73,10 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.goto(base + '/settings', { waitUntil: 'load' })
   await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 })
   const rows = await p.$$eval('main nav a[href^="/settings/"]', (as) => as.map((a) => ({ href: a.getAttribute('href'), title: a.querySelector('div.min-w-0 > div')?.textContent ?? '' })))
-  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 4)
-  // What Impulse knows has no page any more (as Instinct has none): no row opens it.
+  say(`${name}, Settings lists its pages as rows (${rows.map((r) => r.title).join(', ')})`, rows.length >= 3)
+  // What Impulse knows and Reminders and routines have no page any more (as Instinct has neither): no row opens them.
   say(`${name}, no row opens What Impulse knows`, !rows.some((r) => r.href === '/settings/memory' || /what impulse knows/i.test(r.title)))
+  say(`${name}, no row opens Reminders and routines`, !rows.some((r) => r.href === '/settings/reminders' || /reminders/i.test(r.title)))
 
   // The Action Button is an iPhone's: its row is in Contact on an iPhone and a computer, never on Android.
   const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
@@ -192,6 +193,10 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
   say(`${name}, /settings/export opened from a link, its arrow goes to Data and privacy (${path(p)})`, path(p) === '/settings/privacy')
 
+  // The old address of Reminders and routines lands on Settings, with its rows.
+  await p.goto(base + '/settings/reminders', { waitUntil: 'load' })
+  await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 }).catch(() => {})
+  say(`${name}, /settings/reminders lands on Settings (${path(p)})`, path(p) === '/settings' && (await p.locator('main nav a[href^="/settings/"]').count()) >= 3)
   // The old address of What Impulse knows, which may sit in a message already sent, lands on Data and privacy.
   await p.goto(base + '/settings/memory', { waitUntil: 'load' })
   await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Data and privacy', null, { timeout: 6000 }).catch(() => {})

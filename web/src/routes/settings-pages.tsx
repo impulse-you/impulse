@@ -20,9 +20,9 @@ import { useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { habits } from '@/lib/habits'
 import { NotificationsRow, notificationsOffered } from '@/components/chat/push-card'
-import { DeleteImportedRow, Reminders } from '@/components/your-data'
+import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
-import { usageNote } from '@/lib/your-data'
+import { usageNote } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { VoiceSection } from '@/components/voice-picker'
 import { shownMoney } from '@/lib/money'
@@ -112,15 +112,6 @@ export function Edit({ label, initial, onSave, onCancel, before, ...field }: { l
         Cancel
       </Button>
     </form>
-  )
-}
-
-/** Reminders and routines: everything Impulse will do on its own. */
-export function RemindersPage() {
-  return (
-    <SettingsPage title="Reminders and routines" description="Everything Impulse has scheduled for you, soonest first.">
-      <Reminders />
-    </SettingsPage>
   )
 }
 

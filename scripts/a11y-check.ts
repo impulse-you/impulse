@@ -79,7 +79,7 @@ for (const base0 of [{ name: 'phone', viewport: { width: 390, height: 844 }, isM
   await ctx.addInitScript(() => { try { localStorage.setItem('impulse:push-asked', '1') } catch { /* private mode */ } })
   const page = await ctx.newPage()
   // Settings and each of its own pages (routes/settings-pages.tsx).
-  const settingsPages = ['reminders', 'general', 'privacy', 'export', 'account-management'].map((p) => `/settings/${p}`)
+  const settingsPages = ['general', 'privacy', 'export', 'account-management'].map((p) => `/settings/${p}`)
   for (const path of ['/settings', ...settingsPages, '/vault', '/connections', '/profile', '/get-started', '/admin']) {
     await page.goto(base + path, { waitUntil: 'networkidle' })
     await check(page, `${size.name} ${path}`)

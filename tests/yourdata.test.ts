@@ -1,6 +1,6 @@
-// What Impulse keeps about a person, theirs to see and remove: reminders and routines in Settings, and what it
-// remembers by asking it in chat (the What Impulse knows page is gone, as Instinct has none), and today's usage.
-// Every route answers for the signed-in person's own things only.
+// What Impulse keeps about a person, theirs to see and remove by asking it in chat: their reminders and routines,
+// and what it remembers (Settings has no page for either, as Instinct has none), and today's usage. Every tool
+// answers for the person's own things only.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import './helpers/no-numbers.ts'
 import { after, before, beforeEach, test } from 'node:test'
@@ -18,7 +18,7 @@ import { mainTools } from '../src/agent/tools.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { learnPatterns } from '../src/memory/patterns.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { usageNote } from '../web/src/lib/your-data.ts'
+import { usageNote } from '../web/src/lib/usage.ts'
 import { usage, usageLine } from '../src/agent/usage.ts'
 import { learnFrom } from '../src/memory/learn.ts'
 import type { AgentEvent } from '../src/db/repo.ts'
@@ -68,50 +68,47 @@ async function someSchedules(u: User) {
   return { daily, once, place: place!.id }
 }
 
-test('reminders and routines: every one listed in words, only to its owner', opts, async () => {
-  const sam = await person()
-  const other = await person('Kim Lee')
-  await someSchedules(sam.u)
-  assert.equal((await call('GET', '/api/schedules')).status, 401, 'signed out, nothing')
-  const mine = (await call('GET', '/api/schedules', sam.cookie)).data.schedules as Array<{ title: string; label: string; detail: string }>
-  assert.deepEqual(mine.map((s) => [s.title, s.label, s.detail]), [
-    ['Call mum', 'Reminder', 'Once, Sun 6 Dec at 18:00.'],
-    ['Market recap', 'Routine', 'Every weekday at 19:15. Next Mon 7 Dec at 19:15.'],
-    ['Office', 'Place', 'Each time you arrive, from the locations you share.'],
-  ])
-  assert.deepEqual((await call('GET', '/api/schedules', other.cookie)).data.schedules, [], 'another person sees none of them')
-})
-
-test('another person cannot delete a reminder; its owner can, once', opts, async () => {
+test('reminders and routines are listed by asking, in words, and only their owner\'s; the page and its endpoints are gone', opts, async () => {
   const sam = await person()
   const other = await person('Kim Lee')
   const { daily } = await someSchedules(sam.u)
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, other.cookie)).status, 404, "another person's id is refused")
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`)).status, 401)
+  const listed = String(await tool(sam.u, 'list_schedules').run({}))
+  for (const line of ['Reminder "Call mum". Once, Sun 6 Dec at 18:00.', 'Routine "Market recap". Every weekday at 19:15. Next Mon 7 Dec at 19:15.', 'Place "Office". Each time you arrive, from the locations you share.']) assert.ok(listed.includes(line), line)
+  assert.equal(await tool(other.u, 'list_schedules').run({}), 'Nothing scheduled.', 'another person sees none of them')
+  // There is no Reminders and routines page any more, as Instinct has none: its list and delete answer not found.
+  assert.equal((await call('GET', '/api/schedules', sam.cookie)).status, 404)
+  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 404)
+  assert.equal((await schedules.all(sam.u.id)).length, 3, 'nothing was stopped')
+})
+
+test('a reminder is cancelled by asking, once, and only by its owner', opts, async () => {
+  const sam = await person()
+  const other = await person('Kim Lee')
+  const { daily } = await someSchedules(sam.u)
+  assert.match(String(await tool(other.u, 'cancel_schedule').run({ id: daily })), /No running schedule/, "another person's Impulse cannot stop it")
   assert.equal((await schedules.all(sam.u.id)).length, 3, 'still there for its owner')
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 200)
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 404, 'already gone')
-  assert.equal((await call('DELETE', '/api/schedules/no-such-id', sam.cookie)).status, 404)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: daily }), 'Stopped.')
+  assert.match(String(await tool(sam.u, 'cancel_schedule').run({ id: daily })), /No running schedule/, 'already stopped')
   assert.deepEqual((await schedules.all(sam.u.id)).map((s) => s.title).sort(), ['Call mum', 'Office'])
 })
 
-test('a deleted schedule never fires: not when due, not at a place, not if it had just gone off', opts, async () => {
+test('a cancelled schedule never fires: not when due, not at a place, not if it had just gone off', opts, async () => {
   const sam = await person()
   const { daily, once, place } = await someSchedules(sam.u)
   // Both are due; one is deleted first.
   await q(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE id IN ($1, $2)`, [daily, once])
-  assert.equal((await call('DELETE', `/api/schedules/${once}`, sam.cookie)).status, 200)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: once }), 'Stopped.')
   await fireSchedules(new Date())
   const fired = (await events.pending(sam.u.id)).filter((e) => e.kind === 'timer').map((e) => e.payload.scheduleId)
   assert.deepEqual(fired, [daily], 'only the one still there went off')
-  // The routine went off a moment ago and the agent has not got to it yet: deleting it now drops that too.
-  assert.equal((await call('DELETE', `/api/schedules/${daily}`, sam.cookie)).status, 200)
+  // The routine went off a moment ago and the agent has not got to it yet: cancelling it now drops that too.
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: daily }), 'Stopped.')
   assert.deepEqual((await events.pending(sam.u.id)).filter((e) => e.kind === 'timer'), [], 'nothing left to say about it')
   // A place: arriving there no longer does anything.
-  assert.equal((await call('DELETE', `/api/schedules/${place}`, sam.cookie)).status, 200)
+  assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: place }), 'Stopped.')
   await onLocation(sam.u.id, { lat: 12.97, lon: 77.59 })
   assert.deepEqual((await events.pending(sam.u.id)).filter((e) => e.kind === 'timer'), [])
-  // And asked in chat, the same: the agent's cancel says when there was nothing to stop.
+  // The agent's cancel says when there was nothing to stop.
   const again = await schedules.add({ userId: sam.u.id, kind: 'reminder', title: 'Pay rent', cron: null, nextRunAt: new Date(Date.now() - 60_000), instructions: 'Pay rent' })
   assert.equal(await tool(sam.u, 'cancel_schedule').run({ id: again }), 'Stopped.')
   assert.match(String(await tool(sam.u, 'cancel_schedule').run({ id: again })), /No running schedule/)

@@ -218,7 +218,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     if (!signedIn) return
     const warm = () => {
       for (const to of [...(canChat() ? (['/chat'] as const) : []), '/settings', '/vault', '/connections'] as const) void router.preloadRoute({ to }).catch(() => {})
-      for (const key of ['vault', 'connections', 'groups', 'passkeys', 'usage', 'connectors', 'schedules']) void qc.prefetchQuery({ queryKey: [key], queryFn: () => api(`/${key}`), staleTime: 60_000 })
+      for (const key of ['vault', 'connections', 'groups', 'passkeys', 'usage', 'connectors']) void qc.prefetchQuery({ queryKey: [key], queryFn: () => api(`/${key}`), staleTime: 60_000 })
     }
     const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
     const t = idle ? idle(warm, { timeout: 3000 }) : window.setTimeout(warm, 1200)
