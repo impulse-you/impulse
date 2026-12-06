@@ -1,5 +1,5 @@
 // A traveller's profile, as Instinct keeps one: seat, meal, airlines, where they like to stay and the numbers a
-// booking needs, filled from what the person says, from a year of their travel mail and from the Vault page, and
+// booking needs, filled from what the person says and from the Vault page, and
 // given to every booking. The numbers are typed into the page by the server and never reach the model.
 import { hasDb, opts as dbOpts, person, reset, stray, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
