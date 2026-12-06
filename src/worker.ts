@@ -19,6 +19,7 @@ import { endedJob, holding, JobLost, lostJob } from './held.ts'
 import { closePassLocks, deadlineFor, drain, inParallel, runPass } from './passes.ts'
 import * as liveness from './liveness.ts'
 import { tx } from './db/pool.ts'
+import { handlerOf } from './runnow.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -26,11 +27,9 @@ export const NUDGE_AFTER_MS = 30 * 60_000
 export const LET_GO_AFTER_MS = 48 * 3600_000
 const INITIATIVE_QUIET_MS = 4 * 3600_000
 
-/** Job kinds other modules handle (observations, connectors, voice). */
-const handlers = new Map<string, (job: Job, beat: () => Promise<void>) => Promise<void>>()
-export function onJob(kind: string, f: (job: Job, beat: () => Promise<void>) => Promise<void>) {
-  handlers.set(kind, f)
-}
+// Job kinds other modules handle are registered in runnow.ts, so that a job can also be run in place there
+// (queueOrRun) by modules this one imports, such as agent/claude.ts.
+export { onJob } from './runnow.ts'
 
 /**
  * How long to wait before trying again, when an error means a provider asked us to slow down (a rate limit, an
@@ -89,7 +88,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number, err: unkno
     else if (job.kind === 'initiative') await personJob(job, (zone, now) => { const h = localHour(now, zone); return h >= 9 && h <= 20 }, (id, now) => considerInitiative(id, now))
     else if (job.kind === 'evening') await personJob(job, (zone, now) => localHour(now, zone) === 20, async (id, now) => considerEvening((await users.byId(id))!, now))
     else {
-      const h = handlers.get(job.kind)
+      const h = handlerOf(job.kind)
       if (!h) throw new Error(`no handler for job ${job.kind}`)
       await h(job, beat)
     }

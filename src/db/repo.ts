@@ -49,7 +49,7 @@ export type Querier = Pick<ReturnType<typeof db>, 'query'>
 // ---- Users -----------------------------------------------------------------
 
 export type User = Omit<typeof t.users.$inferSelect, 'status'> & { status: 'waitlist' | 'active' | 'deleted' }
-export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit' | 'autopayCurrency'>>
+export type UserFields = Partial<Pick<typeof t.users.$inferInsert, 'name' | 'email' | 'birthDate' | 'gender' | 'timeZone' | 'language' | 'status' | 'appInstalledAt' | 'appSeenAt' | 'homeChannel' | 'channelChoice' | 'proactive' | 'trainingOptIn' | 'connectionsOn' | 'invitesLeft' | 'phone' | 'country' | 'autopayLimit' | 'autopayCurrency' | 'nextDayAt' | 'activeDays' | 'activeAt' | 'profileDueAt' | 'signupPlace'>>
 
 export const users = {
   byId: async (id: string) => first(await orm().select().from(t.users).where(eq(t.users.id, id))) as User | undefined,
@@ -464,6 +464,16 @@ export const jobs = {
     const [r] = await orm().insert(t.jobs).values({ kind, userId, payload, runAt: runAt ?? new Date(), priority }).returning({ id: t.jobs.id })
     jobsQueued(runAt)
     return r!.id
+  },
+  /**
+   * Queues a job under an id of the caller's, once: while a job with that id is kept, queueing it again does
+   * nothing. For work that many events share (every Gmail push in one half hour is one sync, its id naming the
+   * account and the half hour). Returns whether this call queued it.
+   */
+  async addOnce(id: string, kind: string, userId: string | null, payload: Record<string, unknown>, runAt?: Date, priority = 0, c: Querier = db()): Promise<boolean> {
+    const r = await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`, [id, kind, userId, JSON.stringify(payload), runAt ?? new Date(), priority])
+    if (r.rowCount) jobsQueued(runAt, c)
+    return !!r.rowCount
   },
   /**
    * Claims the next due job. A job whose worker stopped heartbeating for two
