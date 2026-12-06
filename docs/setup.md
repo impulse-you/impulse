@@ -177,11 +177,14 @@ node --env-file=.env scripts/google-watch-person.ts <userId|phone> --stop
 ```
 
 **Google's quotas.** Every Gmail and Calendar call is counted and compared with these, which warn at 60% on the
-dashboard. The defaults are the per-project figures on Google's quota pages on 2026-12-06 and are **placeholders**:
-replace them with the figures on the project's Quotas page in the Cloud console (APIs and services, Gmail API and
-Google Calendar API, Quotas).
+dashboard. The per-minute defaults are the per-project figures Google publishes for every project (its Gmail and
+Calendar quota pages, read on 2026-12-06), which a project keeps unless it asked for others. Google no longer
+publishes a Calendar figure per day, so that default is the console's usual "Queries per day". If the project's
+Quotas page in the Cloud console (APIs and services, Gmail API and Google Calendar API, Quotas) shows other figures,
+set them here. Google also limits each person (6,000 Gmail units and 600 Calendar requests a minute): going over
+answers with a slow-down, which pauses Impulse's own catching up for that time.
 
-| Key | Default (placeholder) |
+| Key | Default |
 |---|---|
 | `IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE` | 1,200,000 Gmail quota units a minute |
 | `IMPULSE_GOOGLE_CALENDAR_PER_MINUTE` | 10,000 Calendar requests a minute |

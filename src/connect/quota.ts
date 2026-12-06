@@ -9,7 +9,7 @@
 // - any "slow down" from Google opens a 15-minute pause of bulk work, held in `limits` so every copy sees it.
 //
 // The quota figures are settings (docs/setup.md). Their defaults are the per-project figures Google's quota pages
-// gave on 2026-12-06 and are placeholders: the real ones are on the project's Quotas page in the Cloud console.
+// gave on 2026-12-06, which a project keeps unless it asked for others (its Quotas page in the Cloud console says).
 import { allow, reopensAt, used } from '../safety/limits.ts'
 
 export type Api = 'gmail' | 'calendar'
@@ -22,13 +22,13 @@ const num = (name: string, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
-/** The project's Google limits, from the environment. The defaults are placeholders (see above). */
+/** The project's Google limits, from the environment. The per-minute defaults are what Google publishes for every project (docs/setup.md). */
 export const googleLimits = () => ({
-  /** Gmail quota units per minute for the project (placeholder: 1,200,000). */
+  /** Gmail quota units per minute for the project (Google's published default: 1,200,000). */
   gmailUnitsPerMinute: num('IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE', 1_200_000),
-  /** Calendar requests per minute for the project (placeholder: 10,000). */
+  /** Calendar requests per minute for the project (Google's published default: 10,000). */
   calendarPerMinute: num('IMPULSE_GOOGLE_CALENDAR_PER_MINUTE', 10_000),
-  /** Calendar requests per day for the project (placeholder: 1,000,000; the console's "Queries per day"). */
+  /** Calendar requests per day for the project (not published by Google: 1,000,000 is the console's usual "Queries per day"). */
   calendarPerDay: num('IMPULSE_GOOGLE_CALENDAR_PER_DAY', 1_000_000),
   /** The share of each per-minute limit bulk work may use, together, across every copy. */
   bulkShare: Math.min(1, num('IMPULSE_GOOGLE_BULK_SHARE', 0.3)),
