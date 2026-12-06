@@ -29,7 +29,7 @@ beforeEach(async () => {
 afterEach(() => {
   pacing.wait = realWait
   delete process.env.IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE
-  delete process.env.IMPULSE_GOOGLE_CALENDAR_PER_DAY
+  delete process.env.IMPULSE_GOOGLE_CALENDAR_PER_MINUTE
   assert.deepEqual(stray, [], 'nothing reached a real service')
 })
 after(async () => {
@@ -67,18 +67,19 @@ test('calls are counted in memory and written once a minute, never one write per
   assert.equal((await q(`SELECT 1 FROM limits WHERE key LIKE 'google:calls:%'`)).length, 0, 'nothing written per call')
   const now = Date.now()
   await flushCalls(now)
-  assert.equal(await callsIn('gmail', 'minute', now + 60_000), 22)
-  assert.equal(await callsIn('calendar', 'minute', now + 60_000), 2)
-  assert.equal(await callsIn('calendar', 'day', now), 2)
-  // The gauges read them, and warn at 60% of a limit set from the console.
-  process.env.IMPULSE_GOOGLE_CALENDAR_PER_DAY = '3'
-  const g = gauges.find((x) => x.name === 'Google Calendar requests per day')!
+  assert.equal(await callsIn('gmail', now + 60_000), 22)
+  assert.equal(await callsIn('calendar', now + 60_000), 2)
+  // The gauges read the last whole minute against the project's limits, and warn at 60%.
+  process.env.IMPULSE_GOOGLE_CALENDAR_PER_MINUTE = '3'
+  const g = gauges.find((x) => x.name === 'Google Calendar requests per minute')!
   const r = (await g.read())!
-  assert.deepEqual([r.used, r.limit], [2, 3])
-  assert.equal(levelOf(g, r), 'warn', '67% warns, where another ceiling would wait for 70%')
+  assert.equal(r.limit, 3)
+  assert.equal(levelOf(g, { ...r, used: 2 }), 'warn', '67% warns, where another ceiling would wait for 70%')
   assert.equal(levelOf(g, { ...r, used: 1.7 }), 'ok')
-  assert.ok(gauges.find((x) => x.name === 'Google Gmail quota units per minute'))
-  assert.ok(gauges.find((x) => x.name === 'Google Calendar requests per minute'))
+  assert.equal((await gauges.find((x) => x.name === 'Google Gmail quota units per minute')!.read())!.limit, 1_200_000)
+  // Calendar has no daily limit, so nothing counts or watches one.
+  assert.equal(gauges.find((x) => /per day/.test(x.name)), undefined)
+  assert.deepEqual(await q(`SELECT key FROM limits WHERE key LIKE 'google:calls:%:d%'`), [])
 })
 
 test('the watches gauge counts watches the renewal pass missed', opts, async () => {

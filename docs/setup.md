@@ -177,18 +177,16 @@ node --env-file=.env scripts/google-watch-person.ts <userId|phone> --stop
 ```
 
 **Google's quotas.** Every Gmail and Calendar call is counted and compared with these, which warn at 60% on the
-dashboard. The per-minute defaults are the per-project figures Google publishes for every project (its Gmail and
-Calendar quota pages, read on 2026-12-06), which a project keeps unless it asked for others. Google's page gives no
-Calendar figure per day, so that default is **not checked**: read "Queries per day" on the project's Quotas page in
-the Cloud console (APIs and services, Google Calendar API, Quotas) and set it here. Set the others too if that page
-shows other figures. Google also limits each person (6,000 Gmail units and 600 Calendar requests a minute): going over
-answers with a slow-down, which pauses Impulse's own catching up for that time.
+dashboard. The per-minute figures were read from the project's own Quotas on 2026-12-07 and match Google's published
+defaults (Gmail 1,200,000 quota units and Calendar 10,000 queries a minute for the project). Calendar has no daily
+limit. Each person's own limits (600 Calendar queries and 6,000 Gmail units a minute) are enforced by Google with a
+slow-down answer, which pauses Impulse's own catching up for 15 minutes. If the project is ever given more, set the
+new figure here.
 
 | Key | Default |
 |---|---|
 | `IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE` | 1,200,000 Gmail quota units a minute |
 | `IMPULSE_GOOGLE_CALENDAR_PER_MINUTE` | 10,000 Calendar requests a minute |
-| `IMPULSE_GOOGLE_CALENDAR_PER_DAY` | 1,000,000 Calendar requests a day |
 | `IMPULSE_GOOGLE_BULK_SHARE` | 0.3: the share of each per-minute figure Impulse's own catching up may use, across every copy |
 | `IMPULSE_ALERT_WATCHES_OVERDUE` | 50 push watches the renewal pass missed before it alerts |
 
