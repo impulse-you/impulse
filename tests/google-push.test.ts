@@ -509,6 +509,25 @@ test('the cursor does not move when the sync fails midway, and the retry reads t
   m.done()
 })
 
+test('more new mail than one sync reads is never skipped: the cursor stops after the last read, and the rest follow at once', opts, async () => {
+  const { MOST } = await import('../src/connect/mailsync.ts')
+  const p = await connected()
+  await ensureWatches(p.userId)
+  const start = gm.hid
+  for (let i = 0; i < MOST + 5; i++) mail(`m${i}`, { subject: `Order ${i} shipped` })
+  const m = new ScriptedModel([], [DISTILLED, DISTILLED]).install()
+  const first = await syncMail(p.connector)
+  assert.deepEqual([first!.read, first!.more], [MOST, true])
+  assert.equal((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE kind = 'gmail'`))[0]!.cursor, String(start + MOST), 'stopped after the last one read')
+  const next = await jobsOf(SYNC_MAIL)
+  assert.equal(next.length, 1, 'the rest queued at once')
+  assert.ok(next[0]!.run_at.getTime() <= Date.now())
+  const second = await syncMail(p.connector)
+  assert.deepEqual([second!.read, second!.more], [5, undefined])
+  assert.equal((await q(`SELECT 1 FROM google_mail`)).length, MOST + 5, 'every one kept')
+  m.done()
+})
+
 test('something worth raising in new mail brings the check-in forward, under its own rules', opts, async () => {
   const p = await connected()
   await ensureWatches(p.userId)
