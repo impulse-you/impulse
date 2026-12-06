@@ -31,8 +31,9 @@ import { inventory } from '../memory/inventory.ts'
 import { markProfileDue } from '../memory/profile.ts'
 import { afterForget } from '../memory/forget.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
+import { holdIfPrivate, type Discretion } from './discreet.ts'
 
-export interface TurnState {
+export interface TurnState extends Discretion {
   ended: boolean
   sent: number
   origin: Origin
@@ -174,6 +175,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
+        const held = holdIfPrivate(state, String(i.text), user.id)
+        if (held) return held
         const r = await send({ kind: 'text', text: String(i.text), ...(i.reply_to ? { replyTo: String(i.reply_to) } : {}), ...(i.effect ? { effect: i.effect as 'confetti' | 'loud' } : {}) }, { taskId: str(i.task_id) ?? null })
         if (r.sent && i.ask_yes_no && r.messageId) {
           const id = await route(user, r.channel)
@@ -218,6 +221,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         additionalProperties: false,
       },
       async run(i) {
+        // A caption is read on a locked screen like any text.
+        const held = holdIfPrivate(state, str(i.caption) ?? '', user.id)
+        if (held) return held
         let ids = [...(Array.isArray(i.file_ids) ? i.file_ids.map(String) : []), ...(i.screenshot_id ? [String(i.screenshot_id)] : [])].slice(0, 10)
         // Screenshots of one moment (the cart, then the bill below it) arrive as one picture under the text, not as a
         // captioned message followed by bare ones that read like repeats.

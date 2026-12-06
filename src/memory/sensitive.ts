@@ -66,3 +66,25 @@ export function healthDetail(text: string): 'a health detail' | undefined {
 export function sensitive(text: string): Identifying | 'a health detail' | undefined {
   return healthDetail(text) ?? identifying(text)
 }
+
+// ---- What a message Impulse starts itself must not name ----------------------------------------------------------
+// A message Impulse starts (a check-in, the evening note, a planned offer) can be read on a locked screen by whoever
+// is near the phone, so it says "your 4 pm appointment" and lets the person ask. These are the private matters
+// beyond a health detail and a number: where care is given, the mind, the law, intimacy and relationships, and money
+// trouble. Plain words, no model, kept short so a false alarm is rare: a message held for one costs the agent one
+// rewording, never the message (agent/discreet.ts).
+
+/** Words that name a private matter: where care is given, the mind, the law, intimacy and relationships, money trouble. */
+const PRIVATE = /(?<![\p{L}])(?:doctor|clinic|hospital|dentist|dental|gyn(?:a)?ecolog\w*|obstetric\w*|urolog\w*|oncolog\w*|dermatolog\w*|cardiolog\w*|psycholog\w*|counsell?(?:ing|or)|physio\w*|surgery|surgeon|rehab\w*|addiction|sobriety|suicid\w*|self[- ]harm|eating disorder|abortion|miscarriage|stds?|stis?|sexual health|lawyer|attorney|solicitor|lawsuit|court (?:date|hearing|case|order)|(?:in|to) court|custody|divorce|bail|arrest\w*|police|summons|probation|parole|legal notice|eviction|sex|sexual|condoms?|contracepti\w*|erectile|viagra|porn\w*|escort|dating|break[- ]?up|affair|debts?|overdue|overdrawn|overdraft|arrears|defaulted|loan default|bankrupt\w*|insolven\w*|collection agency|debt collector|repossess\w*|foreclos\w*|payday loan|insufficient funds|(?:cheque|check|emi|payment) (?:bounced|returned))(?![\p{L}])/iu
+/** A doctor named by title ("Dr. Rao", "Dr Mehta"): the capital is what tells it from "dr" in a street name or a drive. */
+const DOCTOR = /(?<![\p{L}])Dr\.?\s+\p{Lu}/u
+
+/** Whether `text` names a private matter that is not a health detail or a number, or undefined. */
+export function privateMatter(text: string): 'a private matter' | undefined {
+  return PRIVATE.test(text) || DOCTOR.test(text) ? 'a private matter' : undefined
+}
+
+/** Why `text` must not be in a message Impulse starts itself, which may be read on a locked screen, or undefined. */
+export function notForLockScreen(text: string): Identifying | 'a health detail' | 'a private matter' | undefined {
+  return healthDetail(text) ?? privateMatter(text) ?? identifying(text)
+}
