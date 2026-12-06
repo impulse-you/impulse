@@ -7,7 +7,7 @@ import { ACCENT_NAMES } from '../voice/accent.ts'
 import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
-import { identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { basisOf, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
@@ -357,15 +357,20 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'remember',
-      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save only what they said or what happened in this conversation, written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
+      description: 'Save something worth knowing next time. kind: person (someone in their life), preference, rule (a standing instruction / house rule), goal, fact, procedure (how they like something done), timeline (a dated event). One fact per call. Save what they said or what happened in this conversation, or what you concluded from it (basis inferred), written as a fact about them ("prefers aisle seats"), not as an order to yourself. A one-off request is not a preference. If it replaces something you already remember, use update_memory on that note so the two never contradict.',
       input_schema: {
         type: 'object',
-        properties: { kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] }, subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' }, text: { type: 'string' } },
-        required: ['kind', 'text'],
+        properties: {
+          kind: { type: 'string', enum: ['person', 'preference', 'rule', 'goal', 'fact', 'procedure', 'timeline'] },
+          subject: { type: 'string', description: 'Who or what it is about, e.g. "Priya (wife)" or "groceries".' },
+          text: { type: 'string' },
+          basis: { type: 'string', enum: ['said', 'inferred'], description: 'said when they told you, inferred when you concluded it from what they said or did.' },
+        },
+        required: ['kind', 'text', 'basis'],
         additionalProperties: false,
       },
       async run(i) {
-        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject))
+        const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject), i.basis === 'inferred' ? 'inferred' : 'said')
         if (!added) return `Already remembered (id ${id}).`
         // Memory stays useful when it stays small: past a point, tidy before adding more.
         const n = await memory.count(user.id, String(i.kind))
@@ -376,11 +381,11 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'update_memory',
-      description: 'Correct a memory (one correction sticks) or remove it (forget=true).',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Correct a memory (one correction sticks) or remove it (forget=true). basis said when they corrected or confirmed it themselves; leave it out to keep how it was known.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, forget: { type: 'boolean' }, basis: { type: 'string', enum: ['said', 'inferred'] } }, required: ['id'], additionalProperties: false },
       async run(i) {
         if (i.forget) return (await memory.forget(user.id, String(i.id))) ? 'Done.' : `No note ${i.id}: recall finds the one you mean.`
-        await memory.update(user.id, String(i.id), String(i.text ?? ''))
+        await memory.update(user.id, String(i.id), String(i.text ?? ''), basisOf(i.basis))
         return 'Done.'
       },
     },

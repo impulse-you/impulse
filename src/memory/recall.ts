@@ -15,8 +15,15 @@ export const KNOWN: Array<{ title: string; kinds: string[]; room: number }> = [
 
 export interface Known { title: string; notes: MemoryNote[] }
 
-/** A note as one line: kind, subject, text and id. */
-export const noteLine = (m: MemoryNote) => `- [${m.kind}${m.subject ? `: ${m.subject}` : ''}] ${m.text} (id ${m.id})`
+/**
+ * How a note is known, as the agent is shown it beside the note: nothing for what the person said (or what was read
+ * from their accounts and concerns them), "(inferred)" for Impulse's own conclusion, and "(unconfirmed)" for what was
+ * read but may not be about them at all. Every place a note reaches a model shows it the same way.
+ */
+export const basisMark = (m: { basis?: string | null }) => (m.basis === 'inferred' ? ' (inferred)' : m.basis === 'unconfirmed' ? ' (unconfirmed)' : '')
+
+/** A note as one line: kind, subject, text, how it is known, and id. */
+export const noteLine = (m: Pick<MemoryNote, 'id' | 'kind' | 'subject' | 'text'> & { basis?: string | null }) => `- [${m.kind}${m.subject ? `: ${m.subject}` : ''}] ${m.text}${basisMark(m)} (id ${m.id})`
 
 /**
  * Each group of what is known about the person, as much as fits its room: notes on what `query` is about first
