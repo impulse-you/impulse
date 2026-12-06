@@ -471,7 +471,7 @@ export const memoryNotes = pgTable("memory_notes", {
 	/**
 	 * Where a note came from when Impulse read it from a connected account: "google:<step>:<account>" (the read of a Google account's past year, retired in #304; older notes still carry it).
 	 * Null for what the person said or Impulse learned in chat. "Delete imported data" removes every note that has
-	 * one, the export names it, and a step's rerun replaces only its own.
+	 * one, and the export names it.
 	 */
 	source: text(),
 	/**

@@ -21,8 +21,8 @@ export class GoogleError extends Error {
   constructor(status: number, message: string) { super(`Google ${status}: ${message}`); this.status = status }
 }
 /**
- * Runs a Google request, waiting and trying again when Google says to slow down. Reading a year of mail once
- * failed on Gmail's per-minute limit, and the whole job started over five times, each time into the same limit.
+ * Runs a Google request, waiting and trying again when Google says to slow down. A per-minute limit clears within the
+ * minute, so waiting it out costs a few seconds, where failing would start the whole job over into the same limit.
  */
 export async function patiently<T>(request: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) {
@@ -84,13 +84,12 @@ export async function inFlight<T, R>(items: T[], limit: number, fn: (item: T) =>
   return out
 }
 
-// Gmail allows each person's account about 50 message reads a second and few requests at once. Reading
-// hundreds of messages all at once (the first read through a new inbox) was refused with 429 and 403 quota
-// errors, and the person's own requests to Impulse stalled behind it. Five at a time stays well inside.
+// Gmail allows each person's account few requests at once and 6,000 quota units a minute. Hundreds of messages
+// fetched all at once were refused with 429 and 403 quota errors, and the person's own requests stalled behind
+// them. Five at a time stays well inside. The largest search now is the look at a week of mail (60 messages,
+// 1,200 units, a fifth of a minute's allowance), so one lane is enough: nothing reads long enough any more to
+// crowd out what the person asks for meanwhile.
 const GMAIL_AT_ONCE = 5
-// A long read (the one-time read of the past year: 400 messages) goes two at a time. Five at a time got through
-// Gmail's allowance for a minute in a few seconds, and nothing the person asked for could be read meanwhile.
-const GMAIL_AT_ONCE_LONG = 2
 
 /** The id of a draft to this address with exactly this subject, if there is one (the newest). */
 export async function findDraft(userId: string, to: string, subject: string): Promise<string | undefined> {
@@ -103,28 +102,23 @@ export async function findDraft(userId: string, to: string, subject: string): Pr
   return undefined
 }
 
-/** Gmail lists at most this many messages a page. */
-const GMAIL_PAGE = 500
-
 /** A message as a search returns it: its headers and Gmail's snippet (the start of its text), never its body. */
-export interface MailHead { id: string; threadId: string; from: string; to: string; cc: string; subject: string; date: string; snippet: string; labels: string[]; internalDate: string }
+export interface MailHead { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; labels: string[]; internalDate: string }
+
+/** The most messages one search asks for: the look at a week of mail. Gmail lists up to 500 a page, so one page. */
+const MOST_MAIL = 60
 
 /**
- * Up to `max` messages matching `query`, newest first, page after page: Gmail lists at most 500 a page, and the read
- * of a year of mail wants more. Only headers and snippets are fetched. `headers` adds To and Cc for reading sent mail.
+ * Up to `max` messages matching `query` (at most MOST_MAIL), newest first, in one page. Only headers and snippets
+ * are fetched. The look at connect and the regular look ask for 60, a person's own search for up to 25.
  */
-export async function searchMail(userId: string, query: string, max = 10, o: { headers?: Array<'To' | 'Cc'> } = {}): Promise<MailHead[]> {
-  const found: Json[] = []
-  let page: string | undefined
-  do {
-    const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(GMAIL_PAGE, max - found.length)}${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`)
-    found.push(...((list.messages ?? []) as Json[]))
-    page = list.nextPageToken ? String(list.nextPageToken) : undefined
-  } while (page && found.length < max)
-  const wanted = ['From', 'Subject', 'Date', ...(o.headers ?? [])].map((h) => `metadataHeaders=${h}`).join('&')
-  return inFlight(found.slice(0, max), max > 50 ? GMAIL_AT_ONCE_LONG : GMAIL_AT_ONCE, async (m) => {
-    const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&${wanted}`)
-    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), to: header(full, 'To'), cc: header(full, 'Cc'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '', labels: ((full.labelIds ?? []) as unknown[]).map(String), internalDate: String(full.internalDate ?? '') }
+export async function searchMail(userId: string, query: string, max = 10): Promise<MailHead[]> {
+  const n = Math.max(1, Math.min(MOST_MAIL, max))
+  const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${n}`)
+  const found = ((list.messages ?? []) as Json[]).slice(0, n)
+  return inFlight(found, GMAIL_AT_ONCE, async (m) => {
+    const full = await gapi(userId, `${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
+    return { id: m.id as string, threadId: full.threadId as string, from: header(full, 'From'), subject: header(full, 'Subject'), date: header(full, 'Date'), snippet: (full.snippet as string) ?? '', labels: ((full.labelIds ?? []) as unknown[]).map(String), internalDate: String(full.internalDate ?? '') }
   })
 }
 
@@ -172,7 +166,7 @@ export async function sendGmail(userId: string, e: Email): Promise<{ id: string;
 }
 
 /** Recent sign-in or verification codes in the inbox (R5.6). */
-export async function findCodes(userId: string, from?: string, minutes = 15) {
+async function findCodes(userId: string, from?: string, minutes = 15) {
   const q = `newer_than:1d ${from ? `from:${from}` : ''} (code OR OTP OR verification OR "sign in" OR login)`
   const found = await searchMail(userId, q, 8)
   const cutoff = Date.now() - minutes * 60_000
