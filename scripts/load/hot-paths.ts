@@ -85,6 +85,12 @@ async function fill() {
   await step('jobs (waiting)', `insert into jobs (id, kind, user_id, payload, run_at, attempts, created_at)
     select 'jw' || g, 'agent_turn', 'u' || (1 + (g * 31) % ${P}), '{}', now() - interval '3 seconds', 0, now() from generate_series(1, ${Math.max(100, n(3_000))}) g`)
   await step('seen_events', `insert into seen_events (id, seen_at) select 'whatsapp:wamid.' || g, ${within(60)} from generate_series(1, ${n(3_000_000)}) g`)
+  await step('group_members', `insert into group_members (group_id, external_id, user_id, joined_at)
+    select 'g' || (g % ${Math.max(1, n(50_000))}), 'x' || g, case when random() < 0.8 then ${skewed} end, ${within(120)} from generate_series(1, ${n(200_000)}) g`)
+  await step('secure_links', `insert into secure_links (id, user_id, purpose, expires_at, created_at)
+    select 'sl' || g, ${skewed}, 'login', c + interval '1 day', c from (select g, ${within(120)} c from generate_series(1, ${n(500_000)}) g) x`)
+  await step('connect_links', `insert into connect_links (token, user_id, created_at, revoked_at)
+    select 'cl' || g, ${skewed}, c, case when random() < 0.7 then c + interval '1 day' end from (select g, ${within(120)} c from generate_series(1, ${n(150_000)}) g) x`)
   await step('analyze', 'analyze')
   const [size] = await q<{ s: string }>(`select pg_size_pretty(pg_database_size(current_database())) s`)
   console.log(`filled in ${((performance.now() - t0) / 60_000).toFixed(1)} min; database is ${size!.s}`)
@@ -205,6 +211,19 @@ if (arg('explain')) {
     await repo.quietUsers(new Date(Date.now() - 4 * 3600_000), new Date(), 1000)
   })
   await explain('jobs.claim', () => repo.jobs.claim('load-copy'))
+  // Per-person lookups that once read a whole table or a person's whole history: each has its own index (0049,
+  // 0050). A plan here that reads more than a few pages means one was lost.
+  const { unreadTotal } = await import('../../src/web/chatstate.ts')
+  const { connectLink } = await import('../../src/people/people.ts')
+  await explain('per-person lookups by index', async () => {
+    await unreadTotal(heavy) // group_members_user_id
+    await connectLink(heavy) // connect_links_user_id
+    await q(`SELECT id FROM secure_links WHERE user_id = $1`, [heavy]) // secure_links_user_id (the erase)
+    await repo.messages.lastNoticeAt(heavy, 'gave_up') // messages_user_notice
+    await repo.messages.lastInboundAt(heavy, 'imessage') // messages_user_channel_direction
+    await repo.messages.lastInboundProviderId(heavy, 'whatsapp') // messages_user_channel_direction
+    await repo.messages.sentOn(heavy, 'imessage') // messages_user_channel_direction
+  })
   await closeDb()
   process.exit(0)
 }

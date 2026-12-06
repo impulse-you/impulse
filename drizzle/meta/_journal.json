@@ -351,6 +351,13 @@
       "when": 1796595043915,
       "tag": "0049_audit_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796596755559,
+      "tag": "0050_channel_lookups",
+      "breakpoints": true
     }
   ]
 }

@@ -78,6 +78,10 @@ const RULES = {
   passkeyChallenges: `DELETE FROM passkey_challenges WHERE key IN (SELECT key FROM passkey_challenges WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by limits_reset_at. A counter whose window has closed counts again from nothing, so its row is not needed.
   limits: `DELETE FROM limits WHERE key IN (SELECT key FROM limits WHERE reset_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by connect_links_revoked, which holds only revoked links. Making a link again revokes the old one, and a
+  // revoked link answers as an unknown one (people/people.ts linkOwner), so nothing reads it after that. The live
+  // link is kept however old: it is the one the person shares.
+  connectLinks: `DELETE FROM connect_links WHERE token IN (SELECT token FROM connect_links WHERE revoked_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
 } as const
 
 export type PassResult = Record<keyof typeof RULES | 'exportFiles', number>
@@ -110,7 +114,7 @@ export async function retentionPass(o: { batch?: number; maxBatches?: number; re
   const out: PassResult = {
     jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
     browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0,
-    sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0,
+    sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0,
   }
   // Export files first, so a row whose file has just gone is not left for a pass a year away.
   for (let i = 0; i < maxBatches; i++) {
@@ -154,7 +158,8 @@ export async function backlogHours(): Promise<number> {
         (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM sessions),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM secure_links),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(expires_at)) FROM passkey_challenges),
-        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(reset_at)) FROM limits)
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(reset_at)) FROM limits),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.expired} days' - min(revoked_at)) FROM connect_links WHERE revoked_at IS NOT NULL)
       ) / 3600 AS h`)
     return Math.max(0, Number(rows[0]?.h ?? 0))
   } finally {
@@ -166,7 +171,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons, ${r.browserSessions} browser sessions, ${r.exportFiles} export files, ${r.exportRows} export rows, ${r.confirmCodes} confirm codes, ${r.googleMail} mail copies, ${r.googleEvents} past calendar events, ${r.batchCalls} batched calls, ${r.sessions} lapsed sign-ins, ${r.secureLinks} secure links, ${r.passkeyChallenges} passkey challenges, ${r.limits} limit windows; rolled up ${r.spendRolledUp} model calls`)
+    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons, ${r.browserSessions} browser sessions, ${r.exportFiles} export files, ${r.exportRows} export rows, ${r.confirmCodes} confirm codes, ${r.googleMail} mail copies, ${r.googleEvents} past calendar events, ${r.batchCalls} batched calls, ${r.sessions} lapsed sign-ins, ${r.secureLinks} secure links, ${r.passkeyChallenges} passkey challenges, ${r.limits} limit windows, ${r.connectLinks} revoked connect links; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')

@@ -260,3 +260,83 @@ test('a preview told not to touch the schema skips migrating altogether, and say
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /migrations skipped: IMPULSE_SKIP_MIGRATE=1/)
 })
+
+// An index dropped and added back, or a column dropped and added again, gives a later migration the same contents
+// as an earlier one. Each recorded migration answers for one journal entry only, so the later one is still applied.
+const OWNER = { tag: '0001_owner_index', when: BASE.when + 1000, sql: ['CREATE INDEX "things_owner" ON "things" USING btree ("owner");'] }
+const UNOWNED = { tag: '0002_drop_owner_index', when: BASE.when + 2000, sql: ['DROP INDEX "things_owner";'] }
+const OWNER_AGAIN = { tag: '0003_owner_index_again', when: BASE.when + 3000, sql: OWNER.sql }
+
+test('a migration with the same contents as one applied earlier is still applied', opts, async () => {
+  const c = await fresh()
+  try {
+    assert.equal(await applyMigrations(c, journal([BASE, OWNER, UNOWNED]), quiet), 3)
+    assert.equal(await valid(c, 'things_owner'), undefined, 'dropped')
+    assert.equal(await applyMigrations(c, journal([BASE, OWNER, UNOWNED, OWNER_AGAIN]), quiet), 1)
+    assert.equal(await valid(c, 'things_owner'), true, 'and built again')
+    assert.equal(await applyMigrations(c, journal([BASE, OWNER, UNOWNED, OWNER_AGAIN]), quiet), 0, 'once')
+  } finally {
+    await c.end()
+  }
+  const d = await fresh()
+  try {
+    assert.equal(await applyMigrations(d, journal([BASE, OWNER, UNOWNED, OWNER_AGAIN]), quiet), 4, 'all in one run')
+    assert.equal(await valid(d, 'things_owner'), true)
+  } finally {
+    await d.end()
+  }
+})
+
+test('rows recorded before names were kept answer each for one migration, by its time first', opts, async () => {
+  const c = await fresh()
+  try {
+    await applyMigrations(c, journal([BASE, OWNER, UNOWNED]), quiet)
+    // As a database migrated before names were kept holds them: hash and time only.
+    await c.query(`UPDATE drizzle.__drizzle_migrations SET tag = NULL`)
+    assert.equal(await applyMigrations(c, journal([BASE, OWNER, UNOWNED, OWNER_AGAIN]), quiet), 1)
+    assert.equal(await valid(c, 'things_owner'), true)
+    assert.deepEqual((await c.query(`SELECT tag FROM drizzle.__drizzle_migrations ORDER BY id`)).rows.map((r) => r.tag), [BASE.tag, OWNER.tag, UNOWNED.tag, OWNER_AGAIN.tag], 'each named for the one it answers')
+  } finally {
+    await c.end()
+  }
+})
+
+test('a migration rebased and made again under a new name, with the same contents, is not applied twice', opts, async () => {
+  const c = await fresh()
+  try {
+    await applyMigrations(c, journal([BASE, PREVIEWS]), quiet)
+    const remade = { ...PREVIEWS, tag: '0002_kept', when: PREVIEWS.when + 9000 }
+    assert.equal(await applyMigrations(c, journal([BASE, MAINS, remade]), quiet), 1, 'only main\'s')
+    assert.deepEqual(await columns(c), ['id', 'kept_at', 'owner', 'seen_at'])
+  } finally {
+    await c.end()
+  }
+})
+
+test('a preview refuses a constraint or unique index on a table that already has rows, but not on one it creates', opts, async () => {
+  const c = await fresh()
+  try {
+    await applyMigrations(c, journal([BASE]), quiet)
+    await c.query(`CREATE TABLE "owners" ("id" integer PRIMARY KEY)`)
+    const refused = [
+      'CREATE UNIQUE INDEX "things_owner_key" ON "things" USING btree ("owner");',
+      'CREATE UNIQUE INDEX CONCURRENTLY "things_owner_key" ON "public"."things" USING btree ("owner");',
+      'ALTER TABLE "things" ADD CONSTRAINT "things_owner_unique" UNIQUE("owner");',
+      `ALTER TABLE "things" ADD CONSTRAINT "things_owner_check" CHECK (owner <> '');`,
+      'ALTER TABLE "public"."things" ADD CONSTRAINT "things_owner_fkey" FOREIGN KEY ("id") REFERENCES "public"."owners"("id") ON DELETE cascade ON UPDATE cascade;',
+      'ALTER TABLE things ADD PRIMARY KEY (id, owner);',
+    ]
+    for (const sql of refused) {
+      await assert.rejects(applyMigrations(c, journal([BASE, { tag: '0001_tighten', when: BASE.when + 1000, sql: [sql] }]), { ...quiet, preview: true }), /a preview shares the live database.*0001_tighten/s, sql)
+    }
+    // A table the migration makes has no rows and no live code writing it: its constraints are only additions.
+    const fresh = ['CREATE TABLE "kids" ("id" integer PRIMARY KEY, "thing_id" integer, "name" text);',
+      'ALTER TABLE "kids" ADD CONSTRAINT "kids_thing_fkey" FOREIGN KEY ("thing_id") REFERENCES "public"."things"("id") ON DELETE cascade ON UPDATE cascade;',
+      'ALTER TABLE "kids" ADD CONSTRAINT "kids_name_unique" UNIQUE("name");',
+      `ALTER TABLE "public"."kids" ADD CONSTRAINT "kids_name_check" CHECK (name <> '');`,
+      'CREATE UNIQUE INDEX "kids_thing_name" ON "kids" USING btree ("thing_id", "name");']
+    assert.equal(await applyMigrations(c, journal([BASE, { tag: '0001_kids', when: BASE.when + 1000, sql: fresh }]), { ...quiet, preview: true }), 1)
+  } finally {
+    await c.end()
+  }
+})

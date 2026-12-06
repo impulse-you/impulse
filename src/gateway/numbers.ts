@@ -32,9 +32,10 @@ export const sharedLine = () => process.env.LINQ_SHARED_LINE === '1'
 
 /**
  * Whether a text of theirs has arrived on the Messages line, as numbersFor needs it. Asked only on a shared line,
- * and only of someone with an iMessage identity, which is made as their first text arrives (gateway/inbound.ts):
- * for anyone else nothing is read. Every page they open asks, and the read of their last iMessage once walked the
- * whole history of someone who never sent one.
+ * and only of someone with an iMessage identity: for anyone else nothing is read. An identity is made when their
+ * first text arrives (gateway/inbound.ts), and also when they pick iMessage to start (server.ts /api/me/channel)
+ * before any text, so having one does not mean they texted: the read of their last iMessage is what says so,
+ * served by messages_user_channel_direction (it once walked the whole history of someone who never sent one).
  */
 export async function textedMessagesLine(userId: string, ids: ReadonlyArray<{ channel: string }>): Promise<boolean> {
   if (!sharedLine() || !ids.some((i) => i.channel === 'imessage')) return false

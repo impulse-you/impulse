@@ -1,0 +1,2 @@
+CREATE INDEX CONCURRENTLY "connect_links_revoked" ON "connect_links" USING btree ("revoked_at") WHERE revoked_at IS NOT NULL;--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "messages_user_channel_direction" ON "messages" USING btree ("user_id","channel","direction","created_at");

@@ -30,6 +30,7 @@
 // - sessions, secure_links and passkey_challenges: removed a day after they expire. A lapsed sign-in's record for
 //   the export is its sign_in event, which stays; its notifications (push_subscriptions) go with it.
 // - limits: a counter is removed a day after its window closed.
+// - connect_links: one live link per person, kept however old; a revoked one (made again) is removed a day later.
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
@@ -156,6 +157,11 @@ export const messages = pgTable("messages", {
 	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
 	index("messages_provider_id_idx").on(table.providerId),
 	index("messages_user_id_created_at_idx").on(table.userId, table.createdAt),
+	// A person's latest message on one app and in one direction: when their last WhatsApp message came (every send
+	// there, and every app open on a shared Messages line), its provider id (WhatsApp's typing), and whether anything
+	// was ever sent to them on iMessage (every send there). Without it, someone who never wrote on that app had
+	// every message read. One index serves all three, at one entry per message.
+	index("messages_user_channel_direction").on(table.userId, table.channel, table.direction, table.createdAt).concurrently(),
 	// Reactions on a page of the Chat screen: without it, opening Chat read every message the person ever had.
 	index("messages_user_reactions").on(table.userId, table.createdAt).where(sql`kind = 'reaction'`),
 	// The last place a person shared (every turn): without it, someone who never shared one had every message read.
@@ -401,6 +407,8 @@ export const connectLinks = pgTable("connect_links", {
 }, (table) => [
 	// A person's connect link (made or revoked from Settings, the erase).
 	index("connect_links_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a revoked link a day later. Holds only revoked links.
+	index("connect_links_revoked").on(table.revokedAt).where(sql`revoked_at IS NOT NULL`).concurrently(),
 ]);
 
 export const agentMessages = pgTable("agent_messages", {
