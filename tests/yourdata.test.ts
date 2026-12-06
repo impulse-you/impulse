@@ -255,6 +255,28 @@ test('a habit is something done regularly: the pass never sees its own old guess
   assert.equal(forgotten.length, 0)
 })
 
+test('a preference the pass learns is kept as a preference and never retired; only a routine lapses', opts, async () => {
+  const sam = await person()
+  for (const t of ['Goa trip', 'Delhi trip', 'Mumbai trip', 'Pune trip', 'Jaipur trip']) await memory.add(sam.u.id, 'timeline', `${t} in November`)
+  // Learned earlier as habits: one a preference whose evidence has since aged out, one a lapsed routine.
+  await memory.add(sam.u.id, 'pattern', 'For Maggi, plain Masala 280 g (evidence: 28 Nov, 29 Nov; confidence high)', 'maggi-plain')
+  await memory.add(sam.u.id, 'pattern', 'Orders snacks late at night (evidence: 28 Nov, 29 Nov; confidence medium)', 'late-night-snacks')
+  // Learned before as a preference, and not found this time.
+  await memory.add(sam.u.id, 'preference', 'Wants links sent with answers (evidence: 3 Dec, 4 Dec; confidence high)', 'links-with-answers')
+  const model = new ScriptedModel([], [{ patterns: [
+    { key: 'maggi-plain', type: 'preference', pattern: 'For Maggi, plain Masala 280 g', evidence: '28 Nov, 29 Nov', confidence: 'high' },
+    { key: 'sunday-milk', type: 'routine', pattern: 'Reorders milk on Sundays', evidence: '2, 9, 16, 23 Nov', confidence: 'high' },
+  ] }]).install()
+  try {
+    await learnPatterns(sam.u.id)
+    model.done()
+  } finally {
+    uninstall()
+  }
+  const kept = (await memory.all(sam.u.id)).filter((m) => m.kind === 'pattern' || m.kind === 'preference').map((m) => `${m.kind}:${m.subject}`).sort()
+  assert.deepEqual(kept, ['pattern:sunday-milk', 'preference:links-with-answers', 'preference:maggi-plain'], 'the preference moved across and the old one stayed; only the lapsed routine went')
+})
+
 test('the download has what Impulse keeps, and never what is in the vault', opts, async () => {
   const sam = await person()
   const other = await person('Kim Lee')
