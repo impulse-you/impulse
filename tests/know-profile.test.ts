@@ -143,3 +143,17 @@ test('deleting imported data takes the profile with it, since it was written par
   assert.deepEqual(await profiles(u), [])
   assert.equal((await memory.ofKinds(u, ['goal'])).length, 1, 'what they said stays')
 })
+
+test('a first profile is written at once only for someone new and within their allowance; anyone else goes through the pass', opts, async () => {
+  const old = await person()
+  await memory.add(old, 'goal', 'Wants to sell the flat', undefined, 'said')
+  await q(`UPDATE users SET created_at = now() - interval '8 days' WHERE id = $1`, [old])
+  new ScriptedModel([], []).install()
+  assert.equal(await profileChanged(old), 'due', 'no model call: the night this ships, everyone active is batched')
+  assert.ok((await users.byId(old))!.profileDueAt)
+  const over = await person()
+  await memory.add(over, 'goal', 'Wants to sell the flat', undefined, 'said')
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, usd) VALUES (gen_random_uuid(), $1, 'x', 'main:reply', 0, 0, 1000)`, [over])
+  assert.equal(await profileChanged(over), 'due', 'past their daily allowance')
+  assert.deepEqual(await profiles(old), [])
+})

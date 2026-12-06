@@ -3,12 +3,13 @@
 // is what Instinct keeps as "about you", and it takes the place of the Google summary in every reply's context
 // (agent/context.ts). Until one exists, that summary is shown as before.
 //
-// The first is written at once (the end of the first Google read, or the first nightly day job), so it is there
-// from the start. After that it is rewritten only when something changed what it should say: the day job, or a
+// The first is written at once for someone new (the end of their first Google read, or their first nightly day
+// job), so it is there from the start; for anyone else it goes through the pass (profileChanged). After that it is rewritten only when something changed what it should say: the day job, or a
 // later read of their accounts, marks it due (users.profile_due_at), and the profile pass takes those people a
 // batch at a time and sends each rewrite through decideLater, the cheaper batch path.
 import { decide, decideLater } from '../agent/claude.ts'
 import { paceLine, prefsOf } from '../agent/pace.ts'
+import { usage } from '../agent/usage.ts'
 import { config } from '../config.ts'
 import { q, tx } from '../db/pool.ts'
 import { memory, queueProfiles, users, type Job, type MemoryNote } from '../db/repo.ts'
@@ -150,21 +151,30 @@ export async function writeProfile(userId: string, judge: typeof decide = decide
   return (await profileOf(userId))?.text
 }
 
+/** How long after joining a person's first profile is written at once rather than through the pass. */
+export const NEW_PERSON_MS = 7 * 86400_000
+
 /**
- * When what the profile is written from has changed: the first profile is written at once, and a later one is
- * marked due for the pass. A first profile that cannot be written now is marked due too, so it is not lost.
+ * When what the profile is written from has changed. A later profile is marked due for the pass, which sends it
+ * through decideLater. So is a first one, except for someone who joined in the last week and is within their
+ * daily allowance: theirs is written at once, so their first days already have it. That keeps the main model's
+ * inline calls to the rate people sign up at. Everyone active on the night this ships, or whose accounts are read
+ * again at a new version, goes through the pass and the batch, and meanwhile their Google summary is shown as before.
+ * A first profile that cannot be written now is marked due too, so it is not lost.
  */
-export async function profileChanged(userId: string, judge: typeof decide = decide): Promise<'written' | 'due' | 'none'> {
-  if (await profileOf(userId)) {
-    await users.update(userId, { profileDueAt: new Date() })
-    return 'due'
+export async function profileChanged(userId: string, judge: typeof decide = decide, now = new Date()): Promise<'written' | 'due' | 'none'> {
+  const due = async () => {
+    await users.update(userId, { profileDueAt: now })
+    return 'due' as const
   }
+  if (await profileOf(userId)) return due()
+  const user = await users.byId(userId)
+  if (!user || now.getTime() - user.createdAt.getTime() >= NEW_PERSON_MS || (await usage(user, now)).over) return due()
   try {
     return (await writeProfile(userId, judge)) ? 'written' : 'none'
   } catch (e) {
     console.error('[profile] first profile left for the pass:', String(e).slice(0, 160))
-    await users.update(userId, { profileDueAt: new Date() })
-    return 'due'
+    return due()
   }
 }
 
