@@ -4,7 +4,7 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeDb } from '../src/db/pool.ts'
+import { closeDb, q } from '../src/db/pool.ts'
 import { events, identities, messages, tasks, users, type User } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
@@ -14,6 +14,12 @@ import { ON_ITS_OWN } from '../src/agent/policy.ts'
 import { DROPPED, speaksFirst } from '../src/agent/discreet.ts'
 import { notForLockScreen, privateMatter } from '../src/memory/sensitive.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
+import { accept, requestConnection } from '../src/people/people.ts'
+import { allMainTools } from '../src/agent/turn.ts'
+import { applyAnswer } from '../src/agent/answers.ts'
+import { putObject } from '../src/storage/r2.ts'
+import { FROM_PHOTO, isOwnPhoto, pages } from '../src/pages/pages.ts'
+import { PNG } from 'pngjs'
 import '../src/routes.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -46,10 +52,10 @@ after(async () => {
 })
 
 /** Someone on WhatsApp who just wrote, so WhatsApp's 24 hours are open. */
-async function person(): Promise<User> {
-  const u = await users.create(PHONE, { country: 'IN', timeZone: MIDDAY, status: 'active', agentEmail: 'decent1@mail.impulse.you' })
-  await users.update(u.id, { name: 'Asha Rao' })
-  await identities.upsert(u.id, 'whatsapp', PHONE)
+async function person(name = 'Asha Rao', phone = PHONE): Promise<User> {
+  const u = await users.create(phone, { country: 'IN', timeZone: MIDDAY, status: 'active', agentEmail: `decent${phone.slice(-3)}@mail.impulse.you` })
+  await users.update(u.id, { name })
+  await identities.upsert(u.id, 'whatsapp', phone)
   await users.touch(u.id, 'user')
   return (await users.byId(u.id))!
 }
@@ -177,4 +183,98 @@ test('in a real wake, the result of work they asked for is never held, and work 
   await agentTurn(u.id)
   assert.deepEqual(texts(), [], 'held, then dropped')
   assert.equal((await messages.recent(u.id, 10)).filter((x) => x.direction === 'out').length, 1, 'only the first wake’s reply is on record')
+})
+
+// ---- A file passed to someone else ------------------------------------------------------------------------------------
+
+/** A tiny real PNG: what a photo they sent looks like to the code. */
+const png = () => PNG.sync.write(new PNG({ width: 2, height: 2 }))
+const tools = async (u: User) => Object.fromEntries((await allMainTools(u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' })).map((t) => [t.name, t]))
+const approvalIn = (said: unknown) => /approval_id (\S+?)\.?(?:\s|$)/.exec(String(said))![1]!
+
+test('a file goes to a contact only with their yes to that very file, given in the last 30 minutes, once', opts, async () => {
+  const a = await person()
+  const b = await person('Vikram Rao', '+919800000562')
+  const c = await person('Cyrus Shah', '+919800000563')
+  for (const x of [b, c]) await accept(x, (await requestConnection(a, x.phone)).connectionId!)
+  await events.take(b.id)
+  const photo = `inbound/${a.id}/beach.jpg`
+  const pdf = `files/${a.id}/ticket.pdf`
+  await putObject(photo, png(), 'image/png')
+  await putObject(pdf, '%PDF ticket', 'application/pdf')
+  const t = await tools(a)
+  const send = (i: Record<string, unknown>) => t.send_file_to_contact!.run({ person: 'Vikram', file_key: photo, ...i }).then(String)
+  const reached = async () => (await events.take(b.id)).filter((e) => e.kind === 'agent_message').length
+
+  // No yes: the picture is sent back to them with the ask, and nothing goes to Vikram.
+  const asked = await send({})
+  assert.match(asked, /^Shown to them for a yes \(approval \S+\)\. Nothing is sent yet\./)
+  const ask = wa.sent.at(-1)!.message as { text: string; attachments?: Array<{ url: string }> }
+  assert.equal(ask.text, "Shall I send this picture to Vikram's Impulse? Reply 👍 to send it, or tell me if it's the wrong one.")
+  assert.match(ask.attachments![0]!.url, /beach\.jpg/, 'they see the very picture')
+  const id = approvalIn(asked)
+  assert.match(await send({ approval_id: id }), /^Not sent: they have not said yes to sending this file yet/)
+  await applyAnswer(id, true)
+  // A yes for one file is not a yes for another, nor for another person.
+  assert.match(await send({ file_key: pdf, approval_id: id }), /^Not sent: that yes was for another file or another person\./)
+  assert.match(await send({ person: 'Cyrus', approval_id: id }), /^Not sent: that yes was for another file or another person\./)
+  assert.equal(await reached(), 0)
+  // Thirty-one minutes on, it has run out.
+  await q(`UPDATE questions SET answered_at = now() - interval '31 minutes' WHERE id = $1`, [id])
+  assert.match(await send({ approval_id: id }), /^Not sent: that yes is more than 30 minutes old\. Show it to them again/)
+  // A document is named in the ask; the right yes sends it, once.
+  const again = await t.send_file_to_contact!.run({ person: 'Vikram', file_key: pdf }).then(String)
+  assert.equal((wa.sent.at(-1)!.message as { text: string }).text, "Shall I send ticket.pdf to Vikram's Impulse? Reply 👍 to send it, or tell me if it's the wrong file.")
+  const fresh = approvalIn(again)
+  await applyAnswer(fresh, true)
+  assert.equal(await send({ file_key: pdf, approval_id: fresh }), 'Sent, encrypted for them.')
+  assert.equal(await reached(), 1)
+  assert.match(await send({ file_key: pdf, approval_id: fresh }), /^Not sent: that yes was already used, once/)
+  // A no is a no.
+  const third = approvalIn(await send({}))
+  await applyAnswer(third, false)
+  assert.match(await send({ approval_id: third }), /^Not sent: they said no to sending this file/)
+  assert.equal(await reached(), 0)
+})
+
+// ---- A page with their own photo ---------------------------------------------------------------------------------------
+
+test('a page with their own photo is made private and asked about; it goes public only with the yes for that page and photo', opts, async () => {
+  const a = await person()
+  const photo = `inbound/${a.id}/me.png`
+  const drawn = `images/${a.id}/drawn.png`
+  const changed = `images/${a.id}/changed.png`
+  await putObject(photo, png(), 'image/png')
+  await putObject(drawn, png(), 'image/png')
+  await putObject(changed, png(), 'image/png', FROM_PHOTO)
+  // A photo they sent, and one changed from a photo of theirs, are theirs; a picture Impulse drew is not.
+  assert.deepEqual([await isOwnPhoto(`r2:${photo}`), await isOwnPhoto(changed), await isOwnPhoto(drawn)], [true, true, false])
+  const t = await tools(a)
+  const made = String(await t.make_page!.run({ title: 'Goa trip', html: '<p>Plan</p>', image: drawn, public: true }))
+  assert.equal((await pages.byId(/^Page (\S+):/.exec(made)![1]!))!.isPublic, true, 'a drawn picture needs no yes')
+  const before = wa.sent.length
+  const said = String(await t.make_page!.run({ title: 'My birthday', html: '<p>Party</p>', image: photo, public: true }))
+  const pageId = /^Page (\S+):/.exec(said)![1]!
+  assert.equal((await pages.byId(pageId))!.isPublic, false, 'kept private')
+  assert.match(said, /It is private, because its picture is one of their own photos\. They have been asked whether it may be public \(approval \S+\)\./)
+  assert.equal(wa.sent.length, before + 1)
+  const ask = wa.sent.at(-1)!.message as { text: string; attachments?: unknown[] }
+  assert.equal(ask.text, 'Your page "My birthday" has your own photo at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that\'s fine.')
+  assert.equal(ask.attachments?.length, 1)
+  const id = approvalIn(said)
+  // Without the yes, or before it is given, it stays private.
+  assert.match(String(await t.edit_page!.run({ id: pageId, public: true })), /It is private, because its picture is one of their own photos/)
+  assert.match(String(await t.edit_page!.run({ id: pageId, public: true, approval_id: id })), /^Updated, but kept private: they have not said yes to making this page public yet\./)
+  assert.equal((await pages.byId(pageId))!.isPublic, false)
+  await applyAnswer(id, true)
+  // A new photo is a new question: the yes was for the old one.
+  assert.match(String(await t.edit_page!.run({ id: pageId, public: true, image: changed, approval_id: id })), /^Updated, but kept private: that yes was for another page or another photo/)
+  assert.equal((await pages.byId(pageId))!.isPublic, false)
+  // The right yes, for this page with the photo it now has.
+  const now = approvalIn(String(await t.edit_page!.run({ id: pageId, public: true })))
+  await applyAnswer(now, true)
+  assert.equal(String(await t.edit_page!.run({ id: pageId, public: true, approval_id: now })), `Updated: ${String(said).split('\n')[0]!.replace(/^Page \S+: /, '')}`)
+  assert.equal((await pages.byId(pageId))!.isPublic, true)
+  // Taking the photo's page private again needs nothing.
+  assert.match(String(await t.edit_page!.run({ id: pageId, public: false })), /^Updated: /)
 })

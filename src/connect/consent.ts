@@ -7,6 +7,7 @@ import { questions, tasks, users } from '../db/repo.ts'
 import { route, sendToUser, threadOf } from '../agent/outbox.ts'
 import type { Origin } from '../agent/policy.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
+import type { Attachment } from '../gateway/types.ts'
 
 /** Where an ask is made from: the main agent's turn, or a task (which then stops and waits for the answer). */
 export interface Where {
@@ -26,10 +27,11 @@ export interface Where {
  * Sends the person `text`, which asks for a yes, and records the question it asks, so a 👍 on that message or
  * their yes in words answers it. Returns the question's id, or why it could not be asked.
  */
-export async function askYes(userId: string, a: { text: string; kind: string; summary: string; meta: Record<string, unknown> }, at: Where): Promise<{ id: string } | { blocked: string }> {
+export async function askYes(userId: string, a: { text: string; kind: string; summary: string; meta: Record<string, unknown>; attachments?: Attachment[] }, at: Where): Promise<{ id: string } | { blocked: string }> {
   const user = await users.byId(userId)
   if (!user) return { blocked: 'no such person' }
-  const r = await sendToUser(user, { kind: 'text', text: a.text, ...(at.replyTo ? { replyTo: at.replyTo } : {}) }, { origin: at.origin, ...(at.channel ? { channel: at.channel } : {}), ...(at.taskId ? { taskId: at.taskId } : {}), ...(at.userScheduled ? { userScheduled: true } : {}) })
+  // A picture asked about goes with the ask itself, so the yes is to the picture they saw.
+  const r = await sendToUser(user, { kind: 'text', text: a.text, ...(a.attachments?.length ? { attachments: a.attachments } : {}), ...(at.replyTo ? { replyTo: at.replyTo } : {}) }, { origin: at.origin, ...(at.channel ? { channel: at.channel } : {}), ...(at.taskId ? { taskId: at.taskId } : {}), ...(at.userScheduled ? { userScheduled: true } : {}) })
   // Not seen is not asked: a yes can only answer something they were shown.
   if (!r.sent) return { blocked: r.blocked && !r.blocked.ok ? r.blocked.reason : 'no channel' }
   at.sent?.()
@@ -40,15 +42,37 @@ export async function askYes(userId: string, a: { text: string; kind: string; su
   return { id: qid }
 }
 
-/** The person's yes of this kind, if they gave it and it is still unused. Nothing is used up here. */
-export async function yesFor(userId: string, id: string, kind: string, what: string): Promise<{ id: string; meta: Record<string, any> } | { refused: string }> {
+/**
+ * The person's yes of this kind, if they gave it and it is still unused, and when `withinMs` is given, if it was
+ * given that recently. Nothing is used up here.
+ */
+export async function yesFor(userId: string, id: string, kind: string, what: string, withinMs?: number): Promise<{ id: string; meta: Record<string, any> } | { refused: string }> {
   const q = id ? await questions.byId(id) : undefined
   if (!q || q.userId !== userId || q.kind !== kind) return { refused: `there is no approval with that id for ${what}. Show it to them first` }
   if (q.answer === false) return { refused: `they said no to ${what}` }
   if (q.answer !== true) return { refused: `they have not said yes to ${what} yet` }
   const meta = (q.meta ?? {}) as Record<string, any>
   if (meta.used) return { refused: 'that yes was already used, once. Doing it again needs a new yes' }
+  if (withinMs !== undefined && Date.now() - (q.answeredAt ?? q.createdAt).getTime() > withinMs) return { refused: `that yes is more than ${Math.round(withinMs / 60_000)} minutes old. Show it to them again for a new one` }
   return { id: q.id, meta }
+}
+
+// ---- A file to a contact, and a page with their own photo -------------------------------------------------------
+// Two more things that need the person's yes to exactly that, checked in code: a file of theirs sent on to someone
+// else (the wrong photo passed on cannot be taken back), and a page whose picture is one of their own photos made
+// open to anyone with the link.
+
+/** A yes to send one file to one contact's Impulse. */
+export const SHARE_FILE = 'share_file'
+/** A yes to make one page public, with the photo of theirs it has at the top. */
+export const PUBLIC_PHOTO = 'public_photo'
+/** A yes to pass a file on holds this long: a file sent later is asked about again. */
+export const SHARE_YES_HOLDS_MS = 30 * 60_000
+
+/** What the agent does once the person said yes, by kind, for the kinds that are carried out by a tool call. */
+export const AFTER_YES: Record<string, (id: string) => string> = {
+  [SHARE_FILE]: (id) => `send it now with send_file_to_contact and approval_id ${id}`,
+  [PUBLIC_PHOTO]: (id) => `make the page public now with edit_page, public true and approval_id ${id}`,
 }
 
 // ---- Email -------------------------------------------------------------------

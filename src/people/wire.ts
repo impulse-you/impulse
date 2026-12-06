@@ -5,7 +5,8 @@ import { addMainTools } from '../agent/turn.ts'
 import type { Tool } from '../agent/claude.ts'
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from '../web/auth.ts'
-import { users, type User } from '../db/repo.ts'
+import { questions, users, type User } from '../db/repo.ts'
+import { askYes, SHARE_FILE, SHARE_YES_HOLDS_MS, yesFor, type Where } from '../connect/consent.ts'
 import { TRUSTED_ACCESS, accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
 import { normalisePhone } from '../web/auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
@@ -28,7 +29,7 @@ async function contactUser(me: User, who: string) {
 /** The trusted access, as said to a person. */
 const SEEN = 'whether the other is free or busy, and their preferences for timing, places, food and activities'
 
-function peopleTools(me: User): Tool[] {
+function peopleTools(me: User, at: Where): Tool[] {
   return [
     {
       name: 'connect_person',
@@ -134,8 +135,8 @@ function peopleTools(me: User): Tool[] {
     },
     {
       name: 'send_file_to_contact',
-      description: 'Send an original file (a PDF, image, spreadsheet: a screenshot id or file link you have) to a contact\'s Impulse, encrypted so only the two of you can open it, labelled as shared with permission. Offer to redact sensitive parts first.',
-      input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' } }, required: ['person', 'file_key'], additionalProperties: false },
+      description: 'Send an original file (a PDF, image, spreadsheet: a screenshot id or file link you have) to a contact\'s Impulse, encrypted so only the two of you can open it, labelled as shared with permission. Offer to redact sensitive parts first. It goes only with their yes to that exact file: call it first without approval_id, which shows them the file (a picture is sent back to them) and asks, then end your turn. Once they say yes, call it again with the same person and file and the approval_id. A yes covers that one file to that one person, once, for 30 minutes.',
+      input_schema: { type: 'object', properties: { person: { type: 'string' }, file_key: { type: 'string', description: 'A screenshot id or storage key you have.' }, note: { type: 'string' }, approval_id: { type: 'string', description: 'Their yes to sending this file to this person, from the first call.' } }, required: ['person', 'file_key'], additionalProperties: false },
       async run(i) {
         const { c, u } = await contactUser(me, String(i.person))
         // Only one of this person's own files: any other key here would be someone else's file sent on as theirs.
@@ -143,6 +144,26 @@ function peopleTools(me: User): Tool[] {
         if (!ownKey(me.id, fileKey)) throw new Error('That is not one of their files.')
         const src = await getObject(fileKey)
         if (!src) throw new Error('No such file.')
+        const contact = c.name.split(' ')[0]!
+        // The wrong file passed on cannot be taken back, and the safety monitor reads only its name: so the person
+        // sees the file itself and says yes to exactly it, and the yes is checked here.
+        if (!i.approval_id) {
+          const name = src.meta?.name || fileKey.split('/').pop()!
+          const picture = src.contentType.startsWith('image/')
+          const r = await askYes(me.id, {
+            text: picture ? `Shall I send this picture to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong one.` : `Shall I send ${name} to ${contact}'s Impulse? Reply 👍 to send it, or tell me if it's the wrong file.`,
+            kind: SHARE_FILE,
+            summary: `sending ${picture ? 'a picture' : name} to ${contact}`,
+            meta: { fileKey, to: u.id },
+            ...(picture ? { attachments: [{ url: mediaUrl(fileKey), mime: src.contentType, name }] } : {}),
+          }, at)
+          if ('blocked' in r) return `Not shown to them (${r.blocked}), so nothing can be sent.`
+          return `Shown to them for a yes (approval ${r.id}). Nothing is sent yet. Once they say yes, call send_file_to_contact again with this person and file and approval_id ${r.id}. End your turn now.`
+        }
+        const y = await yesFor(me.id, String(i.approval_id), SHARE_FILE, 'sending this file', SHARE_YES_HOLDS_MS)
+        if ('refused' in y) return `Not sent: ${y.refused}.`
+        if (y.meta.fileKey !== fileKey || y.meta.to !== u.id) return 'Not sent: that yes was for another file or another person. Show them this one first (call without approval_id).'
+        if (!(await questions.useApproval(y.id))) return 'Not sent: that yes was already used, once. Sending it again needs a new yes.'
         const key = `shared/${me.id}/${u.id}/${randomUUID()}`
         await putObject(key, await seal({ data: Buffer.from(src.data).toString('base64'), type: src.contentType, name: fileKey.split('/').pop() }, `share:${me.id}:${u.id}`), 'application/octet-stream')
         await messageAgent(me, u, `${String(i.note ?? 'A file')} (shared with ${me.name?.split(' ')[0] ?? 'their'} permission)`, { fileKey: key })
@@ -176,7 +197,7 @@ function peopleTools(me: User): Tool[] {
   ]
 }
 
-addMainTools((user) => peopleTools(user))
+addMainTools((user, state) => peopleTools(user, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }))
 
 // ---- Workspace: the Connections page --------------------------------------
 

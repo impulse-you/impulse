@@ -19,7 +19,7 @@ import { stackPngs } from '../media/stack.ts'
 import { inviteFor } from '../web/api.ts'
 import { orm, q } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
-import { PAGE_GUIDE, pages } from '../pages/pages.ts'
+import { isOwnPhoto, ownPhotoOn, PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { pageDataTool } from '../pages/store.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
@@ -32,6 +32,7 @@ import { markProfileDue } from '../memory/profile.ts'
 import { afterForget } from '../memory/forget.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 import { holdIfPrivate, type Discretion } from './discreet.ts'
+import { AFTER_YES, askYes, PUBLIC_PHOTO, SHARE_FILE, yesFor } from '../connect/consent.ts'
 
 export interface TurnState extends Discretion {
   ended: boolean
@@ -60,6 +61,8 @@ const WRITTEN: Record<string, string> = {
   purchase: 'A purchase needs their written yes (or 👍 on the approval message itself, or the confirmation link).',
   email: 'Sending an email in their name needs their yes in words, or 👍 on the email you showed them.',
   mail_cleanup: 'An inbox clean-up needs their yes in words, or 👍 on the plan you showed them.',
+  [SHARE_FILE]: 'Sending a file of theirs to someone else needs their yes in words, or 👍 on the file you showed them.',
+  [PUBLIC_PHOTO]: 'Making a page with their own photo public needs their yes in words, or 👍 on your ask.',
   [AHEAD]: 'A yes ahead of time to buy something later needs their yes in words, or 👍 on what you showed them.',
 }
 
@@ -147,6 +150,26 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       state.undelivered = true
       throw err
     })
+  /** Asks them whether a page with their own photo may be public, and says what the agent does next. */
+  const askPublic = async (pageId: string, title: string, imageKey: string): Promise<string> => {
+    const r = await askYes(user.id, {
+      text: `Your page "${title}" has your own photo at the top. Shall I make it public, so anyone with the link can open it without signing in? Reply 👍 if that's fine.`,
+      kind: PUBLIC_PHOTO,
+      summary: `making the page "${title}" public with their photo on it`,
+      meta: { pageId, imageKey },
+      attachments: [{ url: mediaUrl(imageKey), mime: 'image/jpeg' }],
+    }, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } })
+    if ('blocked' in r) return `It is private, because its picture is one of their own photos, and they could not be asked (${r.blocked}). Keep it private.`
+    return `It is private, because its picture is one of their own photos. They have been asked whether it may be public (approval ${r.id}). Send them the link as usual. If they say yes, edit_page with public true and approval_id ${r.id}.`
+  }
+  /** True when `id` is their yes to this page going public with this photo, used now; otherwise why not. */
+  const publicYes = async (pageId: string, imageKey: string | null | undefined, id: string): Promise<true | string> => {
+    const y = await yesFor(user.id, id, PUBLIC_PHOTO, 'making this page public')
+    if ('refused' in y) return y.refused
+    if (y.meta.pageId !== pageId || !imageKey || y.meta.imageKey !== imageKey) return 'that yes was for another page or another photo. A new picture needs a new yes'
+    if (!(await questions.useApproval(y.id))) return 'that yes was already used, once'
+    return true
+  }
   return [
     {
       name: 'send_message',
@@ -283,6 +306,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         if (r.resumed) return 'Recorded; the task resumed.'
         if (i.yes && qn.kind === 'email') return `Recorded. Now send it with gmail_send (or outlook_send, for Outlook) and approval_id ${qn.id}.`
         if (i.yes && qn.kind === 'mail_cleanup') return `Recorded. Now run it with gmail_cleanup action run and approval_id ${qn.id}.`
+        if (i.yes && AFTER_YES[qn.kind]) return `Recorded. Now ${AFTER_YES[qn.kind]!(qn.id)}.`
         if (i.yes && qn.kind === AHEAD) return `Recorded. Now set up the watch or schedule that buys it, with approval id ${qn.id} in its instructions, so the task it starts gives it to request_purchase_approval as advance_approval_id.`
         return 'Recorded.'
       },
@@ -483,20 +507,31 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'make_page',
-      description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts.`,
+      description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts. A page whose picture is one of their own photos is made private and they are asked whether it may be public; it becomes public only with their yes (edit_page with approval_id).`,
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
-        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
-        return `Page ${p.id}: ${p.url}`
+        // A photo of theirs goes on a page anyone can open only with their yes to that page and that photo.
+        const photo = !!i.public && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
+        return photo ? `Page ${p.id}: ${p.url}\n${await askPublic(p.id, String(i.title), p.imageKey!)}` : `Page ${p.id}: ${p.url}`
       },
     },
     {
       name: 'edit_page',
-      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+      description: 'Change a page in place (same link): new html, title, summary, picture (image), or public/private. locked: true when they want what is entered on it kept as it is (others can still see it, only they can change it); false opens it again. A hotel guide takes no html or picture here: a task changes it with make_guide. A page with one of their own photos becomes public only with approval_id, their yes to exactly that page and photo; without one it stays private and they are asked.',
+      input_schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' }, locked: { type: 'boolean' }, approval_id: { type: 'string', description: 'Their yes to making this page public with their photo on it.' } }, required: ['id'], additionalProperties: false },
       async run(i) {
-        const r = await pages.update(user.id, String(i.id), { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined ? { isPublic: !!i.public } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
-        return `Updated: ${r.url}`
+        const page = await pages.byId(String(i.id))
+        if (!page || page.userId !== user.id) throw new Error(`no page ${i.id}`)
+        const isPublic = i.public !== undefined ? !!i.public : page.isPublic
+        const photo = isPublic && (str(i.image) ? await isOwnPhoto(str(i.image)!) : ownPhotoOn(page.imageKey))
+        // Their yes covers this page with this photo: a new picture needs a new yes.
+        const yes = photo && str(i.approval_id) ? await publicYes(page.id, str(i.image) ? undefined : page.imageKey, str(i.approval_id)!) : undefined
+        const held = photo && yes !== true
+        const r = await pages.update(user.id, page.id, { ...(i.title ? { title: String(i.title) } : {}), ...(i.html ? { html: String(i.html) } : {}), ...(i.summary !== undefined ? { summary: String(i.summary) } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(i.public !== undefined || held ? { isPublic: isPublic && !held } : {}), ...(typeof i.locked === 'boolean' ? { dataLocked: i.locked } : {}) })
+        if (!held) return `Updated: ${r.url}`
+        if (typeof yes === 'string') return `Updated, but kept private: ${yes}. ${r.url}`
+        return `Updated: ${r.url}\n${await askPublic(page.id, r.title, r.imageKey!)}`
       },
     },
     {
