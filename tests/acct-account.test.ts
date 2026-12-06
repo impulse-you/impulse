@@ -1,6 +1,6 @@
 // Account changes and deletion (R14.4, R14.5), the account endpoints of Settings, the owner's dashboard, and the
 // rule under all of them: one person can never read or change another's account.
-import { api, fakeDist, hasDb, opts, person, r2, reset, rows, startServer, stopServer, stray, wipe } from './helpers/acct-standins.ts'
+import { api, failingDeletes, fakeDist, hasDb, opts, person, r2, reset, rows, startServer, stopServer, stray, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
@@ -129,6 +129,40 @@ test('deleting an account that fails part way still deletes it at once, and the 
   } finally {
     await q(`DROP TRIGGER IF EXISTS erase_fails ON tasks`)
   }
+})
+
+test('a storage failure during an erase keeps its job, with nothing of the person readable meanwhile, and the next run finishes it', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  // Storage refuses to delete two of their folders this time.
+  failingDeletes.add(`inbound/${a.u.id}/`).add(`shots/${a.u.id}/`)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200, 'the person is told it is deleted')
+  // Every row went first, so nothing of theirs can be read while the files wait.
+  for (const table of ['messages', 'tasks', 'vault_items', 'memory_notes', 'connectors', 'pages', 'schedules', 'days']) assert.equal(await rows(table, a.u.id), 0, table)
+  // Past the failed key, the rest of the folder and every other folder went.
+  assert.deepEqual([...r2.keys()].filter((k) => k.includes(a.u.id)).sort(), [`inbound/${a.u.id}/photo.jpg`, `shots/${a.u.id}/kept`])
+  const [erase] = await q<{ id: string }>(`SELECT id FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL`)
+  assert.ok(erase, 'its job is kept, to run again')
+  // A run that fails again, not yet the last: it fails, so the worker tries again, and nobody is alerted yet.
+  const said: string[] = []
+  const log = console.error
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
+  try {
+    await assert.rejects(eraseJob({ userId: a.u.id }, 1), /2 stored folder\(s\) were not removed/)
+    assert.deepEqual(said.filter((x) => x.startsWith('[alert]')), [])
+    // Its last try: the owner is told how many folders are left, never their names.
+    await assert.rejects(eraseJob({ userId: a.u.id }, 5))
+    const alert = said.find((x) => x.startsWith('[alert]'))
+    assert.match(alert ?? '', /An account erase left 2 stored folder\(s\) after its last try/)
+    assert.ok(!alert!.includes(a.u.id), 'no name of a folder or a person')
+  } finally {
+    console.error = log
+  }
+  // Storage works again: the next run finishes, and nothing of theirs is stored.
+  failingDeletes.clear()
+  await eraseJob({ userId: a.u.id }, 2)
+  assert.deepEqual([...r2.keys()].filter((k) => k.includes(a.u.id)), [])
 })
 
 test('an account whose erase never finished is found and erased by the clean-up', opts, async () => {

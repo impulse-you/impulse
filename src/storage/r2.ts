@@ -120,7 +120,11 @@ export async function listKeys(prefix: string): Promise<string[]> {
 /** Deletes everything under a prefix; returns how many objects went. */
 export async function deletePrefix(prefix: string): Promise<number> {
   const keys = await listKeys(prefix)
-  for (const k of keys) await deleteObject(k)
+  // Past a key that fails, the rest are still deleted: one stuck file must not keep every other one. Then it says how
+  // many failed (never which: a key names a person), so the caller can try again.
+  let failed = 0
+  for (const k of keys) await deleteObject(k).catch(() => failed++)
+  if (failed) throw new Error(`R2 delete under a prefix left ${failed} of ${keys.length} key(s)`)
   return keys.length
 }
 

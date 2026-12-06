@@ -13,7 +13,7 @@ import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { EXPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
-import { events, identities, jobs, PgSandboxRegistry, users, type UserFields } from '../db/repo.ts'
+import { events, identities, jobs, PgSandboxRegistry, TRIES, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
@@ -67,47 +67,84 @@ export async function deleteAccount(userId: string) {
   const { threadsOf } = await import('../gateway/intake.ts')
   const [person] = await orm().select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
   const threads = threadsOf(await identities.forUser(userId), person?.phone)
+  let pageIds: string[] = []
   const job = await tx(async (c) => {
     await c.query(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`, [userId])
     await c.query(`DELETE FROM sessions WHERE user_id = $1`, [userId])
     await c.query(`DELETE FROM identities WHERE user_id = $1`, [userId])
     if (threads.length) await c.query(`DELETE FROM jobs WHERE kind = 'inbound' AND done_at IS NULL AND user_id = ANY($1::text[])`, [threads])
-    // Under no person: the erase deletes every job of theirs, and must not delete itself.
-    const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify({ userId }), ERASE_RETRY_MS])
+    // Under no person: the erase deletes every job of theirs, and must not delete itself. It holds their pages' ids,
+    // whose files are kept under the page's id: a run after the page rows went still finds them.
+    const { rows: owned } = await c.query<{ id: string }>(`SELECT id FROM pages WHERE user_id = $1`, [userId])
+    pageIds = owned.map((r) => r.id)
+    const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify({ userId, pages: pageIds }), ERASE_RETRY_MS])
     jobsQueued(Date.now() + ERASE_RETRY_MS, c)
     return r.rows[0]!.id
   })
   // Its live Chat streams end on whichever copy holds them (web/live.ts).
   changed.ended({ userId })
   try {
-    await eraseAccount(userId)
+    await eraseAccount(userId, { pages: pageIds })
     await orm().delete(t.jobs).where(and(eq(t.jobs.id, job), isNull(t.jobs.lockedAt)))
   } catch (err) {
     console.error('[delete] erase left for its job', String(err).slice(0, 200))
   }
 }
 
-/** The erase_account job: a deletion whose erase failed in place, run again until it finishes. */
-export async function eraseJob(payload: unknown) {
-  const userId = (payload as { userId?: unknown } | null)?.userId
+/** Stored files an erase could not remove, by folder (never which: a folder is named by the person's id). */
+export class EraseLeft extends Error {
+  readonly left: number
+  constructor(left: number) {
+    super(`${left} stored folder(s) were not removed`)
+    this.left = left
+  }
+}
+
+/**
+ * Removes a person's stored files: their pages' files, their browser profile and every folder kept under their id.
+ * Past a folder that fails it goes on with the rest. Returns how many could not be cleared.
+ */
+async function eraseStored(userId: string, pageIds: string[]): Promise<number> {
+  if (!config.r2.bucket) return 0
+  let left = 0
+  const clear = (p: string) => deletePrefix(p).then(() => undefined, () => void left++)
+  // A page's HTML or data (pages/<id>.html), its pictures (pages/<id>-photo-…) and what a guide keeps (pages/<id>/).
+  for (const id of pageIds) for (const p of [`pages/${id}.`, `pages/${id}-`, `pages/${id}/`]) await clear(p)
+  await deleteObject(`profiles/${userId}.tgz`).catch(() => void left++)
+  for (const kind of PERSON_FOLDERS) await clear(`${kind}/${userId}/`)
+  return left
+}
+
+/**
+ * The erase_account job: a deletion whose erase failed in place, run again until it finishes. A run that fails
+ * throws, so the worker tries again; after its last try the owner is told how many folders are left, never which.
+ */
+export async function eraseJob(payload: unknown, attempts = 1) {
+  const p = (payload ?? {}) as { userId?: unknown; pages?: unknown }
+  const userId = p.userId
   if (typeof userId !== 'string') return
   const [u] = await orm().select({ status: t.users.status }).from(t.users).where(eq(t.users.id, userId))
   // Only ever an account that is deleted: a job made by mistake erases nothing.
-  if (u?.status === 'deleted') await eraseAccount(userId)
+  if (u?.status !== 'deleted') return
+  try {
+    await eraseAccount(userId, { pages: Array.isArray(p.pages) ? p.pages.filter((x): x is string => typeof x === 'string') : [] })
+  } catch (err) {
+    if (err instanceof EraseLeft && attempts >= TRIES) {
+      const { alertOwner } = await import('../safety/alerts.ts')
+      await alertOwner('erase-left', `An account erase left ${err.left} stored folder(s) after its last try. Its rows are all gone. Run scripts/cleanup-deleted-accounts.ts once storage answers again.`)
+    }
+    throw err
+  }
 }
 
 /**
  * Everything deleting an account erases, short of making its row a tombstone. It can be run again on an account
  * already deleted, and finds nothing more the second time (scripts/cleanup-deleted-accounts.ts does that).
  */
-export async function eraseAccount(userId: string) {
-  for (const key of await pages.keys(userId)) await deleteObject(key).catch(() => {})
-  // What a page keeps beside it (a guide's pictures), which the row does not list.
-  if (config.r2.bucket) for (const id of await pages.ids(userId)) await deletePrefix(`pages/${id}/`).catch((err) => console.error('[delete] page files', err))
-  await deleteObject(`profiles/${userId}.tgz`).catch(() => {})
-  if (config.r2.bucket) {
-    for (const kind of PERSON_FOLDERS) await deletePrefix(`${kind}/${userId}/`).catch((err) => console.error(`[delete] ${kind}`, err))
-  }
+export async function eraseAccount(userId: string, o: { pages?: string[] } = {}) {
+  // Their pages' ids, read before the rows go: a page's files are kept under its id, not the person's (pages.ts).
+  // Those the deletion noted (the erase job's payload) are added, so a run after the rows went still finds them.
+  const pageIds = [...new Set([...(o.pages ?? []), ...(await pages.ids(userId))])]
   // Destroy the person's sandboxes (browser, computer, forks) at E2B. One whose kill failed is still running, so
   // it keeps a row under the person, and the sweep (computer/machines.ts) kills it later: nothing protects the
   // sandboxes of a deleted account. If it all fails, every row is kept.
@@ -173,6 +210,10 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.googleEvents).where(eq(t.googleEvents.userId, userId))
   // What went wrong for them, kept to help improve Impulse: found by their key, since a case holds no user id.
   await eraseCases(userId)
+  // Their stored files last, once no row of theirs is left to read. A folder that could not be cleared fails the
+  // erase, so its job runs it again; everything above finds nothing the second time.
+  const left = await eraseStored(userId, pageIds)
+  if (left) throw new EraseLeft(left)
 }
 
 /** How someone who deleted their account is named in what other people keep. */
