@@ -4,6 +4,9 @@
 // not found, the same as one that never existed.
 import { route, json, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
+import { and, eq } from 'drizzle-orm'
+import { orm } from '../db/pool.ts'
+import { memoryNotes } from '../db/schema.ts'
 import { memory, schedules, type User } from '../db/repo.ts'
 import { listSchedules } from '../schedule/list.ts'
 
@@ -24,12 +27,14 @@ route('DELETE', '/api/schedules/:id', async (_req, res, ctx) => {
 
 /**
  * Notes Impulse keeps for itself are not listed: what it noticed in connected accounts (observations, cleared
- * with "Delete imported data") and how to get around a website (howto). Nor is the summary an old read of a
- * Google account wrote: nothing writes one now, the cleanup deletes those left, and until then it is not shown as
- * something Impulse knows. Every other kind is, including any kind added later, so nothing it remembers about
- * them is hidden by being new.
+ * with "Delete imported data") and how to get around a website (howto). Nor is the profile (memory/profile.ts):
+ * it is written for the agent, in the third person with its own tags, and reads badly as a note (the owner,
+ * 2026-12-07). The person reads it in their export (what-impulse-knows/about-you.md), and "Delete imported data"
+ * still removes it. Nor is the summary an old read of a Google account wrote: nothing writes one now, and the
+ * cleanup deletes those left. Every other kind is listed, including any kind added later, so nothing it remembers
+ * about them is hidden by being new.
  */
-export const UNLISTED_NOTES = new Set(['observation', 'howto', 'summary'])
+export const UNLISTED_NOTES = new Set(['observation', 'howto', 'summary', 'profile'])
 
 export async function listNotes(userId: string) {
   const all = await memory.all(userId)
@@ -41,8 +46,12 @@ route('GET', '/api/memories', async (_req, res, ctx) => {
 })
 
 // Forgotten the same way as when they ask in chat (update_memory with forget).
+// Only what the page lists can be deleted from it: an id of an unlisted note (the profile, an observation) is
+// answered as not found, so nothing hidden is removed by a stray request.
 route('DELETE', '/api/memories/:id', async (_req, res, ctx) => {
-  if (!(await memory.forget(me(ctx).id, ctx.params.id!))) return json(res, 404, { error: 'That note isn’t here any more.' })
+  const u = me(ctx)
+  const [n] = await orm().select({ kind: memoryNotes.kind }).from(memoryNotes).where(and(eq(memoryNotes.id, ctx.params.id!), eq(memoryNotes.userId, u.id)))
+  if (!n || UNLISTED_NOTES.has(n.kind) || !(await memory.forget(u.id, ctx.params.id!))) return json(res, 404, { error: 'That note isn’t here any more.' })
   json(res, 200, { ok: true })
 })
 
