@@ -350,6 +350,29 @@ test('the renewal pass moves on past what it took: the watches behind a failing 
   assert.deepEqual((await queued()).sort(), [people[0]!.connector, people[1]!.connector].sort())
 })
 
+test("an all-day event from the copy is read by the person's own date, whatever their distance from UTC", opts, async () => {
+  const p = await connected()
+  await q(`INSERT INTO google_watches (connector_id, kind, channel_id, resource_id, token, cursor, expires_at, checked_at, daily_at) VALUES ($1, 'calendar', 'ch', 'r', 't', 's', now() + interval '6 days', now(), now())`, [p.connector])
+  const allDay = (id: string, date: string, next: string, title: string) => q(`INSERT INTO google_events (connector_id, user_id, account, event_id, starts, ends, all_day, title, status, updated) VALUES ($1, $2, 'me@gmail.com', $3, $4, $5, true, $6, 'confirmed', now())`, [p.connector, p.userId, id, new Date(`${date}T00:00:00Z`), new Date(`${next}T00:00:00Z`), title])
+  const titles = async (zone: string, from: string, hours: number) => {
+    await q(`UPDATE users SET time_zone = $2 WHERE id = $1`, [p.userId, zone])
+    const f = new Date(from)
+    return (await upcomingEvents(p.userId, f, new Date(f.getTime() + hours * HOUR), { max: 20, timeZone: zone, now: f })).map((e) => e.title)
+  }
+  await allDay('d7', '2026-12-07', '2026-12-08', 'Holiday on the 7th')
+  await allDay('d9', '2026-12-09', '2026-12-10', 'Conference on the 9th')
+  await allDay('n1', '2026-11-01', '2026-11-02', 'Fair on 1 November')
+  await allDay('n2', '2026-11-02', '2026-11-03', 'Trip on 2 November')
+  // Los Angeles at 17:00 on the 7th (01:00 UTC on the 8th): the 7th is still today.
+  assert.deepEqual(await titles('America/Los_Angeles', '2026-12-08T01:00:00Z', 2), ['Holiday on the 7th'])
+  // Sydney at 20:00 on the 7th (09:00 UTC): the evening check's 36 hours reach 08:00 on the 9th, so the 9th is in.
+  assert.ok((await titles('Australia/Sydney', '2026-12-07T09:00:00Z', 36)).includes('Conference on the 9th'))
+  assert.ok(!(await titles('Australia/Sydney', '2026-12-07T09:00:00Z', 2)).includes('Conference on the 9th'), 'and not in a window that ends before it')
+  // New York on 1 November 2026, the day the clocks go back (a 25-hour day): at 23:30 it is still the 1st.
+  assert.deepEqual(await titles('America/New_York', '2026-11-02T04:30:00Z', 0.25), ['Fair on 1 November'])
+  assert.deepEqual(await titles('America/New_York', '2026-11-02T05:00:00Z', 0.25), ['Trip on 2 November'], 'and at midnight the 2nd begins')
+})
+
 test('a Gmail watch is stopped at Google only when no other person with the same mailbox still has one', opts, async () => {
   const a = await connected('shared@example.com')
   const b = await connected('shared@example.com')

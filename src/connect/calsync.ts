@@ -172,9 +172,16 @@ export async function upcomingEvents(userId: string, from: Date, to: Date, o: { 
   const account = (o.account ?? currentAccount.getStore())?.toLowerCase()
   const copy = await trustedCopy(userId, account, o.now ?? new Date())
   if (copy) {
-    // Served by google_events_user_starts.
-    const rows = await q<{ eventId: string; starts: Date; allDay: boolean; title: string; location: string | null }>(`SELECT event_id AS "eventId", starts, all_day AS "allDay", title, location
-      FROM google_events WHERE user_id = $1 AND connector_id = $2 AND starts < $4 AND ends > $3 ORDER BY starts, event_id LIMIT $5`, [userId, copy, from, to, o.max])
+    // An all-day event holds its dates as midnight UTC (schema.ts), and lasts from the start of its first day to the
+    // start of the day after its last in the person's own zone, as Google reads it in the calendar's: compared as
+    // moments at UTC midnight, Los Angeles would lose today's all-day event at 16:00 and Sydney one two days ahead.
+    // Served by google_events_user_starts (the day either side covers every zone).
+    const rows = await q<{ eventId: string; starts: Date; allDay: boolean; title: string; location: string | null }>(`SELECT e.event_id AS "eventId", e.starts, e.all_day AS "allDay", e.title, e.location
+      FROM google_events e JOIN users u ON u.id = e.user_id
+      WHERE e.user_id = $1 AND e.connector_id = $2 AND e.starts < $4::timestamp + interval '1 day' AND e.ends > $3::timestamp - interval '1 day'
+        AND CASE WHEN e.all_day THEN (e.starts AT TIME ZONE u.time_zone) < ($4::timestamp AT TIME ZONE 'UTC') AND (e.ends AT TIME ZONE u.time_zone) > ($3::timestamp AT TIME ZONE 'UTC')
+          ELSE e.starts < $4 AND e.ends > $3 END
+      ORDER BY e.starts, e.event_id LIMIT $5`, [userId, copy, from, to, o.max])
     return rows.map((r) => ({
       start: r.allDay ? r.starts.toISOString().slice(0, 10) : isoIn(r.starts, o.timeZone ?? 'UTC'),
       title: r.title,
