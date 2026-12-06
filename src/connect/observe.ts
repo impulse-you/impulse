@@ -11,7 +11,7 @@ import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { BULK, events, memory, reallyActive, reallyActiveSql, recentSql, TRIES, users, type Job, type User } from '../db/repo.ts'
 import { sensitive } from '../memory/sensitive.ts'
-import { orm, q } from '../db/pool.ts'
+import { orm, q, tx } from '../db/pool.ts'
 import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { searchMail } from './google.ts'
@@ -30,6 +30,8 @@ export interface Distilled {
   highlight: string
   /** What the mail says of orders, for the ledger (orders/ledger.ts). */
   orders?: Seen[]
+  /** The account was disconnected, or its data deleted, while the model read: nothing was kept or is to be told. */
+  gone?: boolean
 }
 
 /** The digest of every connected Google account (or one), each under its address when there are several. */
@@ -67,7 +69,7 @@ export async function observe(userId: string, provider: string, announce = false
   const out = await distil(user, provider, digest)
   // Read as of now, keeping a place further ahead (a daily or dormant account's place in the pass, see below).
   await orm().update(connectors).set({ indexedAt: sql`greatest(coalesce(${connectors.indexedAt}, '-infinity'::timestamp), ${new Date()}::timestamp)` }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
-  if (announce) {
+  if (announce && !out.gone) {
     await events.add(userId, 'connection', {
       provider,
       summary: [out.highlight && `Most useful now: ${out.highlight}`, out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''].filter(Boolean).join(' '),
@@ -105,12 +107,19 @@ export async function distil(user: User, provider: string, digest: string): Prom
   out.observations = out.observations.filter((o) => !sensitive(o.text))
   if (out.highlight && sensitive(out.highlight)) out.highlight = ''
   if (out.observations.length < before) console.log(`[observe] left out ${before - out.observations.length} sensitive observation(s)`)
-  const seen = new Set((await memory.observations(userId, 200)).map((o) => o.text.toLowerCase()))
-  // A fact the mail does not clearly tie to them is kept, but marked, so it is checked with them before it is used
-  // (a notice that someone's app passed review was once taken for the person's own app).
-  for (const o of out.observations.slice(0, 20).filter((x) => !seen.has(x.text.toLowerCase()))) await memory.add(userId, 'observation', o.text, provider, o.about_them === false ? 'unconfirmed' : undefined)
-  await memory.prune(userId, 'observation', 600)
-  await fromMail(userId, out.orders ?? [])
+  // Written only while the account is still there, holding it so "Delete imported data" (web/account.ts), which
+  // locks it first, waits for these writes and then removes them; a look that ends after a delete writes nothing.
+  const kept = await tx(async (c) => {
+    if (!(await c.query(`SELECT 1 FROM connectors WHERE user_id = $1 AND provider = $2 FOR SHARE`, [userId, provider])).rows.length) return false
+    const seen = new Set((await memory.observations(userId, 200)).map((o) => o.text.toLowerCase()))
+    // A fact the mail does not clearly tie to them is kept, but marked, so it is checked with them before it is used
+    // (a notice that someone's app passed review was once taken for the person's own app).
+    for (const o of out.observations.slice(0, 20).filter((x) => !seen.has(x.text.toLowerCase()))) await memory.add(userId, 'observation', o.text, provider, o.about_them === false ? 'unconfirmed' : undefined)
+    await memory.prune(userId, 'observation', 600)
+    await fromMail(userId, out.orders ?? [])
+    return true
+  })
+  if (!kept) return { observations: [], highlight: '', orders: [], gone: true }
   await raiseLateRefunds(user)
   return out
 }

@@ -119,3 +119,41 @@ test('the profile is written only from days after the last forget, and the rule 
   const ctx = await buildContext(u, [{ id: 'e', kind: 'message', payload: { channel: 'whatsapp', providerId: 'p', kind: 'text', text: 'hi' }, createdAt: new Date() } as never])
   assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in their last few days above or the conversation below\./)
 })
+
+test('Delete imported data refuses a profile or habits rewrite asked before it, and marks the profile due', opts, async () => {
+  const { deleteImportedData } = await import('../src/web/account.ts')
+  const { patternsWritten, PATTERNS_WRITTEN } = await import('../src/memory/patterns.ts')
+  const u = await person()
+  await memory.add(u.id, 'observation', 'Flight to Porto on 12 Dec', 'google')
+  const asked = Date.now() - 60_000
+  await deleteImportedData(u.id)
+  assert.equal(await forgottenSince(u.id, asked), true, 'the delete counts as a forget for answers asked before it')
+  assert.ok(await dueOf(u.id), 'the profile is written again from what is left')
+  await profileWritten({ id: 'j', kind: PROFILE_WRITTEN, userId: u.id, payload: { asked, result: { profile: 'Flies to Porto often (from their mail).' } }, attempts: 1 })
+  assert.equal(await profileOf(u.id), undefined)
+  await patternsWritten({ id: 'p', kind: PATTERNS_WRITTEN, userId: u.id, payload: { askedAt: asked, result: { patterns: [{ key: 'porto-trips', pattern: 'Flies to Porto every month', evidence: '12 Nov, 12 Dec', confidence: 'high' }] } }, attempts: 1 })
+  assert.deepEqual(await q(`SELECT 1 FROM memory_notes WHERE user_id = $1 AND kind = 'pattern'`, [u.id]), [])
+  // The reply agent is not told they deleted notes of their own: Delete imported data is not that.
+  const ctx = await buildContext(u, [{ id: 'e', kind: 'message', payload: { channel: 'whatsapp', providerId: 'p', kind: 'text', text: 'hi' }, createdAt: new Date() } as never])
+  assert.doesNotMatch(ctx, /## Notes they deleted/)
+})
+
+test('a look at mail that was waiting on the model when Delete imported data landed writes nothing back', opts, async () => {
+  const { deleteImportedData } = await import('../src/web/account.ts')
+  const { distil } = await import('../src/connect/observe.ts')
+  const { saveTokens } = await import('../src/connect/oauth.ts')
+  const { setModelClient } = await import('../src/agent/claude.ts')
+  const u = await person()
+  await saveTokens(u.id, 'google', { access_token: 't' }, 'me@gmail.com')
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const answer = { observations: [{ text: 'Flight to Porto on 12 Dec', about_them: true }], highlight: 'Your flight to Porto is on Friday', orders: [{ order_id: '', seller: 'Air', item: 'Ticket to Porto', variant: '', quantity: '1', total: '€90', amount: 90, currency: 'EUR', ordered_on: '2026-12-01', reference: 'ABC123', status: 'placed', return_by: '', cancel_by: '', refund: '', refund_by: '' }] }
+  // The person deletes their imported data while the model is reading their mail.
+  setModelClient({ messages: { create: async () => {
+    await deleteImportedData(u.id)
+    return { content: [{ type: 'text', text: JSON.stringify(answer) }], stop_reason: 'end_turn', usage }
+  } } } as never)
+  const out = await distil(u, 'google', 'From: tickets@air.example | Your flight')
+  assert.deepEqual([out.observations, out.highlight, out.gone], [[], '', true])
+  assert.deepEqual(await q(`SELECT kind FROM memory_notes WHERE user_id = $1`, [u.id]), [])
+  assert.deepEqual(await q(`SELECT id FROM orders WHERE user_id = $1`, [u.id]), [])
+})
