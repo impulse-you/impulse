@@ -22,7 +22,7 @@ const LONG_CODE = /\d(?:[\s-]?\d){5,}(?![\d:])|(?<![\p{L}\p{N}])(?=[\p{L}\p{N}]*
 /** Numbers shaped like an ID wherever they appear: an SSN, an Indian PAN, an IBAN. */
 const ID_SHAPES = [/(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)/, /(?<![A-Z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Z0-9])/, /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?![A-Z0-9])/]
 /** Health details: a condition, a medicine, a test and its result, care of the mind. An appointment alone is not. */
-const HEALTH = /(?<![\p{L}])(?:diagnos\w*|prescri\w*|medicat\w*|medicine|dosage|\d+\s?mg|blood (?:test|report|sugar|pressure)|lab (?:test|report|result)s?|test results?|biopsy|hiv|cancer|tumou?r|diabet\w*|pregnan\w*|therap(?:y|ist)|psychiatr\w*|depress\w*|anxiety|chemo\w*|insulin|ivf|fertility|x-ray|mri|ct scan|positive for)(?![\p{L}])/iu
+const HEALTH = /(?<![\p{L}])(?:patholog\w*|thyroid|hba1c|cholesterol|lipid profile|ha?emoglobin|radiolog\w*|ultrasound|ecg|antibiotic\w*|paracetamol|ibuprofen|dolo \d+|crocin|diagnos\w*|prescri\w*|medicat\w*|medicine|dosage|\d+\s?mg|blood (?:test|report|sugar|pressure)|lab (?:test|report|result)s?|test results?|biopsy|hiv|cancer|tumou?r|diabet\w*|pregnan\w*|therap(?:y|ist)|psychiatr\w*|depress\w*|anxiety|chemo\w*|insulin|ivf|fertility|x-ray|mri|ct scan|positive for)(?![\p{L}])/iu
 
 /** Whether a run of 13 to 19 digits passes the Luhn check card numbers carry. */
 function cardNumberIn(text: string): boolean {
@@ -46,6 +46,15 @@ function cardNumberIn(text: string): boolean {
  */
 const SECRET = /(?<![\p{L}])(?:password|passcode|passwd|pin|otp|one[- ]time (?:password|passcode|code|pin)|verification code|security code|login code)(?![\p{L}])(?:\s+(?:is|was|code))?\s*[:=]?\s*(?=[^\s]*\d)[^\s]{4,}/iu
 
+/**
+ * A number given right after what it numbers, with nothing but a mark between: "account 50100123456789",
+ * "customer ID 8765432", "policy number 12345678". Seven or more digits, so an order or flight number with its own
+ * word ("order 4038201") is not one, and neither is "ID card photo".
+ */
+const NUMBERED = /(?<![\p{L}])(?:account|a\/c|acct|customer (?:id|no|number)|client (?:id|no|number)|member(?:ship)? (?:id|no|number)|policy(?: (?:no|number))?|loan (?:no|number|account)|folio(?: no| number)?)(?![\p{L}])\s*(?:#|no\.?|:)?\s*\d(?:[\s-]?\d){6,}/iu
+/** A UPI ID ("name@okaxis"): a handle at a bank's word, with no dot after the @, as an email address would have. */
+const UPI_ID = /(?<![\w.@-])[\w.-]{2,}@[a-z]{2,}(?![\w.@-])/i
+
 export type Identifying = 'an ID or account number' | 'a card number' | 'a code or password'
 
 /** Why `text` holds a number that identifies or pays, which is never kept on any path, or undefined. */
@@ -53,6 +62,7 @@ export function identifying(text: string): Identifying | undefined {
   if (cardNumberIn(text)) return 'a card number'
   if (ID_SHAPES.some((re) => re.test(text))) return 'an ID or account number'
   if (ID_WORDS.test(text) && LONG_CODE.test(text)) return 'an ID or account number'
+  if (NUMBERED.test(text) || UPI_ID.test(text)) return 'an ID or account number'
   if (SECRET.test(text)) return 'a code or password'
   return undefined
 }
@@ -65,4 +75,14 @@ export function healthDetail(text: string): 'a health detail' | undefined {
 /** Why `text`, noticed in a connected account or written by a model about the person, must not be kept, or undefined. */
 export function sensitive(text: string): Identifying | 'a health detail' | undefined {
   return healthDetail(text) ?? identifying(text)
+}
+
+/**
+ * Why a note may not be kept, as the agent is told it, or undefined. A number that identifies or pays is never kept,
+ * whoever said it: it is offered a place in the vault instead, as the prompt says for passwords and cards. What the
+ * person says of their own health (an allergy, a diet) is theirs to have remembered, so only the numbers are checked.
+ */
+export function notKept(text: string): string | undefined {
+  const why = identifying(text)
+  return why ? `Not saved: it holds ${why}. Numbers like that are never kept as notes. Offer to keep it sealed in their vault instead (request_secure_link).` : undefined
 }

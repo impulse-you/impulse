@@ -9,6 +9,7 @@
 //   before it reports (R15.3).
 // - A task is never retried automatically after a crash: it may have placed
 //   an order. The person is told and the agent checks first.
+import { notKept } from '../memory/sensitive.ts'
 import { randomUUID } from 'node:crypto'
 import { leaving } from '../replica.ts'
 import { q } from '../db/pool.ts'
@@ -777,6 +778,9 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       description: 'Before you finish, save what would make the next task on this website faster: the steps that worked (sign-in, search, checkout), where things are, what to avoid. It replaces what was saved for the site, so include what is still true. Short steps, at most 1,200 characters. Never passwords, codes, card details or anything about this particular order. Leave out lessons learned from other tasks: those are kept apart and shown to you on the site anyway.',
       input_schema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s domain, e.g. blinkit.com' }, text: { type: 'string' } }, required: ['site', 'text'], additionalProperties: false },
       async run(i) {
+        // Kept for every later task on the site: never with a number that identifies or pays (memory/sensitive.ts).
+        const refused = notKept(String(i.text))
+        if (refused) return refused
         await memory.saveHowTo(user.id, siteKey(String(i.site)), String(i.text).slice(0, 1200))
         return 'Saved.'
       },

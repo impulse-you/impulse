@@ -369,18 +369,19 @@ test('forgotten in chat: the agent is told not to save back what was said before
   assert.doesNotMatch(await buildContext(sam.u, []), /## Notes they deleted/, 'nothing deleted, nothing said')
   assert.equal(await tool(sam.u, 'update_memory').run({ id: note, forget: true }), 'Done.')
   const ctx = await buildContext(sam.u, [])
-  assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in the conversation below\. Save it only if they say it again after that\./)
+  assert.match(ctx, /## Notes they deleted\nAt .+ they deleted notes from what you remember\. Do not remember again anything they said before then, even if it is in their last few days above or the conversation below\. Save it only if they say it again after that\./)
   assert.doesNotMatch(ctx.split('## Notes they deleted')[0]!, /allergic/, 'and the note itself is gone from what it knows')
   const kinds = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kinds.map((k) => k.payload), [{ kind: 'person' }], 'only that a note was forgotten, never its words')
 })
 
-test('a style note is forgotten like any other, and the profile stays', opts, async () => {
+test('a style note is forgotten like any other, and the profile goes with it, to be written again', opts, async () => {
   const sam = await person()
   await memory.add(sam.u.id, 'profile', 'Sam runs a bakery in Pune, in their words.')
   const style = await memory.add(sam.u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
   assert.equal(await forget(sam.u, style), 'Done.')
-  assert.deepEqual((await memory.all(sam.u.id)).map((n) => n.kind), ['profile'])
+  assert.deepEqual(await memory.all(sam.u.id), [], 'the profile, written partly from it, goes too')
+  assert.ok((await users.byId(sam.u.id))!.profileDueAt)
   const kept = await q<{ payload: { kind: string } }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'memory_forgotten'`, [sam.u.id])
   assert.deepEqual(kept.map((k) => k.payload.kind), ['style'], 'forgotten through the same path, which keeps no words')
 })

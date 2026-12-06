@@ -85,8 +85,11 @@ export async function forgetCalls(userId: string, kinds?: string[]): Promise<voi
   const only = kinds ? ' AND then_kind = ANY($2)' : ''
   const args: unknown[] = kinds ? [userId, kinds] : [userId]
   // Served by batch_calls_user.
+  // A call sent, or claimed by a pass that is making its batch now (a claim: batch id, not yet marked sent), may be in
+  // a batch at the provider: it is scrubbed, so that batch is still collected and deleted there. One waiting and
+  // unclaimed, or done, is deleted.
   await q(`UPDATE batch_calls SET user_id = NULL, request = jsonb_build_object('model', request->'model'), then_kind = '${FORGOTTEN}', then_payload = '{}'::jsonb, result = NULL, error = NULL
-    WHERE user_id = $1 AND state = 'sent'${only}`, args)
+    WHERE user_id = $1 AND (state = 'sent' OR (state = 'waiting' AND batch_id LIKE 'claim:%'))${only}`, args)
   await q(`DELETE FROM batch_calls WHERE user_id = $1${only}`, args)
 }
 
@@ -122,6 +125,11 @@ export async function sendBatch(limit = sendBatchSize()): Promise<number> {
      RETURNING id, user_id, purpose, request, then_kind, then_payload`,
     [token, limit, CLAIM_LEASE_MIN],
   )
+  // A call forgotten while it was claimed by a pass whose batch then was not made has nothing left to send (only its
+  // model): it is dropped here rather than sent.
+  const dropped = rows.filter((r) => r.then_kind === FORGOTTEN).map((r) => r.id)
+  if (dropped.length) await q(`DELETE FROM batch_calls WHERE id = ANY($1) AND batch_id = $2`, [dropped, token])
+  rows.splice(0, rows.length, ...rows.filter((r) => r.then_kind !== FORGOTTEN))
   if (!rows.length) return 0
   const requests: Anthropic.Messages.BatchCreateParams.Request[] = []
   let bytes = 0

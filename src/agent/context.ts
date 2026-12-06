@@ -235,7 +235,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   // A note they deleted stays deleted unless they say it again, but what they said before is still in the
   // conversation below: without this, "my wife is allergic to peanuts" an hour ago was saved straight back.
   const forgotAt = await memory.lastForgotten(user.id)
-  if (forgotAt && recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt)) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in the conversation below. Save it only if they say it again after that.`)
+  // Their last few days above may tell it too.
+  if (forgotAt && (lately.length || recent.some((m) => m.direction === 'in' && m.createdAt <= forgotAt))) lines.push(`\n## Notes they deleted\nAt ${localTime(forgotAt, tz)} they deleted notes from what you remember. Do not remember again anything they said before then, even if it is in their last few days above or the conversation below. Save it only if they say it again after that.`)
   if (observations.length) lines.push(`\n## Recent observations from their connected accounts\n${observations.map((o) => `- ${o.text}${basisMark(o)}`).join('\n')}`)
   // What they bought before, those the request names first: "my usual" and the size or store they did not name.
   const bought = await pastOrdersText(user, query, 6, now)
