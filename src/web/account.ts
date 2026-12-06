@@ -18,6 +18,7 @@ import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
 import { PROFILE_WRITTEN } from '../memory/profile.ts'
+import { IMPORTED_DELETED } from '../memory/forgotten.ts'
 import { PATTERNS_WRITTEN } from '../memory/patterns.ts'
 import { forgetCalls } from '../agent/batch.ts'
 import { eraseCases } from '../improve/cases.ts'
@@ -31,18 +32,27 @@ import { BIRTHDAY } from '../schedule/list.ts'
  * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
  */
 export async function deleteImportedData(userId: string) {
-  // The profile is written partly from what was noticed in their accounts (memory/profile.ts), so it goes too, and is written afresh
-  // from what is left at their next day.
-  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), eq(t.memoryNotes.kind, 'profile'), isNotNull(t.memoryNotes.source))))
-  await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
-  // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
-  await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
+  // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
+  await (await import('../connect/push.ts')).stopWatchesFirst(userId)
+  await tx(async (c) => {
+    // Their accounts are locked first: a look at their mail already reading (connect/observe.ts distil) holds them
+    // shared while it writes, so this waits for it and then removes what it wrote, and one that ends after this finds
+    // no account and writes nothing.
+    await c.query(`SELECT id FROM connectors WHERE user_id = $1 FOR UPDATE`, [userId])
+    // The profile is written partly from what was noticed in their accounts (memory/profile.ts), so it goes too, and
+    // is written afresh from what is left.
+    await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND (kind = 'observation' OR kind = 'profile' OR source IS NOT NULL)`, [userId])
+    await c.query(`DELETE FROM schedules WHERE user_id = $1 AND kind = $2`, [userId, BIRTHDAY])
+    // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
+    await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
+    await c.query(`DELETE FROM connectors WHERE user_id = $1`, [userId])
+    await c.query(`UPDATE users SET profile_due_at = now() WHERE id = $1`, [userId])
+    // A profile or habits rewrite asked before this, whose answer is already back, is refused (memory/forgotten.ts).
+    await c.query(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid()::text, $1, $2, '{}', now(), now())`, [userId, IMPORTED_DELETED])
+  })
   // Model calls still out that hold what was read (a profile rewrite, habits being learned), so none writes it back
   // later. One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
   await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN])
-  // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
-  await (await import('../connect/push.ts')).stopWatchesFirst(userId)
-  await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
 }
 
 /**
