@@ -8,6 +8,7 @@
 import { q, tx } from '../db/pool.ts'
 import { forgetCalls } from '../agent/batch.ts'
 import { PROFILE, PROFILE_WRITTEN } from './profile.ts'
+import { PATTERNS_WRITTEN } from './patterns.ts'
 
 /** A note the read wrote: one with a Google source not since confirmed, or the old mail history with no source. */
 const READ_NOTE = `((source LIKE 'google:%' AND basis IS DISTINCT FROM 'said') OR (kind = 'observation' AND subject = 'history' AND source IS NULL))`
@@ -49,8 +50,8 @@ export async function dropReadData(userId: string, o: { dryRun?: boolean } = {})
     }
     return { notes: Object.fromEntries(kinds.map((k) => [k.kind, k.n])), keptSaid: said!.n, profile: profile!.n, birthdays: planned!.n }
   })
-  // A rewrite already asked for was written from the notes dropped: it must not bring them back.
-  if (out.profile && !o.dryRun) await forgetCalls(userId, [PROFILE_WRITTEN])
+  // A profile rewrite or habits already asked for were written from the notes dropped: they must not bring them back.
+  if ((out.profile || Object.keys(out.notes).length || out.birthdays) && !o.dryRun) await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN])
   return out
 }
 

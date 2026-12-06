@@ -349,11 +349,13 @@ test('habits: a person\'s job learns once a day and plans every six hours, howev
   const { ScriptedModel } = await import('./helpers/model.ts')
   const [id] = await people(1)
   for (let i = 0; i < 6; i++) await memory.add(id!, 'observation', `Flight to Goa on the ${10 + i}th, booked`)
-  const model = new ScriptedModel([], [{ patterns: [] }, { offers: [] }]).install()
+  // Habits are asked for through a batch (tests/habits-batch.test.ts); offers are planned at once.
+  const model = new ScriptedModel([], [{ offers: [] }]).install()
   await habitsFor(id!)
   await habitsFor(id!)
   model.done()
-  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1 ORDER BY created_at`, [id])).map((e) => e.kind), ['patterns_learned', 'anticipated'])
+  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1 ORDER BY created_at`, [id])).map((e) => e.kind), ['patterns_asked', 'anticipated'])
+  assert.equal((await q(`SELECT 1 FROM batch_calls WHERE user_id = $1 AND purpose = 'patterns'`, [id])).length, 1, 'asked once')
 })
 
 test('observations: accounts due a read are taken in bounded batches, one job a person, never twice', opts, async () => {
@@ -426,11 +428,12 @@ test('habits: a failure in one step still lets the other run, and fails the job 
   const { ScriptedModel, REFUSE } = await import('./helpers/model.ts')
   const [id] = await people(1)
   for (let i = 0; i < 6; i++) await memory.add(id!, 'observation', `Flight to Goa on the ${10 + i}th, booked`)
-  // Learning is refused; planning still runs.
-  const model = new ScriptedModel([], [REFUSE, { offers: [] }]).install()
+  // Planning is refused; learning is still asked for.
+  const model = new ScriptedModel([], [REFUSE]).install()
   await assert.rejects(habitsFor(id!))
   model.done()
-  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1`, [id])).map((e) => e.kind), ['anticipated'])
+  assert.deepEqual((await q<{ kind: string }>(`SELECT kind FROM events WHERE user_id = $1`, [id])).map((e) => e.kind), ['patterns_asked'])
+  assert.equal((await q(`SELECT 1 FROM batch_calls WHERE user_id = $1 AND purpose = 'patterns'`, [id])).length, 1)
 })
 
 test('bulk background jobs wait behind the check-ins that have a moment to keep', opts, async () => {
