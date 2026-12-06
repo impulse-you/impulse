@@ -5,12 +5,12 @@
 // reports as never delivered is sent once by SMS (codeUndelivered). Only
 // hashes of codes and session tokens are stored.
 import { isIP } from 'node:net'
-import { clientAddress, codeEntered, fromEdge } from '../safety/limits.ts'
+import { allow, ceilings, clientAddress, codeEntered, fromEdge, uncount, windows } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql, or } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
-import { invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
+import { confirmCodes, invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
 import { events, identities, users, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { config } from '../config.ts'
@@ -105,7 +105,8 @@ export async function sendCode(phone: string, send: Sender = liveSender): Promis
 /**
  * Meta reported that the WhatsApp message carrying a number's code never arrived. A new code goes by SMS, once:
  * only a code still waiting that went by WhatsApp is replaced, so a report that comes twice, or one for a code the
- * person has since asked for again, sends nothing. True when a text went.
+ * person has since asked for again, sends nothing. The report does not say which code it was, so a confirm code
+ * waiting for the same number (sendConfirm) is sent again the same way. True when a text went.
  */
 export async function codeUndelivered(phone: string, send: Sender = liveSender): Promise<boolean> {
   const code = newCode()
@@ -113,9 +114,78 @@ export async function codeUndelivered(phone: string, send: Sender = liveSender):
   const [taken] = await orm().update(signInCodes)
     .set({ codeHash: hashToken(`${phone}:${code}`), attempts: 0, sentAt: now, expiresAt: new Date(now.getTime() + CODE_TTL_MS), via: 'sms' })
     .where(and(eq(signInCodes.phone, phone), eq(signInCodes.via, 'whatsapp'), gt(signInCodes.expiresAt, now))).returning({ phone: signInCodes.phone })
-  if (!taken) return false
-  await send(phone, code, { prefer: 'sms', only: true })
-  return true
+  if (taken) await send(phone, code, { prefer: 'sms', only: true })
+  return (await confirmUndelivered(phone, send, now)) || !!taken
+}
+
+async function confirmUndelivered(phone: string, send: Sender, now: Date): Promise<boolean> {
+  const user = await users.byPhone(phone)
+  if (!user || user.status === 'deleted') return false
+  const waiting = await orm().select({ purpose: confirmCodes.purpose }).from(confirmCodes).where(and(eq(confirmCodes.userId, user.id), eq(confirmCodes.via, 'whatsapp'), gt(confirmCodes.expiresAt, now)))
+  let sent = false
+  for (const { purpose } of waiting) {
+    const code = newCode()
+    const [taken] = await orm().update(confirmCodes)
+      .set({ codeHash: confirmHash(user.id, purpose, code), attempts: 0, sentAt: now, expiresAt: new Date(now.getTime() + CODE_TTL_MS), via: 'sms' })
+      .where(and(eq(confirmCodes.userId, user.id), eq(confirmCodes.purpose, purpose), eq(confirmCodes.via, 'whatsapp'), gt(confirmCodes.expiresAt, now))).returning({ purpose: confirmCodes.purpose })
+    if (!taken) continue
+    await send(phone, code, { prefer: 'sms', only: true })
+    sent = true
+  }
+  return sent
+}
+
+// ---- Confirm codes ----------------------------------------------------------
+// A code sent to someone already signed in, to confirm a step that hands over everything Impulse keeps
+// (downloading their export). Sent as a sign-in code is (liveSender, the same rules), but kept in its own table
+// and hashed with its purpose and person, so it can never sign anyone in, and a sign-in code can never confirm.
+
+/** What a confirm code is for. */
+export type ConfirmPurpose = 'export'
+
+const confirmHash = (userId: string, purpose: string, code: string) => hashToken(`confirm:${purpose}:${userId}:${code}`)
+
+function living(user: User) {
+  if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
+}
+
+/** Sends a confirm code to the person's own number. Says which way it went. */
+export async function sendConfirm(user: User, purpose: ConfirmPurpose, send: Sender = liveSender): Promise<{ via: string }> {
+  living(user)
+  const [prev] = await orm().select({ sentAt: confirmCodes.sentAt, expiresAt: confirmCodes.expiresAt }).from(confirmCodes).where(and(eq(confirmCodes.userId, user.id), eq(confirmCodes.purpose, purpose)))
+  if (prev && Date.now() - prev.sentAt.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
+  const max = ceilings.confirmCodesPerPersonPerDay()
+  const key = `confirm:${user.id}`
+  if (!(await allow(key, max, windows.DAY))) throw new AuthError(`You can get ${max} codes a day. Try again tomorrow.`, 429)
+  const code = newCode()
+  // A code still good means the first did not reach them, so this one tries a text, as for sign-in.
+  const via = await send(user.phone, code, prev && prev.expiresAt > new Date() ? { prefer: 'sms' } : {}).catch(async (err) => {
+    // Nothing went: what was counted for it is given back.
+    await uncount(key).catch(() => {})
+    throw err
+  })
+  const row = { codeHash: confirmHash(user.id, purpose, code), attempts: 0, sentAt: new Date(), expiresAt: new Date(Date.now() + CODE_TTL_MS), via }
+  await orm().insert(confirmCodes).values({ userId: user.id, purpose, ...row }).onConflictDoUpdate({ target: [confirmCodes.userId, confirmCodes.purpose], set: row })
+  return { via }
+}
+
+/**
+ * Checks a confirm code and uses it up: true once, for the right code while it is good. Taking it is one
+ * statement, so the same right code sent twice at once is taken once. A wrong one counts a try; after five the
+ * code is spent.
+ */
+export async function verifyConfirm(user: User, purpose: ConfirmPurpose, code: string): Promise<true> {
+  living(user)
+  const mine = and(eq(confirmCodes.userId, user.id), eq(confirmCodes.purpose, purpose))
+  const [taken] = await orm().delete(confirmCodes)
+    .where(and(mine, eq(confirmCodes.codeHash, confirmHash(user.id, purpose, code.trim())), gt(confirmCodes.expiresAt, new Date()), lt(confirmCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ purpose: confirmCodes.purpose })
+  if (taken) return true
+  const [row] = await orm().select({ attempts: confirmCodes.attempts, expiresAt: confirmCodes.expiresAt }).from(confirmCodes).where(mine)
+  if (!row || row.expiresAt < new Date()) throw new AuthError('That code has expired. Ask for a new one.')
+  if (row.attempts >= MAX_ATTEMPTS) throw new AuthError('Too many tries. Ask for a new code.', 429)
+  await orm().update(confirmCodes).set({ attempts: sql`${confirmCodes.attempts} + 1` }).where(mine)
+  throw new AuthError("That code isn't right.")
 }
 
 async function uniqueMailbox(): Promise<string> {
