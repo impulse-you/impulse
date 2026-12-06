@@ -74,6 +74,9 @@ Impulse is built for millions of people. Every change holds these:
   catching up on Google (daily and safety reads) asks the quota budget first and waits out a slow-down
   (`src/connect/quota.ts`). A person's own work never waits for it.
 - **Every new loop, queue or provider gets a metric and an alert** on its age, rate and errors.
+- **Impulse's own background work is for people who used it recently;** a dormant account costs nothing. A pass
+  takes only people who wrote this month (`recentSql` in `src/db/repo.ts`), moves the rest a week on in the same
+  statement, and `users.touch` brings them back the moment they write.
 
 ## People's data
 
