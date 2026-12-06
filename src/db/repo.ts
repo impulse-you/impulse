@@ -35,27 +35,32 @@ const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by 
 const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
 /**
  * "Really active" (#304): the one rule for who gets Google push and how often their accounts are looked at, written
- * once here for every pass to share. Someone is really active when they wrote to Impulse this week
- * (`last_user_msg_at` within 7 days) and either wrote on at least ACTIVE_DAYS of the last 30 local days
+ * once here for every pass to share. Someone is really active when they used Impulse this week (a message to it, a
+ * call or a group message: USED_AT within 7 days) and either wrote on at least ACTIVE_DAYS of the last 30 local days
  * (`active_days`, kept by the nightly day job) or joined less than 30 days ago, so nobody's first weeks are slower
- * than before. The message this week comes first, so a stale count never keeps a quiet person in. Until the nightly
- * job has counted someone (`active_at` is null), their last message alone decides, so nobody who wrote this week
+ * than before. The use this week comes first, so a stale count never keeps a quiet person in. Until the nightly
+ * job has counted someone (`active_at` is null), their last use alone decides, so nobody who used it this week
  * loses their reads the day this ships.
  */
 export const ACTIVE_DAYS = 8
-/** How recent a message keeps someone really active. */
+/** How recent a use keeps someone really active. */
 export const ACTIVE_WITHIN_DAYS = 7
-/** How recent a message keeps someone read at all (once a day when not really active). */
+/** How recent a use keeps someone read at all (once a day when not really active). */
 export const RECENT_WITHIN_DAYS = 30
+/**
+ * When the person last used Impulse, as SQL over the users row aliased `u`: a message to it, a call, a group message
+ * (users.touch). Rows from before last_used_at was kept fall back to their last message.
+ */
+const USED_AT = (u: string) => `greatest(${u}.last_used_at, ${u}.last_user_msg_at)`
 /** The really-active rule as SQL, over the users row aliased `u`, as of `now` (a timestamp expression). */
 export const reallyActiveSql = (u: string, now: string) =>
-  `(${u}.last_user_msg_at > ${now}::timestamp - interval '${ACTIVE_WITHIN_DAYS} days' AND (${u}.active_at IS NULL OR ${u}.active_days >= ${ACTIVE_DAYS} OR ${u}.created_at > ${now}::timestamp - interval '30 days'))`
+  `(${USED_AT(u)} > ${now}::timestamp - interval '${ACTIVE_WITHIN_DAYS} days' AND (${u}.active_at IS NULL OR ${u}.active_days >= ${ACTIVE_DAYS} OR ${u}.created_at > ${now}::timestamp - interval '30 days'))`
 /**
  * Whether the person wrote within RECENT_WITHIN_DAYS, as SQL over the users row aliased `u`: false, never null, for
  * someone who never wrote. Impulse's own background work (habits, check-ins, the evening look, the regular look) is
  * for these people only, so a dormant account costs nothing; users.touch brings someone back the moment they write.
  */
-export const recentSql = (u: string, now: string) => `coalesce(${u}.last_user_msg_at > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days', false)`
+export const recentSql = (u: string, now: string) => `coalesce(${USED_AT(u)} > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days', false)`
 /** How far a pass moves someone who has not written this month: they are read again about once a week, for nothing. */
 const DORMANT_WAIT = `interval '7 days'`
 /** Whether this person is really active (see reallyActiveSql). One read by primary key. */
@@ -117,17 +122,23 @@ export const users = {
     await orm().update(t.users).set({ proactive: sql`nullif(${kept} || ${JSON.stringify(set)}::jsonb, '{}'::jsonb)` }).where(eq(t.users.id, id))
   },
   /**
-   * Notes when the person (or Impulse) last wrote. A person's message after a quiet week also puts their Google
-   * accounts first in line for the background read (connect/observe.ts), in the same statement: someone dormant is
-   * not read at all, and someone quiet for a week may have just become really active again. Someone who had not
-   * written this month is brought back at once in the habits, check-in and evening passes too, which had moved
-   * them a week at a time (recentSql), so nobody waits for Impulse to be itself again. The check is on the value
-   * before this message, so for everyone who wrote this week it is a constant false and touches nothing more.
+   * Notes when the person (or Impulse) last wrote, or that the person used Impulse another way.
+   * - 'user': they wrote to Impulse. Both last_user_msg_at (what waits on their answer reads it: the back-off on
+   *   unanswered messages, the nudges, WhatsApp's 24 hours) and last_used_at.
+   * - 'use': they used it without writing to it: a call from a number the network vouches for, a message in a group.
+   *   Only last_used_at, so someone who ignored two check-ins and then posts in a family group has not answered them.
+   * - 'agent': Impulse wrote to them.
+   * Use after a quiet week also puts their Google accounts first in line for the background read (connect/observe.ts),
+   * in the same statement: someone dormant is not read at all, and someone quiet for a week may have just become
+   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in and
+   * evening passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
+   * again. The check is on the use before this event, so for everyone who used it this week it is a constant false
+   * and touches nothing more. One statement per event either way.
    */
-  async touch(id: string, who: 'user' | 'agent') {
+  async touch(id: string, who: 'user' | 'use' | 'agent') {
     if (who === 'agent') return void (await orm().update(t.users).set({ lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)))
-    await q(`WITH was AS (SELECT last_user_msg_at AS at FROM users WHERE id = $1),
-        wrote AS (UPDATE users SET last_user_msg_at = $2,
+    await q(`WITH was AS (SELECT ${USED_AT('users')} AS at FROM users WHERE id = $1),
+        wrote AS (UPDATE users SET last_used_at = $2,${who === 'user' ? ' last_user_msg_at = $2,' : ''}
             next_habits_at = CASE WHEN ${recentSql('users', '$2')} THEN next_habits_at ELSE least(next_habits_at, $2) END,
             next_initiative_at = CASE WHEN ${recentSql('users', '$2')} THEN next_initiative_at ELSE least(next_initiative_at, $2) END,
             next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END
