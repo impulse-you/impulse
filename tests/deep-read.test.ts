@@ -78,6 +78,7 @@ function model(over: Record<string, unknown> = {}) {
     if (/study what a person actually did/.test(system)) return { patterns: [] }
     if (/planning helpful offers/.test(system)) return { offers: [] }
     if (/recent email and calendar/.test(system)) return { observations: [], highlight: '' }
+    if (/the profile a personal assistant keeps/.test(system)) return pick('profile', { profile: 'Close to Anjali (from their sent mail).' })
     throw new Error(`no answer for ${system.slice(0, 80)}`)
   }
   return new ScriptedModel([], Array.from({ length: 400 }, () => answer)).install()
@@ -369,6 +370,10 @@ test('once read, every reply\'s context carries a short summary of what is known
   google()
   model({ summary: { summary: `Close to Anjali Rao. ${'Likes long walks. '.repeat(100)}` } })
   await learnFromRead(u.id)
+  // The first read also writes the profile, which then takes the summary's place (tests/know-context.test.ts).
+  // Until one exists, the summary is what is shown.
+  assert.equal((await memory.ofKinds(u.id, ['profile'])).length, 1)
+  await q(`DELETE FROM memory_notes WHERE user_id = $1 AND kind = 'profile'`, [u.id])
   const said = await buildContext((await users.byId(u.id))!, [])
   const part = said.split('## What you already know about them from their Google account\n')[1]!.split('\n')[0]!
   assert.match(part, /^Close to Anjali Rao\./)

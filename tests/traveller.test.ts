@@ -125,7 +125,7 @@ test('a booking task reads their preferences and fills their numbers, which neve
 
 test('the read of the past year after connecting Google fills the profile too, and a failure there redoes nothing', dbOpts, async () => {
   const { ScriptedModel } = await import('./helpers/model.ts')
-  const { runStep, versionsOf } = await import('../src/connect/read.ts')
+  const { READ_STEPS, runStep, versionsOf } = await import('../src/connect/read.ts')
   const { q } = await import('../src/db/pool.ts')
   const { u } = await person()
   await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
@@ -142,6 +142,6 @@ test('the read of the past year after connecting Google fills the profile too, a
   assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
   model.done()
   const [c] = await q<{ id: string }>(`SELECT id FROM connectors WHERE user_id = $1`, [u.id])
-  assert.equal((await versionsOf(c!.id)).get('mail'), 1)
+  assert.equal((await versionsOf(c!.id)).get('mail'), READ_STEPS.mail)
   assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'current')
 })

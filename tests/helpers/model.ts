@@ -5,6 +5,7 @@
 // keeps a copy of every request it was sent so tests can check what the model
 // was shown.
 import assert from 'node:assert/strict'
+import Anthropic from '@anthropic-ai/sdk'
 import { setModelClient } from '../../src/agent/claude.ts'
 
 export interface Call {
@@ -44,11 +45,14 @@ export class ScriptedModel {
     this.answers = answers
   }
 
+  /** The Message Batches API, scripted: batches are made, then ended by the test with each call's answer. */
+  readonly batches = new ScriptedBatches()
+
   /** Makes this the model for everything that follows. Call uninstall() when done. */
   install(): this {
     setModelClient({
       beta: { messages: { create: async (p: Request) => this.next(p) } },
-      messages: { create: async (p: Request) => this.decide(p) },
+      messages: { create: async (p: Request) => this.decide(p), batches: this.batches.client() },
     })
     return this
   }
@@ -78,6 +82,7 @@ export class ScriptedModel {
   done() {
     assert.equal(this.steps.length, 0, `${this.steps.length} scripted replies were never asked for`)
     assert.equal(this.answers.length, 0, `${this.answers.length} scripted decisions were never asked for`)
+    assert.equal(this.batches.answers.length, 0, `${this.batches.answers.length} scripted batch answers were never asked for`)
   }
 
   /** The text of the opening user message of request i (what the agent was shown). */
@@ -93,6 +98,108 @@ export class ScriptedModel {
   }
 }
 
+/** One request of a batch as it was sent: its custom_id and its params. */
+export interface BatchRequest { custom_id: string; params: Request }
+/** What a batched call's answer may be: an answer (succeeded), or one of the symbols below. */
+export type BatchAnswer = unknown | ((r: BatchRequest) => unknown)
+
+/**
+ * A stand-in for client.messages.batches: create, retrieve, results and delete, the calls batch.ts makes. A batch
+ * is "in_progress" until the test ends it (end), which answers each of its calls in order from `answers` (or from
+ * those given to end). Every call is counted, so a test can say no API call was made.
+ */
+export class ScriptedBatches {
+  readonly made: Array<{ id: string; requests: BatchRequest[] }> = []
+  readonly calls: Array<[string, string?]> = []
+  /** Answers for batched calls, in the order the calls are answered. */
+  readonly answers: BatchAnswer[] = []
+  /** Usage each succeeded call reports. */
+  usage = { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  /** Set to make the next create throw (after making the batch when `made` is true: a reply lost on the way back). */
+  failCreate?: { made: boolean }
+  /** Batch ids the API no longer knows. */
+  readonly gone = new Set<string>()
+  private ended = new Map<string, Map<string, unknown>>()
+
+  /** Ends batch `id` (the newest by default): each of its calls takes the next answer. */
+  end(id = this.made.at(-1)?.id, answers?: BatchAnswer[]) {
+    const b = this.made.find((m) => m.id === id)
+    if (!b) throw new Error(`ScriptedBatches: no batch ${id}`)
+    const from = answers ?? this.answers
+    const out = new Map<string, unknown>()
+    for (const r of b.requests) {
+      if (!from.length) throw new Error(`ScriptedBatches: no answer scripted for call ${r.custom_id} of ${id}`)
+      const a = from.shift()
+      out.set(r.custom_id, typeof a === 'function' ? (a as (r: BatchRequest) => unknown)(r) : a)
+    }
+    this.ended.set(b.id, out)
+  }
+
+  private result(id: string, custom_id: string, value: unknown, model: string) {
+    // The API names the model it ran, which may be a dated version: what is paid is priced by the model asked for.
+    const msg = (content: unknown[], stop_reason: string) => ({ type: 'succeeded', message: { id: `msg_${custom_id}`, type: 'message', role: 'assistant', model: `${model}-20261201`, content, stop_reason, stop_details: null, usage: this.usage } })
+    if (value === REFUSE) return { custom_id, result: msg([], 'refusal') }
+    if (value === CUT_OFF) return { custom_id, result: msg([{ type: 'text', text: '{"profile":"Runs a bak' }], 'max_tokens') }
+    if (value === ERRORED) return { custom_id, result: { type: 'errored', error: { type: 'error', error: { type: 'api_error', message: 'Internal server error' } } } }
+    if (value === EXPIRED) return { custom_id, result: { type: 'expired' } }
+    if (value === CANCELED) return { custom_id, result: { type: 'canceled' } }
+    if (value === LEFT_OUT) return undefined
+    return { custom_id, result: msg([{ type: 'text', text: JSON.stringify(value) }], 'end_turn') }
+  }
+
+  client() {
+    const notFound = (id: string) => new Anthropic.NotFoundError(404, { type: "error", error: { type: "not_found_error", message: `batch ${id} not found` } }, undefined, new Headers())
+    return {
+      create: async (p: { requests: BatchRequest[] }, o?: unknown) => {
+        this.calls.push(['create'])
+        assert.ok(o, 'every call to the Batches API carries its own timeout')
+        assert.equal((o as { maxRetries?: number }).maxRetries, 0, 'making a batch is never retried in place: a retry could make a second one')
+        const fail = this.failCreate
+        this.failCreate = undefined
+        if (fail && !fail.made) throw new Anthropic.APIConnectionError({ message: 'Connection error.' })
+        const id = `msgbatch_${this.made.length + 1}`
+        this.made.push({ id, requests: structuredClone(p.requests) })
+        if (fail) throw new Anthropic.APIConnectionTimeoutError()
+        return { id, type: 'message_batch', processing_status: 'in_progress' }
+      },
+      retrieve: async (id: string, _p?: unknown, o?: unknown) => {
+        this.calls.push(['retrieve', id])
+        assert.ok(o, 'every call to the Batches API carries its own timeout')
+        if (this.gone.has(id) || !this.made.some((m) => m.id === id)) throw notFound(id)
+        return { id, type: 'message_batch', processing_status: this.ended.has(id) ? 'ended' : 'in_progress' }
+      },
+      delete: async (id: string, _p?: unknown, o?: unknown) => {
+        this.calls.push(['delete', id])
+        assert.ok(o, 'every call to the Batches API carries its own timeout')
+        if (this.gone.has(id) || !this.made.some((m) => m.id === id)) throw notFound(id)
+        if (!this.ended.has(id)) throw new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'a batch must end before it is deleted' } }, undefined, new Headers())
+        this.gone.add(id)
+        return { id, type: 'message_batch_deleted' }
+      },
+      results: async (id: string, _p?: unknown, o?: unknown) => {
+        this.calls.push(['results', id])
+        assert.ok(o, 'every call to the Batches API carries its own timeout')
+        if (this.gone.has(id)) throw notFound(id)
+        const answers = this.ended.get(id)
+        if (!answers) throw new Error(`ScriptedBatches: results of ${id} asked for before it ended`)
+        const b = this.made.find((m) => m.id === id)!
+        const model = (r: string) => String(b.requests.find((x) => x.custom_id === r)?.params.model)
+        // Results come in any order: newest call first, so nothing relies on the order they were sent in.
+        const items = [...answers].reverse().map(([cid, v]) => this.result(id, cid, v, model(cid))).filter((x) => x !== undefined)
+        return (async function* () {
+          yield* items
+        })()
+      },
+    }
+  }
+}
+
+/** Script these as a batched call's answer: it errored, expired, was cancelled, or is missing from the results. */
+export const ERRORED = Symbol('errored')
+export const EXPIRED = Symbol('expired')
+export const CANCELED = Symbol('canceled')
+export const LEFT_OUT = Symbol('left out')
+
 /** Script this as a decision's answer to have the model refuse it. */
 export const REFUSE = Symbol('refuse')
 /** Script this as a decision's answer to have it run out of room and stop mid-answer. */
@@ -103,7 +210,7 @@ export function uninstall() {
   const fail = async () => {
     throw new Error('No model is installed: this test made a model call it did not script.')
   }
-  setModelClient({ beta: { messages: { create: fail } }, messages: { create: fail } })
+  setModelClient({ beta: { messages: { create: fail } }, messages: { create: fail, batches: { create: fail, retrieve: fail, results: fail, delete: fail } } })
 }
 
 /** The text of a tool result, whatever shape it came back in. */

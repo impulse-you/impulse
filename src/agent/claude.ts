@@ -17,10 +17,11 @@ import { noteClaudeHeaders } from '../capacity.ts'
 import { everyoneSince } from './spent.ts'
 import { fetchWith, timeoutOf } from '../http.ts'
 import { modelCall } from '../metrics.ts'
-import { runHandler } from '../runnow.ts'
+import { runHandler, runsInline } from '../runnow.ts'
 
 let client: Anthropic | undefined
-function anthropic(): Anthropic {
+/** The one client, for the batch pass (batch.ts) as for every call here. */
+export function anthropic(): Anthropic {
   // A few retries in place, with the SDK's own backoff and the API's retry-after: a short burst of 429 or 529
   // mid-turn is absorbed without abandoning a reply half-sent. Longer spells put the job back (worker.ts busyFor).
   client ??= new Anthropic({
@@ -56,6 +57,9 @@ export function costOf(model: string, u: { input_tokens: number; output_tokens: 
   const hour = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0)
   return (u.input_tokens * i + u.output_tokens * o + (u.cache_read_input_tokens ?? 0) * cr + ((u.cache_creation_input_tokens ?? 0) - hour) * cw + hour * cwHour) / 1e6
 }
+
+/** What a call made through the Message Batches API costs: half of every token's price, the same model. */
+export const batchCostOf = (model: string, u: Parameters<typeof costOf>[1]): number => costOf(model, u) / 2
 
 export class SpendCapReached extends Error {}
 
@@ -113,7 +117,8 @@ const dayStart = () => {
  */
 const spentSince = (since: Date) => ledgerTotal(since) ?? everyoneSince(since, () => spend.total(since))
 
-async function checkCap() {
+/** Throws SpendCapReached when a cap is reached, and tells the owner as the day's spending passes a milestone. */
+export async function checkCap() {
   const day = await spentSince(dayStart())
   const passed = SPEND_MILESTONES.filter((m) => day >= m).at(-1)
   if (passed) {
@@ -358,28 +363,46 @@ export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max
 /** The most a one-shot decision's answer may take, thinking included. 16000 still answers well inside the request timeout. */
 export const DECIDE_MAX_TOKENS = 16000
 
-/** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
-export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
-  await checkCap()
-  const model = o.model ?? config.models.fast
+/** What decideLater stores, and what decide and the batch pass send: one structured decision's request. */
+export interface DecisionRequest {
+  model: string
+  system: string
+  input: string
+  schema: Record<string, unknown>
+}
+
+/** The request of one structured decision, the same sent at once (decide) or in a batch (batch.ts). */
+export function decisionParams(r: DecisionRequest): Anthropic.MessageCreateParamsNonStreaming {
   // The room an answer may take is a backstop, not a length the model aims at (it never sees it), and thinking
   // counts against it. It was once 2000 tokens, then 8000 for an answer that did not fit: a day's habits pass
   // ran out at 2000 every time, so each one paid for its whole input twice to throw the first answer away. So
   // every decision gets room enough at once, and one that still runs out fails clearly rather than being read
   // half-finished (a year of mail cut off mid-sentence once failed every retry the same way).
-  const r = (await modelCall(anthropic().messages.create({
-    model,
+  return {
+    model: r.model,
     max_tokens: DECIDE_MAX_TOKENS,
-    system: o.system,
-    messages: [{ role: 'user', content: o.input }],
-    output_config: { format: { type: 'json_schema', schema: o.schema } },
-  } as unknown as Anthropic.MessageCreateParamsNonStreaming))) as Anthropic.Message
-  const cost = costOf(model, r.usage)
-  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
-  if (r.stop_reason === 'max_tokens') throw new Error(`${o.purpose}: the answer did not fit in ${DECIDE_MAX_TOKENS} tokens`)
-  if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
+    system: r.system,
+    messages: [{ role: 'user', content: r.input }],
+    output_config: { format: { type: 'json_schema', schema: r.schema } },
+  } as unknown as Anthropic.MessageCreateParamsNonStreaming
+}
+
+/** A decision's answer, or an error for one refused or cut off: a half-written answer is never read as whole. */
+export function readDecision<T>(purpose: string, r: Pick<Anthropic.Message, 'stop_reason' | 'content'>): T {
+  if (r.stop_reason === 'max_tokens') throw new Error(`${purpose}: the answer did not fit in ${DECIDE_MAX_TOKENS} tokens`)
+  if (r.stop_reason === 'refusal') throw new Error(`${purpose}: refused`)
   const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   return JSON.parse(text) as T
+}
+
+/** One structured decision on the fast model (e.g. "is a check-in worth sending now?"). */
+export async function decide<T>(o: { userId?: string | null; purpose: string; system: string; input: string; schema: Record<string, unknown>; model?: string }): Promise<T> {
+  await checkCap()
+  const model = o.model ?? config.models.fast
+  const r = (await modelCall(anthropic().messages.create(decisionParams({ model, system: o.system, input: o.input, schema: o.schema })))) as Anthropic.Message
+  const cost = costOf(model, r.usage)
+  await spend.add({ userId: o.userId ?? null, model, purpose: o.purpose, inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0, usd: cost })
+  return readDecision<T>(o.purpose, r)
 }
 
 /** What decideLater is given: what decide takes, and the job that takes the answer. */
@@ -399,7 +422,7 @@ export interface LaterDecision {
 /**
  * A structured decision that can wait, made through the Message Batches API at half price: for work no one is
  * waiting on (the profile's rewrite, a step's rerun at a new version). It returns once the call is stored; the
- * answer comes later, minutes or hours on.
+ * answer comes later, minutes or hours on (the batch pass, batch.ts).
  *
  * The contract, for the handler registered for `then`:
  * - it receives `{ ...payload, result }` (the answer, as decide would return it) exactly once per successful call;
@@ -407,10 +430,18 @@ export interface LaterDecision {
  * - it must be idempotent all the same: a job may run twice, and it runs as a job of its own, not in the caller.
  * Its kind is queued through queueOrRun (runnow.ts), as every kind #304 adds.
  *
- * Until the batch pass lands (#304, 2D), it decides at once and runs the handler in place, so the code built on it
- * already has its final shape. Meanwhile an error in deciding or in the handler reaches the caller.
+ * A call that fails (refused, cut off, errored or expired in its batch) is sent again in a later batch, a few
+ * times, and then given up and reported to the owner; its handler is not run.
+ *
+ * On a copy that runs the new kinds in place (runsInline, the preview), no batch pass runs, so it decides at once
+ * and runs the handler in place; an error in deciding or in the handler then reaches the caller.
  */
 export async function decideLater(o: LaterDecision): Promise<void> {
-  const result = await decide<unknown>({ userId: o.userId, purpose: o.purpose, system: o.system, input: o.input, schema: o.schema, ...(o.model ? { model: o.model } : {}) })
-  await runHandler(o.then, o.userId, JSON.parse(JSON.stringify({ ...o.payload, result })) as Record<string, unknown>)
+  if (runsInline()) {
+    const result = await decide<unknown>({ userId: o.userId, purpose: o.purpose, system: o.system, input: o.input, schema: o.schema, ...(o.model ? { model: o.model } : {}) })
+    await runHandler(o.then, o.userId, JSON.parse(JSON.stringify({ ...o.payload, result })) as Record<string, unknown>)
+    return
+  }
+  const { store } = await import('./batch.ts')
+  await store({ userId: o.userId, purpose: o.purpose, request: { model: o.model ?? config.models.fast, system: o.system, input: o.input, schema: o.schema }, then: o.then, payload: o.payload })
 }

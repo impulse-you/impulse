@@ -27,7 +27,9 @@ import { BIRTHDAY } from '../schedule/list.ts'
  * copies of their mail and calendar (google_mail, google_events) and their push watches (google_watches).
  */
 export async function deleteImportedData(userId: string) {
-  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), isNotNull(t.memoryNotes.source))))
+  // The profile is written partly from what was read (memory/profile.ts), so it goes too, and is written afresh
+  // from what is left at their next day.
+  await orm().delete(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), or(eq(t.memoryNotes.kind, 'observation'), eq(t.memoryNotes.kind, 'profile'), isNotNull(t.memoryNotes.source))))
   await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
