@@ -56,11 +56,6 @@ export async function reopensAt(key: string): Promise<Date | undefined> {
   return r ? new Date(Date.now() + Number(r.left) * 1000) : undefined
 }
 
-/** Removes counters whose window has passed (called now and then by the worker). */
-export async function sweepLimits() {
-  await orm().execute(sql`DELETE FROM limits WHERE reset_at < now() - interval '1 day'`)
-}
-
 const num = (name: string, fallback: number) => {
   const n = Number(process.env[name])
   return Number.isFinite(n) && n > 0 ? n : fallback

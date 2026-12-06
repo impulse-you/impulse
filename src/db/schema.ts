@@ -27,13 +27,21 @@
 //   Both go with their account's connector (disconnecting it, "Delete imported data", erasing the account).
 // - google_watches: at most two per connected account, removed with it. Needs no retention of its own.
 // - batch_calls: removed 7 days after they are done.
+// - sessions, secure_links and passkey_challenges: removed a day after they expire. A lapsed sign-in's record for
+//   the export is its sign_in event, which stays; its notifications (push_subscriptions) go with it.
+// - limits: a counter is removed a day after its window closed.
 //
 // Partition plan, for when an index on messages, events or spend no longer fits in memory (tens of millions of
 // rows each): partition each by range on created_at, one partition a month, with the same indexes declared on
-// the parent. Every hot read already bounds created_at or reads a person's latest rows through
-// (user_id, created_at), so it prunes to the newest partitions; retention then drops a whole old partition of
-// spend or of check-in events instead of deleting rows. Move to it with a new partitioned table filled in
-// batches behind the old one, then a rename in one short transaction.
+// the parent. Most hot reads bound created_at or read a person's latest rows through (user_id, created_at), and
+// those prune to the newest partitions; retention then drops a whole old partition of spend or of check-in events
+// instead of deleting rows. Not every read of messages does, though, and these must change before messages can be
+// partitioned: a message found by its id (the primary key, which on a partitioned table must also hold created_at;
+// repo.ts messages.mergeMeta and keepAudio), and a message found by its provider's id
+// (messages_provider_id_idx: byProviderId, byProviderIdFor, the delivery and failure updates, a group's duplicate
+// check, ack and glance). Each would read every partition. Each needs the message's time carried beside its id, or
+// a small lookup table from id to time. Move to it with a new partitioned table filled in batches behind the old
+// one, then a rename in one short transaction.
 import { randomUUID } from 'node:crypto'
 import { customType, pgTable, varchar, timestamp, text, integer, smallint, bigint, foreignKey, index, jsonb, unique, uniqueIndex, date, boolean, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
@@ -59,6 +67,8 @@ export const sessions = pgTable("sessions", {
 }, (table) => [
 	// A person's sessions: their sign-ins and devices in the export, and every session ended when the account goes.
 	index("sessions_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes a sign-in a day after it lapsed.
+	index("sessions_expires_at").on(table.expiresAt).concurrently(),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
@@ -150,6 +160,9 @@ export const messages = pgTable("messages", {
 	index("messages_user_reactions").on(table.userId, table.createdAt).where(sql`kind = 'reaction'`),
 	// The last place a person shared (every turn): without it, someone who never shared one had every message read.
 	index("messages_user_location").on(table.userId, table.createdAt).where(sql`kind = 'location' AND direction = 'in'`),
+	// The last notice of a kind sent to a person (messages.lastNoticeAt: a task's progress line, the line saying a
+	// reply failed): without it, someone never sent one had every message read. Holds only notices.
+	index("messages_user_notice").on(table.userId, table.createdAt).where(sql`meta->>'notice' IS NOT NULL`).concurrently(),
 ]);
 
 export const seenEvents = pgTable("seen_events", {
@@ -326,7 +339,12 @@ export const secureLinks = pgTable("secure_links", {
 	usedAt: timestamp("used_at", { precision: 3, mode: 'date' }),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (table) => [
+	// A person's links (a trusted contact's connect link, the erase).
+	index("secure_links_user_id").on(table.userId).concurrently(),
+	// For the retention pass, which removes them a day after they expire.
+	index("secure_links_expires_at").on(table.expiresAt).concurrently(),
+]);
 
 export const vaultItems = pgTable("vault_items", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -380,7 +398,10 @@ export const connectLinks = pgTable("connect_links", {
 	userId: text("user_id").notNull(),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	revokedAt: timestamp("revoked_at", { precision: 3, mode: 'date' }),
-});
+}, (table) => [
+	// A person's connect link (made or revoked from Settings, the erase).
+	index("connect_links_user_id").on(table.userId).concurrently(),
+]);
 
 export const agentMessages = pgTable("agent_messages", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
@@ -639,6 +660,8 @@ export const groupMembers = pgTable("group_members", {
 	joinedAt: timestamp("joined_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.groupId, table.externalId], name: "group_members_pkey"}),
+	// The groups a person is in: the unread count on every app notification, a live stream connecting, the chat list.
+	index("group_members_user_id").on(table.userId).concurrently(),
 ]);
 
 /** Early access to new features (R1.9): a person joins by asking the agent; a feature is opened per person. */
@@ -657,7 +680,10 @@ export const limits = pgTable("limits", {
 	key: text().primaryKey().notNull(),
 	count: integer().default(0).notNull(),
 	resetAt: timestamp("reset_at", { precision: 3, mode: 'date' }).notNull(),
-});
+}, (table) => [
+	// For the retention pass, which removes a counter a day after its window closed.
+	index("limits_reset_at").on(table.resetAt).concurrently(),
+]);
 
 // ---- Running as more than one copy -----------------------------------------
 // What a single process could keep in its own memory has to be shared once there are several copies of the app.
@@ -689,7 +715,10 @@ export const passkeyChallenges = pgTable("passkey_challenges", {
 	challenge: text().notNull(),
 	userId: text("user_id"),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
-});
+}, (table) => [
+	// Clearing those long past, as each new one is made (web/passkeys.ts) and by the retention pass.
+	index("passkey_challenges_expires_at").on(table.expiresAt).concurrently(),
+]);
 
 /**
  * Which copy holds a card's security code in its memory, and until when. Never the code itself: it is not

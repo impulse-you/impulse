@@ -113,6 +113,31 @@ test('the clean-up reports how far behind the new rules are too', opts, async ()
   assert.ok(late > 23 && late < 25, `an export file a day past its expiry: ${late}`)
 })
 
+test('what expires goes a day after it expires: sign-ins, secure links, passkey challenges and limit windows', opts, async () => {
+  const u = await someone()
+  for (const [id, expires] of [['s-gone', ago(2)], ['s-just', ago(0.5)], ['s-live', ago(-300)]] as const) await q(`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)`, [id, u.id, expires])
+  // A device's notifications go with the sign-in they were turned on under.
+  await q(`INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth) VALUES ('p-gone', $1, 's-gone', 'https://push.example/a', 'k', 'a')`, [u.id])
+  for (const [id, expires] of [['l-gone', ago(2)], ['l-live', ago(-1)]] as const) await q(`INSERT INTO secure_links (id, user_id, purpose, expires_at) VALUES ($1, $2, 'login', $3)`, [id, u.id, expires])
+  for (const [key, expires] of [['c-gone', ago(2)], ['c-live', ago(-0.001)]] as const) await q(`INSERT INTO passkey_challenges (key, challenge, expires_at) VALUES ($1, 'x', $2)`, [key, expires])
+  for (const [key, reset] of [['k-gone', ago(2)], ['k-just', ago(0.5)], ['k-live', ago(-1)]] as const) await q(`INSERT INTO limits (key, count, reset_at) VALUES ($1, 1, $2)`, [key, reset])
+  const r = await retentionPass()
+  assert.deepEqual(await ids(`SELECT id FROM sessions ORDER BY id`), ['s-just', 's-live'], 'a sign-in that lapsed goes a day later (its record for the export is kept as an event)')
+  assert.deepEqual(await ids(`SELECT id FROM push_subscriptions`), [])
+  assert.deepEqual(await ids(`SELECT id FROM secure_links`), ['l-live'])
+  assert.deepEqual(await ids(`SELECT key AS id FROM passkey_challenges`), ['c-live'])
+  assert.deepEqual(await ids(`SELECT key AS id FROM limits ORDER BY key`), ['k-just', 'k-live'], 'a counter goes a day after its window closed')
+  assert.deepEqual([r.sessions, r.secureLinks, r.passkeyChallenges, r.limits], [1, 1, 1, 1])
+  await q(`INSERT INTO limits (key, count, reset_at) VALUES ('k-late', 1, $1)`, [ago(3)])
+  const behind = await backlogHours()
+  assert.ok(behind > 47 && behind < 49, `a counter whose window closed 3 days ago is two days past its one: ${behind}`)
+})
+
+test('limit windows are no longer swept in one unbounded statement: the hourly clean-up takes them in batches', async () => {
+  // The worker called it every 6 hours; with it gone, nothing can (the typecheck holds the worker to that).
+  assert.equal('sweepLimits' in (await import('../src/safety/limits.ts')), false)
+})
+
 test('the work is taken in bounded batches, and the next pass carries on where the last stopped', opts, async () => {
   const u = await someone()
   for (let i = 0; i < 5; i++) await q(`INSERT INTO jobs (id, kind, user_id, payload, done_at) VALUES ($1, 'agent_turn', $2, '{}', $3)`, [`old-${i}`, u.id, ago(10)])

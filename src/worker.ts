@@ -627,7 +627,6 @@ export async function workLoop(concurrency = Number(process.env.IMPULSE_WORKERS)
     pass('queue-age', 60_000, () => watchQueue()),
     pass('stranded-tasks', 60_000, () => sweepStranded()),
     ...(process.env.IMPULSE_INITIATIVE !== '0' ? [pass('initiative', INITIATIVE_EVERY_MS, () => queueInitiative()), pass('evening', EVENING_EVERY_MS, () => queueEvenings())] : []),
-    pass('limits', 6 * 3600_000, async () => (await import('./safety/limits.ts')).sweepLimits()),
     pass('zones', 6 * 3600_000, () => reportUnknownZones()),
     pass('replicas', 6 * 3600_000, () => sweepReplicas()),
     ...(scalingOn() ? [pass('scale', 30_000, async () => {
