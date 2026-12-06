@@ -280,7 +280,7 @@ test('the watches pass renews before Google ends a watch, stops it for someone n
   assert.equal(r.daily, 4)
   assert.deepEqual(await queueWatchWork(new Date()), { renewals: 0, daily: 0 }, 'never queued twice')
   // The quiet person stopped writing a while ago.
-  await q(`UPDATE users SET last_user_msg_at = now() - interval '10 days' WHERE id = $1`, [q2.userId])
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '10 days', last_used_at = now() - interval '10 days' WHERE id = $1`, [q2.userId])
   const before = cal.watches.length
   for (const j of await jobsOf(TEND_WATCH)) await handlerOf(TEND_WATCH)!({ id: j.id, kind: TEND_WATCH, userId: j.user_id, payload: j.payload, attempts: 1 } as never, async () => {})
   assert.equal((await q(`SELECT 1 FROM google_watches w JOIN connectors c ON c.id = w.connector_id WHERE c.user_id = $1`, [q2.userId])).length, 0, 'their watches are stopped and removed')
