@@ -26,7 +26,7 @@ import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
-import { identifying } from '../memory/sensitive.ts'
+import { notKept } from '../memory/sensitive.ts'
 import { inventory } from '../memory/inventory.ts'
 import { markProfileDue } from '../memory/profile.ts'
 import { forgetNote } from '../memory/forget.ts'
@@ -75,16 +75,6 @@ export function localToDate(s: string, timeZone: string): Date {
   const shown = new Date(guess.toLocaleString('en-US', { timeZone }))
   const utcShown = new Date(guess.toLocaleString('en-US', { timeZone: 'UTC' }))
   return new Date(guess.getTime() - (shown.getTime() - utcShown.getTime()))
-}
-
-/**
- * Why a note may not be kept, as the agent is told it, or undefined. A number that identifies or pays is never kept,
- * whoever said it: it is offered a place in the vault instead, as the prompt says for passwords and cards. What the
- * person says of their own health (an allergy, a diet) is theirs to have remembered, so only the numbers are checked.
- */
-export function notKept(text: string): string | undefined {
-  const why = identifying(text)
-  return why ? `Not saved: it holds ${why}. Numbers like that are never kept as notes. Offer to keep it sealed in their vault instead (request_secure_link).` : undefined
 }
 
 /** Notes of one kind after which the agent is asked to tidy up. */

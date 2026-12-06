@@ -98,15 +98,17 @@ export async function distil(user: User, provider: string, digest: string): Prom
       additionalProperties: false,
     },
   })
+  // What was noticed in an account is never kept or told with a number that identifies or pays, or a health detail
+  // (memory/sensitive.ts): such a line is left out whole, here, before anything is stored or put in the connection
+  // event the agent is told. Only how many is logged, never what it said.
+  const before = out.observations.length
+  out.observations = out.observations.filter((o) => !sensitive(o.text))
+  if (out.highlight && sensitive(out.highlight)) out.highlight = ''
+  if (out.observations.length < before) console.log(`[observe] left out ${before - out.observations.length} sensitive observation(s)`)
   const seen = new Set((await memory.observations(userId, 200)).map((o) => o.text.toLowerCase()))
   // A fact the mail does not clearly tie to them is kept, but marked, so it is checked with them before it is used
   // (a notice that someone's app passed review was once taken for the person's own app).
-  // What was noticed in an account is never kept with a number that identifies or pays, or a health detail
-  // (memory/sensitive.ts): such a line is left out whole, and only how many is logged, never what it said.
-  const fresh = out.observations.slice(0, 20).filter((o) => !seen.has(o.text.toLowerCase()))
-  const kept = fresh.filter((o) => !sensitive(o.text))
-  if (kept.length < fresh.length) console.log(`[observe] left out ${fresh.length - kept.length} sensitive observation(s)`)
-  for (const o of kept) await memory.add(userId, 'observation', o.text, provider, o.about_them === false ? 'unconfirmed' : undefined)
+  for (const o of out.observations.slice(0, 20).filter((x) => !seen.has(x.text.toLowerCase()))) await memory.add(userId, 'observation', o.text, provider, o.about_them === false ? 'unconfirmed' : undefined)
   await memory.prune(userId, 'observation', 600)
   await fromMail(userId, out.orders ?? [])
   await raiseLateRefunds(user)

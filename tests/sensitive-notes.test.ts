@@ -107,3 +107,32 @@ test('the cleanup drops what the filter would now refuse from what was noticed, 
   assert.deepEqual((await notes(u.id)).map((x) => x.text).sort(), ['Flight to Crete on 20 Dec', 'Takes insulin daily'], 'what they said is theirs')
   assert.deepEqual(await dropSensitiveNotes(u.id), { observations: 0 })
 })
+
+test('the wider patterns: account and customer numbers, policies, UPI IDs and lab tests, without false alarms', () => {
+  for (const s of ['Statement for account 50100123456789', 'Your customer ID 8765432 is confirmed', 'Policy number 12345678 renews next month', 'Pay rent to ravi.k@okaxis', 'Send it to priya@ybl']) assert.ok(identifying(s), s)
+  for (const s of ['Pathology report ready to download', 'Thyroid profile results are in', 'HbA1c 7.2 on the latest report', 'Take Dolo 650 twice a day']) assert.equal(healthDetail(s), 'a health detail', s)
+  for (const s of ['Ordered a lamp, order 4038201', 'Flight AI 865 to Delhi at 06:40', 'Call them on +91 98000 12345', 'ID card photo needed for the form', 'Write to priya@gmail.com', 'Your account is ready', 'Account settings changed on 3 Dec', 'Dinner with Ana at 20:30, table for 6']) {
+    assert.equal(identifying(s), undefined, s)
+    assert.equal(healthDetail(s), undefined, s)
+  }
+})
+
+test('what connecting an account shows the agent is filtered before it reaches the connection event', opts, async () => {
+  // observe() builds the connection event from what distil returns: its lines and its highlight.
+  const u = await person()
+  const m = new ScriptedModel([], [{ observations: [{ text: 'Flight to Crete on 20 Dec at 09:30', about_them: true }, { text: 'Blood test results are ready to view', about_them: true }], highlight: 'Your blood test results are ready', orders: [] }]).install()
+  const out = await distil(u, 'google', 'From: lab@example.com | Your results')
+  m.done()
+  assert.deepEqual(out.observations.map((o) => o.text), ['Flight to Crete on 20 Dec at 09:30'])
+  assert.equal(out.highlight, '', 'neither the line nor the highlight')
+})
+
+test('know-how saved for a site never keeps a number that identifies or pays', opts, async () => {
+  const { taskTools } = await import('../src/agent/task.ts')
+  const u = await person()
+  const session = { page: async () => { throw new Error('no page') }, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
+  const tools = Object.fromEntries((await taskTools(u, { id: 't', title: 'x', startedBy: null, channel: null } as never, session as never, { stop: false, ordered: false, careful: true, finishAttempts: 0, cancelled: false } as never)).map((x) => [x.name, x]))
+  assert.match(String(await tools.save_site_know_how!.run({ site: 'shop.example', text: 'Sign in with the OTP 482913, then checkout.' })), /^Not saved: it holds a code or password\./)
+  assert.match(String(await tools.save_site_know_how!.run({ site: 'shop.example', text: 'Sign in with a code sent by text, then the cart is top right.' })), /saved|Saved/)
+  assert.deepEqual((await q<{ text: string }>(`SELECT text FROM memory_notes WHERE user_id = $1 AND kind = 'howto'`, [u.id])).map((x) => x.text), ['Sign in with a code sent by text, then the cart is top right.'])
+})
