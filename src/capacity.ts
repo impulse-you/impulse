@@ -62,6 +62,8 @@ export function thresholds() {
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
     /** Days the first-reads pass would take to bring every Google account up to the current version of each step. */
     readsDays: n('IMPULSE_ALERT_READS_DAYS', 7),
+    /** Hours the oldest model call sent through the Message Batches API has waited for its answer. */
+    batchHours: n('IMPULSE_ALERT_BATCH_HOURS', 24),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
@@ -169,6 +171,17 @@ export const gauges: Gauge[] = [
       const behind = await readsBehind()
       const perDay = readsBatch() * (86400_000 / READS_PASS_MS)
       return { used: Math.round((behind / perDay) * 10) / 10, limit: thresholds().readsDays, unit: 'days to read every account behind', raise: 'Raise IMPULSE_READS_BATCH (accounts the first-reads pass takes a minute), within Gmail\'s per-project quota, and look for google_read errors in the log.', note: `${behind} account(s) behind` }
+    },
+  },
+  {
+    // Model calls no one waits on go through the Message Batches API (agent/batch.ts): the API answers a batch
+    // within 24 hours, so a call open for longer means the pass is not running, cannot send, or keeps failing.
+    name: 'Model calls waiting for a batch',
+    over: true,
+    async read() {
+      const { openCalls } = await import('./agent/batch.ts')
+      const o = await openCalls()
+      return { used: Math.round((o.oldestMs / 3600_000) * 10) / 10, limit: thresholds().batchHours, unit: 'hours the oldest batched call has waited', raise: 'Look for [batch] and [pass] batch-calls errors in the log: the pass may not be running, a spending cap may be holding calls back, or the Batches API may be failing.', note: `${o.count} call(s) open` }
     },
   },
   {
