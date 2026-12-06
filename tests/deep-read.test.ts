@@ -132,7 +132,9 @@ test('a new connection reads the quick steps at once, tells the agent what it le
   assert.deepEqual((told!.payload as { learned?: string[] }).learned, ["Anjali Rao's birthday is on 14 March", 'Yoga every Tuesday at 19:00', 'one open to-do in Google Tasks, such as "Renew car insurance"'])
   const said = await buildContext((await users.byId(u.id))!, [told!])
   assert.match(said, /Learned from it about them: Anjali Rao's birthday is on 14 March \| Yoga every Tuesday at 19:00/)
-  assert.match(said, /mention a couple of these concrete things/)
+  // Used quietly: reading someone's own mail back to them right after they connect feels like being watched.
+  assert.match(said, /Use this quietly, never recite it to them\./)
+  assert.doesNotMatch(said, /mention a couple of these/)
   // The quick steps are read; mail and sent wait for their job, which the pass will not queue a second time.
   const c = await connector(u.id)
   assert.deepEqual([...(await versionsOf(c.id)).keys()].sort(), ['calendar', 'contacts', 'drive', 'tasks'])

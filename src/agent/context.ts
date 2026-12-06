@@ -65,7 +65,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'held':
       return `[${at}] You had this for them, but nothing could carry it then (WhatsApp's 24 hours had passed and no other app reaches them), so it was kept until they wrote:\n"${p.text}"${p.files?.length ? ` (files: ${p.files.join(' ')})` : ''}\nIf it still matters now, mention it briefly in this reply. If it no longer does, say nothing of it.`
     case 'connection':
-      return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}${p.learned?.length ? ` Learned from it about them: ${(p.learned as string[]).join(' | ')}. In one short line, mention a couple of these concrete things, so they see you already know them.` : ''}`
+      return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}${p.learned?.length ? ` Learned from it about them: ${(p.learned as string[]).join(' | ')}. Use this quietly, never recite it to them.` : ''}`
     case 'connector_broken':
       return `[${at}] Their ${p.provider} account${p.account ? ` ${p.account}` : ''} stopped letting you in (they removed your access, changed their password, or it expired). Until they connect it again you cannot read or use it, and the mail you were waiting on there is not being looked for. Send them ONE short message with a fresh link from connect_account ${p.provider} to connect it again, and say in a few words what it is for. Do not send another for this account unless they ask.`
     case 'email':
