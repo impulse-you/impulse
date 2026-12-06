@@ -8,7 +8,7 @@
 // the current generation a minute, and each account's job reads only the steps whose version is behind. A new
 // connection goes through the same steps, the quick ones at once so the first message can already say something
 // it learned. A step replaces its own notes (memory.replaceFrom), so reading again never doubles one.
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { orm, q } from '../db/pool.ts'
@@ -201,6 +201,35 @@ export async function summarise(userId: string): Promise<string | undefined> {
   const text = out.summary.trim().slice(0, SUMMARY_CHARS)
   await memory.replaceFrom(userId, sourceOf('summary'), text ? [{ kind: 'summary', subject: null, text }] : [])
   return text || undefined
+}
+
+/**
+ * Reads one person's Google accounts now, in this process (scripts/backfill-person.ts): the steps named, read again
+ * even if current, or with none named every step whose version is behind. Then, if anything ran, habits and the
+ * summary. Safe to run again: each step replaces its own notes. A step that fails is reported and the rest still run.
+ */
+export async function readPersonNow(userId: string, steps: ReadStep[] = []): Promise<{ accounts: Array<{ account: string; steps: Array<StepOutcome | { step: ReadStep; status: 'failed'; error: string }> }>; summary?: string }> {
+  const rows = await orm().select({ account: t.connectors.account, id: t.connectors.id }).from(t.connectors)
+    .where(and(eq(t.connectors.userId, userId), eq(t.connectors.provider, 'google'), isNull(t.connectors.brokenAt))).orderBy(t.connectors.createdAt)
+  const accounts = []
+  let ran = false
+  for (const r of rows) {
+    const done: Array<StepOutcome | { step: ReadStep; status: 'failed'; error: string }> = []
+    for (const step of STEP_ORDER.filter((s) => !steps.length || steps.includes(s))) {
+      try {
+        const out = await runStep(userId, r.account, step, { force: steps.length > 0 })
+        ran ||= out.status === 'ran'
+        done.push(out)
+      } catch (e) {
+        done.push({ step, status: 'failed', error: String(e instanceof Error ? e.message : e).slice(0, 200) })
+      }
+    }
+    if (done.every((d) => d.status !== 'failed')) await q(`UPDATE connectors SET read_gen = greatest(read_gen, $2), read_retry_at = NULL WHERE id = $1`, [r.id, readGen()])
+    accounts.push({ account: r.account, steps: done })
+  }
+  if (ran) await learnFromRead(userId)
+  const [summary] = await memory.ofKinds(userId, ['summary'])
+  return { accounts, ...(summary ? { summary: summary.text } : {}) }
 }
 
 // ---- The first-reads pass ------------------------------------------------------------------------------------------

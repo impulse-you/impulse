@@ -372,3 +372,29 @@ test('how many accounts are behind is scraped, and the owner is warned on how lo
   assert.equal((await g.read())!.used, 0)
   forgetDb()
 })
+
+test('the owner backfill reads one person now, again only the steps named, and changes nothing the second time', opts, async () => {
+  const { readPersonNow } = await import('../src/connect/read.ts')
+  const { u } = await person()
+  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
+  google({ sent: [1, 2, 3].map((i) => ({ to: 'anjali@studio.example', subject: `Hi ${i}` })), tasks: [{ title: 'Call the plumber' }] })
+  const m = model()
+  const first = await readPersonNow(u.id)
+  assert.deepEqual(first.accounts.map((a) => [a.account, a.steps.map((s) => `${s.step} ${s.status}`)]), [['me@gmail.com', ['contacts ran', 'calendar ran', 'tasks ran', 'drive ran', 'sent ran', 'mail ran']]])
+  assert.match(first.summary ?? '', /Close to Anjali/)
+  const notes = await sourced(u.id)
+  // Nothing behind: nothing read, nothing changed.
+  const again = await readPersonNow(u.id)
+  assert.ok(again.accounts[0]!.steps.every((s) => s.status === 'current'))
+  // A step named is read again, and still leaves each note once.
+  const sentBefore = asked(m, /how a person writes email/).length
+  const named = await readPersonNow(u.id, ['sent'])
+  assert.deepEqual(named.accounts[0]!.steps.map((s) => `${s.step} ${s.status}`), ['sent ran'])
+  assert.equal(asked(m, /how a person writes email/).length, sentBefore + 1)
+  assert.deepEqual(await sourced(u.id), notes)
+  assert.equal((await connector(u.id)).read_gen, readGen())
+  // A failing step is reported, and the rest still run.
+  on('https://gmail.googleapis.com/', () => jsonResponse({ error: { message: 'Backend Error' } }, 500))
+  const failed = await readPersonNow(u.id, ['sent', 'tasks'])
+  assert.deepEqual(failed.accounts[0]!.steps.map((s) => `${s.step} ${s.status}`), ['tasks ran', 'sent failed'])
+})
