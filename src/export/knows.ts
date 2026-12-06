@@ -75,13 +75,15 @@ export async function memoryMd(userId: string, notes: Note[], c: Clock): Promise
     taken.add(s)
     e.slug = s
   }
-  // Names worth linking: a name of three letters or more, as a whole word.
-  const names = list.filter((e) => e.notes.some((n) => n.subject?.trim())).map((e) => ({ slug: e.slug, re: new RegExp(`(^|[^\\p{L}\\p{N}])${keyOf(e.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[^\\p{L}\\p{N}]+')}($|[^\\p{L}\\p{N}])`, 'iu'), ok: keyOf(e.title).length >= 3 }))
+  // Names worth linking: people only, by their whole name (three letters or more), so a common word in a note
+  // ("home insurance") never links to an entry that happens to be called "home".
+  const names = list.filter((e) => e.kind === 'person' && e.notes.some((n) => n.subject?.trim())).map((e) => ({ slug: e.slug, re: new RegExp(`(^|[^\\p{L}\\p{N}])${keyOf(e.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[^\\p{L}\\p{N}]+')}($|[^\\p{L}\\p{N}])`, 'iu'), ok: keyOf(e.title).length >= 3 }))
 
   const out = ['# What Impulse remembers', '', 'The notes Impulse keeps about you, one entry for each person or thing, the most recently changed first. Each fact says how Impulse came to know it.', '']
   if (!list.length) out.push('Nothing yet.', '')
   for (const e of list) {
-    out.push(`## ${inline(e.title)}`, '', `*${KIND_WORDS[e.kind] ?? inline(e.kind.replace(/_/g, ' '))}* · [[${e.slug}]]`, '')
+    // A subject is written as it was said ("projects"); a heading starts with a capital, as Settings shows it.
+    out.push(`## ${inline(e.title.charAt(0).toUpperCase() + e.title.slice(1))}`, '', `*${KIND_WORDS[e.kind] ?? inline(e.kind.replace(/_/g, ' '))}* · [[${e.slug}]]`, '')
     for (const n of e.notes) out.push(fact(n))
     const said = e.notes.map((n) => n.text).join(' ')
     const links = names.filter((x) => x.ok && x.slug !== e.slug && x.re.test(said)).map((x) => `[[${x.slug}]]`)

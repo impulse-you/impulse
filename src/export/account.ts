@@ -66,7 +66,6 @@ export async function accountMd(u: User, c: Clock, use: Map<string, ChannelUse>,
   out.push(
     field('Always message you on', u.channelChoice ? (CHANNEL_WORDS[u.channelChoice] ?? u.channelChoice) : 'The app you use most'),
     field('Passkeys', passkeys.length ? `${count(passkeys.length, 'passkey')}, the first added ${c.at(passkeys[0]!.createdAt)}` : 'None'),
-    field('Invites left to give', u.invitesLeft),
   )
   for (const f of early) out.push(field(`Early access to ${f.feature}`, f.status === 'enabled' ? 'On' : 'Waiting'))
 
@@ -83,7 +82,10 @@ export async function accountMd(u: User, c: Clock, use: Map<string, ChannelUse>,
   if (!live.length) out.push('No sign-in is active.')
   for (const s of live) {
     const where = [s.city, s.country].filter(Boolean).map(inline).join(', ')
-    out.push(`- ${METHOD_WORDS[s.method ?? ''] ?? 'Signed in before the way was kept'} · signed in ${c.at(s.createdAt)} · expires ${c.at(s.expiresAt)}${where ? ` · ${where}` : ''}${s.agent ? ` · ${inline(s.agent)}` : ''}`)
+    const how = METHOD_WORDS[s.method ?? '']
+    // A sign-in from before the way was kept: said in plain sentences, with its dates.
+    if (!how) out.push(`- Signed in ${c.at(s.createdAt)}. How was not recorded then. Expires ${c.at(s.expiresAt)}.`)
+    else out.push(`- ${how} · signed in ${c.at(s.createdAt)} · expires ${c.at(s.expiresAt)}${where ? ` · ${where}` : ''}${s.agent ? ` · ${inline(s.agent)}` : ''}`)
   }
   out.push('', '### Network activity', '')
   out.push(`- Signed up · ${u.signupPlace ? inline(u.signupPlace) : 'place not known'} · ${c.at(u.createdAt)}`)
