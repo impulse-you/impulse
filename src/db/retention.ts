@@ -9,9 +9,13 @@
 // quiet hour to wait for, and small regular passes are gentler on the database than one large one.
 import { db } from './pool.ts'
 import { TRIES } from './repo.ts'
+import { deleteObject } from '../storage/r2.ts'
 
 /** Days each kind of row is kept. */
-export const RETENTION = { jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90 }
+export const RETENTION = {
+  jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90,
+  browserSessions: 365, exportRows: 365, confirmCodes: 1, googleMail: 90, googleEventsPast: 14, batchCallsDone: 7,
+}
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
 
@@ -49,15 +53,59 @@ const RULES = {
       SELECT user_id, created_at::date, sum(usd), count(*)::int FROM gone GROUP BY user_id, created_at::date
       ON CONFLICT (user_id, day) DO UPDATE SET usd = d.usd + excluded.usd, calls = d.calls + excluded.calls)
     SELECT count(*)::int AS n FROM gone`,
+  // Served by browser_sessions_started.
+  browserSessions: `DELETE FROM browser_sessions WHERE id IN (SELECT id FROM browser_sessions WHERE started_at < now() - interval '${RETENTION.browserSessions} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by exports_created. Only rows whose file is gone (expired, failed): a file still kept is removed first,
+  // by removeExportFiles below, which marks its row expired.
+  exportRows: `DELETE FROM exports WHERE id IN (SELECT id FROM exports WHERE created_at < now() - interval '${RETENTION.exportRows} days' AND status <> 'ready' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by confirm_codes_sent_at. A code is good for minutes; one never used goes the next day.
+  confirmCodes: `DELETE FROM confirm_codes WHERE (user_id, purpose) IN (SELECT user_id, purpose FROM confirm_codes WHERE sent_at < now() - interval '${RETENTION.confirmCodes} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by google_mail_at. By the mail's date: what came lately is what the copies are for.
+  googleMail: `DELETE FROM google_mail WHERE (connector_id, message_id) IN (SELECT connector_id, message_id FROM google_mail WHERE at < now() - interval '${RETENTION.googleMail} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by google_events_ends. Only the past side of the calendar's window: a sync by token never sends an
+  // unchanged event again, so one further ahead is kept until it passes (schema.ts google_events).
+  googleEvents: `DELETE FROM google_events WHERE (connector_id, event_id) IN (SELECT connector_id, event_id FROM google_events WHERE ends < now() - interval '${RETENTION.googleEventsPast} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // Served by batch_calls_done. A call not done is never removed, however old: its result is still owed.
+  batchCalls: `DELETE FROM batch_calls WHERE id IN (SELECT id FROM batch_calls WHERE done_at < now() - interval '${RETENTION.batchCallsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
 } as const
 
-export type PassResult = Record<keyof typeof RULES, number>
+export type PassResult = Record<keyof typeof RULES | 'exportFiles', number>
+
+/**
+ * Removes the zip of each export past its expires_at, then marks its row expired, up to `batch` of them. The file
+ * goes first, so a removal that fails leaves the row ready and the next pass tries again. Served by
+ * exports_ready_expires. Only the leading copy runs the pass, so two never take the same export.
+ */
+async function removeExportFiles(batch: number, removeFile: (key: string) => Promise<void>): Promise<number> {
+  const { rows } = await db().query<{ id: string; r2_key: string | null }>(`SELECT id, r2_key FROM exports WHERE status = 'ready' AND expires_at < now() ORDER BY expires_at LIMIT $1`, [batch])
+  let removed = 0
+  for (const r of rows) {
+    try {
+      if (r.r2_key) await removeFile(r.r2_key)
+    } catch (err) {
+      console.error('[retention] export file', r.id, String(err).slice(0, 200))
+      continue
+    }
+    await db().query(`UPDATE exports SET status = 'expired' WHERE id = $1 AND status = 'ready'`, [r.id])
+    removed++
+  }
+  return removed
+}
 
 /** One pass of every rule. */
-export async function retentionPass(o: { batch?: number; maxBatches?: number } = {}): Promise<PassResult> {
+export async function retentionPass(o: { batch?: number; maxBatches?: number; removeFile?: (key: string) => Promise<void> } = {}): Promise<PassResult> {
   const batch = o.batch ?? BATCH()
   const maxBatches = o.maxBatches ?? BATCHES()
-  const out: PassResult = { jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0 }
+  const out: PassResult = {
+    jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
+    browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0,
+  }
+  // Export files first, so a row whose file has just gone is not left for a pass a year away.
+  for (let i = 0; i < maxBatches; i++) {
+    const took = await removeExportFiles(batch, o.removeFile ?? deleteObject)
+    out.exportFiles += took
+    if (took < batch) break
+  }
   for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {
     for (let i = 0; i < maxBatches; i++) {
       const r = await db().query<{ n: number }>(statement, [batch])
@@ -84,7 +132,13 @@ export async function backlogHours(): Promise<number> {
         (SELECT extract(epoch FROM now() - interval '${RETENTION.initiativeChecks} days' - min(created_at)) FROM events WHERE kind = 'initiative_check'),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.learning} days' - min(created_at)) FROM learning_cases),
         (SELECT extract(epoch FROM now() - interval '${RETENTION.learning} days' - min(created_at)) FROM task_outcomes),
-        (SELECT extract(epoch FROM date_trunc('day', now() - interval '${RETENTION.spendCalls} days') - min(created_at)) FROM spend)
+        (SELECT extract(epoch FROM date_trunc('day', now() - interval '${RETENTION.spendCalls} days') - min(created_at)) FROM spend),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.browserSessions} days' - min(started_at)) FROM browser_sessions),
+        (SELECT extract(epoch FROM now() - min(expires_at)) FROM exports WHERE status = 'ready'),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.confirmCodes} days' - min(sent_at)) FROM confirm_codes),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.googleMail} days' - min(at)) FROM google_mail),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.googleEventsPast} days' - min(ends)) FROM google_events),
+        (SELECT extract(epoch FROM now() - interval '${RETENTION.batchCallsDone} days' - min(done_at)) FROM batch_calls)
       ) / 3600 AS h`)
     return Math.max(0, Number(rows[0]?.h ?? 0))
   } finally {
@@ -96,7 +150,7 @@ export async function backlogHours(): Promise<number> {
 export async function retentionTick(pass: () => Promise<PassResult> = retentionPass): Promise<void> {
   try {
     const r = await pass()
-    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons; rolled up ${r.spendRolledUp} model calls`)
+    if (Object.values(r).some((n) => n > 0)) console.log(`[retention] removed ${r.jobs} done jobs, ${r.deadJobs} jobs out of tries, ${r.staleTurns} stale reply rows, ${r.seenEvents} webhook ids, ${r.initiativeChecks} check-in records, ${r.learningCases} learning cases, ${r.taskOutcomes} task outcomes, ${r.oldLessons} old lessons, ${r.browserSessions} browser sessions, ${r.exportFiles} export files, ${r.exportRows} export rows, ${r.confirmCodes} confirm codes, ${r.googleMail} mail copies, ${r.googleEvents} past calendar events, ${r.batchCalls} batched calls; rolled up ${r.spendRolledUp} model calls`)
   } catch (err) {
     console.error('[retention]', err)
     const { alertOwner } = await import('../safety/alerts.ts')
