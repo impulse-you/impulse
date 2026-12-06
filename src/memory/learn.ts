@@ -11,6 +11,7 @@ import { config } from '../config.ts'
 import { memory, messages, type AgentEvent, type User } from '../db/repo.ts'
 import { keepCase, recentTask, taskKind } from '../improve/cases.ts'
 import { noteLine } from './recall.ts'
+import { identifying } from './sensitive.ts'
 import { markProfileDue } from './profile.ts'
 
 /** Words said whole that come with talk about oneself, in English and in Hindi written in Latin letters. */
@@ -143,7 +144,9 @@ export async function learnFrom(user: User, evs: AgentEvent[], judge: typeof dec
   }
   for (const n of out.notes) {
     const text = n.text.trim()
-    if (!LEARNED_KINDS.includes(n.kind) || !text) continue
+    // A number that identifies or pays is never kept as a note, whoever said it (sensitive.ts). Their own word on
+    // their health is kept: an allergy or a diet is theirs to have remembered.
+    if (!LEARNED_KINDS.includes(n.kind) || !text || identifying(`${n.subject ?? ''} ${text}`)) continue
     // Everything learned here was what they said until bases were kept, so a note given without one still is.
     const basis = n.basis === 'inferred' ? 'inferred' : 'said'
     // A correction rewrites the note it corrects, so the two never contradict (one correction sticks). Only a
