@@ -2,12 +2,12 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { progressOf } from './context.ts'
+import { INVITE_OFFERED, progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
 import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
 import type { Tool } from './claude.ts'
-import { basisOf, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
+import { basisOf, events, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
@@ -532,10 +532,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'get_invite_link',
-      description: 'The person\'s invite link, to share Impulse with friends. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
+      description: 'The person\'s invite link, to share Impulse with friends. Whenever they ask for it, give it. Anyone can sign up without one; a link also gets a friend in at once if there is ever a waitlist. It has no limit: they can share it with as many people as they like. Also says how many have joined with it.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         const inv = await inviteFor(user.id)
+        // Given once, it is never offered again unasked (agent/context.ts).
+        await events.note(user.id, INVITE_OFFERED, {})
         return `${inv.link} (it has no limit; ${inv.used} ${inv.used === 1 ? 'person has' : 'people have'} joined with it)`
       },
     },

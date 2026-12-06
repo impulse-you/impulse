@@ -18,6 +18,20 @@ import { SUMMARY_CHARS } from '../connect/read.ts'
 import { PROFILE, PROFILE_CHARS, profileOf } from '../memory/profile.ts'
 import { recentDays } from '../memory/day.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
+import { q } from '../db/pool.ts'
+
+/** Noted when the person's invite link is given to them (get_invite_link), so it is offered once only. */
+export const INVITE_OFFERED = 'invite_offered'
+/** How long Impulse is still getting to know someone and may offer their invite link unasked. */
+export const FIRST_WEEK_MS = 7 * 86400_000
+
+/** What Impulse asks a new person over their first week, for as long as it does not know it. */
+async function stillToLearn(userId: string): Promise<string[]> {
+  const notes = await memory.ofKinds(userId, ['goal', 'fact'])
+  const goal = notes.some((n) => n.kind === 'goal')
+  const time = notes.some((n) => n.kind === 'fact' && /\btime\b/i.test(n.subject ?? ''))
+  return [...(time ? [] : ['what takes most of their time']), ...(goal ? [] : ['what they most want to get done or hand off'])]
+}
 
 export function localTime(d: Date, tz: string): string {
   try {
@@ -252,8 +266,21 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
   if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
-  if (!recent.some((m) => m.direction === 'out') && !reset) {
-    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two or three short messages at most: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it; two or three concrete examples that fit what you know about them; their invite link (get_invite_link) in case they want to share Impulse with a friend; then ask what they'd like to hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
+  const first = !recent.some((m) => m.direction === 'out') && !reset
+  if (first) {
+    lines.push(`\n## This is your first conversation with them\nIntroduce yourself in two short messages at most, the way a person would: who you are and that you act for them (book, order, pay after they say yes, chase companies, keep their week on track) and speak up on your own when something is worth it, with two or three concrete examples that fit what you know about them. Then ask one question: what they would most like to get done or hand off first. ${googleRows.length ? 'They have already connected Google, so do not suggest connecting it.' : 'After that, suggest connecting their email and calendar (connect_account google) so you can be proactive.'}`)
+  }
+  // Their first week: what Impulse still has to learn about them, and its one offer of their invite link.
+  const week = now.getTime() - user.createdAt.getTime() < FIRST_WEEK_MS
+  if (week) {
+    const learning = await stillToLearn(user.id)
+    if (learning.length && !first) {
+      lines.push(`\n## Getting to know them (their first week)\nStill to learn: ${learning.join(' and ')}. Ask about one of them at most in a reply, after you have answered what they wrote, never on two replies in a row, and only when the moment fits, in your own words. When they answer, remember it in their own words with basis said: kind goal for what they want done or handed off, kind fact with subject "their time" for what takes most of their time. If they would rather not say, let it go.`)
+    }
+    // Served by events_user_id_kind_created_at.
+    if (!(await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = $2 LIMIT 1`, [user.id, INVITE_OFFERED])).length) {
+      lines.push(`\n## Their invite link (offer it once, at the right moment)\nYou have not offered their invite link yet. Offer it once, in the same message where they first thank you for something real you did for them or are clearly pleased with it (a task done, a booking made, a problem solved), never before that and never with a greeting. One light line at the end of that reply, with the link from get_invite_link, saying a friend could use Impulse too. If they ignore it or say no, never raise it again on your own.`)
+    }
   }
   // Unprompted wakes see what was already offered, so the same thing isn't raised twice.
   if (evs.some((e) => e.kind === 'initiative' || (e.kind === 'timer' && (e.payload as { kind?: string }).kind === 'anticipate'))) {
