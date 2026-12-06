@@ -19,6 +19,7 @@ import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
 import { READ_STEP_JOB } from '../connect/read.ts'
 import { PROFILE_WRITTEN } from '../memory/profile.ts'
+import { forgetCalls } from '../agent/batch.ts'
 import { eraseCases } from '../improve/cases.ts'
 import { BIRTHDAY } from '../schedule/list.ts'
 
@@ -36,7 +37,8 @@ export async function deleteImportedData(userId: string) {
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
   // Model calls still out that hold what was read (a rerun's step, a profile rewrite), so none writes it back later.
-  await orm().delete(t.batchCalls).where(and(eq(t.batchCalls.userId, userId), inArray(t.batchCalls.thenKind, [READ_STEP_JOB, PROFILE_WRITTEN])))
+  // One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
+  await forgetCalls(userId, [READ_STEP_JOB, PROFILE_WRITTEN])
   // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
   await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))
@@ -165,7 +167,8 @@ export async function eraseAccount(userId: string) {
   await db.delete(t.browserSessions).where(eq(t.browserSessions.userId, userId))
   await db.delete(t.dataExports).where(eq(t.dataExports.userId, userId))
   await db.delete(t.confirmCodes).where(eq(t.confirmCodes.userId, userId))
-  await db.delete(t.batchCalls).where(eq(t.batchCalls.userId, userId))
+  // A call already in a batch is scrubbed of them, so its batch is still collected and deleted at the API.
+  await forgetCalls(userId)
   await db.delete(t.googleMail).where(eq(t.googleMail.userId, userId))
   await db.delete(t.googleEvents).where(eq(t.googleEvents.userId, userId))
   // What went wrong for them, kept to help improve Impulse: found by their key, since a case holds no user id.

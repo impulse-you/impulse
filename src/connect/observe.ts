@@ -15,6 +15,7 @@ import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { searchMail } from './google.ts'
 import { upcomingEvents } from './calsync.ts'
+import { keepReadMail } from './mailsync.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
 import { bulkTurn } from './quota.ts'
 import { ensureWatches } from './push.ts'
@@ -36,12 +37,14 @@ async function googleDigest(userId: string, account?: string): Promise<string | 
   // An account that no longer lets Impulse in is left out until it is connected again.
   const all = account ? [account] : await accountsOf(userId, 'google', { working: true })
   if (!all.length) return undefined
-  if (all.length < 2) return currentAccount.run(all[0], () => oneDigest(userId))
-  return (await Promise.all(all.map((a) => currentAccount.run(a, () => oneDigest(userId)).then((d) => `### ${a}\n${d}`)))).join('\n\n')
+  if (all.length < 2) return currentAccount.run(all[0], () => oneDigest(userId, all[0]))
+  return (await Promise.all(all.map((a) => currentAccount.run(a, () => oneDigest(userId, a)).then((d) => `### ${a}\n${d}`)))).join('\n\n')
 }
 
-async function oneDigest(userId: string): Promise<string> {
+async function oneDigest(userId: string, account?: string): Promise<string> {
   const mail = await searchMail(userId, 'newer_than:7d -category:social', 60)
+  // Copies of what was read, by the same rules as the Gmail push sync (mailsync.ts), so they never depend on push.
+  await keepReadMail(userId, account, mail)
   const now = new Date()
   const user = await users.byId(userId)
   // From the calendar's copy while the account's Calendar push is live (calsync.ts), otherwise from Google.

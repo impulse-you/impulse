@@ -373,3 +373,53 @@ test('calls answered together, in place, are decided at once, an error kept as i
   await assert.rejects(together(u, 1, 'bad_group'), /may not contain "_"/)
   m.done()
 })
+
+/** A person with one call already in a batch and one still waiting, both of kind `then`. */
+async function sentAndWaiting(then: string) {
+  const u = await someone()
+  const m = new ScriptedModel().install()
+  const ask = (input: string) => decideLater({ userId: u, purpose: 'profile', system: 'Write the profile.', input, schema: { type: 'object' }, model: 'claude-haiku-5-5', then, payload: { lease: 'x', mail: input } })
+  await ask('Their mail says they fly to Lisbon on 3 Jan.')
+  await batchPass()
+  await ask('Their calendar has a dentist on Friday.')
+  const [sent, waiting] = await rows()
+  assert.deepEqual([sent!.state, waiting!.state], ['sent', 'waiting'])
+  return { u, m, sent: sent!.id }
+}
+const scrubbed = () => q<{ id: string; user_id: string | null; purpose: string; state: string; request: unknown; then_kind: string; then_payload: unknown; batch_id: string | null }>(`SELECT id, user_id, purpose, state, request, then_kind, then_payload, batch_id FROM batch_calls`)
+
+/** After the person's data is forgotten: the next collect keeps nothing, runs nothing, and deletes the batch at the API. */
+async function collectedAfterForgetting(m: ScriptedModel, sent: string) {
+  m.batches.end('msgbatch_1', [{ profile: 'Flies to Lisbon on 3 Jan.' }])
+  assert.deepEqual(await batchPass(), { settled: 1, sent: 0 })
+  const [row] = await q<{ state: string; result: unknown; error: string | null; user_id: string | null }>(`SELECT state, result, error, user_id FROM batch_calls WHERE id = $1`, [sent])
+  assert.deepEqual(row, { state: 'done', result: null, error: null, user_id: null }, 'nothing of the answer is kept')
+  assert.deepEqual(await q(`SELECT 1 FROM jobs`), [], 'no job is queued')
+  assert.deepEqual(m.batches.calls.slice(-1), [['delete', 'msgbatch_1']], 'the batch is deleted at the API')
+  assert.deepEqual(await q<{ user_id: string | null }>(`SELECT user_id FROM spend`), [{ user_id: null }], 'its cost is still counted, under no one')
+  assert.deepEqual(await batchPass(), { settled: 0, sent: 0 })
+}
+
+test('Delete imported data deletes a waiting call and scrubs one already in a batch, which is then collected keeping nothing', opts, async () => {
+  const { PROFILE_WRITTEN } = await import('../src/memory/profile.ts')
+  const { deleteImportedData } = await import('../src/web/account.ts')
+  const { u, m, sent } = await sentAndWaiting(PROFILE_WRITTEN)
+  await later(u, { kept: true })
+  await deleteImportedData(u)
+  const left = await scrubbed()
+  assert.deepEqual(left.find((r) => r.id === sent), { id: sent, user_id: null, purpose: 'profile', state: 'sent', request: { model: 'claude-haiku-5-5' }, then_kind: 'forgotten', then_payload: {}, batch_id: 'msgbatch_1' }, 'names no one and holds none of their data')
+  assert.equal(left.length, 2, 'the waiting one is gone')
+  assert.ok(left.some((r) => r.then_kind === 'test_batch_answer' && r.user_id === u), 'calls of other kinds stay')
+  await q(`DELETE FROM batch_calls WHERE then_kind = 'test_batch_answer'`)
+  await collectedAfterForgetting(m, sent)
+})
+
+test('the account erase does the same: no call names them, and the one in a batch is collected keeping nothing', opts, async () => {
+  const { eraseAccount } = await import('../src/web/account.ts')
+  const { u, m, sent } = await sentAndWaiting('test_batch_answer')
+  await eraseAccount(u)
+  assert.deepEqual(await q(`SELECT 1 FROM batch_calls WHERE user_id = $1`, [u]), [])
+  assert.deepEqual((await scrubbed()).map((r) => [r.id, r.then_kind, r.then_payload, r.request]), [[sent, 'forgotten', {}, { model: 'claude-haiku-5-5' }]])
+  await collectedAfterForgetting(m, sent)
+  assert.equal(got.length, 0)
+})
