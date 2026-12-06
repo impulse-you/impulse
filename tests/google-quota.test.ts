@@ -122,9 +122,12 @@ test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and
   // So does a daily read; one every six hours of someone really active does not ask.
   const daily = { id: 'o', kind: 'observe', userId: id, payload: { provider: 'google', bulk: true }, attempts: 1 } as Job
   await assert.rejects(observeJob(daily), BulkWait)
-  // A second slow-down does not lengthen the pause.
+  // A second slow-down does not lengthen the pause: the stored end stays as it was. (pausedUntil reads time left
+  // and adds it to this process's clock, so two readings a moment apart differ by the moment; the row does not.)
+  const end = async () => (await q<{ at: Date }>(`SELECT reset_at AS at FROM limits WHERE key = $1`, [PAUSE_KEY]))[0]!.at.getTime()
+  const was = await end()
   await openPause(Date.now() + 120_000)
-  assert.equal((await pausedUntil())!.getTime(), until.getTime())
+  assert.equal(await end(), was)
   // Once it ends, bulk work goes on.
   await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [PAUSE_KEY])
   await bulkTurn('gmail', 1)
