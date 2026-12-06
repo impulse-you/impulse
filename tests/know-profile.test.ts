@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, memory, users } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
-import { cleanProfile, PROFILE_CHARS, PROFILE_LEASE_MS, PROFILE_RULE, profileChanged, profileJob, profilesDue, queueProfileJobs, writeProfile } from '../src/memory/profile.ts'
+import { cleanProfile, PROFILE_CHARS, PROFILE_INPUT_MAX, PROFILE_LEASE_MS, PROFILE_LIMITS, PROFILE_NOTE_CHARS, PROFILE_RULE, profileChanged, profileInput, profileJob, profilesDue, queueProfileJobs, writeProfile } from '../src/memory/profile.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import '../src/routes.ts'
 
@@ -183,4 +183,45 @@ test('a note from before bases were kept counts as their own words, and what the
   assert.match(shown, /- \[groceries\] Orders groceries on Sunday evenings\n/, 'a habit is not marked as their words')
   assert.match(shown, /- \[travel\] Flies to Lisbon most months\n/, 'nor a note read from an account')
   assert.doesNotMatch(shown, /Lisbon most months \(they said\)|Sunday evenings \(they said\)/)
+})
+
+test('what they said is never dropped from the input for room: a preference past 3,000 characters of others still reaches it', opts, async () => {
+  const u = await person()
+  // The one that matters, oldest, then thirty long preferences after it (over 3,000 characters in all).
+  await memory.add(u, 'preference', 'Not interested in buying property for now. Do not surface property listings.', 'property')
+  await q(`UPDATE memory_notes SET updated_at = now() - interval '1 day' WHERE user_id = $1`, [u])
+  for (let i = 0; i < 30; i++) await memory.add(u, 'preference', `Preference number ${i}: likes things done in a particular way, with enough words to fill a line of the list.`, `topic ${i}`, 'said')
+  const input = await profileInput(u)
+  assert.ok(input!.includes('Not interested in buying property for now. Do not surface property listings. (they said)'))
+})
+
+test('a long note is cut, not dropped, and what does not fit by count is said, not hidden', opts, async () => {
+  const u = await person()
+  await memory.add(u, 'rule', `Always ask before booking ${'anything at all, however small, '.repeat(20)}`.trim())
+  for (let i = 0; i < PROFILE_LIMITS.about + 3; i++) await memory.add(u, 'fact', `Fact ${i}`, undefined, 'said')
+  const input = (await profileInput(u))!
+  const rule = input.split('\n').find((l) => l.startsWith('- Always ask before booking'))!
+  assert.ok(rule.length <= PROFILE_NOTE_CHARS + 20, `${rule.length} characters`)
+  assert.match(rule, /… \(they said\)$/)
+  assert.match(input, /\(and 3 older ones not shown\)/)
+})
+
+test('the input stays within its bound however much is known', opts, async () => {
+  const u = await person()
+  const long = 'x'.repeat(600)
+  const kinds: Array<[string, number]> = [['goal', PROFILE_LIMITS.goal + 5], ['fact', PROFILE_LIMITS.about + 5], ['person', PROFILE_LIMITS.person + 5], ['style', PROFILE_LIMITS.style + 5], ['pattern', PROFILE_LIMITS.pattern + 5], ['rule', PROFILE_LIMITS.rule + 5], ['observation', PROFILE_LIMITS.noticed + 5]]
+  for (const [kind, count] of kinds) await q(`INSERT INTO memory_notes (id, user_id, kind, subject, text) SELECT gen_random_uuid()::text, $1, $2, repeat('s', 60), $3 FROM generate_series(1, $4)`, [u, kind, long, count])
+  for (let i = 1; i <= 9; i++) await q(`INSERT INTO days (user_id, day, text) VALUES ($1, $2, $3)`, [u, `2026-12-0${i}`, long.repeat(4)])
+  await memory.add(u, 'profile', 'p'.repeat(PROFILE_CHARS))
+  await users.update(u, { name: 'n'.repeat(200) })
+  const input = (await profileInput(u))!
+  assert.ok(input.length <= PROFILE_INPUT_MAX, `${input.length} characters`)
+})
+
+test('the profile as it stands is handed back to be corrected, not kept: what the notes rule out goes', opts, async () => {
+  const u = await person()
+  await memory.add(u, 'goal', 'Wants to launch a podcast', undefined, 'said')
+  await memory.add(u, 'profile', 'Tom is looking at flats (unconfirmed).')
+  const input = (await profileInput(u))!
+  assert.match(input, /The profile as it stands \(keep what still holds and change what the notes now say differently\. Drop any sentence the notes now rule out, or that rests only on something noticed that they have turned down\):\nTom is looking at flats/)
 })
