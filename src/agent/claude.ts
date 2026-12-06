@@ -17,6 +17,7 @@ import { noteClaudeHeaders } from '../capacity.ts'
 import { everyoneSince } from './spent.ts'
 import { fetchWith, timeoutOf } from '../http.ts'
 import { modelCall } from '../metrics.ts'
+import { runHandler } from '../runnow.ts'
 
 let client: Anthropic | undefined
 function anthropic(): Anthropic {
@@ -379,4 +380,37 @@ export async function decide<T>(o: { userId?: string | null; purpose: string; sy
   if (r.stop_reason === 'refusal') throw new Error(`${o.purpose}: refused`)
   const text = r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   return JSON.parse(text) as T
+}
+
+/** What decideLater is given: what decide takes, and the job that takes the answer. */
+export interface LaterDecision {
+  userId: string | null
+  purpose: string
+  system: string
+  input: string
+  schema: Record<string, unknown>
+  model?: string
+  /** The job kind whose handler (registered with onJob) takes the answer. */
+  then: string
+  /** What that handler is given beside the answer. Stored as JSON until the answer comes. */
+  payload: Record<string, unknown>
+}
+
+/**
+ * A structured decision that can wait, made through the Message Batches API at half price: for work no one is
+ * waiting on (the profile's rewrite, a step's rerun at a new version). It returns once the call is stored; the
+ * answer comes later, minutes or hours on.
+ *
+ * The contract, for the handler registered for `then`:
+ * - it receives `{ ...payload, result }` (the answer, as decide would return it) exactly once per successful call;
+ * - payload and result go through JSON, as they are stored, so only what JSON holds survives (no Date, no Map);
+ * - it must be idempotent all the same: a job may run twice, and it runs as a job of its own, not in the caller.
+ * Its kind is queued through queueOrRun (runnow.ts), as every kind #304 adds.
+ *
+ * Until the batch pass lands (#304, 2D), it decides at once and runs the handler in place, so the code built on it
+ * already has its final shape. Meanwhile an error in deciding or in the handler reaches the caller.
+ */
+export async function decideLater(o: LaterDecision): Promise<void> {
+  const result = await decide<unknown>({ userId: o.userId, purpose: o.purpose, system: o.system, input: o.input, schema: o.schema, ...(o.model ? { model: o.model } : {}) })
+  await runHandler(o.then, o.userId, JSON.parse(JSON.stringify({ ...o.payload, result })) as Record<string, unknown>)
 }
