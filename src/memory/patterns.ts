@@ -9,18 +9,19 @@
 // asking only where a house rule says so.
 import { MAIL_WORTH_RAISING } from '../agent/policy.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
-import { localHour } from '../agent/policy.ts'
+import { localDay, localHour } from '../agent/policy.ts'
 import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
 import { decide, decideLater } from '../agent/claude.ts'
 import { config } from '../config.ts'
 import { createHash } from 'node:crypto'
+import { sensitive } from './sensitive.ts'
 import { one, orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { events, FORGOTTEN, memory, queueHabits, users, type Job } from '../db/repo.ts'
 
 const DAY = 24 * 3600_000
-/** How recent an observation must be to count as something coming up. */
-const OBSERVED_WITHIN_MS = 30 * DAY
+/** Offers planned this long ago, or still ahead, are shown to the model so it does not plan them again. */
+const PLANNED_SHOWN_MS = 14 * DAY
 
 interface Pattern {
   key: string
@@ -87,16 +88,23 @@ export async function askPatterns(userId: string): Promise<boolean> {
   const input = await patternsInput(userId)
   await events.note(userId, 'patterns_asked', { asked: !!input })
   if (!input) return false
-  await decideLater({ userId, purpose: 'patterns', model: config.models.main, system: PATTERNS_RULE, input, schema: PATTERNS_SCHEMA, then: PATTERNS_WRITTEN, payload: {} })
+  await decideLater({ userId, purpose: 'patterns', model: config.models.main, system: PATTERNS_RULE, input, schema: PATTERNS_SCHEMA, then: PATTERNS_WRITTEN, payload: { askedAt: Date.now() } })
   return true
 }
 
-/** Writes habits that came back from a batch. Running it twice writes the same habits twice, which changes nothing. */
+/**
+ * Writes habits that came back from a batch. Running it twice writes the same habits twice, which changes nothing.
+ * An answer asked for before they forgot a note is not written: it may have been learned from that note (the next
+ * look asks again, since the forget is news to it).
+ */
 export async function patternsWritten(job: Job) {
   if (!job.userId) return
   const u = await users.byId(job.userId)
   if (!u || u.status === 'deleted') return
-  await writePatterns(job.userId, ((job.payload as { result?: { patterns?: Pattern[] } }).result?.patterns ?? []))
+  const p = job.payload as { askedAt?: number; result?: { patterns?: Pattern[] } }
+  const forgot = await memory.lastForgotten(job.userId)
+  if (forgot && p.askedAt !== undefined && forgot.getTime() > p.askedAt) return
+  await writePatterns(job.userId, p.result?.patterns ?? [])
 }
 
 /**
@@ -106,7 +114,11 @@ export async function patternsWritten(job: Job) {
  */
 async function writePatterns(userId: string, patterns: Pattern[]): Promise<Pattern[]> {
   const gone = new Set((await memory.forgottenHabits(userId)).map((f) => f.key).filter(Boolean))
-  const kept = patterns.filter((p) => p.confidence !== 'low' && !gone.has(p.key))
+  // A habit is text a model wrote about the person: one holding an ID, a card, an account number or a health detail
+  // is left out, counted in the log with none of what it said.
+  const unsafe = patterns.filter((p) => sensitive(`${p.pattern} ${p.evidence}`))
+  if (unsafe.length) console.warn(`[patterns] ${unsafe.length} left out: it held something sensitive`)
+  const kept = patterns.filter((p) => p.confidence !== 'low' && !gone.has(p.key) && !unsafe.includes(p))
   // A preference (how they like a thing done) is kept as a preference: it is never offered on its own and never
   // retired for not being seen again, since its evidence may have aged out of what this pass reads (the owner's
   // preferences were lost that way on 2026-12-06). Only a routine is a habit that can lapse.
@@ -171,14 +183,18 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
   const patterns = await orm().select({ subject: t.memoryNotes.subject, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'pattern')))
   // How they like things done (seat, cab, the usual table), which shapes an offer but never makes one due.
   const liked = await orm().select({ text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, 'preference'))).orderBy(desc(t.memoryNotes.updatedAt)).limit(40)
-  // What was noticed in the last month only: an old booking is not something coming up.
-  const upcoming = (await memory.observations(userId, 120)).filter((o) => now.getTime() - o.updatedAt.getTime() <= OBSERVED_WITHIN_MS)
+  // The newest noticed, however long ago: a flight booked weeks ahead is noticed once, when its mail came. Only people
+  // who wrote this month are looked at (db/repo.ts recentSql), so a dormant person's old ones never fire.
+  const upcoming = await memory.observations(userId, 120)
   const flightsAhead = upcoming.slice(0, 60).some((o) => /flight|PNR|boarding|depart/i.test(o.text))
   // Something they have to get done by a date (a form, a registration, a renewal) is planned for even with no habit behind it.
   const dueAhead = upcoming.slice(0, 60).some((o) => /\b(due|deadline|last date|last day|expir\w*|closes?|submit\w*|renew\w*|regist\w*|rsvp)\b/i.test(o.text))
   const rules = await memory.rules(userId)
   const planned = await orm().select({ payload: t.schedules.payload, at: sql<Date | null>`coalesce(${t.schedules.lastRunAt}, ${t.schedules.nextRunAt})`.mapWith(t.schedules.nextRunAt) }).from(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, 'anticipate')))
   const plannedKeys = new Set(planned.map((p) => (p.payload as { key?: string } | null)?.key).filter(Boolean))
+  // Shown to the model: the offers still ahead or planned in the last two weeks, enough to see what is planned for the
+  // week ahead without the list growing for ever. The full list still keeps an offer from being planned twice.
+  const shownKeys = [...new Set(planned.filter((p) => !p.at || p.at.getTime() >= now.getTime() - PLANNED_SHOWN_MS).map((p) => (p.payload as { key?: string } | null)?.key).filter(Boolean))]
   let calendar = ''
   const { connected } = await import('../connect/oauth.ts')
   if (await connected(userId, 'google')) {
@@ -197,18 +213,19 @@ export async function anticipate(userId: string, now = new Date()): Promise<Anti
     `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n') || '(none)'}`,
     `\nComing up (observations):\n${upcoming.map((o) => `- ${o.text}`).join('\n') || '(none)'}`,
     calendar ? `\nCalendar, next 7 days:\n${calendar}` : '',
-    `\nAlready planned offers: ${[...plannedKeys].join(', ') || '(none)'}`,
   ]
-  // Planned already from exactly these: the calendar window as it now reads (an event that came into it by time
-  // alone changes it), what was noticed, their habits, rules and the offers already planned. Nothing to plan anew.
-  const seen = createHash('sha256').update(ahead.join('\n')).digest('base64url')
+  // Planned already today from exactly these: their local day, the calendar window as it now reads, what was
+  // noticed, their habits and rules. The day is in it because something dated comes within a week by time alone
+  // (a form that closes on the 20th, noticed on the 1st), so it is asked again at least once a day. The offers
+  // already planned are not: the ones this look plans would only make the next look ask again.
+  const seen = createHash('sha256').update([localDay(now, u.timeZone), ...ahead].join('\n')).digest('base64url')
   if ((await lastEvent(userId, 'anticipated'))?.hash === seen) return []
   const out = await decide<{ offers: Anticipation[] }>({
     userId,
     purpose: 'anticipate',
     model: config.models.main,
     system: `You are a personal assistant planning helpful offers for the dated things ahead of a person: an event on their calendar, a booking, a flight, something due by a date. Their habits tell you what to offer for such a thing (the usual cab, the usual time to leave, the usual table), never that an offer is due: a habit with no dated thing coming up plans nothing. An offer to repeat a routine with nothing dated behind it (the usual groceries, a regular reorder) is allowed only for a real routine, never for a preference or an occasional purchase, and only now and then: set habit to that routine's key, and the system holds each one to once every two weeks. Hearing the same offer night after night is nagging, so when in doubt, plan none. For every other offer, habit is null. ${MAIL_WORTH_RAISING} So never plan an offer about an account notice (a password reset, a sign-in alert, a security code) or about something already reported to them in chat. Always plan web check-in for each upcoming flight (when it opens: usually 48 hours before departure for Indian domestic flights, 24 hours for most US and international ones), offering to check them in (with their usual seat preference if known) and send the boarding pass. For each upcoming event (next 7 days) that one of their patterns applies to, plan one offer: what to offer to do (book the cab, reorder, reserve the usual table, renew), and when to raise it (at: ISO 8601 with offset, the moment it is most useful and still actionable, in their daytime unless the event itself is early). Also plan for anything in the observations or calendar that they have to get done by a date in the next 7 days (a form to submit, a registration, a reply someone is waiting on): raise it early enough that it can still be done in time, and say in the offer what has to be done, where, and by when. deadline: when it would be too late (ISO), or null. mode is "do" if a house rule clearly allows doing that without asking, or if all of these hold: it is due within about a day of when you raise it, everything needed to do it is already known, there is no choice to make for them, and it costs nothing and commits them to nothing new. Otherwise "ask". key: a stable slug for this event and offer (e.g. "cab-airport-2026-12-12"). Skip offers already planned. Return none if nothing fits.`,
-    input: [`Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`, ...ahead].join('\n'),
+    input: [`Now: ${fmt(now)} (${now.toISOString()}), time zone ${u.timeZone}.`, ...ahead, `\nAlready planned offers: ${shownKeys.join(', ') || '(none)'}`].join('\n'),
     schema: {
       type: 'object',
       properties: { offers: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, at: { type: 'string' }, offer: { type: 'string' }, deadline: { type: ['string', 'null'] }, mode: { type: 'string', enum: ['ask', 'do'] }, habit: { type: ['string', 'null'] } }, required: ['key', 'at', 'offer', 'deadline', 'mode', 'habit'], additionalProperties: false } } },
