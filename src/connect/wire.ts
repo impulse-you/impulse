@@ -12,7 +12,6 @@ import { tasks } from '../db/repo.ts'
 import type { Tool } from '../agent/claude.ts'
 import { onJob, onTick } from '../worker.ts'
 import { observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
-import { queueRead, queueReads, READ_JOB, READ_STEP_JOB, readJob, readStepJob, READS_PASS_MS } from './read.ts'
 import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
 import { flushCalls } from './quota.ts'
 import { route } from '../server.ts'
@@ -61,16 +60,10 @@ addTaskTools(async (user, task, run) => accountTools(user.id, {
 }))
 
 onJob('observe', observeJob)
-// The first read of a Google account, a step a job (read.ts), and the pass that brings every account up to the
-// current version of each step, a batch a minute.
-onJob(READ_JOB, readJob)
-// A rerun's step finished once its batched model calls are answered (read.ts runStep with later).
-onJob(READ_STEP_JOB, readStepJob)
-onTick('first-reads', READS_PASS_MS, () => queueReads())
-// A read of the past year queued by the code before the steps (left in the queue at a deploy) becomes the steps' job.
-onJob('observe_backfill', async (job) => {
-  if (job.userId) await queueRead(job.userId, String((job.payload as { account?: string }).account ?? '').toLowerCase(), { ran: true })
-})
+// The read of a Google account's past year is gone (#304: nothing is read up front, as Instinct). Jobs of its kinds
+// left in the queue at the deploy, and those copies still on the old code queue while it rolls out, finish here
+// doing nothing rather than failing with "no handler". These can go a release later.
+for (const retired of ['google_read', 'google_read_step', 'observe_backfill']) onJob(retired, async () => {})
 onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
 // Each copy writes the Google calls it counted into the shared rows once a minute (quota.ts).
 onCopyTick('google-calls', 60_000, () => flushCalls())

@@ -5,11 +5,10 @@ import { hasDb, jsonResponse, on, opts, person, reset, stray, wipe } from './hel
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { jobs, users, type Job } from '../src/db/repo.ts'
+import type { Job } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { gapi, GoogleError, pacing, patiently } from '../src/connect/google.ts'
 import { BulkWait, bulkTurn, callsIn, flushCalls, gmailUnits, openPause, PAUSE_KEY, pausedUntil } from '../src/connect/quota.ts'
-import { queueReads, readJob, READ_JOB } from '../src/connect/read.ts'
 import { observeJob } from '../src/connect/observe.ts'
 import { busyFor } from '../src/worker.ts'
 import { gauges, levelOf } from '../src/capacity.ts'
@@ -113,13 +112,7 @@ test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and
   await assert.rejects(bulkTurn(null), BulkWait, 'work on other APIs respects the pause too')
   // A person's own request is never held.
   assert.equal((await gapi(id, `${GMAIL}/messages/m1?format=metadata`)).id, 'm1')
-  // The reruns pass takes nothing meanwhile, and a rerun job waits.
-  await q(`INSERT INTO google_reads (connector_id, step, version, done_at) SELECT id, 'mail', 0, now() FROM connectors WHERE user_id = $1`, [id])
-  await users.touch(id, 'user')
-  assert.equal(await queueReads(), 0)
-  const rerun = { id: 'r', kind: READ_JOB, userId: id, payload: { account: 'me@gmail.com', rerun: true }, attempts: 1 } as Job
-  await assert.rejects(readJob(rerun), BulkWait)
-  // So does a daily read; one every six hours of someone really active does not ask.
+  // A daily read waits meanwhile; one every six hours of someone really active does not ask.
   const daily = { id: 'o', kind: 'observe', userId: id, payload: { provider: 'google', bulk: true }, attempts: 1 } as Job
   await assert.rejects(observeJob(daily), BulkWait)
   // A second slow-down does not lengthen the pause: the stored end stays as it was. (pausedUntil reads time left
@@ -131,7 +124,6 @@ test('a slow-down from Google pauses bulk work for 15 minutes on every copy, and
   // Once it ends, bulk work goes on.
   await q(`UPDATE limits SET reset_at = now() - interval '1 second' WHERE key = $1`, [PAUSE_KEY])
   await bulkTurn('gmail', 1)
-  assert.equal((await jobs.pending(id, READ_JOB)).length, 0)
 })
 
 test('only an answer from Google opens the pause: patiently itself never touches the database', opts, async () => {

@@ -35,8 +35,8 @@ const BATCH = 500
 const TASK_COLS = `t.id, t.user_id AS "userId", t.title, t.status, t.started_by AS "startedBy", t.channel, t.notes, t.result, t.waiting_for AS "waitingFor", t.nudged_at AS "nudgedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt", t.instructions`
 const LOOP_COLS = `l.id, l.user_id AS "userId", l.about, l.need, l.reply_to AS "replyTo", l.channel, l.opened_at AS "openedAt", l.nudged_at AS "nudgedAt", l.closed_at AS "closedAt", l.outcome`
 /**
- * "Really active" (#304): the one rule for who gets Google push, the daily safety reads and version reruns of the first
- * read, written once here for every pass to share. Someone is really active when they wrote to Impulse this week
+ * "Really active" (#304): the one rule for who gets Google push and how often their accounts are looked at, written
+ * once here for every pass to share. Someone is really active when they wrote to Impulse this week
  * (`last_user_msg_at` within 7 days) and either wrote on at least ACTIVE_DAYS of the last 30 local days
  * (`active_days`, kept by the nightly day job) or joined less than 30 days ago, so nobody's first weeks are slower
  * than before. The message this week comes first, so a stale count never keeps a quiet person in. Until the nightly

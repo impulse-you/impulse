@@ -17,7 +17,6 @@ import { events, identities, jobs, PgSandboxRegistry, users, type UserFields } f
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
 import { e2b, hasMachines } from '../computer/machines.ts'
-import { READ_STEP_JOB } from '../connect/read.ts'
 import { PROFILE_WRITTEN } from '../memory/profile.ts'
 import { forgetCalls } from '../agent/batch.ts'
 import { eraseCases } from '../improve/cases.ts'
@@ -36,9 +35,9 @@ export async function deleteImportedData(userId: string) {
   await orm().delete(t.schedules).where(and(eq(t.schedules.userId, userId), eq(t.schedules.kind, BIRTHDAY)))
   // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
   await orm().delete(t.orders).where(and(eq(t.orders.userId, userId), eq(t.orders.source, 'mail')))
-  // Model calls still out that hold what was read (a rerun's step, a profile rewrite), so none writes it back later.
-  // One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
-  await forgetCalls(userId, [READ_STEP_JOB, PROFILE_WRITTEN])
+  // Model calls still out that hold what was read (a profile rewrite), so none writes it back later. One already in
+  // a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
+  await forgetCalls(userId, [PROFILE_WRITTEN])
   // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
   await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await orm().delete(t.connectors).where(eq(t.connectors.userId, userId))

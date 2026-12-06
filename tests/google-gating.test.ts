@@ -1,15 +1,13 @@
 // Who has their Google accounts read in the background, and how often (#304, 2C item 4). Only people who are
 // really active (writing on 8 of the last 30 days, or new this month, and writing this week) have them read every 6
 // hours; people who wrote this month but are not really active once a day; everyone else not at all, until their
-// next message brings them back. Version reruns of the first read go only to people really active, and a first read
-// is never held back.
+// next message brings them back.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, reallyActive, users } from '../src/db/repo.ts'
 import { queueObservations } from '../src/connect/observe.ts'
-import { queueReads, readGen, readsBehind, READ_JOB, READ_STEPS, resumeReads } from '../src/connect/read.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const HOUR = 3600_000
@@ -124,46 +122,4 @@ test('a person quiet for a week who writes again is read at once, and a message 
   assert.equal(await observeJobs(week.id), 1)
   const [j] = await jobs.pending(week.id, 'observe')
   assert.equal((j!.payload as { bulk?: boolean }).bulk, undefined, 'back and really active again: read as live work')
-})
-
-test('version reruns go to really active people only; a first read is never held back; parked reruns resume', opts, async () => {
-  const now = new Date()
-  const active = await person({ wrote: 1, activeDays: 10, counted: true })
-  const quiet = await person({ wrote: 20, activeDays: 1, counted: true })
-  const fresh = await person({ wrote: null })
-  // active and quiet have read every step at an older version; fresh has never been read.
-  for (const p of [active, quiet]) {
-    await q(`INSERT INTO google_reads (connector_id, step, version, done_at) SELECT $1, s, 0, now() FROM unnest($2::text[]) s`, [p.connector, Object.keys(READ_STEPS)])
-    await q(`UPDATE connectors SET read_gen = 1 WHERE id = $1`, [p.connector])
-  }
-  assert.equal(await readsBehind(now), 2, 'behind and due: the really active rerun and the first read')
-  await queueReads(now)
-  const pending = async (id: string) => (await jobs.pending(id, READ_JOB)).length
-  assert.equal(await pending(active.id), 1)
-  assert.equal(await pending(fresh.id), 1, 'a first read is never gated')
-  assert.equal(await pending(quiet.id), 0, 'no rerun for someone not really active')
-  const [r] = await jobs.pending(active.id, READ_JOB)
-  assert.equal((r!.payload as { rerun?: boolean }).rerun, true, 'a rerun is marked, so it asks the bulk budget')
-  const [f] = await jobs.pending(fresh.id, READ_JOB)
-  assert.equal((f!.payload as { rerun?: boolean }).rerun, undefined)
-  // The quiet one is parked: out of the pass's way, and not counted as behind.
-  assert.equal((await q<{ g: number }>(`SELECT read_gen AS g FROM connectors WHERE id = $1`, [quiet.connector]))[0]!.g, readGen())
-  assert.equal(await readsBehind(now), 0)
-  // Once they are really active again, their rerun resumes.
-  await q(`UPDATE users SET last_user_msg_at = now(), active_days = 9 WHERE id = $1`, [quiet.id])
-  assert.equal(await resumeReads(quiet.id), 1)
-  await queueReads(new Date())
-  assert.equal(await pending(quiet.id), 1)
-  assert.equal(await resumeReads(fresh.id), 0, 'nothing to resume for an account never read')
-})
-
-test('the reads pass takes a wide batch so parking the many is quick, and queues at most a batch of reads', opts, async () => {
-  const now = new Date()
-  const ps: Array<{ id: string; connector: string }> = []
-  for (let i = 0; i < 12; i++) ps.push(await person({ wrote: i < 4 ? 1 : 20, activeDays: i < 4 ? 10 : 1, counted: true }))
-  await q(`INSERT INTO google_reads (connector_id, step, version, done_at) SELECT c, 'mail', 0, now() FROM unnest($1::text[]) c`, [ps.map((p) => p.connector)])
-  await q(`UPDATE connectors SET read_gen = 1`)
-  await queueReads(now, 2)
-  assert.equal((await q<{ n: number }>(`SELECT count(*)::int AS n FROM jobs WHERE kind = $1`, [READ_JOB]))[0]!.n, 2, 'a batch of reads')
-  assert.equal((await q<{ n: number }>(`SELECT count(*)::int AS n FROM connectors WHERE read_gen < $1`, [readGen()]))[0]!.n, 2, 'the other two really active ones wait for the next pass; the quiet ones are parked')
 })

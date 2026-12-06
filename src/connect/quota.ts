@@ -3,7 +3,7 @@
 // up. So:
 // - every Gmail and Calendar call is counted, in memory on each copy, and written once a minute into `limits` rows,
 //   one per API per minute (and per day for Calendar), never one write per call. The capacity gauges read them.
-// - bulk work (version reruns of the first read, safety resyncs, the daily fallback reads) asks a shared per-minute
+// - bulk work (safety resyncs, the daily fallback reads) asks a shared per-minute
 //   budget first, a share of the project's limit, and is put back when over it. Live work (a person's own turn, a
 //   task, awaited mail, a push sync) never asks.
 // - any "slow down" from Google opens a 15-minute pause of bulk work, held in `limits` so every copy sees it.

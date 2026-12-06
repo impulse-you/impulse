@@ -14,7 +14,8 @@ import { paceLine, prefsOf } from './pace.ts'
 import { usage, usageLine } from './usage.ts'
 import { contacts } from '../people/people.ts'
 import { basisMark, known, noteLine } from '../memory/recall.ts'
-import { SUMMARY_CHARS } from '../connect/read.ts'
+/** The most words of the summary of what was read from Google (written before #304 dropped the read). */
+export const SUMMARY_CHARS = 600
 import { PROFILE, PROFILE_CHARS, profileOf } from '../memory/profile.ts'
 import { recentDays } from '../memory/day.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'

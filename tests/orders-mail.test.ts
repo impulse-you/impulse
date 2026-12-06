@@ -9,7 +9,6 @@ import { events } from '../src/db/repo.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { observe } from '../src/connect/observe.ts'
-import { runStep } from '../src/connect/read.ts'
 import type { Seen } from '../src/orders/ledger.ts'
 
 beforeEach(async () => {
@@ -136,26 +135,6 @@ test('a refund credited in time is not raised, and someone who turned mail check
   await observe(quiet.id, 'google')
   assert.deepEqual(await raised(quiet.id), [])
   assert.equal((await ledger(quiet.id))[0]!.chased_at !== null, true, 'marked, so it is not raised later either')
-})
-
-test('the read of the past year fills the ledger too, so "my usual" works from the first day, and raises no old refund', opts, async () => {
-  const { u } = await person({ timeZone: zoneAt(14) })
-  await saveTokens(u.id, 'google', { access_token: 'tok' }, 'me@gmail.com')
-  gmail(['Order delivered', 'Order placed'])
-  const butter = (date: string, status = 'placed') => seen({ item: 'Amul butter', variant: '500 g', seller: 'Blinkit', total: '₹285', date, status })
-  // Mail comes newest first: the delivery is listed before its order.
-  const oldRefund = seen({ item: 'Kettle', seller: 'HomeCo', total: '$30', date: '2026-03-01', status: 'refund_promised' })
-  // The year's mail, then the travel profile from it (nothing here), then the regular read.
-  const model = new ScriptedModel([], [{ observations: [{ text: 'Ordered butter on 2 Nov' }], orders: [butter('2026-11-02', 'delivered'), butter('2026-11-02'), butter('2026-10-20'), oldRefund] }, { seat: '', meal: '', airlines: '', hotel_areas: '', loyalty: [] }, read([])]).install()
-  assert.equal((await runStep(u.id, 'me@gmail.com', 'mail')).status, 'ran')
-  const system = String(model.decisions[0]!.system)
-  assert.match(system, /order_id is always ""\. Use "" or 0/, 'no ledger to match to in the past year')
-  const rows = await ledger(u.id)
-  assert.deepEqual(rows.map((r) => [r.item, r.day, r.status, r.refund_by]), [['Kettle', '2026-03-01', 'refund_promised', '2026-03-15'], ['Amul butter', '2026-10-20', 'placed', null], ['Amul butter', '2026-11-02', 'delivered', null]], 'a refund with no day given is due two weeks from its order')
-  // The regular read that follows does not raise a refund promised months ago.
-  await observe(u.id, 'google')
-  model.done()
-  assert.deepEqual(await raised(u.id), [])
 })
 
 test('the confirmation email of an order Impulse placed is the same order, not a second one', opts, async () => {
