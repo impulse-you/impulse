@@ -1,7 +1,7 @@
 // Builds one person's data export: a zip of readable files laid out as Instinct's export is, written to a temp
 // file (storage needs the exact size up front), uploaded to exports/<userId>/<exportId>.zip, and the export's row
 // marked ready with its size and when it expires, all at once. Building the same export again builds it afresh
-// and replaces its file, so a job run twice, or the backfill script, is safe.
+// and replaces its file, so a job run twice, or scripts/export-person.ts, is safe.
 //
 // buildExport is the direct entry point (scripts/export-person.ts calls it). It sends nothing; the export job
 // (flow.ts) tells the person, once.

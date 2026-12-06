@@ -1,4 +1,4 @@
-// The ledger is read from mail again and again (each pass, and every reread of the year at a new version): an order
+// The ledger is read from mail again and again (each look at new mail, and the regular look at the last week): an order
 // it already holds must never be added a second time, even when the mail gives no day and no order number, or names
 // the item cut off. Duplicates already written are merged by mergeDuplicates (scripts/dedupe-orders.ts).
 import { hasDb, wipe } from './helpers/testdb.ts'

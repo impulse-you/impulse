@@ -377,7 +377,7 @@ export function decisionParams(r: DecisionRequest): Anthropic.MessageCreateParam
   // counts against it. It was once 2000 tokens, then 8000 for an answer that did not fit: a day's habits pass
   // ran out at 2000 every time, so each one paid for its whole input twice to throw the first answer away. So
   // every decision gets room enough at once, and one that still runs out fails clearly rather than being read
-  // half-finished (a year of mail cut off mid-sentence once failed every retry the same way).
+  // half-finished (a long read of mail, since dropped in #304, cut off mid-sentence once and failed every retry the same way).
   return {
     model: r.model,
     max_tokens: DECIDE_MAX_TOKENS,

@@ -41,7 +41,7 @@ const job = (userId: string, payload: Record<string, unknown>): Job => ({ id: 'j
 
 test('right after connecting, the new account is read, new things are noted once, and the agent is told what is most useful', opts, async () => {
   const { u } = await person({ timeZone: 'Asia/Kolkata' })
-  // Granted mail and calendar only: the steps of the first read that need contacts, tasks or Drive do not run.
+  // Granted mail and calendar only, which is all the look at connect reads.
   await saveTokens(u.id, 'google', { access_token: 'tok-new', scope: 'openid https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events' }, 'me@gmail.com')
   await memory.add(u.id, 'observation', 'Netflix renews on the 3rd', 'google')
   googleApi({ 'tok-new': [{ id: 'm1', subject: 'Your flight to Goa' }, { id: 'm2', subject: 'Netflix renewal' }] }, [{ start: { dateTime: '2026-12-12T07:40:00+05:30' }, summary: 'Flight to Goa', location: 'BOM', attendees: [{ email: 'a@x' }] }, { start: { date: '2026-12-20' } }])

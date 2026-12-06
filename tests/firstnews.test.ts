@@ -51,7 +51,7 @@ async function newPerson() {
   await identities.upsert(u.id, 'email', 'sam@example.com')
   return (await users.byId(u.id))!
 }
-/** Google is connected, and what observe() found is announced, as it does at the end of its first read. */
+/** Google is connected, and what observe() found in its look at connect is announced. */
 async function connectGoogle(userId: string, summary = NEWS) {
   await q(`INSERT INTO connectors (id, user_id, provider, account, sealed) VALUES (gen_random_uuid()::text, $1, 'google', 'sam@example.com', $2) ON CONFLICT DO NOTHING`, [userId, Buffer.from([0])])
   return events.add(userId, 'connection', { provider: 'google', summary })

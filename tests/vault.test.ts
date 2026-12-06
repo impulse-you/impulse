@@ -138,14 +138,13 @@ test('a task reads travel and insurance preferences but only ever fills the numb
   assert.equal(n, '0', 'numbers are sealed, never in the hint')
 })
 
-test('saving to a profile adds to the item of that name, and a guess never overwrites what they typed', opts, async () => {
+test('saving to a profile adds to the item of that name', opts, async () => {
   const { u } = await signedIn()
   assert.equal(await vault.saveProfile(u.id, 'travel', 'Me', { seat: '', meal: undefined }), undefined, 'nothing given, nothing saved')
   const id = (await vault.saveProfile(u.id, 'travel', '', { seat: 'window' }))!
   assert.equal((await vault.get(u.id, id))!.label, 'Me')
   assert.equal(await vault.saveProfile(u.id, 'travel', 'me', { meal: 'vegan', 'loyalty:Flying Blue': '1234567' }), id, 'the same profile, whatever the case of its name')
-  assert.equal(await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'aisle', airlines: 'KLM' }, { onlyEmpty: true }), id)
-  assert.equal((await vault.get(u.id, id))!.hint, 'Window seat · Vegan meal · Flies KLM · Member of Flying Blue')
+  assert.equal((await vault.get(u.id, id))!.hint, 'Window seat · Vegan meal · Member of Flying Blue')
   await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'aisle' })
   assert.match((await vault.get(u.id, id))!.hint!, /^Aisle seat/, 'what they say now replaces what they said before')
   await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'no preference', meal: 'any' })

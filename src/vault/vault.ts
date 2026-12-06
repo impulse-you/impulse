@@ -207,15 +207,12 @@ export const vault = {
     return v
   },
 
-  /**
-   * Adds or replaces fields of an item (an authenticator key the agent enrolled, a seat preference they gave).
-   * With onlyEmpty, a field that already holds a value keeps it: what they typed in themselves wins over a guess.
-   */
-  async setFields(userId: string, id: string, extra: Record<string, string>, o: { onlyEmpty?: boolean } = {}) {
+  /** Adds or replaces fields of an item (an authenticator key the agent enrolled, a seat preference they gave). */
+  async setFields(userId: string, id: string, extra: Record<string, string>) {
     const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section, sites: vaultItems.sites }).from(vaultItems).where(mine(userId, id))
     if (!row) throw new VaultError('No such vault item.')
     const had = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
-    const fields = o.onlyEmpty ? { ...extra, ...had } : { ...had, ...extra }
+    const fields = { ...had, ...extra }
     if (fields.totp_secret) totp(fields.totp_secret)
     await orm().update(vaultItems).set({ filled: Object.keys(fields), hint: hintFor(row.section as Section, fields, row.sites ?? []), sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
   },
@@ -224,14 +221,14 @@ export const vault = {
    * Saves details into a person's profile of one section (their travel profile, Mum's insurance): into the item of
    * that label when there is one, otherwise a new one. Returns the item's id, or undefined when nothing was given.
    */
-  async saveProfile(userId: string, section: 'travel' | 'insurance' | 'personal', label: string, input: Record<string, unknown>, o: { onlyEmpty?: boolean } = {}): Promise<string | undefined> {
+  async saveProfile(userId: string, section: 'travel' | 'insurance' | 'personal', label: string, input: Record<string, unknown>): Promise<string | undefined> {
     const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== ''))
     if (!Object.keys(given).length) return undefined
     const fields = clean(section, given)
     const name = label.trim() || 'Me'
     const [row] = await orm().select({ id: vaultItems.id }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.section, section), sql`lower(${vaultItems.label}) = lower(${name})`)).orderBy(asc(vaultItems.createdAt)).limit(1)
     if (!row) return (await vault.add(userId, section, name, fields)).id
-    await vault.setFields(userId, row.id, fields, o)
+    await vault.setFields(userId, row.id, fields)
     return row.id
   },
 

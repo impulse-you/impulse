@@ -266,7 +266,7 @@ test('a one-shot decision returns the structured answer, records its cost, and f
 
 test('a decision gets room enough at once, and one that still runs out fails clearly instead of being read half-finished', opts, async () => {
   // Seen live: a day's habits pass ran out of room at 2000 tokens every time and was asked again with 8000, so
-  // each run paid for its whole input twice. Before that, a year of mail cut off mid-sentence failed every retry.
+  // each run paid for its whole input twice. Before that, a long read of mail (dropped in #304) cut off mid-sentence failed every retry.
   const m = new ScriptedModel([], [{ patterns: [] }, CUT_OFF]).install()
   assert.deepEqual(await decide({ purpose: 'patterns', system: 'Study.', input: 'history', schema: { type: 'object' } }), { patterns: [] })
   assert.deepEqual(m.decisions.map((d) => (d as unknown as { max_tokens: number }).max_tokens), [DECIDE_MAX_TOKENS])

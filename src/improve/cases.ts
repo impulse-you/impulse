@@ -61,8 +61,9 @@ async function theirs(userId: string, user: { name: string | null; email: string
 }
 
 /**
- * Whether the person's Impulse holds anything read from their Google account: an account connected now, a note read
- * from one (an observation, or a note with a Google source) or an order read from their mail. One indexed read each
+ * Whether the person's Impulse holds anything from their Google account: an account connected now, an observation
+ * noticed in their mail or calendar, a note with a Google source left by the read dropped in #304, or an order taken
+ * from their mail. One indexed read each
  * (connectors_user_provider_account_key, memory_notes_user_id_kind_idx, orders_user_id_ordered_at).
  */
 export async function holdsGoogleData(userId: string): Promise<boolean> {
