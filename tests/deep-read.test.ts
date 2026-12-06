@@ -349,3 +349,26 @@ test('Delete imported data removes everything the read wrote, the export lists i
     delete process.env.IMPULSE_CASE_SALT
   }
 })
+
+test('how many accounts are behind is scraped, and the owner is warned on how long the pass would take to catch up', opts, async () => {
+  const { render, forgetDb } = await import('../src/metrics.ts')
+  const { gauges } = await import('../src/capacity.ts')
+  const people = await Promise.all([1, 2, 3].map(() => person()))
+  for (const [i, p] of people.entries()) await saveTokens(p.u.id, 'google', { access_token: `t${i}` }, `p${i}@gmail.com`)
+  forgetDb()
+  assert.match(await render(), /^impulse_google_reads_behind\{replica="[^"]+"\} 3$/m)
+  const g = gauges.find((x) => x.name === 'First reads of Google accounts')!
+  const saved = process.env.IMPULSE_READS_BATCH
+  try {
+    // At one account a day, three behind is three days of a seven-day budget.
+    process.env.IMPULSE_READS_BATCH = String(1 / 1440)
+    const r = (await g.read())!
+    assert.deepEqual([r.used, r.limit, r.unit, r.note], [3, 7, 'days to read every account behind', '3 account(s) behind'])
+  } finally {
+    if (saved === undefined) delete process.env.IMPULSE_READS_BATCH
+    else process.env.IMPULSE_READS_BATCH = saved
+  }
+  await queueReads()
+  assert.equal((await g.read())!.used, 0)
+  forgetDb()
+})

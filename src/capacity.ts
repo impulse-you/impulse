@@ -60,6 +60,8 @@ export function thresholds() {
     webhookFailures: n('IMPULSE_ALERT_WEBHOOK_FAILURES', 5),
     /** Seconds queries waited for a database connection without a break. */
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
+    /** Days the first-reads pass would take to bring every Google account up to the current version of each step. */
+    readsDays: n('IMPULSE_ALERT_READS_DAYS', 7),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
@@ -155,6 +157,18 @@ export const gauges: Gauge[] = [
     async read() {
       const { backlogHours } = await import('./db/retention.ts')
       return { used: Math.round(await backlogHours()), limit: 48, unit: 'hours behind', raise: 'Look for [retention] errors in the log; if it only runs out of time, raise IMPULSE_RETENTION_BATCHES (batches of IMPULSE_RETENTION_BATCH rows per rule per hour).' }
+    },
+  },
+  {
+    // The first reads of Google accounts (connect/read.ts): every account behind a step's version waits for the pass,
+    // a batch a minute. Raising a version makes everyone behind on purpose, so what alerts is how long the pass would
+    // take to catch up at its pace, not how many wait.
+    name: 'First reads of Google accounts',
+    async read() {
+      const { readsBehind, readsBatch, READS_PASS_MS } = await import('./connect/read.ts')
+      const behind = await readsBehind()
+      const perDay = readsBatch() * (86400_000 / READS_PASS_MS)
+      return { used: Math.round((behind / perDay) * 10) / 10, limit: thresholds().readsDays, unit: 'days to read every account behind', raise: 'Raise IMPULSE_READS_BATCH (accounts the first-reads pass takes a minute), within Gmail\'s per-project quota, and look for google_read errors in the log.', note: `${behind} account(s) behind` }
     },
   },
   {
