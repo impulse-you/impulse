@@ -13,7 +13,8 @@ import { applyMigrations } from '../../src/db/migrations.ts'
 
 const url = process.env.TEST_DATABASE_URL
 const hasDb = !!url && !url.includes('REPLACE_ME')
-const base = hasDb ? decodeURIComponent(new URL(url!).pathname.slice(1)) : ''
+/** The database every run's databases are named after. */
+export const base = hasDb ? decodeURIComponent(new URL(url!).pathname.slice(1)) : ''
 const template = `${base}__run${process.pid}`
 // Only names this setup makes: `impulse_test_card`, another database a developer keeps, never matches.
 const ofSomeRun = new RegExp(`^${base.replace(/[^a-z0-9]/gi, '\\$&')}__run(\\d+)(?:_\\d+)?$`)
@@ -44,20 +45,46 @@ function alive(pid: number): boolean {
   }
 }
 
+/**
+ * How many databases are dropped at once. Each DROP DATABASE waits for a checkpoint, and with other runs loading
+ * the server one takes seconds: some 200 copies dropped one after another kept the runner waiting for half an hour
+ * after its last test. Drops waiting at the same moment are all served by one checkpoint, so they go side by side,
+ * each on a connection of its own, a bounded number at a time to leave the server connections to spare.
+ */
+export const DROPS_AT_ONCE = 16
+
+/** A run's databases split into its copies, and the migrated databases they were made from. */
+export function dropOrder(names: string[]): { copies: string[]; templates: string[] } {
+  const ours = names.filter((n) => ofSomeRun.test(n) || /__run\d+(_\d+)?$/.test(n))
+  return { copies: ours.filter((n) => /__run\d+_\d+$/.test(n)), templates: ours.filter((n) => /__run\d+$/.test(n)) }
+}
+
+/**
+ * Drops `names` with `dropOne`, DROPS_AT_ONCE at a time: every copy first, then the migrated databases, which cannot
+ * go while a copy is being made from them.
+ */
+export async function dropRunDatabases(names: string[], dropOne: (name: string) => Promise<void>, at = DROPS_AT_ONCE): Promise<void> {
+  const { copies, templates } = dropOrder(names)
+  for (const group of [copies, templates]) {
+    const queue = [...group]
+    await Promise.all(Array.from({ length: Math.min(at, queue.length) }, async () => {
+      for (let name = queue.shift(); name !== undefined; name = queue.shift()) await dropOne(name)
+    }))
+  }
+}
+
 /** Drops the databases of this run, or with `stale`, those of earlier runs whose process has gone. */
 async function drop(which: 'this run' | 'stale') {
-  await admin(async (c) => {
-    const { rows } = await c.query<{ datname: string }>(`SELECT datname FROM pg_database`)
-    // The copies first: the migrated database is their template and cannot go while one is being made from it.
-    const names = rows.map((r) => r.datname).sort((a, b) => b.length - a.length)
-    for (const name of names) {
-      const run = ofSomeRun.exec(name)
-      if (!run) continue
-      if (which === 'this run' ? Number(run[1]) !== process.pid : alive(Number(run[1]))) continue
-      await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
-    }
+  const { rows } = await admin((c) => c.query<{ datname: string }>(`SELECT datname FROM pg_database`))
+  const names = rows.map((r) => r.datname).filter((name) => {
+    const run = ofSomeRun.exec(name)
+    return !!run && (which === 'this run' ? Number(run[1]) === process.pid : !alive(Number(run[1])))
   })
+  await dropRunDatabases(names, (name) => admin(async (c) => void (await c.query(`DROP DATABASE IF EXISTS "${name.replace(/"/g, '""')}" WITH (FORCE)`))))
 }
+
+/** Drops what runs that are gone left behind (a run that was killed). */
+export const dropStale = () => drop('stale')
 
 export async function globalSetup() {
   if (!hasDb) return
