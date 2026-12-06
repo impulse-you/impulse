@@ -200,6 +200,11 @@ export function sameItem(a: string | null | undefined, b: string | null | undefi
 }
 
 const low = (s: string | null | undefined) => (s ?? '').trim().toLowerCase()
+/**
+ * Two rows that both hold the seller's order number, and not the same one, are two orders, however alike they are
+ * (several grocery orders from one shop under one name). A row with a number and one without may still be one.
+ */
+const twoNumbers = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a !== b
 const dayOf = (o: Pick<Order, 'orderedAt'>) => o.orderedAt.toISOString().slice(0, 10)
 /** A row from mail that gave no day: it carries the moment it was written (fromMail), not noon of a day. */
 const dayless = (o: Pick<Order, 'source' | 'orderedAt'>) => o.source !== 'task' && o.orderedAt.toISOString().slice(11) !== '12:00:00.000Z'
@@ -231,7 +236,7 @@ export async function fromMail(userId: string, seen: Seen[], o: { history?: bool
     // new version). With no day given, the same thing from the same seller is the newest such order: otherwise
     // every read of that mail would add it again.
     const item = text(s.item)
-    const same = (o: Order) => sameItem(o.item, item) && low(o.seller) === low(seller)
+    const same = (o: Order) => sameItem(o.item, item) && low(o.seller) === low(seller) && !twoNumbers(o.reference, reference)
     const match = mine.find((o) => o.id === s.order_id)
       ?? (reference ? mine.find((o) => o.reference === reference && low(o.seller) === low(seller)) : undefined)
       ?? (item ? mine.find((o) => same(o) && (!date || dayOf(o) === date)) : undefined)
@@ -307,16 +312,20 @@ export async function mergeDuplicates(userId: string, o: { dryRun?: boolean } = 
   const rows = await orm().select().from(orders).where(eq(orders.userId, userId)).orderBy(orders.orderedAt, orders.id)
   const kept: Order[] = []
   const into = new Map<string, Order[]>()
+  // The number each row kept will hold once merged: one taken in from a duplicate counts for the next.
+  const number = new Map<string, string | null>()
   for (const r of rows) {
-    const same = (k: Order) => sameItem(k.item, r.item) && low(k.seller) === low(r.seller)
+    const same = (k: Order) => sameItem(k.item, r.item) && low(k.seller) === low(r.seller) && !twoNumbers(number.get(k.id), r.reference)
     const target = r.source === 'task' ? undefined
       : dayless(r) ? kept.findLast(same)
       : kept.find((k) => (!!r.reference && k.reference === r.reference && low(k.seller) === low(r.seller)) || (same(k) && dayOf(k) === dayOf(r)))
     if (!target) {
       kept.push(r)
+      number.set(r.id, r.reference)
       continue
     }
     into.set(target.id, [...(into.get(target.id) ?? []), r])
+    if (!number.get(target.id)) number.set(target.id, r.reference)
   }
   const merged = [...into.values()].reduce((a, b) => a + b.length, 0)
   if (!o.dryRun && merged) {

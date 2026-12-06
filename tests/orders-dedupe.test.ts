@@ -114,3 +114,41 @@ test('duplicates already in the ledger are merged into the oldest, furthest on a
   assert.deepEqual(await mergeDuplicates(u), { merged: 0, kept: 5 }, 'safe to run again')
   assert.equal((await ledger(other)).length, 2)
 })
+
+test('two order numbers are two orders: an item match never joins rows holding different numbers', opts, async () => {
+  const u = await someone()
+  const groceries = seen({ item: 'Grocery order from Fresh Mart', seller: 'Fresh Mart' })
+  assert.equal(await fromMail(u, [{ ...groceries, reference: 'FM-1' }]), 1)
+  assert.equal(await fromMail(u, [{ ...groceries, reference: 'FM-2' }]), 1, 'another number, another order')
+  assert.equal(await fromMail(u, [{ ...groceries, reference: 'FM-2', status: 'delivered' }]), 1, 'the same number twice is one order')
+  assert.deepEqual((await ledger(u)).map((o) => [o.reference, o.status]).sort(), [['FM-1', 'placed'], ['FM-2', 'delivered']])
+  // A mail with no number still joins one that has a number, and one with a number fills in a row that had none.
+  assert.equal(await fromMail(u, [groceries]), 0)
+  await fromMail(u, [seen({ item: 'Weekly vegetable box', seller: 'Fresh Mart' })])
+  await fromMail(u, [seen({ item: 'Weekly vegetable box', seller: 'Fresh Mart', reference: 'FM-3' })])
+  assert.deepEqual((await ledger(u)).filter((o) => o.item === 'Weekly vegetable box').map((o) => o.reference), ['FM-3'])
+  // The same day with two numbers is two orders too.
+  await fromMail(u, [seen({ item: 'Weekly vegetable box', seller: 'Fresh Mart', date: '2026-11-02', reference: 'FM-4' })])
+  await fromMail(u, [seen({ item: 'Weekly vegetable box', seller: 'Fresh Mart', date: '2026-11-02', reference: 'FM-5' })])
+  assert.equal((await ledger(u)).filter((o) => o.item === 'Weekly vegetable box').length, 3)
+})
+
+test('merging never joins two rows holding different order numbers, but still takes in rows without one', opts, async () => {
+  const u = await someone()
+  const add = (o: Record<string, unknown>) => q(`INSERT INTO orders (id, user_id, item, seller, status, ordered_at, reference, source) VALUES (gen_random_uuid(), $1, $2, 'Fresh Mart', $3, $4, $5, 'mail')`, [u, o.item, o.status ?? 'placed', o.at, o.reference ?? null])
+  // Three grocery orders read with no day, each with its own number, then one more mail with no number, which is
+  // about the newest.
+  await add({ item: 'Grocery order', at: '2026-12-01T08:00:00.001Z', reference: 'FM-1' })
+  await add({ item: 'Grocery order', at: '2026-12-01T08:00:00.002Z', reference: 'FM-2' })
+  await add({ item: 'Grocery order', at: '2026-12-01T08:00:00.003Z', reference: 'FM-3' })
+  await add({ item: 'Grocery order', at: '2026-12-01T08:00:00.004Z', status: 'delivered' })
+  // The same day with two numbers.
+  await add({ item: 'Weekly vegetable box', at: '2026-11-02T12:00:00.000Z', reference: 'FM-4' })
+  await add({ item: 'Weekly vegetable box', at: '2026-11-02T12:00:00.000Z', reference: 'FM-5' })
+  assert.deepEqual(await mergeDuplicates(u), { merged: 1, kept: 5 })
+  assert.deepEqual((await ledger(u)).map((o) => [o.item, o.reference, o.status]).sort(), [
+    ['Grocery order', 'FM-1', 'placed'], ['Grocery order', 'FM-2', 'placed'], ['Grocery order', 'FM-3', 'delivered'],
+    ['Weekly vegetable box', 'FM-4', 'placed'], ['Weekly vegetable box', 'FM-5', 'placed'],
+  ])
+  assert.deepEqual(await mergeDuplicates(u), { merged: 0, kept: 5 })
+})
